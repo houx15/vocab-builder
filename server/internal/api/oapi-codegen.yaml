@@ -1,0 +1,10 @@
+# Generate with (from server/internal/api): go tool oapi-codegen -config oapi-codegen.yaml ../../../api/openapi.yaml
+package: api
+output: api.gen.go
+generate:
+  std-http-server: true
+  strict-server: true
+  models: true
+  embedded-spec: true
+output-options:
+  skip-prune: true

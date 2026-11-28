@@ -1,0 +1,1928 @@
+openapi: 3.0.3
+info:
+  title: Vocab Builder API
+  version: 0.1.0
+  description: |
+    英语单词学习 Web App 的唯一接口约定（见 docs/SPEC.md 第 10.8 节）。
+
+    ## 认证
+    - 会话通过 Cookie `vb_session`（HttpOnly、Secure、SameSite=Lax）传递。登录接口设置该 Cookie，
+      `POST /auth/logout` 清除它。数据库只保存令牌的哈希。
+    - 未登录访问业务接口返回 401；身份类型不符（例如老师调用 `/me/*`）或访问不属于自己的数据返回 403/404。
+
+    ## CSRF
+    - 所有修改数据的请求（POST / PUT / PATCH / DELETE，登录接口除外）必须带请求头
+      `X-CSRF-Token`，其值等于登录响应或 `GET /auth/me` 返回的 `csrfToken`
+      （同时以非 HttpOnly 的 Cookie `vb_csrf` 下发，双重提交校验）。
+    - 在 OpenAPI 中以安全方案 `csrfHeader` 表示：修改类接口同时要求 `cookieAuth` 和 `csrfHeader`。
+    - 校验失败返回 403，`code = csrf_failed`。
+
+    ## 错误
+    所有错误使用统一的 `Error` 结构，`message` 为可以直接展示给孩子或老师的简体中文。
+
+    ## 时间
+    所有时间为 RFC 3339（UTC）。"今天"按服务端配置 `APP_TIMEZONE` 计算，日期字段为 `YYYY-MM-DD`。
+servers:
+  - url: /api/v1
+
+tags:
+  - name: auth
+  - name: content
+  - name: student
+  - name: teacher
+
+security:
+  - cookieAuth: []
+
+paths:
+  # ---------------------------------------------------------------- auth
+  /auth/teacher/login:
+    post:
+      tags: [auth]
+      operationId: teacherLogin
+      summary: 老师登录（用户名 + 密码）
+      description: |
+        成功时设置 `vb_session` 与 `vb_csrf` Cookie。按 IP 与账号分别限速；连续失败
+        `LOGIN_MAX_FAILURES` 次后锁定 `LOGIN_LOCKOUT_MINUTES` 分钟（返回 429）。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeacherLoginRequest' }
+      responses:
+        '200':
+          description: 登录成功
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionInfo' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/InvalidCredentials' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /auth/student/login:
+    post:
+      tags: [auth]
+      operationId: studentLogin
+      summary: 学生登录（学号 + 密码）
+      description: 规则同老师登录。会话有效期 `SESSION_TTL_STUDENT`。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StudentLoginRequest' }
+      responses:
+        '200':
+          description: 登录成功
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionInfo' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/InvalidCredentials' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: 退出登录（服务端撤销会话并清除 Cookie）
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: 已退出
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: 当前用户信息（同时返回当前会话的 CSRF token）
+      responses:
+        '200':
+          description: 当前用户
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionInfo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  # ---------------------------------------------------------------- content
+  /content/units:
+    get:
+      tags: [content]
+      operationId: listUnits
+      summary: 教材单元目录
+      description: |
+        学生：返回其所在班级教材的单元目录（忽略 `classId`）。
+        老师：必须提供 `classId`（自己的班级），返回该班级教材的目录。
+      parameters:
+        - name: classId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 单元目录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnitCatalog' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /content/units/{unitId}/manifest:
+    get:
+      tags: [content]
+      operationId: getUnitManifest
+      summary: 获取单元内容包的签名 URL（有时效）
+      parameters:
+        - $ref: '#/components/parameters/UnitIdPath'
+      responses:
+        '200':
+          description: 内容包清单
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnitManifest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  # ---------------------------------------------------------------- student
+  /me/home:
+    get:
+      tags: [student]
+      operationId: getStudentHome
+      summary: 学生首页数据
+      description: 被布置的任务、今日复习数量和预计时长、单元进度，以及前端学习流程所需参数 `learningConfig`。
+      responses:
+        '200':
+          description: 首页数据
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentHome' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/review/today:
+    get:
+      tags: [student]
+      operationId: getTodayReview
+      summary: 今日复习列表
+      description: |
+        当天第一次请求时由服务端按 SPEC 7.3 生成并固定保存（同一天内重复请求返回同一份列表，
+        已完成的项标记 `completed`）。列表全部完成后当天不再生成新的复习。
+      responses:
+        '200':
+          description: 今日复习列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TodayReview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/relearn:
+    get:
+      tags: [student]
+      operationId: getRelearnList
+      summary: 需要重新学习的词（needsRelearn = true）
+      responses:
+        '200':
+          description: 重新学习列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RelearnList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/attempts:batch:
+    post:
+      tags: [student]
+      operationId: uploadAttemptsBatch
+      summary: 批量上传作答记录
+      description: |
+        每批最多 `ATTEMPTS_BATCH_MAX` 条（超过返回 400）。按客户端生成的 `id` 幂等去重：重复的记录
+        计入 `duplicateIds`，不会重复写入，也不会重复更新单词状态。单条记录不合法（例如 `wordId`
+        不属于该学生可访问的单元）时只拒绝该条，记入 `rejected`，其余照常处理；客户端应丢弃被拒绝的记录。
+        返回本批中受影响单词的最新状态（以服务端为准）。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptBatchRequest' }
+      responses:
+        '200':
+          description: 处理结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptBatchResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/units/{unitId}/progress:
+    put:
+      tags: [student]
+      operationId: saveUnitProgress
+      summary: 保存单元学习进度（断点续学）
+      description: |
+        `clientTs` 早于服务端已保存的进度时，位置不覆盖（防止离线设备回写旧进度），但 `timeSpentDeltaMs`
+        仍然累加。`completed = true` 时服务端校验完成条件（SPEC 5.5，所有词都至少完成过一次 S5），
+        不满足返回 409。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/UnitIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UnitProgressUpdate' }
+      responses:
+        '200':
+          description: 已保存的进度
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnitProgress' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/word-states:
+    get:
+      tags: [student]
+      operationId: listMyWordStates
+      summary: 某单元每个词的状态
+      description: 返回该单元内容包中的全部单词；从未接触过的词返回 `status = not_started`。
+      parameters:
+        - name: unitId
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/UnitId' }
+      responses:
+        '200':
+          description: 单词状态列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WordStateList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/recordings:upload-url:
+    post:
+      tags: [student]
+      operationId: createRecordingUploadUrl
+      summary: 申请跟读录音的上传地址（有时效的签名 URL）
+      description: 客户端用返回的 `method`、`headers` 把音频直接上传到 `uploadUrl`，完成后调用 `POST /me/recordings` 登记。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordingUploadUrlRequest' }
+      responses:
+        '200':
+          description: 上传地址
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordingUploadUrl' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/recordings:
+    post:
+      tags: [student]
+      operationId: createRecording
+      summary: 登记一条录音的元数据
+      description: 按 `id` 幂等：已存在相同 `id` 的记录时返回 200 和已有记录；新建返回 201。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordingCreate' }
+      responses:
+        '200':
+          description: 已存在（幂等重放）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recording' }
+        '201':
+          description: 已登记
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recording' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  # ---------------------------------------------------------------- teacher: classes
+  /classes:
+    get:
+      tags: [teacher]
+      operationId: listClasses
+      summary: 当前老师的班级列表
+      responses:
+        '200':
+          description: 班级列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+    post:
+      tags: [teacher]
+      operationId: createClass
+      summary: 创建班级（系统生成 6 位班级码）
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClassCreate' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /classes/{classId}:
+    get:
+      tags: [teacher]
+      operationId: getClass
+      summary: 班级详情（含学生列表）
+      parameters:
+        - $ref: '#/components/parameters/ClassIdPath'
+      responses:
+        '200':
+          description: 班级详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /classes/{classId}/students:
+    post:
+      tags: [teacher]
+      operationId: createStudent
+      summary: 手动添加学生
+      description: 学号全局唯一，已存在（包括其他班级）时返回 409 `student_number_taken`。不填密码时自动生成。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ClassIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StudentCreate' }
+      responses:
+        '201':
+          description: 已添加
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentCreated' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /classes/{classId}/students:import:
+    post:
+      tags: [teacher]
+      operationId: importStudents
+      summary: 导入学生 CSV（两步：预览 → 确认）
+      description: |
+        CSV 列为 `student_number, display_name, password`（password 可留空，留空自动生成；首行若为表头则跳过）。
+        大小与行数受 `CSV_IMPORT_MAX_BYTES`、`CSV_IMPORT_MAX_ROWS` 限制。
+
+        1. `confirm = false`（预览）：逐行校验，返回每行的错误（文件内重复学号、学号已存在、格式错误等），不写入。
+        2. `confirm = true`（确认）：用同一份 CSV 再次提交。服务端重新校验，全部合法时在一个事务中写入
+           并返回 `committed = true` 和本次的账号信息（`credentials`、`credentialBatchId`）。
+           仍有错误行时不写入任何数据，返回 422 和逐行错误。
+
+        服务端不在两步之间保存 CSV（避免暂存明文密码）。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ClassIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StudentImportRequest' }
+      responses:
+        '200':
+          description: 预览结果（confirm = false）或已写入（confirm = true）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentImportResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422':
+          description: 确认时仍有不合法的行，未写入任何数据
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentImportResult' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /classes/{classId}/students:credentials:
+    get:
+      tags: [teacher]
+      operationId: getStudentCredentials
+      summary: 导出账号信息表
+      description: |
+        只包含某一次操作（添加、导入、重置密码）当下设置的密码。服务端以加密形式临时保存这批密码
+        `CREDENTIAL_BATCH_TTL_MINUTES` 分钟，过期后删除，之后只能重置、不能再查看。
+        不传 `batchId` 时返回该班级最近一批未过期的账号信息。
+        `Accept: text/csv` 时返回 CSV（`student_number,display_name,password`）。
+      parameters:
+        - $ref: '#/components/parameters/ClassIdPath'
+        - name: batchId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 账号信息表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CredentialSheet' }
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/Gone' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  # ---------------------------------------------------------------- teacher: students
+  /students/{studentId}/reset-password:
+    post:
+      tags: [teacher]
+      operationId: resetStudentPassword
+      summary: 重置学生密码（并撤销该学生的全部会话）
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetRequest' }
+      responses:
+        '200':
+          description: 新密码（只在此刻返回一次）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasswordResetResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /students/{studentId}:
+    patch:
+      tags: [teacher]
+      operationId: updateStudent
+      summary: 修改学生信息（显示名）
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StudentUpdate' }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Student' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+    delete:
+      tags: [teacher]
+      operationId: deleteStudent
+      summary: 删除学生
+      description: |
+        软删除：学生无法再登录、从班级列表和数据看板中消失，会话被撤销；作答记录与录音按 SPEC 10.9 保留。
+        已删除学生的学号可以被重新使用。删除前的确认由前端完成。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+      responses:
+        '204':
+          description: 已删除
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  # ---------------------------------------------------------------- teacher: assignments
+  /classes/{classId}/assignments:
+    get:
+      tags: [teacher]
+      operationId: listAssignments
+      summary: 班级任务列表
+      parameters:
+        - $ref: '#/components/parameters/ClassIdPath'
+      responses:
+        '200':
+          description: 任务列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+    post:
+      tags: [teacher]
+      operationId: createAssignment
+      summary: 布置单元任务
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ClassIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignmentCreate' }
+      responses:
+        '201':
+          description: 已布置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assignment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  # ---------------------------------------------------------------- teacher: data
+  /classes/{classId}/dashboard:
+    get:
+      tags: [teacher]
+      operationId: getClassDashboard
+      summary: 班级数据：任务完成情况 + 学生 × 单词状态方格图
+      description: |
+        `assignments`：每个任务下每个学生的完成状态（提供 `unitId` 时只包含该单元的任务）。
+        `wordGrid`：仅在提供 `unitId` 时返回。掌握比例按 `mastered` + `graduated` 计算
+        （毕业的词在老师端显示为已掌握）；`dormant` 不计入。
+      parameters:
+        - $ref: '#/components/parameters/ClassIdPath'
+        - name: unitId
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/UnitId' }
+      responses:
+        '200':
+          description: 看板数据
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDashboard' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /students/{studentId}/progress:
+    get:
+      tags: [teacher]
+      operationId: getStudentProgress
+      summary: 学生详情
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+        - name: recentAttemptsLimit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 500, default: 50 }
+      responses:
+        '200':
+          description: 学生详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentProgressDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /students/{studentId}/recordings:
+    get:
+      tags: [teacher]
+      operationId: listStudentRecordings
+      summary: 学生的跟读录音列表（每条带有时效的播放 URL）
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+        - name: unitId
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/UnitId' }
+      responses:
+        '200':
+          description: 录音列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordingList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: vb_session
+      description: 服务端会话令牌（HttpOnly、Secure、SameSite=Lax）。
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: 修改数据的请求必须携带，值为 `SessionInfo.csrfToken`（与 `vb_csrf` Cookie 一致）。
+
+  parameters:
+    UnitIdPath:
+      name: unitId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/UnitId' }
+    ClassIdPath:
+      name: classId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    StudentIdPath:
+      name: studentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: 请求格式或参数不合法（code = validation_failed）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InvalidCredentials:
+      description: 账号或密码错误（code = invalid_credentials）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: 未登录或会话已过期（code = unauthorized）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: 无权访问，或 CSRF 校验失败（code = forbidden / csrf_failed）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: 资源不存在或不属于当前用户（code = not_found）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: 与现有数据冲突（例如学号已存在，code = student_number_taken）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Gone:
+      description: 资源已过期（例如账号信息表超过保存时限，code = expired）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    PayloadTooLarge:
+      description: 请求体过大（code = payload_too_large）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: 请求过于频繁或账号被临时锁定（code = rate_limited / login_locked）
+      headers:
+        Retry-After:
+          description: 建议等待的秒数
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    DefaultError:
+      description: 其他错误（服务器内部错误、未实现等）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    # ------------------------------------------------------------ common
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            机器可读的错误码。常见值：validation_failed, invalid_credentials, unauthorized, forbidden,
+            csrf_failed, not_found, conflict, student_number_taken, rate_limited, login_locked,
+            payload_too_large, expired, unit_not_completed, not_implemented, internal。
+          example: login_locked
+        message:
+          type: string
+          description: 可直接展示给用户的简体中文说明。
+          example: 密码错误次数太多啦，请 15 分钟后再试。
+        requestId:
+          type: string
+          description: 请求 ID，便于排查日志。
+        fieldErrors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
+        retryAfterSeconds:
+          type: integer
+          minimum: 0
+          description: 限速或锁定时建议等待的秒数。
+
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          description: JSON 路径，如 `attempts[3].wordId`。
+        code:
+          type: string
+        message:
+          type: string
+
+    UnitId:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,64}$'
+      example: tb1-g3a-u1
+
+    WordId:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,96}$'
+      example: tb1-g3a-u1-w001
+
+    LocalDate:
+      type: string
+      format: date
+      description: 按 APP_TIMEZONE 计算的日期（YYYY-MM-DD）。
+
+    # ------------------------------------------------------------ auth
+    TeacherLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 64 }
+        password: { type: string, minLength: 1, maxLength: 256 }
+
+    StudentLoginRequest:
+      type: object
+      required: [studentNumber, password]
+      properties:
+        studentNumber: { type: string, minLength: 1, maxLength: 32 }
+        password: { type: string, minLength: 1, maxLength: 256 }
+
+    UserType:
+      type: string
+      enum: [teacher, student]
+
+    CurrentUser:
+      type: object
+      required: [id, userType, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        userType: { $ref: '#/components/schemas/UserType' }
+        displayName: { type: string }
+        username:
+          type: string
+          description: 仅老师。
+        studentNumber:
+          type: string
+          description: 仅学生。
+        classId:
+          type: string
+          format: uuid
+          description: 仅学生：所在班级。
+        className:
+          type: string
+          description: 仅学生。
+        textbookId:
+          type: string
+          description: 仅学生：所在班级的教材。
+
+    SessionInfo:
+      type: object
+      required: [user, csrfToken, expiresAt]
+      properties:
+        user: { $ref: '#/components/schemas/CurrentUser' }
+        csrfToken:
+          type: string
+          description: 修改数据的请求需放在 `X-CSRF-Token` 请求头中。
+        expiresAt:
+          type: string
+          format: date-time
+
+    # ------------------------------------------------------------ content
+    UnitCatalog:
+      type: object
+      required: [textbook, books]
+      properties:
+        textbook: { $ref: '#/components/schemas/TextbookRef' }
+        books:
+          type: array
+          items: { $ref: '#/components/schemas/BookEntry' }
+
+    TextbookRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+
+    BookEntry:
+      type: object
+      required: [id, name, order, units]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        order: { type: integer }
+        units:
+          type: array
+          items: { $ref: '#/components/schemas/UnitEntry' }
+
+    UnitEntry:
+      type: object
+      required: [id, title, order, wordCount, textCount, packVersion]
+      properties:
+        id: { $ref: '#/components/schemas/UnitId' }
+        title: { type: string }
+        order: { type: integer }
+        wordCount: { type: integer, minimum: 0 }
+        textCount: { type: integer, minimum: 0 }
+        packVersion: { type: string }
+
+    UnitManifest:
+      type: object
+      required: [unitId, schemaVersion, packVersion, packUrl, assetBaseUrl, expiresAt]
+      properties:
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        schemaVersion: { type: string, example: '1.0' }
+        packVersion: { type: string }
+        packUrl:
+          type: string
+          description: 内容包 JSON 的签名 URL。
+        assetBaseUrl:
+          type: string
+          description: 资源文件的根地址；内容包中的相对路径（如 `audio/w001.<hash>.mp3`）拼接在其后。
+        assetQuery:
+          type: string
+          description: 访问资源时需要附加的签名查询串（不含 `?`）；使用签名 Cookie 时为空。
+        expiresAt:
+          type: string
+          format: date-time
+          description: 签名过期时间；过期后重新调用本接口。
+
+    # ------------------------------------------------------------ word state
+    WordStatus:
+      type: string
+      description: 由服务端根据 word_states 实时计算（SPEC 第 6 节）。
+      enum: [not_started, learning, mastered, dormant, graduated]
+
+    WordState:
+      type: object
+      required: [wordId, unitId, status, hasMasteredOnce, needsRelearn, lapseCount]
+      properties:
+        wordId: { $ref: '#/components/schemas/WordId' }
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        status: { $ref: '#/components/schemas/WordStatus' }
+        hasMasteredOnce: { type: boolean }
+        reviewStage:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: 当前处于复习时间表的第几阶段（0 起）；null 表示尚未进入复习。
+        nextReviewAt:
+          type: string
+          format: date-time
+          nullable: true
+        needsRelearn: { type: boolean }
+        lastCorrectAt:
+          type: string
+          format: date-time
+          nullable: true
+        firstMasteredAt:
+          type: string
+          format: date-time
+          nullable: true
+        graduatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        lapseCount: { type: integer, minimum: 0 }
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 从未有记录时为 null。
+
+    WordStateList:
+      type: object
+      required: [unitId, items]
+      properties:
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/WordState' }
+
+    WordStatusCounts:
+      type: object
+      required: [total, notStarted, learning, mastered, dormant, graduated]
+      properties:
+        total: { type: integer, minimum: 0 }
+        notStarted: { type: integer, minimum: 0 }
+        learning: { type: integer, minimum: 0 }
+        mastered: { type: integer, minimum: 0 }
+        dormant: { type: integer, minimum: 0 }
+        graduated: { type: integer, minimum: 0 }
+
+    # ------------------------------------------------------------ attempts
+    AttemptContext:
+      type: string
+      enum: [learn, group_quiz, unit_quiz, review, relearn]
+
+    AttemptActivity:
+      type: string
+      description: |
+        作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
+        `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
+      enum:
+        - S1_view
+        - S2_tap
+        - S3_blank
+        - S4_assemble
+        - S5_spell
+        - S6_discriminate
+        - FLASHCARD_self
+        - MC_listen_spelling
+        - MC_meaning_word
+        - MC_word_meaning
+        - T1_find
+        - T2_view
+        - T3_complete
+        - T4_order
+        - T4_cloze
+        - T4_roleplay
+
+    Attempt:
+      type: object
+      description: 一次作答的原始记录，与 `attempts` 表对应。
+      required: [id, unitId, context, activity, correct, clientTs]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 客户端生成，用于幂等去重。
+        wordId:
+          allOf:
+            - $ref: '#/components/schemas/WordId'
+          nullable: true
+          description: 课文活动中可为空。
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        context: { $ref: '#/components/schemas/AttemptContext' }
+        activity: { $ref: '#/components/schemas/AttemptActivity' }
+        correct:
+          type: boolean
+          description: 第一次作答是否正确（闪卡为孩子自评"我想到了"）。
+        hintsUsed:
+          type: integer
+          minimum: 0
+          maximum: 10
+          default: 0
+        errorBlockIndex:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 出错的拼读块下标（S3/S4/S5）。
+        errorGrapheme:
+          type: string
+          maxLength: 16
+          nullable: true
+          description: 出错位置的正确 grapheme，如 `ee`；用于个人化挖空统计。
+        answer:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: 孩子的作答内容（拼写、所选项等）。
+        responseMs:
+          type: integer
+          minimum: 0
+          maximum: 3600000
+          nullable: true
+        clientTs:
+          type: string
+          format: date-time
+
+    AttemptRecord:
+      allOf:
+        - $ref: '#/components/schemas/Attempt'
+        - type: object
+          required: [serverTs]
+          properties:
+            serverTs:
+              type: string
+              format: date-time
+
+    AttemptBatchRequest:
+      type: object
+      required: [attempts]
+      properties:
+        attempts:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: 最多 `ATTEMPTS_BATCH_MAX` 条（默认 200）。
+          items: { $ref: '#/components/schemas/Attempt' }
+
+    RejectedAttempt:
+      type: object
+      required: [id, code, message]
+      properties:
+        id: { type: string, format: uuid }
+        code:
+          type: string
+          example: word_not_accessible
+        message: { type: string }
+
+    AttemptBatchResponse:
+      type: object
+      required: [acceptedIds, duplicateIds, rejected, wordStates, serverTime]
+      properties:
+        acceptedIds:
+          type: array
+          description: 本次新写入的记录 id。
+          items: { type: string, format: uuid }
+        duplicateIds:
+          type: array
+          description: 之前已经收到过的记录 id（未重复处理）。
+          items: { type: string, format: uuid }
+        rejected:
+          type: array
+          items: { $ref: '#/components/schemas/RejectedAttempt' }
+        wordStates:
+          type: array
+          description: 本批中涉及的所有单词的最新状态。
+          items: { $ref: '#/components/schemas/WordState' }
+        serverTime:
+          type: string
+          format: date-time
+
+    # ------------------------------------------------------------ progress
+    UnitProgressStatus:
+      type: string
+      enum: [not_started, in_progress, completed]
+
+    UnitPosition:
+      type: object
+      description: 断点续学位置（当前部分、组、环节、词），结构由前端定义，服务端原样保存。
+      additionalProperties: true
+
+    UnitProgressUpdate:
+      type: object
+      required: [position, clientTs]
+      properties:
+        position: { $ref: '#/components/schemas/UnitPosition' }
+        timeSpentDeltaMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 86400000
+          default: 0
+          description: 自上次保存以来新增的学习用时。
+        completed:
+          type: boolean
+          default: false
+          description: 前端认为单元已完成（所有课文完成 T1–T4）；服务端校验单词部分。
+        clientTs:
+          type: string
+          format: date-time
+
+    UnitProgress:
+      type: object
+      required: [unitId, status, timeSpentMs]
+      properties:
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        unitTitle: { type: string }
+        status: { $ref: '#/components/schemas/UnitProgressStatus' }
+        position:
+          allOf:
+            - $ref: '#/components/schemas/UnitPosition'
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        timeSpentMs:
+          type: integer
+          format: int64
+          minimum: 0
+        wordCounts: { $ref: '#/components/schemas/WordStatusCounts' }
+
+    # ------------------------------------------------------------ home
+    StudentHome:
+      type: object
+      required: [today, serverTime, review, relearnCount, assignments, units, learningConfig]
+      properties:
+        today: { $ref: '#/components/schemas/LocalDate' }
+        serverTime:
+          type: string
+          format: date-time
+        review: { $ref: '#/components/schemas/ReviewSummary' }
+        relearnCount:
+          type: integer
+          minimum: 0
+          description: 需要重新学习的词数。
+        assignments:
+          type: array
+          items: { $ref: '#/components/schemas/StudentAssignment' }
+        units:
+          type: array
+          description: 学生已开始（或被布置）的单元进度。
+          items: { $ref: '#/components/schemas/UnitProgress' }
+        learningConfig: { $ref: '#/components/schemas/LearningConfig' }
+
+    ReviewSummary:
+      type: object
+      required: [dueCount, completedCount, remainingCount, estimatedMinutes, allDone]
+      properties:
+        dueCount:
+          type: integer
+          minimum: 0
+          description: 今日复习列表的总词数（已按每日上限截断）。
+        completedCount: { type: integer, minimum: 0 }
+        remainingCount: { type: integer, minimum: 0 }
+        estimatedMinutes:
+          type: integer
+          minimum: 0
+          description: remainingCount × AVG_SECONDS_PER_REVIEW_QUESTION ÷ 60，向上取整。
+        allDone:
+          type: boolean
+          description: 今日列表已全部完成（当天不再出现新的复习）。
+
+    StudentAssignment:
+      type: object
+      required: [id, unitId, createdAt, progressStatus]
+      properties:
+        id: { type: string, format: uuid }
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        unitTitle: { type: string }
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        progressStatus: { $ref: '#/components/schemas/UnitProgressStatus' }
+
+    LearningConfig:
+      type: object
+      description: 前端学习流程使用的参数（SPEC 第 14 节），由服务端下发，前端不得硬编码。
+      required:
+        - groupSize
+        - blankRounds
+        - personalBlankThreshold
+        - personalBlankMinAttempts
+        - assembleExtraBlocks
+        - relearnStages
+        - attemptsFlushCount
+        - attemptsBatchMax
+        - timezone
+        - errorStats
+      properties:
+        groupSize: { type: integer, minimum: 1, example: 5 }
+        blankRounds: { type: integer, minimum: 1, example: 2 }
+        personalBlankThreshold:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          example: 0.3
+        personalBlankMinAttempts: { type: integer, minimum: 1, example: 5 }
+        assembleExtraBlocks: { type: integer, minimum: 0, example: 1 }
+        relearnStages:
+          type: array
+          items: { $ref: '#/components/schemas/LearnStage' }
+          example: [S2, S3, S5]
+        attemptsFlushCount: { type: integer, minimum: 1, example: 20 }
+        attemptsBatchMax: { type: integer, minimum: 1, example: 200 }
+        timezone: { type: string, example: America/New_York }
+        errorStats: { $ref: '#/components/schemas/PersonalErrorStats' }
+
+    LearnStage:
+      type: string
+      enum: [S1, S2, S3, S4, S5, S6]
+
+    PhonicsBlockType:
+      type: string
+      description: 与内容包 `phonics[].type` 一致。
+      enum:
+        - consonant
+        - consonant_digraph
+        - consonant_blend
+        - short_vowel
+        - long_vowel
+        - vowel_team
+        - r_controlled
+        - magic_e
+        - silent
+        - irregular
+
+    PersonalErrorStats:
+      type: object
+      description: |
+        学生最近 `PERSONAL_STATS_WINDOW_DAYS` 天的拼写类作答统计，供前端做个人化挖空（SPEC 4.4）。
+        统计口径：拼写类作答 = activity ∈ {S3_blank, S4_assemble, S5_spell, MC_listen_spelling}。
+        `attempts` = 涉及含该 grapheme / 该类型拼读块的单词的拼写类作答次数；
+        `errors` = 其中 `errorGrapheme` 等于该 grapheme（或该 grapheme 的类型为该类型）的次数。
+        前端规则：`attempts >= personalBlankMinAttempts` 且 `errorRate > personalBlankThreshold` 时优先挖该类块。
+      required: [windowDays, byGrapheme, byBlockType]
+      properties:
+        windowDays: { type: integer, minimum: 1 }
+        byGrapheme:
+          type: array
+          items: { $ref: '#/components/schemas/GraphemeErrorStat' }
+        byBlockType:
+          type: array
+          items: { $ref: '#/components/schemas/BlockTypeErrorStat' }
+
+    GraphemeErrorStat:
+      type: object
+      required: [grapheme, attempts, errors, errorRate]
+      properties:
+        grapheme: { type: string, example: ea }
+        attempts: { type: integer, minimum: 0 }
+        errors: { type: integer, minimum: 0 }
+        errorRate: { type: number, format: double, minimum: 0, maximum: 1 }
+
+    BlockTypeErrorStat:
+      type: object
+      required: [type, attempts, errors, errorRate]
+      properties:
+        type: { $ref: '#/components/schemas/PhonicsBlockType' }
+        attempts: { type: integer, minimum: 0 }
+        errors: { type: integer, minimum: 0 }
+        errorRate: { type: number, format: double, minimum: 0, maximum: 1 }
+
+    # ------------------------------------------------------------ review
+    TodayReview:
+      type: object
+      required: [date, generatedAt, items, totalDue, dailyLimit, completedCount, remainingCount, estimatedMinutes]
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        generatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          description: 已排好序（复习阶段低的在前；阶段相同时过期越久越靠前）并按每日上限截断。
+          items: { $ref: '#/components/schemas/ReviewItem' }
+        totalDue:
+          type: integer
+          minimum: 0
+          description: 生成列表时所有到期（截断前）的词数。
+        dailyLimit:
+          type: integer
+          minimum: 0
+          description: DAILY_REVIEW_MINUTES × 60 ÷ AVG_SECONDS_PER_REVIEW_QUESTION。
+        completedCount: { type: integer, minimum: 0 }
+        remainingCount: { type: integer, minimum: 0 }
+        estimatedMinutes: { type: integer, minimum: 0 }
+
+    ReviewItem:
+      type: object
+      required: [wordId, unitId, position, reviewStage, nextReviewAt, completed]
+      properties:
+        wordId: { $ref: '#/components/schemas/WordId' }
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        position:
+          type: integer
+          minimum: 0
+          description: 在今日列表中的顺序。
+        reviewStage: { type: integer, minimum: 0 }
+        nextReviewAt:
+          type: string
+          format: date-time
+        status: { $ref: '#/components/schemas/WordStatus' }
+        completed:
+          type: boolean
+          description: 今天是否已经在复习中作答过。
+
+    RelearnList:
+      type: object
+      required: [items, stages]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RelearnItem' }
+        stages:
+          type: array
+          description: 缩短版重新学习包含的环节（RELEARN_STAGES）。
+          items: { $ref: '#/components/schemas/LearnStage' }
+
+    RelearnItem:
+      type: object
+      required: [wordId, unitId, lapseCount]
+      properties:
+        wordId: { $ref: '#/components/schemas/WordId' }
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        lapseCount: { type: integer, minimum: 0 }
+        reviewStage:
+          type: integer
+          nullable: true
+
+    # ------------------------------------------------------------ recordings
+    RecordingActivity:
+      type: string
+      enum: [T3_readalong, T4_roleplay]
+
+    RecordingContentType:
+      type: string
+      enum: [audio/webm, audio/ogg, audio/mp4, audio/mpeg, audio/wav]
+
+    RecordingUploadUrlRequest:
+      type: object
+      required: [recordingId, unitId, textId, sentenceId, activity, contentType, sizeBytes]
+      properties:
+        recordingId:
+          type: string
+          format: uuid
+          description: 客户端生成，与随后 `POST /me/recordings` 的 `id` 相同。
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        textId: { type: string, maxLength: 96 }
+        sentenceId: { type: string, maxLength: 96 }
+        activity: { $ref: '#/components/schemas/RecordingActivity' }
+        contentType: { $ref: '#/components/schemas/RecordingContentType' }
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+
+    RecordingUploadUrl:
+      type: object
+      required: [uploadUrl, method, headers, storageKey, expiresAt]
+      properties:
+        uploadUrl: { type: string }
+        method:
+          type: string
+          enum: [PUT]
+        headers:
+          type: object
+          description: 上传时必须带上的请求头（如 Content-Type）。
+          additionalProperties: { type: string }
+        storageKey:
+          type: string
+          description: 登记录音时原样回传。
+        expiresAt:
+          type: string
+          format: date-time
+
+    RecordingCreate:
+      type: object
+      required: [id, unitId, textId, sentenceId, activity, storageKey, clientTs]
+      properties:
+        id: { type: string, format: uuid }
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        textId: { type: string, maxLength: 96 }
+        sentenceId: { type: string, maxLength: 96 }
+        activity: { $ref: '#/components/schemas/RecordingActivity' }
+        storageKey: { type: string, maxLength: 512 }
+        durationMs:
+          type: integer
+          minimum: 0
+          maximum: 600000
+          nullable: true
+        clientTs:
+          type: string
+          format: date-time
+
+    Recording:
+      type: object
+      required: [id, unitId, textId, sentenceId, activity, clientTs, serverTs]
+      properties:
+        id: { type: string, format: uuid }
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        textId: { type: string }
+        sentenceId: { type: string }
+        activity: { $ref: '#/components/schemas/RecordingActivity' }
+        durationMs:
+          type: integer
+          nullable: true
+        clientTs:
+          type: string
+          format: date-time
+        serverTs:
+          type: string
+          format: date-time
+        playUrl:
+          type: string
+          description: 有时效的播放地址（老师查看录音列表时返回）。
+        playUrlExpiresAt:
+          type: string
+          format: date-time
+
+    RecordingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Recording' }
+
+    # ------------------------------------------------------------ classes & students
+    ClassCreate:
+      type: object
+      required: [name, textbookId]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        textbookId: { type: string, minLength: 1, maxLength: 64 }
+
+    ClassSummary:
+      type: object
+      required: [id, name, classCode, textbookId, studentCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        classCode:
+          type: string
+          pattern: '^[2-9A-HJKMNP-Z]{6}$'
+          description: 6 位班级码，不含 0/O、1/I/L。
+        textbookId: { type: string }
+        studentCount: { type: integer, minimum: 0 }
+        createdAt:
+          type: string
+          format: date-time
+
+    ClassList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ClassSummary' }
+
+    ClassDetail:
+      type: object
+      required: [class, students]
+      properties:
+        class: { $ref: '#/components/schemas/ClassSummary' }
+        students:
+          type: array
+          items: { $ref: '#/components/schemas/Student' }
+
+    StudentNumber:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,32}$'
+      example: '20260101'
+
+    StudentPassword:
+      type: string
+      minLength: 4
+      maxLength: 64
+      description: 学生密码（自动生成的为 4–6 位易读字符）。
+
+    Student:
+      type: object
+      required: [id, classId, studentNumber, displayName, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        studentNumber: { $ref: '#/components/schemas/StudentNumber' }
+        displayName: { type: string }
+        createdAt:
+          type: string
+          format: date-time
+        lastActiveAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    StudentCreate:
+      type: object
+      required: [studentNumber, displayName]
+      properties:
+        studentNumber: { $ref: '#/components/schemas/StudentNumber' }
+        displayName: { type: string, minLength: 1, maxLength: 64 }
+        password:
+          allOf:
+            - $ref: '#/components/schemas/StudentPassword'
+          description: 不填则自动生成。
+
+    StudentCreated:
+      type: object
+      required: [student, credential, credentialBatchId]
+      properties:
+        student: { $ref: '#/components/schemas/Student' }
+        credential: { $ref: '#/components/schemas/Credential' }
+        credentialBatchId:
+          type: string
+          format: uuid
+          description: 可用于 `GET /classes/{classId}/students:credentials?batchId=` 打印账号卡片。
+
+    StudentUpdate:
+      type: object
+      required: [displayName]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 64 }
+
+    PasswordResetRequest:
+      type: object
+      properties:
+        password:
+          allOf:
+            - $ref: '#/components/schemas/StudentPassword'
+          description: 不填则自动生成。
+
+    PasswordResetResult:
+      type: object
+      required: [credential, credentialBatchId]
+      properties:
+        credential: { $ref: '#/components/schemas/Credential' }
+        credentialBatchId: { type: string, format: uuid }
+
+    Credential:
+      type: object
+      required: [studentId, studentNumber, displayName, password, generated]
+      properties:
+        studentId: { type: string, format: uuid }
+        studentNumber: { $ref: '#/components/schemas/StudentNumber' }
+        displayName: { type: string }
+        password:
+          type: string
+          description: 明文密码，只在设置的当下返回。
+        generated:
+          type: boolean
+          description: true 表示由系统生成；false 表示老师填写。
+
+    CredentialSheet:
+      type: object
+      required: [batchId, classId, className, createdAt, expiresAt, items]
+      properties:
+        batchId: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        className: { type: string }
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Credential' }
+
+    StudentImportRequest:
+      type: object
+      required: [csv, confirm]
+      properties:
+        csv:
+          type: string
+          minLength: 1
+          maxLength: 262144
+          description: CSV 文件的 UTF-8 文本内容（允许 BOM）。
+        confirm:
+          type: boolean
+          description: false = 只预览；true = 校验通过后写入。
+
+    ImportRowStatus:
+      type: string
+      enum: [valid, invalid, skipped_header, blank]
+
+    ImportRowErrorCode:
+      type: string
+      enum:
+        - wrong_column_count
+        - missing_student_number
+        - invalid_student_number
+        - duplicate_in_file
+        - student_number_taken
+        - missing_display_name
+        - display_name_too_long
+        - invalid_password
+
+    ImportRowError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ImportRowErrorCode' }
+        field:
+          type: string
+          enum: [student_number, display_name, password, row]
+        message: { type: string }
+
+    ImportRow:
+      type: object
+      required: [rowNumber, status, errors]
+      properties:
+        rowNumber:
+          type: integer
+          minimum: 1
+          description: CSV 中的行号（从 1 开始，包含表头）。
+        status: { $ref: '#/components/schemas/ImportRowStatus' }
+        studentNumber: { type: string }
+        displayName: { type: string }
+        passwordProvided: { type: boolean }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/ImportRowError' }
+
+    ImportSummary:
+      type: object
+      required: [totalRows, validRows, invalidRows]
+      properties:
+        totalRows: { type: integer, minimum: 0 }
+        validRows: { type: integer, minimum: 0 }
+        invalidRows: { type: integer, minimum: 0 }
+
+    StudentImportResult:
+      type: object
+      required: [committed, rows, summary]
+      properties:
+        committed:
+          type: boolean
+          description: 是否已写入数据库。
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/ImportRow' }
+        summary: { $ref: '#/components/schemas/ImportSummary' }
+        created:
+          type: array
+          description: 已创建的学生（仅 committed = true）。
+          items: { $ref: '#/components/schemas/Student' }
+        credentials:
+          type: array
+          description: 本次导入设置的密码（仅 committed = true）。
+          items: { $ref: '#/components/schemas/Credential' }
+        credentialBatchId:
+          type: string
+          format: uuid
+          description: 仅 committed = true。
+
+    # ------------------------------------------------------------ assignments
+    AssignmentCreate:
+      type: object
+      required: [unitId]
+      properties:
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    AssignmentCompletionCounts:
+      type: object
+      required: [total, notStarted, inProgress, completed]
+      properties:
+        total: { type: integer, minimum: 0 }
+        notStarted: { type: integer, minimum: 0 }
+        inProgress: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0 }
+
+    Assignment:
+      type: object
+      required: [id, classId, unitId, createdAt, counts]
+      properties:
+        id: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        unitTitle: { type: string }
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        counts: { $ref: '#/components/schemas/AssignmentCompletionCounts' }
+
+    AssignmentList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Assignment' }
+
+    # ------------------------------------------------------------ dashboard
+    ClassDashboard:
+      type: object
+      required: [classId, generatedAt, assignments]
+      properties:
+        classId: { type: string, format: uuid }
+        unitId:
+          allOf:
+            - $ref: '#/components/schemas/UnitId'
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+        assignments:
+          type: array
+          items: { $ref: '#/components/schemas/AssignmentCompletion' }
+        wordGrid: { $ref: '#/components/schemas/WordGrid' }
+
+    AssignmentCompletion:
+      type: object
+      required: [assignment, students]
+      properties:
+        assignment: { $ref: '#/components/schemas/Assignment' }
+        students:
+          type: array
+          items: { $ref: '#/components/schemas/StudentAssignmentStatus' }
+
+    StudentAssignmentStatus:
+      type: object
+      required: [studentId, studentNumber, displayName, status, timeSpentMs]
+      properties:
+        studentId: { type: string, format: uuid }
+        studentNumber: { type: string }
+        displayName: { type: string }
+        status: { $ref: '#/components/schemas/UnitProgressStatus' }
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        timeSpentMs:
+          type: integer
+          format: int64
+          minimum: 0
+
+    WordGrid:
+      type: object
+      description: 学生 × 单词状态方格图。`rows[i].cells[j]` 对应 `words[j]`。
+      required: [unitId, words, rows, classMasteryRatio]
+      properties:
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        words:
+          type: array
+          items: { $ref: '#/components/schemas/WordGridColumn' }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/WordGridRow' }
+        classMasteryRatio:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: 全班所有格子中已掌握（含毕业）的比例。
+
+    WordGridColumn:
+      type: object
+      required: [wordId, text, masteredCount, masteryRatio]
+      properties:
+        wordId: { $ref: '#/components/schemas/WordId' }
+        text: { type: string }
+        zh: { type: string }
+        masteredCount:
+          type: integer
+          minimum: 0
+          description: 已掌握（mastered + graduated）的学生数。
+        masteryRatio:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+
+    WordGridRow:
+      type: object
+      required: [studentId, studentNumber, displayName, cells, masteredCount, masteryRatio]
+      properties:
+        studentId: { type: string, format: uuid }
+        studentNumber: { type: string }
+        displayName: { type: string }
+        cells:
+          type: array
+          items: { $ref: '#/components/schemas/WordStatus' }
+        masteredCount: { type: integer, minimum: 0 }
+        masteryRatio:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+
+    # ------------------------------------------------------------ student detail
+    StudentProgressDetail:
+      type: object
+      required: [student, totalTimeSpentMs, units, wordStates, recentAttempts, reviewHistory]
+      properties:
+        student: { $ref: '#/components/schemas/Student' }
+        totalTimeSpentMs:
+          type: integer
+          format: int64
+          minimum: 0
+        units:
+          type: array
+          items: { $ref: '#/components/schemas/UnitProgress' }
+        wordStates:
+          type: array
+          description: 该学生所有有记录的单词状态。
+          items: { $ref: '#/components/schemas/WordState' }
+        recentAttempts:
+          type: array
+          description: 最近的作答记录（按 clientTs 倒序）。
+          items: { $ref: '#/components/schemas/AttemptRecord' }
+        reviewHistory:
+          type: array
+          description: 最近 30 天每天的复习完成情况（只包含生成过复习列表的日期）。
+          items: { $ref: '#/components/schemas/ReviewDay' }
+
+    ReviewDay:
+      type: object
+      required: [date, plannedCount, completedCount]
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        plannedCount: { type: integer, minimum: 0 }
+        completedCount: { type: integer, minimum: 0 }

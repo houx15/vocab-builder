@@ -1,0 +1,92 @@
+// Command vbadmin is the operator CLI (teacher accounts are created here; there
+// is no public sign-up, SPEC 8.1).
+//
+//	vbadmin create-teacher -username alice -display-name "Alice"
+//
+// The password is read from the VBADMIN_PASSWORD environment variable or, if
+// unset, from the first line of stdin (never from a flag, to keep it out of
+// shell history and process listings).
+package main
+
+import (
+	"bufio"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/houx15/vocab-builder/server/internal/config"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage(os.Stderr)
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "create-teacher":
+		err = createTeacher(os.Args[2:])
+	case "-h", "--help", "help":
+		usage(os.Stdout)
+		return
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", os.Args[1])
+		usage(os.Stderr)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func usage(w io.Writer) {
+	fmt.Fprintln(w, `usage: vbadmin <command> [flags]
+
+commands:
+  create-teacher   create a teacher account (-username, -display-name; password via VBADMIN_PASSWORD or stdin)`)
+}
+
+func createTeacher(args []string) error {
+	fs := flag.NewFlagSet("create-teacher", flag.ContinueOnError)
+	username := fs.String("username", "", "login username (required)")
+	displayName := fs.String("display-name", "", "display name (defaults to username)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *username == "" {
+		return errors.New("-username is required")
+	}
+	if *displayName == "" {
+		*displayName = *username
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	password, err := readPassword()
+	if err != nil {
+		return err
+	}
+	if len([]rune(password)) < cfg.TeacherPasswordMinLength {
+		return fmt.Errorf("password must be at least %d characters", cfg.TeacherPasswordMinLength)
+	}
+
+	// TODO(M2): hash with argon2id, insert via db.Queries.CreateTeacher, report conflicts on username.
+	return errors.New("create-teacher is not implemented yet")
+}
+
+func readPassword() (string, error) {
+	if p, ok := os.LookupEnv("VBADMIN_PASSWORD"); ok && p != "" {
+		return p, nil
+	}
+	fmt.Fprint(os.Stderr, "password: ")
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return strings.TrimRight(line, "\r\n"), nil
+}
