@@ -26,14 +26,20 @@ describe('TextStep renders every kind for every text', () => {
         unmount()
       })
 
-  it('T1 find game counts down', async () => {
+  it('T1 picture quest: wrong word does not advance, right word does', async () => {
     const text = pack.texts[0]
     render(<TextStep pack={pack} text={text} kind="T1" onDone={() => {}} />)
-    fireEvent.click(screen.getByText(/开始找词/))
-    expect(screen.getByText(/还要找/).textContent).toContain('11')
+    fireEvent.click(screen.getByText(/看图找词/))
+    // first quest = first non-sight target word in reading order: "farm" (农场)
+    expect(screen.getByText('农场')).toBeTruthy()
+    expect(screen.getByText(/第 1 \/ /)).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(screen.getByText('sheep'))
+    })
+    expect(screen.getByText(/第 1 \/ /)).toBeTruthy()
     await act(async () => {
       fireEvent.click(screen.getByText('farm'))
     })
-    expect(await screen.findByText('10', {}, { timeout: 2000 })).toBeTruthy()
+    expect(await screen.findByText(/第 2 \/ /, {}, { timeout: 3000 })).toBeTruthy()
   })
 })

@@ -3,6 +3,7 @@ import { useCredentialSheet, useTeacherBase } from '../data'
 import { fmtDateFull, fmtTime } from '../format'
 import type { CredentialSheet } from '../types'
 import { TButton } from '../ui'
+import { Icon } from '../../components/Icon'
 
 const PRINT_CSS = `
 @media print {
@@ -51,7 +52,7 @@ export function CredentialSheetPage() {
           </div>
           <TButton onClick={() => downloadCsv(sheet)}>下载 CSV</TButton>
           <TButton variant="primary" onClick={() => window.print()}>
-            🖨 打印
+            <span className="inline-flex items-center gap-1"><Icon name="printer" size={18} />打印</span>
           </TButton>
         </div>
       </header>

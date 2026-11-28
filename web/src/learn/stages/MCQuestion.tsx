@@ -127,9 +127,16 @@ export function MCQuestion({
     <div className="flex flex-col items-center gap-6 w-full">
       <div className="sticker w-full max-w-[720px] px-6 py-6 flex flex-col items-center gap-3 min-h-[200px] justify-center">
         {type === 'listen_spelling' && (
+          // meaning is always visible (product feedback: never hear-and-pick without the meaning)
           <>
             <p className="text-xl text-ink-soft font-display">听一听，选出正确的拼写</p>
-            <SpeakerButton url={audio} size={96} />
+            <div className="flex items-center gap-6">
+              {word.image && <WordImage word={word} size={120} />}
+              <div className="flex flex-col items-center gap-2">
+                <SpeakerButton url={audio} size={84} />
+                <span className="text-2xl">{word.zh}</span>
+              </div>
+            </div>
           </>
         )}
         {type === 'meaning_word' && (

@@ -8,6 +8,7 @@ import { useRecorder } from '../learn/common'
 import { Avatar, PlainToken, TOKEN_CLS, TextView, TokenLine } from './TextView'
 import { isDialogue, speakerIndex, speakerOf, tokensFor } from './tokens'
 import { playRecording, recordingFor, stopRecordingPlayback, useMicRecorder } from './recorder'
+import { Icon } from '../components/Icon'
 
 type Mode = 'listen' | 'shadow'
 
@@ -102,7 +103,7 @@ function ListenMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
       <div className="h-[80px] flex items-center">
         {playing ? (
           <Button tone="coral" onClick={stop}>
-            ⏹ 停一停
+            <span className="inline-flex items-center gap-1"><Icon name="stop" size={20} />停一停</span>
           </Button>
         ) : (
           <Button tone="sky" size="lg" onClick={() => void playFrom(0)}>
@@ -174,9 +175,9 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
     return (
       <div className="relative flex flex-col items-center gap-5 py-8">
         <StarBurst show />
-        <p className="text-3xl font-display">读完啦，真棒！🌟</p>
+        <p className="text-3xl font-display">读完啦，真棒！</p>
         <Button tone="white" onClick={() => { setFinished(false); setK(0) }}>
-          🔁 再读一遍
+          <span className="inline-flex items-center gap-1"><Icon name="replay" size={22} />再读一遍</span>
         </Button>
       </div>
     )
@@ -212,12 +213,12 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
 
       {noMic && (
         <p className="text-lg text-ink-soft text-center bg-sun/25 rounded-2xl px-4 py-2">
-          {mic.status === 'denied' ? '没有打开麦克风也没关系！' : '这台设备现在不能录音，没关系！'}听一句，跟着小声说一说，再点一下继续 😊
+          {mic.status === 'denied' ? '没有打开麦克风也没关系！' : '这台设备现在不能录音，没关系！'}听一句，跟着小声说一说，再点一下继续
         </p>
       )}
 
       <div className="min-h-[120px] flex items-center justify-center gap-4 flex-wrap">
-        {step === 'listening' && <p className="text-2xl font-display text-ink-soft">👂 先听一听…</p>}
+        {step === 'listening' && <p className="text-2xl font-display text-ink-soft"><span className="inline-flex items-center gap-2"><Icon name="ear" size={26} />先听一听…</span></p>}
         {!noMic && step === 'ready' && (
           <motion.button
             type="button"
@@ -226,7 +227,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
             className="btn bg-coral text-white w-[104px] h-[104px] text-5xl flex items-center justify-center"
             aria-label="开始录音"
           >
-            🎤
+            <Icon name="mic" size={48} />
           </motion.button>
         )}
         {!noMic && step === 'ready' && <p className="text-2xl font-display">轮到你读啦！点话筒开始</p>}
@@ -240,7 +241,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
               className="btn bg-coral text-white w-[104px] h-[104px] text-4xl flex items-center justify-center ring-8 ring-coral/30"
               aria-label="停止录音"
             >
-              ⏹
+              <Icon name="stop" size={44} />
             </motion.button>
             <p className="text-2xl font-display">正在录音…读完点一下</p>
           </>
@@ -251,7 +252,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
               ▶ 听我的
             </Button>
             <Button tone="white" onClick={() => void startRec()}>
-              🎤 再录一次
+              <span className="inline-flex items-center gap-1"><Icon name="mic" size={22} />再录一次</span>
             </Button>
           </>
         )}
@@ -295,8 +296,8 @@ export function T3Read({ pack, text, onDone }: { pack: Pack; text: Text; onDone:
   return (
     <div className="w-full max-w-[920px] mx-auto flex flex-col items-center gap-3">
       <div className="flex gap-3">
-        {tab('listen', '🎧 听读')}
-        {tab('shadow', '🎤 跟读')}
+        {tab('listen', '听读')}
+        {tab('shadow', '跟读')}
       </div>
       <Prompt>{mode === 'listen' ? '听课文，看看读到哪个词了（点句子可以从这里听）' : '听一句，跟着读一句'}</Prompt>
       {mode === 'listen' ? (
@@ -307,7 +308,7 @@ export function T3Read({ pack, text, onDone }: { pack: Pack; text: Text; onDone:
       <div className="h-[72px] flex items-center gap-4">
         {done.has('listen') && !done.has('shadow') && mode === 'listen' && (
           <Button tone="grape" onClick={() => setMode('shadow')}>
-            去跟读 🎤
+            <span className="inline-flex items-center gap-1">去跟读<Icon name="mic" size={22} /></span>
           </Button>
         )}
         {done.size > 0 && (

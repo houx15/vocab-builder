@@ -6,6 +6,7 @@ import { fmtRelative, fmtTime } from '../format'
 import type { Credential, Student } from '../types'
 import { ConfirmDialog, Empty, Field, Modal, Notice, PageHeader, Panel, TButton, TextInput, tdCls, thCls } from '../ui'
 import { ImportCsvDialog } from './ImportCsvDialog'
+import { Icon } from '../../components/Icon'
 
 type PwMode = 'auto' | 'manual'
 
@@ -43,7 +44,7 @@ export function StudentsPage() {
               title={latest ? undefined : '只有新添加、导入或重置密码的学生才能打印账号信息'}
               onClick={() => latest && nav(sheetUrl(latest.batchId))}
             >
-              🖨 账号信息表
+              <span className="inline-flex items-center gap-1"><Icon name="printer" size={18} />账号信息表</span>
             </TButton>
             <TButton onClick={() => setImporting(true)}>导入 CSV</TButton>
             <TButton variant="primary" onClick={() => setAdding(true)}>
@@ -257,7 +258,7 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
         result ? (
           <>
             <TButton onClick={again}>继续添加</TButton>
-            <TButton onClick={() => nav(sheetUrl(result.batchId))}>🖨 打印卡片</TButton>
+            <TButton onClick={() => nav(sheetUrl(result.batchId))}><span className="inline-flex items-center gap-1"><Icon name="printer" size={18} />打印卡片</span></TButton>
             <TButton variant="primary" onClick={onClose}>
               完成
             </TButton>
@@ -355,7 +356,7 @@ function ResetPasswordDialog({ student, onClose, sheetUrl }: { student: Student;
       footer={
         result ? (
           <>
-            <TButton onClick={() => nav(sheetUrl(result.batchId))}>🖨 打印卡片</TButton>
+            <TButton onClick={() => nav(sheetUrl(result.batchId))}><span className="inline-flex items-center gap-1"><Icon name="printer" size={18} />打印卡片</span></TButton>
             <TButton variant="primary" onClick={onClose}>
               完成
             </TButton>

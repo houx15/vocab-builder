@@ -120,6 +120,53 @@
       "title": "PhonicsBlock",
       "type": "object"
     },
+    "ReadingChunk": {
+      "additionalProperties": false,
+      "description": "A pronounceable reading unit (syllable / morpheme), used by S2 拆分朗读.\n\nReading chunks are independent of the spelling blocks (`phonics`): e.g. rabbit is\nspelled r-a-bb-i-t but read rab|bit. `blocks` is how the chunk is blended\n(j-u-m-p -> jump). `atomic` chunks (e.g. the suffix \"ing\") are read as one unit and\nnot split further.",
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "ipa": {
+          "title": "Ipa",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/PhonicsBlock"
+          },
+          "minItems": 1,
+          "title": "Blocks",
+          "type": "array"
+        },
+        "atomic": {
+          "default": false,
+          "title": "Atomic",
+          "type": "boolean"
+        },
+        "audio": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audio"
+        }
+      },
+      "required": [
+        "text",
+        "ipa",
+        "blocks"
+      ],
+      "title": "ReadingChunk",
+      "type": "object"
+    },
     "Ref": {
       "additionalProperties": false,
       "properties": {
@@ -378,6 +425,19 @@
           "default": false,
           "title": "Ispropernoun",
           "type": "boolean"
+        },
+        "isSightWord": {
+          "default": false,
+          "title": "Issightword",
+          "type": "boolean"
+        },
+        "readingChunks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ReadingChunk"
+          },
+          "title": "Readingchunks",
+          "type": "array"
         },
         "morphemes": {
           "default": [],

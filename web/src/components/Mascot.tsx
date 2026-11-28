@@ -131,14 +131,15 @@ export function Mascot({ size = 120, mood: forced, className = '' }: { size?: nu
         />
         <path d="M98 78 Q110 72 108 62" stroke={INK} strokeWidth="4" fill="none" strokeLinecap="round" />
         {mood === 'encourage' && (
-          <text x="92" y="40" fontSize="20" fill={INK}>
-            💪
-          </text>
+          // little "you can do it" motion marks
+          <g stroke={INK} strokeWidth="3" strokeLinecap="round">
+            <path d="M100 44 L106 38" />
+            <path d="M104 52 L112 50" />
+            <path d="M94 38 L96 30" />
+          </g>
         )}
         {mood === 'celebrate' && (
-          <text x="86" y="34" fontSize="22">
-            ✨
-          </text>
+          <path d="M96 22c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7z" fill="#FFC23D" stroke={INK} strokeWidth="2" />
         )}
       </svg>
     </motion.div>

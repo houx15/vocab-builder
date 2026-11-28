@@ -43,16 +43,32 @@ export const PART_LABEL: Record<Part, string> = {
   done: '完成',
 }
 
+/**
+ * Split the unit into ceil(N / GROUP_SIZE) groups of near-equal size, in order
+ * (11 words, size 5 → 4/4/3 rather than 5/5/1, so no group is a lone word).
+ */
 export function groupsOf(pack: Pack, cfg: LearningConfig): Word[][] {
+  const n = pack.words.length
+  const count = Math.max(1, Math.ceil(n / cfg.groupSize))
   const out: Word[][] = []
-  for (let i = 0; i < pack.words.length; i += cfg.groupSize) out.push(pack.words.slice(i, i + cfg.groupSize))
+  let start = 0
+  for (let g = 0; g < count; g++) {
+    const size = Math.floor(n / count) + (g < n % count ? 1 : 0)
+    out.push(pack.words.slice(start, start + size))
+    start += size
+  }
   return out
+}
+
+/** Words learned as a whole (sight words, or a single block like "a") skip S2–S4. */
+export function learnedWhole(word: Word): boolean {
+  return word.isSightWord || word.phonics.length < 2
 }
 
 /** Number of S3 rounds for a word: round r blanks r blocks and needs at least r+1 blocks. */
 export function blankRoundsFor(word: Word, cfg: LearningConfig): number {
   const n = word.phonics.length
-  if (n < 2) return 0
+  if (learnedWhole(word)) return 0
   return Math.max(0, Math.min(cfg.blankRounds, n - 1))
 }
 
@@ -79,13 +95,13 @@ export function buildPlan(pack: Pack, cfg: LearningConfig): Step[] {
     // Part 1: word by word
     for (const w of group) {
       steps.push({ k: 'S1', w: w.id, g })
-      steps.push({ k: 'S2', w: w.id, g })
+      if (!learnedWhole(w)) steps.push({ k: 'S2', w: w.id, g })
     }
     // Part 2: stage by stage, so the same word's stages are spaced apart
     const maxRounds = Math.max(0, ...group.map((w) => blankRoundsFor(w, cfg)))
     for (let round = 1; round <= maxRounds; round++)
       for (const w of group) if (blankRoundsFor(w, cfg) >= round) steps.push({ k: 'S3', w: w.id, g, round })
-    for (const w of group) if (w.phonics.length >= 2) steps.push({ k: 'S4', w: w.id, g })
+    for (const w of group) if (!learnedWhole(w)) steps.push({ k: 'S4', w: w.id, g })
     for (const w of group) steps.push({ k: 'S5', w: w.id, g })
     steps.push({ k: 'GQ', g })
   })

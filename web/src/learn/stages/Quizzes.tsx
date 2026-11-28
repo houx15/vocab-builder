@@ -9,7 +9,7 @@ import { JoinedWord } from '../../components/Block'
 import { Button, Prompt, SpeakerButton } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
 import { useOnce, useRecorder } from '../common'
-import { confusablePairs } from '../plan'
+import { confusablePairs, learnedWhole } from '../plan'
 import { FlashCard } from './FlashCard'
 import { MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType } from './MCQuestion'
 import { S2Phonics } from './S2Phonics'
@@ -138,7 +138,7 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
   if (!round) return null
   return (
     <div className="w-full flex flex-col items-center gap-6">
-      <Prompt>它们长得很像！听一听，点出你听到的词</Prompt>
+      <Prompt>它们长得很像！听一听，点出你听到的词，注意看拼写哦</Prompt>
       <Counter i={i} n={rounds.length} />
       <SpeakerButton url={assetUrl(round.target.audio)} size={96} />
       <div className="flex gap-8 flex-wrap justify-center">
@@ -154,8 +154,9 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
               onClick={() => choose(w)}
               className={`sticker px-12 py-10 min-w-[260px] flex flex-col items-center gap-3 ${state === 'right' ? '!bg-[#E6F8DD]' : ''}`}
             >
+              {w.image && <img src={assetUrl(w.image)} alt="" className="w-[110px] h-[110px]" draggable={false} />}
               <JoinedWord word={w} size="lg" />
-              {picked && <span className="text-2xl text-ink-soft">{w.zh}</span>}
+              <span className="text-2xl text-ink-soft">{w.zh}</span>
             </motion.button>
           )
         })}
@@ -169,7 +170,8 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
  * Used after review misses (context 'relearn') and unit-quiz misses (context 'unit_quiz').
  */
 export function Relearn({ pack, word, context, onDone }: { pack: Pack; word: Word; context: AttemptContext; onDone: () => void }) {
-  const stages = useSession((s) => s.config.relearnStages).filter((s) => s !== 'S3' || word.phonics.length >= 2)
+  // sight words are relearned as a whole word: only the spelling stage applies
+  const stages = useSession((s) => s.config.relearnStages).filter((s) => s === 'S5' || !learnedWhole(word))
   const [i, setI] = useState(0)
   const next = () => (i + 1 >= stages.length ? onDone() : setI(i + 1))
   const stage = stages[i]

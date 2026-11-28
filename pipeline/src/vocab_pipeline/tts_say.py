@@ -60,3 +60,62 @@ def synth_text(text: str, rate: int = 150) -> Synth:
 def synth_phonemes(apple_phon: str) -> Synth:
     data, dur = _run_say(f"[[inpt PHON]]{apple_phon}", 110)
     return Synth(data, dur, [])
+
+
+# --- espeak-ng: phoneme-accurate placeholder for isolated sounds and reading chunks ------------
+# macOS `say` voices no longer honour [[inpt PHON]] (they spell the letters out), so phonics
+# sounds come from espeak-ng until a real TTS / human recordings replace them (decisions.md #30).
+
+IPA_TO_ESPEAK = {
+    "p": "p", "b": "b", "t": "t", "d": "d", "k": "k", "g": "g", "f": "f", "v": "v",
+    "s": "s", "z": "z", "ʃ": "S", "ʒ": "Z", "θ": "T", "ð": "D", "h": "h", "m": "m",
+    "n": "n", "ŋ": "N", "l": "l", "r": "r", "w": "w", "j": "j", "tʃ": "tS", "dʒ": "dZ",
+    "iː": "i:", "ɪ": "I", "eɪ": "eI", "ɛ": "E", "æ": "a", "ɑː": "A:", "ɔː": "O:",
+    "oʊ": "oU", "ʊ": "U", "uː": "u:", "ʌ": "V", "ə": "@", "aɪ": "aI", "aʊ": "aU",
+    "ɔɪ": "OI", "ɑːr": "A@", "ɜːr": "3:", "ɔːr": "o@", "ər": "3", "wʌ": "wV",
+}
+
+
+def ipa_to_espeak(ipa: str) -> str:
+    s = ipa.strip("/").replace("ˈ", "").replace("ˌ", "")
+    keys = sorted(IPA_TO_ESPEAK, key=len, reverse=True)
+    out, i = [], 0
+    while i < len(s):
+        for k in keys:
+            if s.startswith(k, i):
+                out.append(IPA_TO_ESPEAK[k])
+                i += len(k)
+                break
+        else:
+            raise ValueError(f"no espeak mapping for {s[i]!r} in {ipa!r}")
+    return "".join(out)
+
+
+CONSONANTS = {"p", "b", "t", "d", "k", "g", "f", "v", "s", "z", "ʃ", "ʒ", "θ", "ð", "h", "m", "n", "ŋ", "l", "r", "w", "j", "tʃ", "dʒ"}
+GENTLE_TRIM = (
+    "silenceremove=start_periods=1:start_threshold=-60dB,"
+    "areverse,silenceremove=start_periods=1:start_threshold=-60dB,areverse"
+)
+
+
+def synth_ipa(ipa: str, speed: int = 110) -> Synth:
+    phon = ipa_to_espeak(ipa)
+    # A lone consonant is near-silent in espeak; say it with a light schwa ("muh", "shuh").
+    # Real phoneme recordings should replace these (clipped stops, held continuants).
+    if ipa in CONSONANTS:
+        phon += "@"
+    with tempfile.TemporaryDirectory() as d:
+        wav = Path(d) / "a.wav"
+        mp3 = Path(d) / "a.mp3"
+        subprocess.run(["espeak-ng", "-v", "en-us+f3", "-s", str(speed), "-w", str(wav), f"[[{phon}]]"], check=True)
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-af", GENTLE_TRIM, "-ac", "1", "-b:a", "64k", str(mp3)],
+            check=True,
+        )
+        if mp3.stat().st_size < 1000:  # trimmed to nothing: keep the untrimmed audio
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-ac", "1", "-b:a", "64k", str(mp3)], check=True)
+        dur = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp3)],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        return Synth(mp3.read_bytes(), int(float(dur) * 1000), [])

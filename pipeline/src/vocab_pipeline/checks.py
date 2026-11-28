@@ -39,6 +39,14 @@ def check_pack(pack: ContentPack) -> list[str]:
             g = w.phonics[int(k)].grapheme
             if g in alts or len(set(alts)) != len(alts):
                 issues.append(f"{p}: blockAlternatives[{k}] contains answer or duplicates")
+        if w.reading_chunks:
+            if "".join(c.text for c in w.reading_chunks) != w.text:
+                issues.append(f"{p}: reading chunks do not join to the word")
+            for c in w.reading_chunks:
+                if "".join(b.grapheme for b in c.blocks) != c.text:
+                    issues.append(f"{p}: chunk '{c.text}' blocks do not join to the chunk")
+        elif not w.is_sight_word and len(w.phonics) > 1:
+            issues.append(f"{p}: no reading chunks (needed for S2 unless it is a sight word)")
         if w.morphemes and "".join(m.text for m in w.morphemes) != w.text:
             issues.append(f"{p}: morphemes do not join to the word")
         sp = w.review_distractors.spelling

@@ -1,11 +1,11 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { assetUrl, wordById, type Pack, type Sentence, type Text } from '../lib/content'
+import { assetUrl, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
 import { play, sfx, sleep } from '../lib/audio'
 import { Button, Prompt, StarBurst } from '../components/ui'
+import { Icon } from '../components/Icon'
 import { mascotEncourage, mascotHappy } from '../components/Mascot'
-import { useRecorder } from '../learn/common'
+import { useRecorder, WordImage } from '../learn/common'
 import { PlainToken, TOKEN_CLS, TextView } from './TextView'
 import { tokensFor, type Token } from './tokens'
 
@@ -34,71 +34,52 @@ function HandCircle() {
   )
 }
 
-type Flyer = { key: string; label: string; x: number; y: number; dx: number; dy: number }
-
-/** T1 圈词 (spec 5.1). Pass 1: target words glow + tap to listen. Pass 2: find & circle them. */
+/**
+ * T1 圈词 (spec 5.1, revised after product feedback — decisions.md #33).
+ * Pass 1: target words glow; tap a word to hear it, tap a sentence to hear the sentence.
+ * Pass 2 "看图找词": a picture / meaning is shown, the child finds that word in the text —
+ * linking meaning to the written word in context. Sight words (a, the, I) are not asked.
+ */
 export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDone: () => void }) {
-  const { rec } = useRecorder(pack)
+  const { rec, resetTimer } = useRecorder(pack)
   const reduce = useReducedMotion()
   const [pass, setPass] = useState<1 | 2>(1)
-  const [found, setFound] = useState<Set<string>>(new Set())
+  const [q, setQ] = useState(0)
+  const [found, setFound] = useState<Set<string>>(new Set()) // token keys circled
   const [shake, setShake] = useState<Record<string, number>>({})
-  const [flyers, setFlyers] = useState<Flyer[]>([])
-  const [collected, setCollected] = useState(false)
-  const [basketBump, setBasketBump] = useState(0)
-  const tokenEls = useRef(new Map<string, HTMLElement>())
-  const basketRef = useRef<HTMLDivElement>(null)
+  const missed = useRef<Set<string>>(new Set())
 
-  const targets = useMemo(() => {
-    const keys: string[] = []
-    for (const s of text.sentences) for (const t of tokensFor(pack, s)) if (t.wordId) keys.push(`${s.id}:${t.i}`)
-    return keys
+  // One quest per distinct (non-sight) target word appearing in this text, in reading order.
+  const quests = useMemo(() => {
+    const ids: string[] = []
+    for (const s of text.sentences)
+      for (const t of tokensFor(pack, s)) {
+        const w = t.wordId ? wordById(pack, t.wordId) : undefined
+        if (w && !w.isSightWord && !ids.includes(w.id)) ids.push(w.id)
+      }
+    return ids.map((id) => wordById(pack, id)!).filter(Boolean)
   }, [pack, text])
-  const remaining = targets.length - found.size
+  const quest: Word | undefined = quests[q]
+  const finished = pass === 2 && q >= quests.length
 
-  const collect = async (keys: string[]) => {
-    await sleep(500)
-    const basket = basketRef.current?.getBoundingClientRect()
-    const fl: Flyer[] = []
-    for (const k of keys) {
-      const el = tokenEls.current.get(k)
-      if (!el || !basket) continue
-      const r = el.getBoundingClientRect()
-      fl.push({
-        key: k,
-        label: el.dataset.label ?? '',
-        x: r.left,
-        y: r.top,
-        dx: basket.left + basket.width / 2 - (r.left + r.width / 2),
-        dy: basket.top + basket.height / 2 - (r.top + r.height / 2),
-      })
-    }
-    setFlyers(fl)
-    await sleep(reduce ? 300 : 700 + fl.length * 90)
-    setFlyers([])
-    setCollected(true)
-    setBasketBump((b) => b + 1)
-    sfx('win')
-    mascotHappy()
-  }
-
-  const tapInGame = (s: Sentence, t: Token) => {
+  const tapInGame = async (s: Sentence, t: Token) => {
+    if (!quest || finished) return
     const key = `${s.id}:${t.i}`
-    if (found.has(key) || collected) return
-    if (t.wordId) {
-      const next = new Set(found).add(key)
-      setFound(next)
-      sfx('pop')
-      rec('T1_find', t.wordId, true, { answer: t.core })
-      if (next.size === targets.length) {
-        sfx('good')
-        void collect(targets)
-      } else if (next.size % 3 === 0) mascotHappy()
+    if (t.wordId === quest.id) {
+      setFound((f) => new Set(f).add(key))
+      sfx('good')
+      mascotHappy()
+      rec('T1_find', quest.id, !missed.current.has(quest.id), { answer: t.core })
+      void play(assetUrl(quest.audio))
+      await sleep(900)
+      setQ((n) => n + 1)
+      resetTimer()
+      if (q + 1 >= quests.length) sfx('win')
     } else {
       sfx('soft')
       mascotEncourage()
       setShake((m) => ({ ...m, [key]: (m[key] ?? 0) + 1 }))
-      rec('T1_find', null, false, { answer: t.core })
+      missed.current.add(quest.id)
     }
   }
 
@@ -131,17 +112,12 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
       <motion.button
         key={`${key}-${shake[key] ?? 0}`}
         type="button"
-        ref={(el: HTMLButtonElement | null) => {
-          if (el) tokenEls.current.set(key, el)
-          else tokenEls.current.delete(key)
-        }}
-        data-label={t.core}
         className={`${TOKEN_CLS} cursor-pointer ${isFound ? 'bg-sun/60' : 'hover:bg-ink/5'}`}
         animate={shake[key] ? { x: [0, -8, 8, -5, 5, 0] } : isFound ? { scale: [1, 1.15, 1] } : {}}
         transition={{ duration: 0.4 }}
         onClick={(e) => {
           e.stopPropagation()
-          tapInGame(s, t)
+          void tapInGame(s, t)
         }}
       >
         {t.lead}
@@ -155,81 +131,57 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
   return (
     <div className="w-full max-w-[920px] mx-auto flex flex-col items-center gap-3">
       {pass === 1 ? (
-        <Prompt>点一点发光的词听读音，点句子听整句 👂</Prompt>
+        <Prompt>点一点发光的词听读音，点句子听整句</Prompt>
       ) : (
-        <div className="w-full flex items-center justify-center gap-4 mb-2">
-          <motion.div
-            key={basketBump}
-            ref={basketRef}
-            animate={basketBump ? { scale: [1, 1.35, 1], rotate: [0, -8, 8, 0] } : {}}
-            transition={{ duration: 0.6 }}
-            className="relative sticker !rounded-full w-[72px] h-[72px] flex items-center justify-center text-4xl bg-sun"
-            aria-hidden
-          >
-            🧺
-            <span className="absolute -bottom-2 -right-2 bg-white border-2 border-[var(--line)] rounded-full min-w-8 h-8 px-1 text-lg font-display flex items-center justify-center">
-              {found.size}
-            </span>
-            <StarBurst show={collected} count={8} />
-          </motion.div>
+        <div className="w-full flex items-center justify-center gap-5 mb-2 min-h-[150px] relative">
           <AnimatePresence mode="wait">
-            <motion.p
-              key={remaining}
-              initial={{ y: -10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 10, opacity: 0 }}
-              className="text-3xl font-display text-ink"
-            >
-              {remaining > 0 ? (
-                <>
-                  还要找 <span className="text-coral">{remaining}</span> 个词
-                </>
-              ) : (
-                '全部找到啦！🎉'
-              )}
-            </motion.p>
+            {quest ? (
+              <motion.div key={quest.id} initial={{ y: -16, opacity: 0, rotate: -3 }} animate={{ y: 0, opacity: 1, rotate: 0 }} exit={{ y: 16, opacity: 0 }} className="sticker px-6 py-3 flex items-center gap-5">
+                {quest.image ? <WordImage word={quest} size={110} /> : <Icon name="search" size={64} className="text-grape" />}
+                <div className="flex flex-col gap-1">
+                  <span className="text-ink-soft text-lg">找一找：这个词在课文里哪儿？</span>
+                  <span className="text-3xl">{quest.zh}</span>
+                  <span className="text-sm text-ink-soft">
+                    第 {q + 1} / {quests.length} 个
+                  </span>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.p key="done" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-3xl font-display">
+                全部找到啦！
+              </motion.p>
+            )}
           </AnimatePresence>
+          <StarBurst show={finished} count={10} />
         </div>
       )}
 
-      <TextView
-        pack={pack}
-        text={text}
-        renderToken={renderToken}
-        onSentenceTap={pass === 1 ? (s) => void play(assetUrl(s.audio)) : undefined}
-      />
+      <TextView pack={pack} text={text} renderToken={renderToken} onSentenceTap={pass === 1 ? (s) => void play(assetUrl(s.audio)) : undefined} />
 
       <div className="h-[80px] flex items-center">
         {pass === 1 && (
-          <Button tone="grape" size="lg" onClick={() => setPass(2)}>
-            开始找词 🔍
+          <Button
+            tone="grape"
+            size="lg"
+            onClick={() => {
+              if (quests.length === 0) onDone()
+              else {
+                setPass(2)
+                resetTimer()
+              }
+            }}
+          >
+            <span className="inline-flex items-center gap-2">
+              看图找词 <Icon name="search" size={26} />
+            </span>
           </Button>
         )}
-        {pass === 2 && collected && (
+        {finished && (
           <Button tone="grass" size="lg" onClick={onDone}>
             继续 →
           </Button>
         )}
       </div>
-
-      {/* collect animation: circled words fly into the basket (portal: immune to transformed ancestors) */}
-      {flyers.length > 0 && createPortal(
-      <div className="pointer-events-none fixed inset-0 z-50">
-        {flyers.map((f, n) => (
-          <motion.span
-            key={f.key}
-            className="absolute font-word text-3xl bg-sun border-2 border-[var(--line)] rounded-2xl px-2 py-1"
-            style={{ left: f.x, top: f.y }}
-            initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
-            animate={reduce ? { opacity: 0 } : { x: f.dx, y: f.dy, scale: 0.3, opacity: [1, 1, 0] }}
-            transition={{ duration: reduce ? 0.25 : 0.6, delay: reduce ? 0 : n * 0.09, ease: 'easeIn' }}
-          >
-            {f.label}
-          </motion.span>
-        ))}
-      </div>,
-      document.body,
-      )}
     </div>
   )
 }

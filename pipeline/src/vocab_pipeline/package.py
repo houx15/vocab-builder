@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import io
 import sys
 from datetime import datetime, timezone
-from html import escape
 from pathlib import Path
 
 import jsonschema
+from PIL import Image
 
 from . import tts_say
 from .checks import check_pack
@@ -30,8 +31,24 @@ IPA_TO_APPLE = {
     "n": "n", "ŋ": "N", "l": "l", "r": "r", "w": "w", "j": "y", "tʃ": "C", "dʒ": "J",
     "iː": "IY", "ɪ": "IH", "eɪ": "EY", "ɛ": "EH", "æ": "AE", "ɑː": "AA", "ɔː": "AO",
     "oʊ": "OW", "ʊ": "UH", "uː": "UW", "ʌ": "UX", "ə": "AX", "aɪ": "AY", "aʊ": "AW",
-    "ɔɪ": "OY", "ɑːr": "AAr", "ɜːr": "ER", "ɔːr": "AOr", "wʌ": "wUX",
+    "ɔɪ": "OY", "ɑːr": "AAr", "ɜːr": "ER", "ɔːr": "AOr", "wʌ": "wUX", "ər": "AXr",
 }
+
+
+def ipa_to_apple(ipa: str) -> str:
+    """Greedy longest-match conversion of an IPA string to Apple `say` phonemes."""
+    s = ipa.strip("/").replace("ˈ", "").replace("ˌ", "")
+    keys = sorted(IPA_TO_APPLE, key=len, reverse=True)
+    out, i = [], 0
+    while i < len(s):
+        for k in keys:
+            if s.startswith(k, i):
+                out.append(IPA_TO_APPLE[k])
+                i += len(k)
+                break
+        else:
+            raise ValueError(f"no placeholder phoneme mapping for {s[i]!r} in {ipa!r}")
+    return "".join(out)
 PHONEME_FILE_NAMES = {"ʃ": "sh", "ð": "th_voiced", "θ": "th", "ŋ": "ng", "dʒ": "j", "tʃ": "ch"}
 
 
@@ -59,13 +76,33 @@ def _write_hashed(dir_: Path, stem: str, ext: str, data: bytes) -> str:
     return str((dir_ / name).relative_to(CONTENT))
 
 
-def _emoji_svg(emoji: str) -> bytes:
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
-        '<circle cx="100" cy="100" r="92" fill="#FFF4D6"/>'
-        f'<text x="100" y="128" font-size="{88 if len(emoji) <= 2 else 64}" text-anchor="middle">{escape(emoji)}</text>'
-        "</svg>"
-    ).encode()
+IMAGES = ROOT / "pipeline" / "fixtures" / "images"
+
+# Neutral "picture coming soon" frame for words that have no illustration yet.
+PLACEHOLDER_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">'
+    '<circle cx="120" cy="120" r="108" fill="#FFF1D6"/>'
+    '<rect x="66" y="74" width="108" height="92" rx="14" fill="#fff" stroke="#2B2A4C" stroke-width="4"/>'
+    '<circle cx="96" cy="104" r="10" fill="#FFC23D"/>'
+    '<path d="M74 156 L108 122 L132 144 L148 130 L168 156 Z" fill="#6CC551" stroke="#2B2A4C" stroke-width="4" stroke-linejoin="round"/>'
+    "</svg>"
+).encode()
+
+
+def _image_for(text: str) -> tuple[bytes, str]:
+    """Final art (PNG/WebP from the illustration brief) wins over SVG placeholders."""
+    stem = text.lower()
+    for ext in ("png", "webp", "jpg"):
+        f = IMAGES / f"{stem}.{ext}"
+        if f.exists():
+            # 512px is plenty for the ≤220px display size on 2x screens (spec 10.11: WebP)
+            img = Image.open(f).convert("RGBA")
+            img.thumbnail((512, 512))
+            buf = io.BytesIO()
+            img.save(buf, "WEBP", quality=85, method=6)
+            return buf.getvalue(), "webp"
+    f = IMAGES / f"{stem}.svg"
+    return (f.read_bytes() if f.exists() else PLACEHOLDER_SVG), "svg"
 
 
 def phoneme_library(phonemes: set[str]) -> dict[str, str]:
@@ -74,14 +111,7 @@ def phoneme_library(phonemes: set[str]) -> dict[str, str]:
     for ph in sorted(phonemes):
         if not ph:
             continue
-        apple = IPA_TO_APPLE.get(ph)
-        if apple is None:
-            print(f"  ! no placeholder phoneme mapping for {ph!r}")
-            continue
-        # Isolated consonants are case-folded by `say`; a trailing schwa ("shuh") keeps them distinct.
-        if len(apple) == 1:
-            apple = apple + "AX"
-        data, _ = _cached_synth("PHON:" + apple, lambda: tts_say.synth_phonemes(apple))
+        data, _ = _cached_synth("ESPK:" + ph, lambda: tts_say.synth_ipa(ph))
         stem = PHONEME_FILE_NAMES.get(ph) or "".join(c if c.isascii() and c.isalnum() else f"u{ord(c):x}" for c in ph)
         result[ph] = _write_hashed(out_dir, stem, "mp3", data)
     return result
@@ -98,11 +128,18 @@ def build(enriched_path: Path) -> Path:
 
     for w in raw["words"]:
         short = w["id"].rsplit("-", 1)[-1]
-        emoji = w.pop("emoji", None)
         data, _ = _cached_synth("WORD:" + w["text"], lambda: tts_say.synth_text(w["text"], rate=120))
         w["audio"] = _write_hashed(audio_dir, short, "mp3", data)
         if not w.get("imageless"):
-            w["image"] = _write_hashed(img_dir, short, "svg", _emoji_svg(emoji or "❓"))
+            img, ext = _image_for(w["text"])
+            for old in img_dir.glob(f"{short}.*"):
+                old.unlink()
+            w["image"] = _write_hashed(img_dir, short, ext, img)
+        chunks = w.get("readingChunks") or []
+        if len(chunks) > 1:
+            for ci, ch in enumerate(chunks):
+                d, _ = _cached_synth("ESPK:" + ch["ipa"], lambda: tts_say.synth_ipa(ch["ipa"]))
+                ch["audio"] = _write_hashed(audio_dir, f"{short}-c{ci}", "mp3", d)
 
     for t in raw["texts"]:
         for s in t["sentences"]:
@@ -119,6 +156,7 @@ def build(enriched_path: Path) -> Path:
                 ke["substitutions"] = subs
 
     phonemes = {b["phoneme"] for w in raw["words"] for b in w["phonics"]}
+    phonemes |= {b["phoneme"] for w in raw["words"] for c in w.get("readingChunks", []) for b in c["blocks"]}
     raw["phonemeAudio"] = phoneme_library(phonemes)
     raw["packVersion"] = "pending"
 

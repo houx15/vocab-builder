@@ -13,6 +13,7 @@ import { S3Blank } from './stages/S3Blank'
 import { S4Assemble } from './stages/S4Assemble'
 import { S5Spell } from './stages/S5Spell'
 import { GroupQuiz, S6Discriminate, UnitQuiz } from './stages/Quizzes'
+import { Icon } from '../components/Icon'
 
 function stepKey(s: Step, i: number) {
   return `${i}-${s.k}`
@@ -94,7 +95,7 @@ export function UnitLearnPage() {
       {/* top bar */}
       <header className="flex items-center gap-4 px-5 py-3">
         <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={() => nav('/home')} aria-label="回到首页">
-          🏠
+          <Icon name="home" size={28} />
         </button>
         <div className="flex-1 flex flex-col gap-1">
           <div className="flex items-center gap-2 font-display text-lg">
@@ -112,7 +113,7 @@ export function UnitLearnPage() {
           </div>
         </div>
         <button type="button" className="btn bg-white text-base w-[56px] h-[56px] !p-0 opacity-60" onClick={() => setJumpOpen(true)} aria-label="原型：跳转">
-          ⏭
+          <Icon name="skip" size={22} />
         </button>
       </header>
 

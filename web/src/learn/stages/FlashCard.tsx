@@ -5,6 +5,7 @@ import { play } from '../../lib/audio'
 import { PhonicsBlock } from '../../components/Block'
 import { Button } from '../../components/ui'
 import { WordImage } from '../common'
+import { Icon } from '../../components/Icon'
 
 /** Flashcard (spec 4.8): picture + Chinese → think → flip → self-rate. Self-rating never affects mastery. */
 export function FlashCard({ word, onAnswer }: { word: Word; onAnswer: (gotIt: boolean) => void }) {
@@ -26,7 +27,7 @@ export function FlashCard({ word, onAnswer }: { word: Word; onAnswer: (gotIt: bo
           onClick={flip}
         >
           <div className="sticker absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#FFFDF5]" style={{ backfaceVisibility: 'hidden' }}>
-            {word.image ? <WordImage word={word} size={160} /> : <span className="text-7xl">🤔</span>}
+            {word.image ? <WordImage word={word} size={160} /> : <Icon name="think" size={110} className="text-grape" />}
             <p className="text-4xl">{word.zh}</p>
             <p className="text-ink-soft">点我翻开</p>
           </div>
@@ -44,10 +45,10 @@ export function FlashCard({ word, onAnswer }: { word: Word; onAnswer: (gotIt: bo
         {flipped && (
           <>
             <Button tone="white" size="lg" onClick={() => onAnswer(false)}>
-              😅 没想到
+              <span className="inline-flex items-center gap-2"><Icon name="no" size={28} />没想到</span>
             </Button>
             <Button tone="grass" size="lg" onClick={() => onAnswer(true)}>
-              😄 我想到了
+              <span className="inline-flex items-center gap-2"><Icon name="yes" size={28} />我想到了</span>
             </Button>
           </>
         )}

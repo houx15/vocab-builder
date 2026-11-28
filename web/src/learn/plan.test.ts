@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ContentPackSchema } from '../gen/content.zod'
 import { MOCK_CONFIG } from '../lib/session'
-import { buildPlan, blankRoundsFor, confusablePairs } from './plan'
+import { buildPlan, blankRoundsFor, confusablePairs, groupsOf } from './plan'
 import { chooseBlanks } from './blanks'
 
 const dir = resolve(__dirname, '../../../content/tb1/tb1-g3a-u1')
@@ -19,9 +19,27 @@ describe('buildPlan', () => {
     expect(gq).toHaveLength(Math.ceil(pack.words.length / MOCK_CONFIG.groupSize))
   })
 
+  it('balances group sizes so no group is a lone word', () => {
+    const fake = (n: number) => ({ ...pack, words: Array.from({ length: n }, (_, i) => ({ ...pack.words[0], id: String(i) })) })
+    const sizes = (n: number) => groupsOf(fake(n), MOCK_CONFIG).map((g) => g.length)
+    expect(sizes(11)).toEqual([4, 4, 3])
+    expect(sizes(6)).toEqual([3, 3])
+    expect(sizes(5)).toEqual([5])
+    expect(sizes(13)).toEqual([5, 4, 4])
+  })
+
   it('part 1 is word by word (S1 then S2 per word)', () => {
     const first = plan.slice(0, 4).map((s) => s.k)
     expect(first).toEqual(['S1', 'S2', 'S1', 'S2'])
+  })
+
+  it('sight words (a, I, the) skip S2, S3 and S4 but keep S1 and S5', () => {
+    for (const t of ['a', 'I', 'the']) {
+      const id = word(t).id
+      expect(plan.some((s) => ['S2', 'S3', 'S4'].includes(s.k) && 'w' in s && s.w === id)).toBe(false)
+      expect(plan.some((s) => s.k === 'S1' && s.w === id)).toBe(true)
+      expect(plan.some((s) => s.k === 'S5' && s.w === id)).toBe(true)
+    }
   })
 
   it('part 2 runs stage by stage: all S3 before S4 before S5 inside a group', () => {
@@ -44,7 +62,8 @@ describe('buildPlan', () => {
 
   it('does 2 blank rounds for 3+ blocks, 1 round for 2 blocks', () => {
     expect(blankRoundsFor(word('sheep'), MOCK_CONFIG)).toBe(2)
-    expect(blankRoundsFor(word('the'), MOCK_CONFIG)).toBe(1)
+    expect(blankRoundsFor(word('the'), MOCK_CONFIG)).toBe(0) // sight word
+    expect(blankRoundsFor(word('rabbit'), MOCK_CONFIG)).toBe(2)
     expect(blankRoundsFor(word('a'), MOCK_CONFIG)).toBe(0)
   })
 

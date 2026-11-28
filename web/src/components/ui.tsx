@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react'
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { play, sfx } from '../lib/audio'
+import { Icon, StarShape } from './Icon'
 
 type Tone = 'sun' | 'grass' | 'sky' | 'coral' | 'grape' | 'white'
 const TONE: Record<Tone, string> = {
@@ -86,7 +87,7 @@ export function StarBurst({ show, count = 10 }: { show: boolean; count?: number 
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.9, ease: 'easeOut' }}
               >
-                {i % 2 ? '⭐' : '✨'}
+                {i % 2 ? <StarShape size={34} /> : <Icon name="sparkle" size={28} className="text-sun" />}
               </motion.span>
             )
           })}

@@ -1,60 +1,131 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
-import { assetUrl, phonemeUrl } from '../../lib/content'
+import { assetUrl, phonemeUrl, type Block, type Word } from '../../lib/content'
 import { play, sfx, sleep } from '../../lib/audio'
-import { BLOCK_LABEL, MorphemeBar, PhonicsBlock } from '../../components/Block'
-import { Button, Prompt, SpeakerButton } from '../../components/ui'
-import { mascotEncourage, mascotHappy } from '../../components/Mascot'
-import { useOnce, useRecorder, type StageProps } from '../common'
-import { shuffle } from '../../lib/rng'
+import { BLOCK_COLOR, PhonicsBlock } from '../../components/Block'
+import { Button, Prompt, SpeakerButton, StarBurst } from '../../components/ui'
+import { Icon } from '../../components/Icon'
+import { mascotHappy } from '../../components/Mascot'
+import { WordImage, useOnce, useRecorder, type StageProps } from '../common'
 
-type Phase = 'split' | 'demo' | 'explore' | 'check' | 'done'
+type Chunk = Word['readingChunks'][number]
+type Phase = 'demo' | 'yourTurn' | 'done'
 
-/** S2 拼读拆分 (spec 4.3). */
+/** One tappable element of the read-through: a sound, a chunk, or the whole word. */
+interface Beat {
+  id: string
+  kind: 'block' | 'chunk' | 'word'
+  chunk: number
+  block?: number
+}
+
+function chunksOf(word: Word): Chunk[] {
+  if (word.readingChunks.length > 0) return word.readingChunks
+  return [{ text: word.text, ipa: word.ipa, blocks: word.phonics, atomic: false, audio: null }]
+}
+
+/** Order of the read-through: j-u-m-p → jump, ing → jumping. */
+function beatsOf(chunks: Chunk[]): Beat[] {
+  const beats: Beat[] = []
+  chunks.forEach((c, ci) => {
+    if (!c.atomic && c.blocks.length > 1) c.blocks.forEach((_, bi) => beats.push({ id: `c${ci}b${bi}`, kind: 'block', chunk: ci, block: bi }))
+    beats.push({ id: `c${ci}`, kind: 'chunk', chunk: ci })
+  })
+  if (chunks.length > 1) beats.push({ id: 'w', kind: 'word', chunk: -1 })
+  return beats
+}
+
+function ColoredText({ blocks, className = '' }: { blocks: Pick<Block, 'grapheme' | 'type'>[]; className?: string }) {
+  return (
+    <span className={`font-word font-bold ${className}`}>
+      {blocks.map((b, i) => (
+        <span key={i} style={{ color: b.type === 'magic_e' || b.type === 'silent' ? 'var(--ink-soft)' : BLOCK_COLOR[b.type] }}>
+          {b.grapheme}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/**
+ * S2 拆分朗读 (spec 4.3, revised after product feedback — see decisions.md #29):
+ * the word splits into reading chunks (jump | ing); each chunk is blended from its
+ * sounds (j-u-m-p → jump); atomic chunks like "ing" are read as one unit; then the
+ * whole word. Then the child taps through the same sequence. Not scored.
+ */
 export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps) {
-  const { rec, resetTimer } = useRecorder(pack, context)
-  const [phase, setPhase] = useState<Phase>('split')
-  const [lit, setLit] = useState<number | null>(null)
-  const [wrongIdx, setWrongIdx] = useState<{ i: number; n: number } | null>(null)
-  const [hintIdx, setHintIdx] = useState<number | null>(null)
-  const [checkNo, setCheckNo] = useState(0)
-  const firstTry = useRef(true)
-  const cancelled = useRef(false)
-
-  const blocks = word.phonics
+  const { rec } = useRecorder(pack, context)
+  const chunks = useMemo(() => chunksOf(word), [word])
+  const beats = useMemo(() => beatsOf(chunks), [chunks])
   const wordAudio = assetUrl(word.audio)
+  const [phase, setPhase] = useState<Phase>('demo')
+  const [split, setSplit] = useState(false) // word → chunks
+  const [expanded, setExpanded] = useState<Set<number>>(new Set()) // chunks shown as their blocks
+  const [lit, setLit] = useState<string | null>(null)
+  const [next, setNext] = useState(0) // next expected beat in "your turn"
+  const cancelled = useRef(false)
+  const multi = chunks.length > 1
 
-  // Blocks that can be asked in "听音点块": have a sound, and that sound is unique in the word.
-  const checks = useMemo(() => {
-    const eligible = blocks
-      .map((b, i) => ({ b, i }))
-      .filter(({ b }) => b.phoneme && blocks.filter((x) => x.phoneme === b.phoneme).length === 1)
-      .map(({ i }) => i)
-    return shuffle(eligible).slice(0, blocks.length === 1 ? 1 : 2)
-  }, [blocks])
+  const chunkAudio = (ci: number) => {
+    const c = chunks[ci]
+    return c.audio ? assetUrl(c.audio) : chunks.length === 1 ? wordAudio : null
+  }
 
-  const playBlock = async (i: number) => {
-    const url = phonemeUrl(pack, blocks[i].phoneme)
-    setLit(i)
-    if (url) await play(url)
-    else await sleep(500)
+  const playBeat = async (b: Beat) => {
+    setLit(b.id)
+    if (b.kind === 'block') {
+      const blk = chunks[b.chunk].blocks[b.block!]
+      const url = blk.phoneme ? phonemeUrl(pack, blk.phoneme) : null
+      if (url) await play(url)
+      else await sleep(450)
+    } else if (b.kind === 'chunk') {
+      const url = chunkAudio(b.chunk)
+      if (url) await play(url)
+      else await sleep(450)
+    } else await play(wordAudio)
     setLit(null)
+  }
+
+  const startTurn = () => {
+    setPhase('yourTurn')
+    setSplit(multi)
+    setExpanded(new Set(chunks.map((_, i) => i).filter((i) => !chunks[i].atomic && chunks[i].blocks.length > 1)))
+    setNext(0)
   }
 
   useOnce(() => {
     const run = async () => {
-      await sleep(700)
-      setPhase('demo')
-      await sleep(500)
-      for (let i = 0; i < blocks.length && !cancelled.current; i++) {
-        await playBlock(i)
-        await sleep(250)
-      }
+      await sleep(400)
       if (cancelled.current) return
-      setLit(-1)
       await play(wordAudio)
-      setLit(null)
-      setPhase('explore')
+      await sleep(300)
+      if (multi) {
+        setSplit(true)
+        await sleep(700)
+      }
+      for (const b of beats) {
+        if (cancelled.current) return
+        if (b.kind === 'block' && b.block === 0) {
+          setExpanded((s) => new Set(s).add(b.chunk))
+          await sleep(500)
+        }
+        if (b.kind === 'chunk') {
+          // blocks merge back into the chunk before it is read as a whole
+          setExpanded((s) => {
+            const n = new Set(s)
+            n.delete(b.chunk)
+            return n
+          })
+          await sleep(350)
+        }
+        if (b.kind === 'word') {
+          setSplit(false)
+          await sleep(500)
+        }
+        await playBeat(b)
+        await sleep(b.kind === 'block' ? 150 : 350)
+      }
+      if (!cancelled.current) startTurn()
     }
     void run()
     return () => {
@@ -62,116 +133,109 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
     }
   })
 
-  const askCheck = async (n: number) => {
-    firstTry.current = true
-    resetTimer()
-    const i = checks[n]
-    const url = phonemeUrl(pack, blocks[i].phoneme)
-    if (url) await play(url)
-  }
-
-  const startChecks = async () => {
-    if (checks.length === 0) {
-      setPhase('done')
-      return
-    }
-    setPhase('check')
-    setCheckNo(0)
-    await sleep(300)
-    await askCheck(0)
-  }
-
-  const onTapBlock = async (i: number) => {
-    if (phase === 'explore' || phase === 'done') {
-      await playBlock(i)
-      return
-    }
-    if (phase !== 'check') return
-    const target = checks[checkNo]
-    if (i === target) {
-      if (firstTry.current) rec('S2_tap', word.id, true)
-      sfx('good')
-      mascotHappy()
-      setHintIdx(null)
-      setLit(i)
-      await sleep(600)
-      setLit(null)
-      if (checkNo + 1 < checks.length) {
-        setCheckNo(checkNo + 1)
-        await sleep(300)
-        await askCheck(checkNo + 1)
-      } else {
-        await play(wordAudio)
-        setPhase('done')
+  const tap = async (id: string) => {
+    if (phase === 'demo') return
+    const b = beats.find((x) => x.id === id)
+    if (!b) return
+    if (phase === 'yourTurn' && beats[next]?.id === id) {
+      sfx('pop')
+      if (b.kind === 'chunk') {
+        setExpanded((s) => {
+          const n = new Set(s)
+          n.delete(b.chunk)
+          return n
+        })
       }
-    } else {
-      if (firstTry.current) rec('S2_tap', word.id, false, { errorBlockIndex: target, errorGrapheme: blocks[target].grapheme, answer: blocks[i].grapheme })
-      firstTry.current = false
-      sfx('soft')
-      mascotEncourage()
-      setWrongIdx({ i, n: Date.now() })
-      setHintIdx(target)
-      await sleep(900)
-      setHintIdx(null)
-      const url = phonemeUrl(pack, blocks[target].phoneme)
-      if (url) await play(url)
-    }
+      if (b.kind === 'word') setSplit(false)
+      await playBeat(b)
+      if (next + 1 >= beats.length) {
+        rec('S2_tap', word.id, true)
+        mascotHappy()
+        sfx('good')
+        setPhase('done')
+      } else setNext(next + 1)
+    } else await playBeat(b)
   }
+
+  const expected = phase === 'yourTurn' ? beats[next]?.id : null
+  const pulse = (id: string) => (expected === id ? { scale: [1, 1.1, 1] } : {})
 
   return (
-    <div className="flex flex-col items-center gap-6 w-full">
-      <Prompt>
-        {phase === 'check' ? '听一听，点出这个声音的拼读块' : phase === 'split' || phase === 'demo' ? '看，单词裂开了！' : '点一点每个拼读块，听听它的声音'}
-      </Prompt>
-      <div className="sticker w-full max-w-[760px] px-6 py-10 flex flex-col items-center relative">
-        <div className="flex items-end justify-center flex-wrap">
-          {blocks.map((b, i) => (
-            <motion.div
-              key={i}
-              className="flex flex-col items-center gap-2"
-              initial={{ marginLeft: 0, marginRight: 0 }}
-              animate={{ marginLeft: phase === 'split' ? 0 : 9, marginRight: phase === 'split' ? 0 : 9 }}
-              transition={{ type: 'spring', stiffness: 140, damping: 12 }}
-            >
-              <motion.div
-                key={wrongIdx?.i === i ? wrongIdx.n : 'k'}
-                animate={wrongIdx?.i === i ? { x: [0, -10, 10, -6, 6, 0] } : hintIdx === i ? { scale: [1, 1.15, 1, 1.15, 1] } : {}}
-                transition={{ duration: hintIdx === i ? 0.8 : 0.4 }}
-              >
-                <PhonicsBlock block={b} size="xl" highlight={lit === i || lit === -1} onClick={phase === 'split' || phase === 'demo' ? undefined : () => onTapBlock(i)} />
-              </motion.div>
-              <span className="text-lg text-ink-soft font-word h-7">{phase !== 'split' && b.phoneme ? `/${b.phoneme}/` : phase !== 'split' ? '🤫' : ''}</span>
-            </motion.div>
-          ))}
-        </div>
-        <MorphemeBar word={word} />
-        <AnimatePresence>
-          {word.isException && phase !== 'split' && (
-            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-5 rounded-2xl bg-[#FFF3C4] border-2 border-dashed border-[var(--block-irregular)] px-5 py-2 text-xl">
-              ⭐ 特别的词：{word.irregularBlockIndexes.map((i) => `“${blocks[i].grapheme}”`).join('、')} 这里不按规则读，要特别记住哦！
-            </motion.div>
-          )}
-        </AnimatePresence>
-        <div className="mt-5 flex flex-wrap justify-center gap-2 text-sm text-ink-soft">
-          {[...new Set(blocks.map((b) => b.type))].map((t) => (
-            <span key={t} className="rounded-full bg-bg-deep px-3 py-1">
-              {BLOCK_LABEL[t]}
-            </span>
-          ))}
-        </div>
-        <div className="absolute top-4 right-4">
+    <div className="flex flex-col items-center gap-5 w-full">
+      <Prompt>{phase === 'demo' ? '听一听，这个词是怎么拼读出来的' : phase === 'yourTurn' ? '轮到你了！按顺序点一点，自己读一遍' : '读得真好！'}</Prompt>
+      <div className="sticker w-full max-w-[820px] px-6 py-8 flex flex-col items-center gap-6 relative">
+        <div className="flex items-center gap-5">
+          {!word.imageless && <WordImage word={word} size={110} />}
+          <span className="text-2xl">{word.zh}</span>
           <SpeakerButton url={wordAudio} size={56} />
         </div>
+
+        {/* chunks row */}
+        <div className="flex items-end justify-center flex-wrap min-h-[150px]">
+          {chunks.map((c, ci) => {
+            const showBlocks = expanded.has(ci)
+            return (
+              <motion.div key={ci} layout className="flex flex-col items-center gap-2" animate={{ marginLeft: split ? 14 : 0, marginRight: split ? 14 : 0 }}>
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {showBlocks ? (
+                    <motion.div key="blocks" className="flex gap-2" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }}>
+                      {c.blocks.map((b, bi) => (
+                        <motion.div key={bi} className="flex flex-col items-center gap-1" animate={pulse(`c${ci}b${bi}`)} transition={{ repeat: expected === `c${ci}b${bi}` ? Infinity : 0, duration: 1 }}>
+                          <PhonicsBlock block={b} size="lg" highlight={lit === `c${ci}b${bi}`} onClick={phase === 'demo' ? undefined : () => tap(`c${ci}b${bi}`)} />
+                          <span className="text-base text-ink-soft font-word h-6">{b.phoneme ? `/${b.phoneme}/` : '不发音'}</span>
+                        </motion.div>
+                      ))}
+                    </motion.div>
+                  ) : (
+                    <motion.button
+                      key="chunk"
+                      type="button"
+                      disabled={phase === 'demo'}
+                      onClick={() => tap(split || chunks.length === 1 ? `c${ci}` : 'w')}
+                      initial={{ opacity: 0, scale: 0.8 }}
+                      animate={{ opacity: 1, scale: lit === `c${ci}` || lit === 'w' ? 1.12 : 1, ...pulse(split || chunks.length === 1 ? `c${ci}` : 'w') }}
+                      exit={{ opacity: 0, scale: 0.8 }}
+                      transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+                      className={`h-[92px] px-5 flex items-center justify-center text-6xl ${
+                        split ? `rounded-[22px] bg-white border-[3px] border-[var(--line)] shadow-[var(--shadow-pop)] ${c.atomic ? 'border-dashed' : ''}` : ''
+                      }`}
+                    >
+                      <ColoredText blocks={c.blocks} />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+                <span className="text-sm text-ink-soft h-5">{split && c.atomic ? '一起读' : ''}</span>
+              </motion.div>
+            )
+          })}
+        </div>
+
+        {/* whole word button (end of the read-through) */}
+        {(split || expanded.size > 0) && beats.some((b) => b.kind === 'word') && (
+          <motion.button
+            type="button"
+            disabled={phase === 'demo'}
+            onClick={() => tap('w')}
+            animate={{ scale: lit === 'w' ? 1.1 : 1, ...pulse('w') }}
+            transition={{ repeat: expected === 'w' ? Infinity : 0, duration: 1 }}
+            className="btn bg-sun px-8 py-2 text-4xl font-word flex items-center gap-3"
+          >
+            <Icon name="arrow-right" size={28} /> {word.text}
+          </motion.button>
+        )}
+
+        {word.isException && (
+          <div className="rounded-2xl bg-[#FFF3C4] border-2 border-dashed border-[var(--block-irregular)] px-5 py-2 text-xl flex items-center gap-2">
+            <Icon name="star" size={22} className="text-[var(--block-irregular)]" />
+            特别的词：{word.irregularBlockIndexes.map((i) => `“${word.phonics[i].grapheme}”`).join('、')} 这里不按规则读，要特别记住哦！
+          </div>
+        )}
+        <StarBurst show={phase === 'done'} />
       </div>
       <div className="h-[72px] flex items-center gap-4">
-        {phase === 'explore' && (
-          <Button tone="sun" size="lg" onClick={startChecks}>
-            小检查 👂
-          </Button>
-        )}
-        {phase === 'check' && (
-          <Button tone="white" onClick={() => askCheck(checkNo)}>
-            🔁 再听一次
+        {phase !== 'demo' && (
+          <Button tone="white" onClick={startTurn}>
+            再读一遍
           </Button>
         )}
         {phase === 'done' && (

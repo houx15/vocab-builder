@@ -8,6 +8,7 @@ import { LetterKeyboard } from '../../components/Keyboard'
 import { Button, Prompt, Shake, SpeakerButton, StarBurst } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
 import { WordImage, useOnce, useRecorder, type StageProps } from '../common'
+import { Icon } from '../../components/Icon'
 
 /** Map a letter position in the word to its phonics block index. */
 function blockAt(word: Word, pos: number): number {
@@ -123,13 +124,13 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
         </Shake>
         {result && (
           <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-2xl font-display text-grass">
-            {result === 'perfect' ? '太棒了！你一次就拼对了！🌟' : '拼对啦！下次试试不用提示～'}
+            {result === 'perfect' ? '太棒了！你一次就拼对了！' : '拼对啦！下次试试不用提示～'}
           </motion.p>
         )}
         <StarBurst show={result === 'perfect'} count={14} />
         {!result && hint < 3 && (
           <button type="button" className="absolute top-4 right-4 btn bg-white text-lg px-4" onClick={() => setHint((h) => Math.min(3, h + 1))}>
-            💡 提示
+            <span className="inline-flex items-center gap-1"><Icon name="bulb" size={22} />提示</span>
           </button>
         )}
       </div>

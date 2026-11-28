@@ -10,6 +10,7 @@ import { JoinedWord } from '../components/Block'
 import { MCQuestion, MC_ACTIVITY, MC_TYPES } from '../learn/stages/MCQuestion'
 import { Relearn } from '../learn/stages/Quizzes'
 import { useRecorder } from '../learn/common'
+import { Icon } from '../components/Icon'
 
 type Phase = 'quiz' | 'basket' | 'relearn' | 'done'
 
@@ -58,7 +59,7 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
     <div className="paper min-h-full flex flex-col">
       <header className="flex items-center gap-4 px-5 py-3">
         <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={onExit} aria-label="回到首页">
-          🏠
+          <Icon name="home" size={28} />
         </button>
         <div className="flex-1 h-4 rounded-full border-[3px] border-[var(--line)] bg-white overflow-hidden">
           <motion.div className="h-full bg-sky" animate={{ width: `${(phase === 'quiz' ? i / items.length : 1) * 100}%` }} />
@@ -66,7 +67,7 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
         <AnimatePresence mode="popLayout">
           {combo >= 2 && phase === 'quiz' && (
             <motion.div key={combo} initial={{ scale: 1.8, rotate: -10 }} animate={{ scale: 1, rotate: 0 }} className="font-display text-2xl bg-sun rounded-full px-4 py-1 border-[3px] border-[var(--line)]">
-              🔥 连击 ×{combo}
+              <span className="inline-flex items-center gap-1"><Icon name="fire" size={22} className="text-coral" />连击 ×{combo}</span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -115,7 +116,7 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
                 </motion.div>
               ))}
             </div>
-            <p className="text-ink-soft">🧺 “再学一次”篮子</p>
+            <p className="text-ink-soft inline-flex items-center gap-1"><Icon name="basket" size={20} />“再学一次”篮子</p>
             <Button tone="grass" size="lg" onClick={() => setPhase('relearn')}>
               开始 →
             </Button>

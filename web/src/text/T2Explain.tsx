@@ -7,6 +7,7 @@ import { Mascot, mascotHappy } from '../components/Mascot'
 import { useRecorder } from '../learn/common'
 import { Avatar } from './TextView'
 import { escapeRe, isDialogue, speakerIndex, speakerOf } from './tokens'
+import { Icon } from '../components/Icon'
 
 const BLANK = '___'
 
@@ -150,7 +151,7 @@ function KeySentence({ text, s, onNext, last }: { text: Text; s: Sentence; onNex
 
       <div className="flex gap-4">
         <Button tone="white" onClick={() => void run()}>
-          🔁 重播
+          <span className="inline-flex items-center gap-1"><Icon name="replay" size={22} />重播</span>
         </Button>
         <motion.div animate={phase >= 3 && !reduce ? { scale: [1, 1.06, 1] } : {}} transition={{ duration: 1.2, repeat: Infinity }}>
           <Button tone="grass" onClick={onNext}>

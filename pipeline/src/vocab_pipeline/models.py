@@ -59,6 +59,23 @@ class Morpheme(_Model):
     role: Literal["root", "prefix", "suffix"]
 
 
+class ReadingChunk(_Model):
+    """A pronounceable reading unit (syllable / morpheme), used by S2 拆分朗读.
+
+    Reading chunks are independent of the spelling blocks (`phonics`): e.g. rabbit is
+    spelled r-a-bb-i-t but read rab|bit. `blocks` is how the chunk is blended
+    (j-u-m-p -> jump). `atomic` chunks (e.g. the suffix "ing") are read as one unit and
+    not split further.
+    """
+
+    text: str = Field(min_length=1)
+    ipa: str
+    blocks: list[PhonicsBlock] = Field(min_length=1)
+    atomic: bool = False
+    # Audio of the chunk on its own. Empty for single-chunk words (the word audio is used).
+    audio: str | None = None
+
+
 class ReviewDistractors(_Model):
     spelling: list[str] = Field(min_length=3, max_length=3)
     meaning_word_ids: list[str] = Field(min_length=3, max_length=3)
@@ -74,6 +91,9 @@ class Word(_Model):
     is_exception: bool = False
     irregular_block_indexes: list[int] = []
     is_proper_noun: bool = False
+    # High-frequency word learned as a whole (a, I, the...): S2–S4 are skipped.
+    is_sight_word: bool = False
+    reading_chunks: list[ReadingChunk] = []
     morphemes: list[Morpheme] = []
     default_blank_order: list[int]
     # key = phonics block index (as string); value = distractor graphemes

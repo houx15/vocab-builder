@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { assetUrl, wordById, type Pack, type Sentence, type Text } from '../lib/content'
+import { assetUrl, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
 import { play, sfx, sleep, stopAudio } from '../lib/audio'
 import { hashString, mulberry32, shuffle } from '../lib/rng'
 import { DndArea, DragTile, DropSlot } from '../components/Dnd'
@@ -9,6 +9,7 @@ import { mascotEncourage, mascotHappy } from '../components/Mascot'
 import { useRecorder } from '../learn/common'
 import { Avatar, Bubble, PlainToken, TokenLine, TextView } from './TextView'
 import { isDialogue, sentencePieces, speakerIndex, speakerOf, tokensFor } from './tokens'
+import { Icon } from '../components/Icon'
 
 type Rec = ReturnType<typeof useRecorder>['rec']
 
@@ -152,13 +153,23 @@ function chooseBlanks(pack: Pack, text: Text, max = 4): Blank[] {
   const usedWords = new Set<string>()
   for (const s of text.sentences) {
     if (out.length >= max) break
-    const cands = tokensFor(pack, s).filter((t) => t.wordId && !usedWords.has(t.wordId))
+    // sight words (a, the, I) are skipped: almost any of them fits grammatically
+    const cands = tokensFor(pack, s).filter((t) => t.wordId && !usedWords.has(t.wordId) && !wordById(pack, t.wordId)?.isSightWord)
     if (cands.length === 0) continue
     const best = cands.reduce((a, b) => (b.core.length > a.core.length ? b : a))
     out.push({ key: `${s.id}:${best.i}`, sid: s.id, ti: best.i, wordId: best.wordId! })
     usedWords.add(best.wordId!)
   }
   return out
+}
+
+function ClozeHint({ word }: { word: Word | undefined }) {
+  if (!word) return <span className="text-ink/30">?</span>
+  return word.image ? (
+    <img src={assetUrl(word.image)} alt="" className="w-[46px] h-[46px] opacity-90" draggable={false} />
+  ) : (
+    <span className="text-base text-ink-soft font-sans">{word.zh}</span>
+  )
 }
 
 function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Rec; onDone: () => void }) {
@@ -168,7 +179,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
     const answerIds = blanks.map((b) => b.wordId)
     const unitTargets = new Set(pack.texts.flatMap((t) => t.sentences.flatMap((s) => s.targetWordIds)))
     const extras = shuffle(
-      pack.words.filter((w) => !answerIds.includes(w.id) && w.text.length >= 3 && unitTargets.has(w.id)),
+      pack.words.filter((w) => !answerIds.includes(w.id) && !w.isSightWord && unitTargets.has(w.id)),
       rand,
     ).slice(0, 2)
     return shuffle([...answerIds.map((id) => wordById(pack, id)).filter((w) => w !== undefined), ...extras], rand)
@@ -180,6 +191,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
   const [done, setDone] = useState(false)
   const tried = useRef(new Set<string>())
   const usedChips = new Set(blanks.filter((b) => filled.has(b.key)).map((b) => b.wordId))
+  const selectedSentence = text.sentences.find((x) => x.id === blanks.find((b) => b.key === selected)?.sid)
 
   const attempt = async (wordId: string, blankKey: string | null) => {
     const b = blanks.find((x) => x.key === (blankKey ?? selected)) ?? blanks.find((x) => !filled.has(x.key))
@@ -225,7 +237,12 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
 
   return (
     <DndArea className="w-full flex flex-col items-center gap-4">
-      <Prompt>点一个空格，再选出正确的词（也可以把词拖进去）</Prompt>
+      <Prompt>看空格里的图，选出正确的词填进去（也可以拖进去）</Prompt>
+      {selectedSentence && (
+        <div className="rounded-2xl bg-bg-deep px-4 py-2 text-lg text-ink-soft">
+          这句话的意思：<span className="text-ink">{selectedSentence.zh}</span>
+        </div>
+      )}
       <div className="relative w-full">
         <TextView
           pack={pack}
@@ -261,7 +278,8 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
                         {t.core}
                       </motion.span>
                     ) : (
-                      <span className="text-ink/30">?</span>
+                      // meaning hint inside the blank (product feedback: otherwise several words could fit)
+                      <ClozeHint word={wordById(pack, b.wordId)} />
                     )}
                   </DropSlot>
                 </button>
@@ -430,7 +448,7 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
         {!myTurn && !finished && cur && (
           <div className="flex items-center gap-2 text-xl text-ink-soft font-display">
             <motion.span animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.2 }}>
-              💬
+              <Icon name="chat" size={30} />
             </motion.span>
             {speakerOf(text, cur)} 在说话…
           </div>
@@ -466,7 +484,7 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
       <div ref={endRef} className="min-h-[72px] flex items-center gap-4 flex-wrap justify-center">
         {finished && (
           <>
-            <p className="w-full text-center text-3xl font-display">演得真棒！🎭</p>
+            <p className="w-full text-center text-3xl font-display">演得真棒！</p>
             {others.length > 0 && (
               <Button tone="white" onClick={() => restart(others[0])}>
                 换我当 {others[0]}

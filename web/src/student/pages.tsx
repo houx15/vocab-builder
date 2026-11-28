@@ -2,7 +2,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { isAudioUnlocked, sfx, unlockAudio } from '../lib/audio'
-import { loadIndex, loadPack, type Pack } from '../lib/content'
+import { assetUrl, loadIndex, loadPack, type Pack } from '../lib/content'
+import { Icon, StarShape } from '../components/Icon'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
 import { Mascot } from '../components/Mascot'
@@ -134,7 +135,7 @@ export function HomePage() {
           <p className="text-ink-soft">学号 {student.studentNumber}</p>
         </div>
         <Link to="/collection" className="btn bg-white text-xl px-5 py-3 flex items-center gap-2">
-          📒 收集册
+          <Icon name="book" size={24} /> 收集册
         </Link>
         <button type="button" className="btn bg-white text-lg px-4 py-3" onClick={() => { logout(); nav('/login') }}>
           退出
@@ -150,7 +151,7 @@ export function HomePage() {
             onClick={() => nav('/review')}
             className="sticker text-left p-6 bg-[#E9F7FF] flex items-center gap-5"
           >
-            <div className="text-6xl">🔁</div>
+            <div className="w-[72px] h-[72px] rounded-2xl bg-sky/30 flex items-center justify-center text-ink"><Icon name="review" size={44} /></div>
             <div className="flex-1">
               <p className="font-display text-2xl">今天要复习 {reviewCount} 个词</p>
               <p className="text-ink-soft text-lg">大约 {minutes} 分钟</p>
@@ -160,7 +161,7 @@ export function HomePage() {
 
           {/* assignments */}
           <div className="sticker p-6">
-            <h2 className="font-display text-2xl mb-3">📌 老师布置的</h2>
+            <h2 className="font-display text-2xl mb-3 flex items-center gap-2"><Icon name="pin" size={26} className="text-coral" />老师布置的</h2>
             {index &&
               MOCK_ASSIGNMENTS.map((a) => {
                 const u = index.units.find((x) => x.unit.id === a.unitId)
@@ -172,7 +173,7 @@ export function HomePage() {
                       <p className="font-display text-xl">{u.unit.title}</p>
                       <p className="text-ink-soft">截止 {a.dueLabel}</p>
                     </div>
-                    <Pill className="bg-white">{pct >= 100 ? '已完成 ⭐' : pct > 0 ? `进行中 ${pct}%` : '未开始'}</Pill>
+                    <Pill className="bg-white">{pct >= 100 ? <><StarShape size={18} />已完成</> : pct > 0 ? `进行中 ${pct}%` : '未开始'}</Pill>
                   </button>
                 )
               })}
@@ -181,7 +182,7 @@ export function HomePage() {
 
         {/* unit map */}
         <div className="sticker p-6">
-          <h2 className="font-display text-2xl mb-4">🗺️ 单元地图 · 三年级上册</h2>
+          <h2 className="font-display text-2xl mb-4 flex items-center gap-2"><Icon name="map" size={26} className="text-teal" />单元地图 · 三年级上册</h2>
           <div className="relative flex flex-col gap-5">
             {index?.units.map((u, i) => {
               const pct = progressOf(u.unit.id)
@@ -199,7 +200,7 @@ export function HomePage() {
                   <UnitBubble pct={pct} label={String(u.unit.order)} />
                   <div className="text-left">
                     <p className="font-display text-xl">{u.unit.title}</p>
-                    <p className="text-ink-soft">{u.wordCount} 个词 · {pct >= 1 ? '⭐⭐⭐' : pct > 0 ? '学习中' : '去学习'}</p>
+                    <p className="text-ink-soft flex items-center gap-1">{u.wordCount} 个词 · {pct >= 1 ? <><StarShape size={18} /><StarShape size={18} /><StarShape size={18} /></> : pct > 0 ? '学习中' : '去学习'}</p>
                   </div>
                 </motion.button>
               )
@@ -227,9 +228,13 @@ function UnitBubble({ pct, label }: { pct: number; label: string }) {
     <svg width="84" height="84" viewBox="0 0 84 84" className="shrink-0">
       <circle cx="42" cy="42" r={r} fill="#fff" stroke="var(--line)" strokeWidth="3" />
       <circle cx="42" cy="42" r={r} fill="none" stroke="var(--grass)" strokeWidth="8" strokeDasharray={`${c * pct} ${c}`} transform="rotate(-90 42 42)" strokeLinecap="round" />
-      <text x="42" y="52" textAnchor="middle" fontSize="28" fontFamily="Fredoka" fontWeight="600" fill="var(--ink)">
-        {pct >= 1 ? '⭐' : label}
-      </text>
+      {pct >= 1 ? (
+        <path transform="translate(24 23) scale(1.5)" d="M12 2.5l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17l-5.6 2.9 1.1-6.3L2.9 9.2l6.3-.9z" fill="var(--sun)" stroke="var(--line)" strokeWidth="1.4" strokeLinejoin="round" />
+      ) : (
+        <text x="42" y="52" textAnchor="middle" fontSize="28" fontFamily="Fredoka" fontWeight="600" fill="var(--ink)">
+          {label}
+        </text>
+      )}
     </svg>
   )
 }
@@ -256,13 +261,13 @@ export function UnitCompletePage() {
       <div className="flex gap-3 text-6xl">
         {[0, 1, 2].map((i) => (
           <motion.span key={i} initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} transition={{ delay: 0.4 + i * 0.25, type: 'spring' }}>
-            ⭐
+            <StarShape size={64} />
           </motion.span>
         ))}
       </div>
       <motion.div initial={{ y: 40, opacity: 0, rotate: -6 }} animate={{ y: 0, opacity: 1, rotate: -3 }} transition={{ delay: 1.3 }} className="sticker px-8 py-5 text-center">
-        <div className="text-7xl">🐑</div>
-        <p className="font-display text-xl mt-1">获得贴纸：小农场</p>
+        {pack && <StickerArt pack={pack} size={120} />}
+        <p className="font-display text-xl mt-1">获得贴纸：{pack?.unit.title.replace(/^Unit \d+\s*/, '')}</p>
       </motion.div>
       <div className="flex gap-4 mt-2">
         <Button tone="white" onClick={() => nav('/collection')}>
@@ -278,7 +283,35 @@ export function UnitCompletePage() {
 
 /* ------------------------------------------------------------------ collection */
 
-const STICKERS: Record<string, string> = { 'tb1-g3a-u1': '🐑' }
+/** Placeholder "special word" character: a little blob buddy (final designs: see brief). */
+function ExceptionBuddy({ got }: { got: boolean }) {
+  return (
+    <svg viewBox="0 0 80 80" width="80" height="80" aria-hidden className={got ? '' : 'opacity-25'}>
+      <path d="M40 10c18 0 30 12 30 30S58 72 40 72 10 60 10 40 22 10 40 10z" fill={got ? '#FFD23F' : '#B8B8C8'} stroke="#2B2A4C" strokeWidth="3" />
+      {got ? (
+        <>
+          <circle cx="31" cy="38" r="4" fill="#2B2A4C" />
+          <circle cx="49" cy="38" r="4" fill="#2B2A4C" />
+          <path d="M33 50 Q40 56 47 50" stroke="#2B2A4C" strokeWidth="3" fill="none" strokeLinecap="round" />
+          <ellipse cx="25" cy="47" rx="4" ry="2.5" fill="#FF9AA2" />
+          <ellipse cx="55" cy="47" rx="4" ry="2.5" fill="#FF9AA2" />
+        </>
+      ) : (
+        <path d="M34 34a6 6 0 1 1 8 5.6c-1.4.6-2 1.4-2 3M40 50v.5" stroke="#2B2A4C" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+      )}
+    </svg>
+  )
+}
+
+/** Placeholder sticker art: the unit's first illustrated word in a die-cut sticker frame (final art: see brief). */
+function StickerArt({ pack, size }: { pack: Pack; size: number }) {
+  const w = pack.words.find((x) => x.image)
+  return (
+    <div className="rounded-full bg-white border-[3px] border-[var(--line)] shadow-[var(--shadow-pop)] p-2 inline-flex" style={{ width: size, height: size }}>
+      {w?.image && <img src={assetUrl(w.image)} alt="" className="w-full h-full" draggable={false} />}
+    </div>
+  )
+}
 
 export function CollectionPage() {
   const nav = useNavigate()
@@ -292,17 +325,17 @@ export function CollectionPage() {
         <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={() => nav('/home')} aria-label="返回">
           ←
         </button>
-        <h1 className="font-display text-3xl">📒 我的收集册</h1>
+        <h1 className="font-display text-3xl flex items-center gap-2"><Icon name="book" size={32} />我的收集册</h1>
       </header>
       <main className="px-6 pb-10 max-w-[1000px] mx-auto flex flex-col gap-6">
         <section className="sticker p-6">
           <h2 className="font-display text-2xl mb-4">贴纸（完成单元获得）</h2>
           <div className="flex gap-4 flex-wrap">
-            {Object.entries(STICKERS).map(([unit, emoji]) => (
-              <div key={unit} className={`w-[120px] h-[120px] rounded-3xl border-[3px] border-dashed border-ink/30 flex items-center justify-center text-6xl ${collected.stickers.includes(unit) ? 'bg-sun/30 border-solid' : 'grayscale opacity-30'}`}>
-                {emoji}
+            {pack && (
+              <div className={`w-[120px] h-[120px] rounded-3xl flex items-center justify-center ${collected.stickers.includes(pack.unit.id) ? '' : 'grayscale opacity-30'}`}>
+                <StickerArt pack={pack} size={110} />
               </div>
-            ))}
+            )}
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="w-[120px] h-[120px] rounded-3xl border-[3px] border-dashed border-ink/20 flex items-center justify-center text-4xl text-ink/20">
                 ?
@@ -318,7 +351,7 @@ export function CollectionPage() {
               const got = collected.exceptionWords.includes(w.id)
               return (
                 <motion.div key={w.id} whileHover={{ rotate: got ? -3 : 0 }} className={`rounded-3xl border-[3px] border-[var(--line)] p-5 flex flex-col items-center gap-2 ${got ? 'bg-[#FFF3C4]' : 'bg-white/60'}`}>
-                  <div className={`text-6xl ${got ? '' : 'grayscale opacity-30'}`}>{got ? '👾' : '❔'}</div>
+                  <ExceptionBuddy got={got} />
                   {got ? <JoinedWord word={w} size="sm" /> : <span className="font-word text-3xl text-ink/30">???</span>}
                   <span className="text-ink-soft">{got ? w.zh : '还没收集'}</span>
                 </motion.div>

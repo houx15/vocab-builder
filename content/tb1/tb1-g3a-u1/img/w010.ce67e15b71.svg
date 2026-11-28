@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+<defs><clipPath id="c"><circle cx="120" cy="120" r="108"/></clipPath></defs>
+<circle cx="120" cy="120" r="108" fill="#E3F6FC"/>
+<g clip-path="url(#c)">
+<path d="M0 166 Q120 140 240 166 V240 H0 Z" fill="#9EDC84" stroke="#2B2A4C" stroke-width="3.5"/>
+<g fill="none" stroke="#6CC551" stroke-width="4" stroke-linecap="round"><path d="M40 200 Q80 190 110 206"/><path d="M130 206 Q170 190 206 200"/><path d="M60 222 Q120 206 180 222"/></g>
+</g>
+<g stroke="#2B2A4C" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<circle cx="186" cy="62" r="17" fill="#FFC23D"/>
+<path d="M66 112 L88 80 L152 80 L174 112 V178 H66 Z" fill="#E8505B"/>
+<path d="M60 116 L86 74 H154 L180 116" fill="none" stroke="#fff" stroke-width="10"/>
+<path d="M60 116 L86 74 H154 L180 116" fill="none" stroke-width="3.5"/>
+<rect x="108" y="92" width="24" height="22" rx="3" fill="#FFC23D"/>
+<rect x="98" y="132" width="44" height="46" fill="#B8434E"/>
+<path d="M98 132 L142 178 M142 132 L98 178" fill="none" stroke="#fff" stroke-width="5"/>
+<rect x="98" y="132" width="44" height="46" fill="none"/>
+<g fill="#FFF8EC"><rect x="20" y="146" width="10" height="38" rx="3"/><rect x="44" y="146" width="10" height="38" rx="3"/><rect x="186" y="146" width="10" height="38" rx="3"/><rect x="210" y="146" width="10" height="38" rx="3"/></g>
+<g fill="#FFF8EC"><rect x="16" y="154" width="46" height="7" rx="3"/><rect x="16" y="168" width="46" height="7" rx="3"/><rect x="180" y="154" width="44" height="7" rx="3"/><rect x="180" y="168" width="44" height="7" rx="3"/></g>
+</g>
+<circle cx="180" cy="60" r="2.5" fill="#2B2A4C"/><circle cx="192" cy="60" r="2.5" fill="#2B2A4C"/>
+<path d="M181 67 Q186 71 191 67" fill="none" stroke="#2B2A4C" stroke-width="2.5" stroke-linecap="round"/>
+<g fill="#FF9AA2"><circle cx="176" cy="66" r="2.5"/><circle cx="196" cy="66" r="2.5"/></g>
+<g fill="#fff"><ellipse cx="62" cy="56" rx="20" ry="9"/><ellipse cx="76" cy="50" rx="12" ry="8"/></g>
+<g stroke="#2B2A4C" stroke-width="2.5"><circle cx="78" cy="196" r="5" fill="#FF6B6B"/><circle cx="162" cy="200" r="5" fill="#FFC23D"/><circle cx="120" cy="214" r="5" fill="#9B5DE5"/></g>
+</svg>
