@@ -1,0 +1,16 @@
+[project]
+name = "vocab-pipeline"
+version = "0.1.0"
+description = "Offline content pipeline for vocab-builder"
+authors = [
+    { name = "Monkey-Mac Mini", email = "yuxin@macmini.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jsonschema>=4.26.0",
+    "pydantic>=2.14.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"

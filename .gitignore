@@ -1,0 +1,20 @@
+# deps / build
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+/server/bin/
+__pycache__/
+.venv/
+pipeline/.cache/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# local data
+/data/
+.DS_Store

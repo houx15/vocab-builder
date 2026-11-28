@@ -1,0 +1,206 @@
+{
+  "_comment": "Hand-written fake unit (spec 3.2). Same shape the model-generation step will produce: everything except audio/image paths, timings and pack version.",
+  "textbook": { "id": "tb1", "name": "示例教材" },
+  "book": { "id": "tb1-g3a", "name": "三年级上册" },
+  "unit": { "id": "tb1-g3a-u1", "title": "Unit 1 On the Farm", "order": 1 },
+  "words": [
+    {
+      "id": "tb1-g3a-u1-w001", "text": "sheep", "zh": "绵羊", "pos": "n.", "ipa": "/ʃiːp/", "emoji": "🐑",
+      "phonics": [
+        { "grapheme": "sh", "phoneme": "ʃ", "type": "consonant_digraph" },
+        { "grapheme": "ee", "phoneme": "iː", "type": "vowel_team" },
+        { "grapheme": "p", "phoneme": "p", "type": "consonant" }
+      ],
+      "defaultBlankOrder": [1, 0, 2],
+      "blockAlternatives": { "0": ["s", "ch"], "1": ["ea", "e", "i"], "2": ["b"] },
+      "confusableWordIds": ["tb1-g3a-u1-w002"],
+      "reviewDistractors": { "spelling": ["ship", "sheap", "shep"], "meaningWordIds": ["tb1-g3a-u1-w009", "tb1-g3a-u1-w010", "tb1-g3a-u1-w003"] },
+      "exampleSentenceId": "t1-s2"
+    },
+    {
+      "id": "tb1-g3a-u1-w002", "text": "ship", "zh": "船", "pos": "n.", "ipa": "/ʃɪp/", "emoji": "🚢",
+      "phonics": [
+        { "grapheme": "sh", "phoneme": "ʃ", "type": "consonant_digraph" },
+        { "grapheme": "i", "phoneme": "ɪ", "type": "short_vowel" },
+        { "grapheme": "p", "phoneme": "p", "type": "consonant" }
+      ],
+      "defaultBlankOrder": [1, 0, 2],
+      "blockAlternatives": { "0": ["s", "ch"], "1": ["ee", "e", "a"], "2": ["b"] },
+      "confusableWordIds": ["tb1-g3a-u1-w001"],
+      "reviewDistractors": { "spelling": ["sheep", "shap", "sip"], "meaningWordIds": ["tb1-g3a-u1-w001", "tb1-g3a-u1-w010", "tb1-g3a-u1-w009"] },
+      "exampleSentenceId": "t2-s4"
+    },
+    {
+      "id": "tb1-g3a-u1-w003", "text": "cats", "zh": "猫（复数）", "pos": "n.", "ipa": "/kæts/", "emoji": "🐱🐱",
+      "phonics": [
+        { "grapheme": "c", "phoneme": "k", "type": "consonant" },
+        { "grapheme": "a", "phoneme": "æ", "type": "short_vowel" },
+        { "grapheme": "t", "phoneme": "t", "type": "consonant" },
+        { "grapheme": "s", "phoneme": "s", "type": "consonant" }
+      ],
+      "morphemes": [ { "text": "cat", "role": "root" }, { "text": "s", "role": "suffix" } ],
+      "defaultBlankOrder": [1, 0, 3, 2],
+      "blockAlternatives": { "0": ["k"], "1": ["e", "u", "o"], "2": ["d"], "3": ["z", "es"] },
+      "reviewDistractors": { "spelling": ["kats", "cets", "cat"], "meaningWordIds": ["tb1-g3a-u1-w001", "tb1-g3a-u1-w009", "tb1-g3a-u1-w010"] },
+      "exampleSentenceId": "t1-s3"
+    },
+    {
+      "id": "tb1-g3a-u1-w004", "text": "a", "zh": "一（个）", "pos": "art.", "ipa": "/ə/", "imageless": true,
+      "phonics": [ { "grapheme": "a", "phoneme": "ə", "type": "short_vowel" } ],
+      "defaultBlankOrder": [0],
+      "reviewDistractors": { "spelling": ["an", "e", "u"], "meaningWordIds": ["tb1-g3a-u1-w006", "tb1-g3a-u1-w005", "tb1-g3a-u1-w011"] },
+      "exampleSentenceId": "t2-s1"
+    },
+    {
+      "id": "tb1-g3a-u1-w005", "text": "I", "zh": "我", "pos": "pron.", "ipa": "/aɪ/", "emoji": "🙋", "isProperNoun": true,
+      "phonics": [ { "grapheme": "I", "phoneme": "aɪ", "type": "long_vowel" } ],
+      "defaultBlankOrder": [0],
+      "reviewDistractors": { "spelling": ["eye", "ai", "y"], "meaningWordIds": ["tb1-g3a-u1-w004", "tb1-g3a-u1-w006", "tb1-g3a-u1-w011"] },
+      "exampleSentenceId": "t1-s1"
+    },
+    {
+      "id": "tb1-g3a-u1-w006", "text": "the", "zh": "这个；那个", "pos": "art.", "ipa": "/ðə/", "imageless": true,
+      "isException": true, "irregularBlockIndexes": [1],
+      "phonics": [
+        { "grapheme": "th", "phoneme": "ð", "type": "consonant_digraph" },
+        { "grapheme": "e", "phoneme": "ə", "type": "irregular" }
+      ],
+      "defaultBlankOrder": [1, 0],
+      "blockAlternatives": { "0": ["d", "t"], "1": ["a", "u"] },
+      "reviewDistractors": { "spelling": ["da", "tha", "thee"], "meaningWordIds": ["tb1-g3a-u1-w004", "tb1-g3a-u1-w007", "tb1-g3a-u1-w011"] },
+      "exampleSentenceId": "t1-s2"
+    },
+    {
+      "id": "tb1-g3a-u1-w007", "text": "said", "zh": "说（过去式）", "pos": "v.", "ipa": "/sɛd/", "imageless": true,
+      "isException": true, "irregularBlockIndexes": [1],
+      "phonics": [
+        { "grapheme": "s", "phoneme": "s", "type": "consonant" },
+        { "grapheme": "ai", "phoneme": "ɛ", "type": "irregular" },
+        { "grapheme": "d", "phoneme": "d", "type": "consonant" }
+      ],
+      "defaultBlankOrder": [1, 0, 2],
+      "blockAlternatives": { "0": ["c"], "1": ["e", "ay", "ea"], "2": ["t"] },
+      "reviewDistractors": { "spelling": ["sed", "sayd", "sad"], "meaningWordIds": ["tb1-g3a-u1-w006", "tb1-g3a-u1-w004", "tb1-g3a-u1-w005"] },
+      "exampleSentenceId": "t1-s4"
+    },
+    {
+      "id": "tb1-g3a-u1-w008", "text": "jumping", "zh": "正在跳", "pos": "v.", "ipa": "/ˈdʒʌmpɪŋ/", "emoji": "🤸",
+      "phonics": [
+        { "grapheme": "j", "phoneme": "dʒ", "type": "consonant" },
+        { "grapheme": "u", "phoneme": "ʌ", "type": "short_vowel" },
+        { "grapheme": "m", "phoneme": "m", "type": "consonant" },
+        { "grapheme": "p", "phoneme": "p", "type": "consonant" },
+        { "grapheme": "i", "phoneme": "ɪ", "type": "short_vowel" },
+        { "grapheme": "ng", "phoneme": "ŋ", "type": "consonant_digraph" }
+      ],
+      "morphemes": [ { "text": "jump", "role": "root" }, { "text": "ing", "role": "suffix" } ],
+      "defaultBlankOrder": [1, 4, 5, 0, 2, 3],
+      "blockAlternatives": { "0": ["g"], "1": ["a", "o"], "2": ["n"], "3": ["b"], "4": ["ee", "e"], "5": ["n", "nk"] },
+      "reviewDistractors": { "spelling": ["jamping", "jumpeng", "jumpin"], "meaningWordIds": ["tb1-g3a-u1-w003", "tb1-g3a-u1-w001", "tb1-g3a-u1-w010"] },
+      "exampleSentenceId": "t1-s3"
+    },
+    {
+      "id": "tb1-g3a-u1-w009", "text": "cake", "zh": "蛋糕", "pos": "n.", "ipa": "/keɪk/", "emoji": "🎂",
+      "phonics": [
+        { "grapheme": "c", "phoneme": "k", "type": "consonant" },
+        { "grapheme": "a", "phoneme": "eɪ", "type": "long_vowel" },
+        { "grapheme": "k", "phoneme": "k", "type": "consonant" },
+        { "grapheme": "e", "phoneme": "", "type": "magic_e" }
+      ],
+      "defaultBlankOrder": [3, 1, 0, 2],
+      "blockAlternatives": { "0": ["k"], "1": ["e", "ai"], "2": ["c"], "3": ["a", "y"] },
+      "reviewDistractors": { "spelling": ["cak", "caik", "kake"], "meaningWordIds": ["tb1-g3a-u1-w001", "tb1-g3a-u1-w010", "tb1-g3a-u1-w002"] },
+      "exampleSentenceId": "t2-s3"
+    },
+    {
+      "id": "tb1-g3a-u1-w010", "text": "farm", "zh": "农场", "pos": "n.", "ipa": "/fɑːrm/", "emoji": "🚜",
+      "phonics": [
+        { "grapheme": "f", "phoneme": "f", "type": "consonant" },
+        { "grapheme": "ar", "phoneme": "ɑːr", "type": "r_controlled" },
+        { "grapheme": "m", "phoneme": "m", "type": "consonant" }
+      ],
+      "defaultBlankOrder": [1, 0, 2],
+      "blockAlternatives": { "0": ["ph", "v"], "1": ["or", "er", "a"], "2": ["n"] },
+      "reviewDistractors": { "spelling": ["form", "farn", "fam"], "meaningWordIds": ["tb1-g3a-u1-w009", "tb1-g3a-u1-w001", "tb1-g3a-u1-w002"] },
+      "exampleSentenceId": "t1-s1"
+    },
+    {
+      "id": "tb1-g3a-u1-w011", "text": "one", "zh": "一", "pos": "num.", "ipa": "/wʌn/", "emoji": "1️⃣",
+      "isException": true, "irregularBlockIndexes": [0],
+      "phonics": [
+        { "grapheme": "o", "phoneme": "wʌ", "type": "irregular" },
+        { "grapheme": "n", "phoneme": "n", "type": "consonant" },
+        { "grapheme": "e", "phoneme": "", "type": "silent" }
+      ],
+      "defaultBlankOrder": [0, 2, 1],
+      "blockAlternatives": { "0": ["wo", "wa", "u"], "1": ["m"], "2": ["a"] },
+      "reviewDistractors": { "spelling": ["won", "wun", "on"], "meaningWordIds": ["tb1-g3a-u1-w004", "tb1-g3a-u1-w006", "tb1-g3a-u1-w003"] },
+      "exampleSentenceId": "t2-s2"
+    }
+  ],
+  "texts": [
+    {
+      "id": "t1", "kind": "dialogue", "title": "Let's talk", "speakers": ["Mike", "Sarah"],
+      "sentences": [
+        {
+          "id": "t1-s1", "speaker": "Mike", "text": "Look! I see a farm.", "zh": "看！我看见一个农场。",
+          "targetWordIds": ["tb1-g3a-u1-w005", "tb1-g3a-u1-w004", "tb1-g3a-u1-w010"],
+          "isKeySentence": true,
+          "keyExplanation": {
+            "chunks": [ { "en": "Look!", "zh": "看！" }, { "en": "I see", "zh": "我看见" }, { "en": "a farm.", "zh": "一个农场。" } ],
+            "pattern": "I see a ___.",
+            "substitutions": ["ship", "cake"],
+            "noteZh": "I see a ... 的意思是“我看见一个……”。"
+          }
+        },
+        {
+          "id": "t1-s2", "speaker": "Sarah", "text": "I like the sheep.", "zh": "我喜欢那只绵羊。",
+          "targetWordIds": ["tb1-g3a-u1-w005", "tb1-g3a-u1-w006", "tb1-g3a-u1-w001"],
+          "isKeySentence": true,
+          "keyExplanation": {
+            "chunks": [ { "en": "I like", "zh": "我喜欢" }, { "en": "the sheep.", "zh": "那只绵羊。" } ],
+            "pattern": "I like the ___.",
+            "substitutions": ["cake", "farm"],
+            "noteZh": "I like ... 用来说“我喜欢……”。"
+          }
+        },
+        {
+          "id": "t1-s3", "speaker": "Mike", "text": "The cats are jumping!", "zh": "那些猫在跳！",
+          "targetWordIds": ["tb1-g3a-u1-w006", "tb1-g3a-u1-w003", "tb1-g3a-u1-w008"]
+        },
+        {
+          "id": "t1-s4", "speaker": "Sarah", "text": "One cat said, \"Meow!\"", "zh": "一只猫说：“喵！”",
+          "targetWordIds": ["tb1-g3a-u1-w011", "tb1-g3a-u1-w007"]
+        }
+      ]
+    },
+    {
+      "id": "t2", "kind": "passage", "title": "Read and write",
+      "sentences": [
+        {
+          "id": "t2-s1", "text": "Sam has a farm.", "zh": "萨姆有一个农场。",
+          "targetWordIds": ["tb1-g3a-u1-w004", "tb1-g3a-u1-w010"],
+          "isKeySentence": true,
+          "keyExplanation": {
+            "chunks": [ { "en": "Sam has", "zh": "萨姆有" }, { "en": "a farm.", "zh": "一个农场。" } ],
+            "pattern": "Sam has a ___.",
+            "substitutions": ["cake", "ship"],
+            "noteZh": "has 表示“有”。说一个人（他、她、Sam）有什么的时候用 has。"
+          }
+        },
+        {
+          "id": "t2-s2", "text": "He has one sheep and two cats.", "zh": "他有一只绵羊和两只猫。",
+          "targetWordIds": ["tb1-g3a-u1-w011", "tb1-g3a-u1-w001", "tb1-g3a-u1-w003"]
+        },
+        {
+          "id": "t2-s3", "text": "The cats like cake.", "zh": "那些猫喜欢蛋糕。",
+          "targetWordIds": ["tb1-g3a-u1-w006", "tb1-g3a-u1-w003", "tb1-g3a-u1-w009"]
+        },
+        {
+          "id": "t2-s4", "text": "\"I see a ship!\" said Sam.", "zh": "“我看见一艘船！”萨姆说。",
+          "targetWordIds": ["tb1-g3a-u1-w005", "tb1-g3a-u1-w004", "tb1-g3a-u1-w002", "tb1-g3a-u1-w007"]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "1.0",
+  "textbook": {
+    "id": "tb1",
+    "name": "示例教材"
+  },
+  "units": [
+    {
+      "unit": {
+        "id": "tb1-g3a-u1",
+        "title": "Unit 1 On the Farm",
+        "order": 1
+      },
+      "book": {
+        "id": "tb1-g3a",
+        "name": "三年级上册"
+      },
+      "wordCount": 11,
+      "pack": "tb1/tb1-g3a-u1/pack.62b8fbf44a.json"
+    }
+  ]
+}

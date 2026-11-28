@@ -1,0 +1,162 @@
+"""Package an enriched unit (model output, or a hand-written fixture) into a content pack.
+
+Steps covered here: TTS (6), placeholder images (7), packing + schema validation (8).
+Usage: uv run python -m vocab_pipeline.package fixtures/tb1-g3a-u1.enriched.json
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+
+import jsonschema
+
+from . import tts_say
+from .checks import check_pack
+from .models import ContentIndex, ContentPack, UnitIndexEntry
+
+ROOT = Path(__file__).resolve().parents[3]
+CONTENT = ROOT / "content"
+CACHE = ROOT / "pipeline" / ".cache" / "tts"
+
+# IPA -> Apple `say` phoneme notation (placeholder phoneme library).
+IPA_TO_APPLE = {
+    "p": "p", "b": "b", "t": "t", "d": "d", "k": "k", "g": "g", "f": "f", "v": "v",
+    "s": "s", "z": "z", "ʃ": "S", "ʒ": "Z", "θ": "T", "ð": "D", "h": "h", "m": "m",
+    "n": "n", "ŋ": "N", "l": "l", "r": "r", "w": "w", "j": "y", "tʃ": "C", "dʒ": "J",
+    "iː": "IY", "ɪ": "IH", "eɪ": "EY", "ɛ": "EH", "æ": "AE", "ɑː": "AA", "ɔː": "AO",
+    "oʊ": "OW", "ʊ": "UH", "uː": "UW", "ʌ": "UX", "ə": "AX", "aɪ": "AY", "aʊ": "AW",
+    "ɔɪ": "OY", "ɑːr": "AAr", "ɜːr": "ER", "ɔːr": "AOr", "wʌ": "wUX",
+}
+PHONEME_FILE_NAMES = {"ʃ": "sh", "ð": "th_voiced", "θ": "th", "ŋ": "ng", "dʒ": "j", "tʃ": "ch"}
+
+
+def _h(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:10]
+
+
+def _cached_synth(key: str, fn) -> tuple[bytes, list]:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    k = hashlib.sha256((tts_say.VOICE + "|" + key).encode()).hexdigest()[:20]
+    mp3, meta = CACHE / f"{k}.mp3", CACHE / f"{k}.json"
+    if not mp3.exists():
+        s = fn()
+        mp3.write_bytes(s.mp3)
+        meta.write_text(json.dumps(s.timings))
+    return mp3.read_bytes(), json.loads(meta.read_text())
+
+
+def _write_hashed(dir_: Path, stem: str, ext: str, data: bytes) -> str:
+    dir_.mkdir(parents=True, exist_ok=True)
+    for old in dir_.glob(f"{stem}.*.{ext}"):
+        old.unlink()
+    name = f"{stem}.{_h(data)}.{ext}"
+    (dir_ / name).write_bytes(data)
+    return str((dir_ / name).relative_to(CONTENT))
+
+
+def _emoji_svg(emoji: str) -> bytes:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
+        '<circle cx="100" cy="100" r="92" fill="#FFF4D6"/>'
+        f'<text x="100" y="128" font-size="{88 if len(emoji) <= 2 else 64}" text-anchor="middle">{escape(emoji)}</text>'
+        "</svg>"
+    ).encode()
+
+
+def phoneme_library(phonemes: set[str]) -> dict[str, str]:
+    out_dir = CONTENT / "shared" / "ph"
+    result = {}
+    for ph in sorted(phonemes):
+        if not ph:
+            continue
+        apple = IPA_TO_APPLE.get(ph)
+        if apple is None:
+            print(f"  ! no placeholder phoneme mapping for {ph!r}")
+            continue
+        # Isolated consonants are case-folded by `say`; a trailing schwa ("shuh") keeps them distinct.
+        if len(apple) == 1:
+            apple = apple + "AX"
+        data, _ = _cached_synth("PHON:" + apple, lambda: tts_say.synth_phonemes(apple))
+        stem = PHONEME_FILE_NAMES.get(ph) or "".join(c if c.isascii() and c.isalnum() else f"u{ord(c):x}" for c in ph)
+        result[ph] = _write_hashed(out_dir, stem, "mp3", data)
+    return result
+
+
+def build(enriched_path: Path) -> Path:
+    raw = json.loads(enriched_path.read_text())
+    raw.pop("_comment", None)
+    unit_id = raw["unit"]["id"]
+    tb = raw["textbook"]["id"]
+    unit_dir = CONTENT / tb / unit_id
+    audio_dir, img_dir = unit_dir / "audio", unit_dir / "img"
+    print(f"packaging {unit_id}")
+
+    for w in raw["words"]:
+        short = w["id"].rsplit("-", 1)[-1]
+        emoji = w.pop("emoji", None)
+        data, _ = _cached_synth("WORD:" + w["text"], lambda: tts_say.synth_text(w["text"], rate=120))
+        w["audio"] = _write_hashed(audio_dir, short, "mp3", data)
+        if not w.get("imageless"):
+            w["image"] = _write_hashed(img_dir, short, "svg", _emoji_svg(emoji or "❓"))
+
+    for t in raw["texts"]:
+        for s in t["sentences"]:
+            data, timings = _cached_synth("SENT:" + s["text"], lambda: tts_say.synth_text(s["text"]))
+            s["audio"] = _write_hashed(audio_dir, s["id"], "mp3", data)
+            s["wordTimings"] = [{"token": a, "startMs": b, "endMs": c} for a, b, c in timings]
+            ke = s.get("keyExplanation")
+            if ke:
+                subs = []
+                for i, word in enumerate(ke["substitutions"]):
+                    sentence = ke["pattern"].replace("___", word)
+                    d, _ = _cached_synth("SENT:" + sentence, lambda: tts_say.synth_text(sentence))
+                    subs.append({"word": word, "audio": _write_hashed(audio_dir, f"{s['id']}-sub{i}", "mp3", d)})
+                ke["substitutions"] = subs
+
+    phonemes = {b["phoneme"] for w in raw["words"] for b in w["phonics"]}
+    raw["phonemeAudio"] = phoneme_library(phonemes)
+    raw["packVersion"] = "pending"
+
+    pack = ContentPack.model_validate(raw)
+    issues = check_pack(pack)
+    if issues:
+        print("content check issues:\n  " + "\n  ".join(issues))
+        sys.exit(1)
+
+    body = pack.model_dump(by_alias=True, exclude_none=False, mode="json")
+    content_hash = _h(json.dumps({**body, "packVersion": ""}, sort_keys=True, ensure_ascii=False).encode())
+    body["packVersion"] = f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}-{content_hash}"
+
+    schema = json.loads((ROOT / "schemas" / "content.schema.json").read_text())
+    jsonschema.validate(body, schema)
+
+    data = json.dumps(body, ensure_ascii=False, indent=2).encode()
+    for old in unit_dir.glob("pack.*.json"):
+        if content_hash in old.name:
+            print(f"  unchanged: {old.relative_to(ROOT)}")
+            return old
+    pack_rel = _write_hashed(unit_dir, "pack", "json", data)
+    _update_index(pack, pack_rel)
+    print(f"  wrote content/{pack_rel}")
+    return CONTENT / pack_rel
+
+
+def _update_index(pack: ContentPack, pack_rel: str) -> None:
+    idx_path = CONTENT / pack.textbook.id / "index.json"
+    entries: dict[str, UnitIndexEntry] = {}
+    if idx_path.exists():
+        for e in ContentIndex.model_validate_json(idx_path.read_text()).units:
+            entries[e.unit.id] = e
+    entries[pack.unit.id] = UnitIndexEntry(unit=pack.unit, book=pack.book, word_count=len(pack.words), pack=pack_rel)
+    idx = ContentIndex(textbook=pack.textbook, units=sorted(entries.values(), key=lambda e: (e.book.id, e.unit.order)))
+    idx_path.write_text(json.dumps(idx.model_dump(by_alias=True, mode="json"), ensure_ascii=False, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    for p in sys.argv[1:]:
+        build(Path(p))

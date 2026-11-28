@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "Ref": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Ref",
+      "type": "object"
+    },
+    "UnitIndexEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "$ref": "#/$defs/UnitRef"
+        },
+        "book": {
+          "$ref": "#/$defs/Ref"
+        },
+        "wordCount": {
+          "title": "Wordcount",
+          "type": "integer"
+        },
+        "pack": {
+          "title": "Pack",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit",
+        "book",
+        "wordCount",
+        "pack"
+      ],
+      "title": "UnitIndexEntry",
+      "type": "object"
+    },
+    "UnitRef": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "order": {
+          "title": "Order",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "order"
+      ],
+      "title": "UnitRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schemaversion",
+      "type": "string"
+    },
+    "textbook": {
+      "$ref": "#/$defs/Ref"
+    },
+    "units": {
+      "items": {
+        "$ref": "#/$defs/UnitIndexEntry"
+      },
+      "title": "Units",
+      "type": "array"
+    }
+  },
+  "required": [
+    "textbook",
+    "units"
+  ],
+  "title": "ContentIndex",
+  "type": "object"
+}

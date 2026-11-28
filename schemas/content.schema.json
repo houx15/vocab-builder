@@ -1,0 +1,547 @@
+{
+  "$defs": {
+    "BlockType": {
+      "enum": [
+        "consonant",
+        "consonant_digraph",
+        "consonant_blend",
+        "short_vowel",
+        "long_vowel",
+        "vowel_team",
+        "r_controlled",
+        "magic_e",
+        "silent",
+        "irregular"
+      ],
+      "title": "BlockType",
+      "type": "string"
+    },
+    "Chunk": {
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "title": "En",
+          "type": "string"
+        },
+        "zh": {
+          "title": "Zh",
+          "type": "string"
+        }
+      },
+      "required": [
+        "en",
+        "zh"
+      ],
+      "title": "Chunk",
+      "type": "object"
+    },
+    "KeyExplanation": {
+      "additionalProperties": false,
+      "properties": {
+        "chunks": {
+          "items": {
+            "$ref": "#/$defs/Chunk"
+          },
+          "minItems": 1,
+          "title": "Chunks",
+          "type": "array"
+        },
+        "pattern": {
+          "title": "Pattern",
+          "type": "string"
+        },
+        "substitutions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Substitution"
+          },
+          "title": "Substitutions",
+          "type": "array"
+        },
+        "noteZh": {
+          "title": "Notezh",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chunks",
+        "pattern",
+        "noteZh"
+      ],
+      "title": "KeyExplanation",
+      "type": "object"
+    },
+    "Morpheme": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "root",
+            "prefix",
+            "suffix"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "role"
+      ],
+      "title": "Morpheme",
+      "type": "object"
+    },
+    "PhonicsBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "grapheme": {
+          "minLength": 1,
+          "title": "Grapheme",
+          "type": "string"
+        },
+        "phoneme": {
+          "title": "Phoneme",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/BlockType"
+        }
+      },
+      "required": [
+        "grapheme",
+        "phoneme",
+        "type"
+      ],
+      "title": "PhonicsBlock",
+      "type": "object"
+    },
+    "Ref": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Ref",
+      "type": "object"
+    },
+    "ReviewDistractors": {
+      "additionalProperties": false,
+      "properties": {
+        "spelling": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Spelling",
+          "type": "array"
+        },
+        "meaningWordIds": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Meaningwordids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "spelling",
+        "meaningWordIds"
+      ],
+      "title": "ReviewDistractors",
+      "type": "object"
+    },
+    "Sentence": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "speaker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speaker"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "zh": {
+          "title": "Zh",
+          "type": "string"
+        },
+        "audio": {
+          "title": "Audio",
+          "type": "string"
+        },
+        "wordTimings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WordTiming"
+          },
+          "title": "Wordtimings",
+          "type": "array"
+        },
+        "targetWordIds": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Targetwordids",
+          "type": "array"
+        },
+        "isKeySentence": {
+          "default": false,
+          "title": "Iskeysentence",
+          "type": "boolean"
+        },
+        "keyExplanation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeyExplanation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "zh",
+        "audio"
+      ],
+      "title": "Sentence",
+      "type": "object"
+    },
+    "Substitution": {
+      "additionalProperties": false,
+      "properties": {
+        "word": {
+          "title": "Word",
+          "type": "string"
+        },
+        "audio": {
+          "title": "Audio",
+          "type": "string"
+        }
+      },
+      "required": [
+        "word",
+        "audio"
+      ],
+      "title": "Substitution",
+      "type": "object"
+    },
+    "Text": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "dialogue",
+            "passage"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "speakers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Speakers",
+          "type": "array"
+        },
+        "sentences": {
+          "items": {
+            "$ref": "#/$defs/Sentence"
+          },
+          "minItems": 1,
+          "title": "Sentences",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "sentences"
+      ],
+      "title": "Text",
+      "type": "object"
+    },
+    "UnitRef": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "order": {
+          "title": "Order",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "order"
+      ],
+      "title": "UnitRef",
+      "type": "object"
+    },
+    "Word": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "zh": {
+          "title": "Zh",
+          "type": "string"
+        },
+        "pos": {
+          "title": "Pos",
+          "type": "string"
+        },
+        "ipa": {
+          "title": "Ipa",
+          "type": "string"
+        },
+        "phonics": {
+          "items": {
+            "$ref": "#/$defs/PhonicsBlock"
+          },
+          "minItems": 1,
+          "title": "Phonics",
+          "type": "array"
+        },
+        "isException": {
+          "default": false,
+          "title": "Isexception",
+          "type": "boolean"
+        },
+        "irregularBlockIndexes": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Irregularblockindexes",
+          "type": "array"
+        },
+        "isProperNoun": {
+          "default": false,
+          "title": "Ispropernoun",
+          "type": "boolean"
+        },
+        "morphemes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Morpheme"
+          },
+          "title": "Morphemes",
+          "type": "array"
+        },
+        "defaultBlankOrder": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Defaultblankorder",
+          "type": "array"
+        },
+        "blockAlternatives": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "title": "Blockalternatives",
+          "type": "object"
+        },
+        "confusableWordIds": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Confusablewordids",
+          "type": "array"
+        },
+        "reviewDistractors": {
+          "$ref": "#/$defs/ReviewDistractors"
+        },
+        "exampleSentenceId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Examplesentenceid"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image"
+        },
+        "audio": {
+          "title": "Audio",
+          "type": "string"
+        },
+        "imageless": {
+          "default": false,
+          "title": "Imageless",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "zh",
+        "pos",
+        "ipa",
+        "phonics",
+        "defaultBlankOrder",
+        "reviewDistractors",
+        "audio"
+      ],
+      "title": "Word",
+      "type": "object"
+    },
+    "WordTiming": {
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "title": "Token",
+          "type": "string"
+        },
+        "startMs": {
+          "title": "Startms",
+          "type": "integer"
+        },
+        "endMs": {
+          "title": "Endms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "token",
+        "startMs",
+        "endMs"
+      ],
+      "title": "WordTiming",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schemaversion",
+      "type": "string"
+    },
+    "packVersion": {
+      "title": "Packversion",
+      "type": "string"
+    },
+    "textbook": {
+      "$ref": "#/$defs/Ref"
+    },
+    "book": {
+      "$ref": "#/$defs/Ref"
+    },
+    "unit": {
+      "$ref": "#/$defs/UnitRef"
+    },
+    "words": {
+      "items": {
+        "$ref": "#/$defs/Word"
+      },
+      "minItems": 1,
+      "title": "Words",
+      "type": "array"
+    },
+    "texts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Text"
+      },
+      "title": "Texts",
+      "type": "array"
+    },
+    "phonemeAudio": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "title": "Phonemeaudio",
+      "type": "object"
+    }
+  },
+  "required": [
+    "packVersion",
+    "textbook",
+    "book",
+    "unit",
+    "words"
+  ],
+  "title": "ContentPack",
+  "type": "object"
+}
