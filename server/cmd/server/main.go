@@ -3,10 +3,8 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,12 +15,11 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
-	migrations "github.com/houx15/vocab-builder/server/db"
 	"github.com/houx15/vocab-builder/server/internal/config"
+	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/httpapi"
+	"github.com/houx15/vocab-builder/server/internal/migrate"
 )
 
 func main() {
@@ -50,21 +47,27 @@ func run() error {
 	defer pool.Close()
 
 	if cfg.AutoMigrate {
-		if err := migrate(ctx, pool); err != nil {
+		if err := migrate.Up(ctx, pool); err != nil {
 			return err
 		}
 		log.Info("migrations applied")
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", healthz(pool))
-	httpapi.Register(mux, httpapi.Unimplemented{}, log)
-
-	// chi middleware on top of the standard library ServeMux.
-	var handler http.Handler = mux
-	handler = middleware.Recoverer(handler)
+	store, err := content.Load(cfg.ContentDir)
+	if err != nil {
+		return err
+	}
+	apiSrv, err := httpapi.New(*cfg, pool, store, log)
+	if err != nil {
+		return err
+	}
+	handler, err := httpapi.Handler(apiSrv, log, func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /healthz", healthz(pool))
+	})
+	if err != nil {
+		return err
+	}
 	handler = requestLogger(log)(handler)
-	handler = httpapi.RequestID(handler)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -141,23 +144,4 @@ func healthz(pool *pgxpool.Pool) http.HandlerFunc {
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 	}
-}
-
-func migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	db := stdlib.OpenDBFromPool(pool)
-	defer func(db *sql.DB) { _ = db.Close() }(db)
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, mustSub())
-	if err != nil {
-		return err
-	}
-	_, err = provider.Up(ctx)
-	return err
-}
-
-func mustSub() fs.FS {
-	sub, err := fs.Sub(migrations.FS, migrations.Dir)
-	if err != nil {
-		panic(err)
-	}
-	return sub
 }

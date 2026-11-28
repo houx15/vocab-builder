@@ -12,7 +12,6 @@ import (
 )
 
 const createTeacher = `-- name: CreateTeacher :one
-
 INSERT INTO teachers (id, username, password_hash, display_name)
 VALUES ($1, $2, $3, $4)
 RETURNING id, username, password_hash, display_name, created_at
@@ -25,7 +24,6 @@ type CreateTeacherParams struct {
 	DisplayName  string
 }
 
-// Placeholder queries; business logic is implemented in a later phase.
 func (q *Queries) CreateTeacher(ctx context.Context, arg CreateTeacherParams) (Teacher, error) {
 	row := q.db.QueryRow(ctx, createTeacher,
 		arg.ID,
@@ -62,11 +60,11 @@ func (q *Queries) GetTeacherByID(ctx context.Context, id uuid.UUID) (Teacher, er
 }
 
 const getTeacherByUsername = `-- name: GetTeacherByUsername :one
-SELECT id, username, password_hash, display_name, created_at FROM teachers WHERE username = $1
+SELECT id, username, password_hash, display_name, created_at FROM teachers WHERE lower(username) = lower($1)
 `
 
-func (q *Queries) GetTeacherByUsername(ctx context.Context, username string) (Teacher, error) {
-	row := q.db.QueryRow(ctx, getTeacherByUsername, username)
+func (q *Queries) GetTeacherByUsername(ctx context.Context, lower string) (Teacher, error) {
+	row := q.db.QueryRow(ctx, getTeacherByUsername, lower)
 	var i Teacher
 	err := row.Scan(
 		&i.ID,
@@ -76,4 +74,18 @@ func (q *Queries) GetTeacherByUsername(ctx context.Context, username string) (Te
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const updateTeacherPassword = `-- name: UpdateTeacherPassword :exec
+UPDATE teachers SET password_hash = $2 WHERE id = $1
+`
+
+type UpdateTeacherPasswordParams struct {
+	ID           uuid.UUID
+	PasswordHash string
+}
+
+func (q *Queries) UpdateTeacherPassword(ctx context.Context, arg UpdateTeacherPasswordParams) error {
+	_, err := q.db.Exec(ctx, updateTeacherPassword, arg.ID, arg.PasswordHash)
+	return err
 }

@@ -61,37 +61,83 @@ func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) (i
 	return result.RowsAffected(), nil
 }
 
-const listWordStatesForUnit = `-- name: ListWordStatesForUnit :many
-SELECT student_id, word_id, unit_id, has_mastered_once, review_stage, next_review_at, needs_relearn, last_correct_at, first_mastered_at, graduated_at, lapse_count, updated_at FROM word_states WHERE student_id = $1 AND unit_id = $2
+const listRecentAttempts = `-- name: ListRecentAttempts :many
+SELECT id, student_id, word_id, unit_id, context, activity, correct, hints_used, error_block_index, error_grapheme, answer, response_ms, client_ts, server_ts FROM attempts WHERE student_id = $1 ORDER BY client_ts DESC LIMIT $2
 `
 
-type ListWordStatesForUnitParams struct {
+type ListRecentAttemptsParams struct {
 	StudentID uuid.UUID
-	UnitID    string
+	Limit     int32
 }
 
-func (q *Queries) ListWordStatesForUnit(ctx context.Context, arg ListWordStatesForUnitParams) ([]WordState, error) {
-	rows, err := q.db.Query(ctx, listWordStatesForUnit, arg.StudentID, arg.UnitID)
+func (q *Queries) ListRecentAttempts(ctx context.Context, arg ListRecentAttemptsParams) ([]Attempt, error) {
+	rows, err := q.db.Query(ctx, listRecentAttempts, arg.StudentID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WordState{}
+	items := []Attempt{}
 	for rows.Next() {
-		var i WordState
+		var i Attempt
 		if err := rows.Scan(
+			&i.ID,
 			&i.StudentID,
 			&i.WordID,
 			&i.UnitID,
-			&i.HasMasteredOnce,
-			&i.ReviewStage,
-			&i.NextReviewAt,
-			&i.NeedsRelearn,
-			&i.LastCorrectAt,
-			&i.FirstMasteredAt,
-			&i.GraduatedAt,
-			&i.LapseCount,
-			&i.UpdatedAt,
+			&i.Context,
+			&i.Activity,
+			&i.Correct,
+			&i.HintsUsed,
+			&i.ErrorBlockIndex,
+			&i.ErrorGrapheme,
+			&i.Answer,
+			&i.ResponseMs,
+			&i.ClientTs,
+			&i.ServerTs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSpellingAttemptsSince = `-- name: ListSpellingAttemptsSince :many
+SELECT word_id, unit_id, correct, error_grapheme FROM attempts
+WHERE student_id = $1 AND client_ts >= $2 AND word_id IS NOT NULL
+  AND activity IN ('S3_blank', 'S4_assemble', 'S5_spell', 'MC_listen_spelling')
+`
+
+type ListSpellingAttemptsSinceParams struct {
+	StudentID uuid.UUID
+	ClientTs  time.Time
+}
+
+type ListSpellingAttemptsSinceRow struct {
+	WordID        *string
+	UnitID        string
+	Correct       bool
+	ErrorGrapheme *string
+}
+
+// Inputs for personalised-blanking error stats (decisions.md #13).
+func (q *Queries) ListSpellingAttemptsSince(ctx context.Context, arg ListSpellingAttemptsSinceParams) ([]ListSpellingAttemptsSinceRow, error) {
+	rows, err := q.db.Query(ctx, listSpellingAttemptsSince, arg.StudentID, arg.ClientTs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSpellingAttemptsSinceRow{}
+	for rows.Next() {
+		var i ListSpellingAttemptsSinceRow
+		if err := rows.Scan(
+			&i.WordID,
+			&i.UnitID,
+			&i.Correct,
+			&i.ErrorGrapheme,
 		); err != nil {
 			return nil, err
 		}

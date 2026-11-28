@@ -1,0 +1,622 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/houx15/vocab-builder/server/internal/api"
+	"github.com/houx15/vocab-builder/server/internal/content"
+	"github.com/houx15/vocab-builder/server/internal/db"
+	"github.com/houx15/vocab-builder/server/internal/mastery"
+)
+
+// ---------------------------------------------------------------- state mapping
+
+func toMastery(w db.WordState) mastery.State {
+	s := mastery.State{
+		WordID: w.WordID, UnitID: w.UnitID, HasMasteredOnce: w.HasMasteredOnce, NextReviewAt: w.NextReviewAt,
+		NeedsRelearn: w.NeedsRelearn, LastCorrectAt: w.LastCorrectAt, FirstMasteredAt: w.FirstMasteredAt,
+		GraduatedAt: w.GraduatedAt, LapseCount: int(w.LapseCount),
+	}
+	if w.ReviewStage != nil {
+		st := int(*w.ReviewStage)
+		s.ReviewStage = &st
+	}
+	return s
+}
+
+func upsertParams(studentID uuid.UUID, s mastery.State) db.UpsertWordStateParams {
+	p := db.UpsertWordStateParams{
+		StudentID: studentID, WordID: s.WordID, UnitID: s.UnitID, HasMasteredOnce: s.HasMasteredOnce,
+		NextReviewAt: s.NextReviewAt, NeedsRelearn: s.NeedsRelearn, LastCorrectAt: s.LastCorrectAt,
+		FirstMasteredAt: s.FirstMasteredAt, GraduatedAt: s.GraduatedAt, LapseCount: int32(s.LapseCount),
+	}
+	if s.ReviewStage != nil {
+		st := int32(*s.ReviewStage)
+		p.ReviewStage = &st
+	}
+	return p
+}
+
+func (s *Server) wordStateDTO(w *db.WordState, wordID, unitID string, now time.Time) api.WordState {
+	if w == nil {
+		return api.WordState{WordId: wordID, UnitId: unitID, Status: api.WordStatusNotStarted}
+	}
+	ms := toMastery(*w)
+	updated := w.UpdatedAt
+	return api.WordState{
+		WordId: w.WordID, UnitId: w.UnitID, Status: api.WordStatus(mastery.StatusOf(&ms, now, s.mp)),
+		HasMasteredOnce: w.HasMasteredOnce, ReviewStage: ms.ReviewStage, NextReviewAt: w.NextReviewAt,
+		NeedsRelearn: w.NeedsRelearn, LastCorrectAt: w.LastCorrectAt, FirstMasteredAt: w.FirstMasteredAt,
+		GraduatedAt: w.GraduatedAt, LapseCount: int(w.LapseCount), UpdatedAt: &updated,
+	}
+}
+
+func apiDate(d mastery.Date) openapi_types.Date {
+	return openapi_types.Date{Time: time.Date(d.Year, time.Month(d.Month), d.Day, 0, 0, 0, 0, time.UTC)}
+}
+
+func pgDate(d mastery.Date) pgtype.Date {
+	return pgtype.Date{Time: time.Date(d.Year, time.Month(d.Month), d.Day, 0, 0, 0, 0, time.UTC), Valid: true}
+}
+
+// studentUnit returns the unit if it belongs to the student's textbook.
+func (s *Server) studentUnit(c db.Class, unitID string) (*content.Unit, bool) {
+	u, ok := s.content.Unit(unitID)
+	if !ok || u.TextbookID != c.TextbookID {
+		return nil, false
+	}
+	return u, true
+}
+
+// ---------------------------------------------------------------- attempts (SPEC 10.8, 10.10.3)
+
+var validContexts = map[api.AttemptContext]bool{"learn": true, "group_quiz": true, "unit_quiz": true, "review": true, "relearn": true}
+
+func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttemptsBatchRequestObject) (api.UploadAttemptsBatchResponseObject, error) {
+	if len(req.Body.Attempts) > s.cfg.AttemptsBatchMax {
+		return nil, errBadRequest("一次上传的记录太多了。")
+	}
+	st, c, err := s.studentClass(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	resp := api.AttemptBatchResponse{
+		AcceptedIds: []uuid.UUID{}, DuplicateIds: []uuid.UUID{}, Rejected: []api.RejectedAttempt{}, WordStates: []api.WordState{}, ServerTime: now,
+	}
+	reject := func(id uuid.UUID, code, msg string) {
+		resp.Rejected = append(resp.Rejected, api.RejectedAttempt{Id: id, Code: code, Message: msg})
+	}
+
+	type valid struct {
+		a    api.Attempt
+		unit *content.Unit
+	}
+	var ok []valid
+	touched := map[string]string{} // word id -> unit id (for the response)
+	for _, a := range req.Body.Attempts {
+		u, inTextbook := s.studentUnit(c, a.UnitId)
+		switch {
+		case !inTextbook:
+			reject(a.Id, "unit_not_accessible", "这个单元不在你的教材里。")
+			continue
+		case a.WordId != nil && !u.HasWord(*a.WordId):
+			reject(a.Id, "word_not_in_unit", "这个词不属于该单元。")
+			continue
+		case !validContexts[a.Context]:
+			reject(a.Id, "invalid_context", "记录类型不正确。")
+			continue
+		case a.ClientTs.After(now.Add(10 * time.Minute)):
+			reject(a.Id, "invalid_client_ts", "记录时间不正确。")
+			continue
+		}
+		ok = append(ok, valid{a, u})
+		if a.WordId != nil {
+			touched[*a.WordId] = a.UnitId
+		}
+	}
+
+	err = s.tx(ctx, func(q *db.Queries) error {
+		perWord := map[string][]mastery.Attempt{}
+		var reviewDone []mastery.Attempt
+		for _, v := range ok {
+			a := v.a
+			hints := 0
+			if a.HintsUsed != nil {
+				hints = *a.HintsUsed
+			}
+			n, err := q.InsertAttempt(ctx, db.InsertAttemptParams{
+				ID: a.Id, StudentID: st.ID, WordID: a.WordId, UnitID: a.UnitId, Context: string(a.Context), Activity: string(a.Activity),
+				Correct: a.Correct, HintsUsed: int32(hints), ErrorBlockIndex: int32Ptr(a.ErrorBlockIndex), ErrorGrapheme: truncPtr(a.ErrorGrapheme, 32),
+				Answer: truncPtr(a.Answer, 200), ResponseMs: int32Ptr(a.ResponseMs), ClientTs: a.ClientTs,
+			})
+			if err != nil {
+				return err
+			}
+			if n == 0 { // idempotent replay: never re-applied to word state
+				resp.DuplicateIds = append(resp.DuplicateIds, a.Id)
+				continue
+			}
+			resp.AcceptedIds = append(resp.AcceptedIds, a.Id)
+			if a.WordId == nil {
+				continue
+			}
+			at := a.ClientTs // effective time: when it happened, but never in the future
+			if at.After(now) {
+				at = now
+			}
+			ma := mastery.Attempt{WordID: *a.WordId, UnitID: a.UnitId, Context: string(a.Context), Activity: string(a.Activity), Correct: a.Correct, HintsUsed: hints, At: at}
+			perWord[*a.WordId] = append(perWord[*a.WordId], ma)
+			if a.Context == "review" {
+				reviewDone = append(reviewDone, ma)
+			}
+		}
+		if len(perWord) > 0 {
+			ids := make([]string, 0, len(perWord))
+			for id := range perWord {
+				ids = append(ids, id)
+			}
+			rows, err := q.GetWordStatesForUpdate(ctx, db.GetWordStatesForUpdateParams{StudentID: st.ID, WordIds: ids})
+			if err != nil {
+				return err
+			}
+			existing := map[string]db.WordState{}
+			for _, r := range rows {
+				existing[r.WordID] = r
+			}
+			for id, atts := range perWord {
+				var cur *mastery.State
+				if r, has := existing[id]; has {
+					m := toMastery(r)
+					cur = &m
+				}
+				next, changed := mastery.ApplyAll(cur, atts, s.mp)
+				if !changed {
+					continue
+				}
+				if next.UnitID == "" {
+					next.UnitID = atts[0].UnitID
+				}
+				if _, err := q.UpsertWordState(ctx, upsertParams(st.ID, next)); err != nil {
+					return err
+				}
+			}
+		}
+		for _, ra := range reviewDone {
+			d := mastery.LocalDate(ra.At, s.mp.Location)
+			if err := q.CompleteDailyReviewItem(ctx, db.CompleteDailyReviewItemParams{StudentID: st.ID, ReviewDate: pgDate(d), WordID: ra.WordID, CompletedAt: &ra.At}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// latest state of every word mentioned in the batch (server is the source of truth)
+	if len(touched) > 0 {
+		ids := make([]string, 0, len(touched))
+		for id := range touched {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		all, err := s.q.ListWordStatesForStudent(ctx, st.ID)
+		if err != nil {
+			return nil, err
+		}
+		byID := map[string]*db.WordState{}
+		for i := range all {
+			byID[all[i].WordID] = &all[i]
+		}
+		for _, id := range ids {
+			resp.WordStates = append(resp.WordStates, s.wordStateDTO(byID[id], id, touched[id], now))
+		}
+	}
+	return api.UploadAttemptsBatch200JSONResponse(resp), nil
+}
+
+func int32Ptr(p *int) *int32 {
+	if p == nil {
+		return nil
+	}
+	v := int32(max(math.MinInt32, min(math.MaxInt32, *p)))
+	return &v
+}
+
+func truncPtr(p *string, n int) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	if len([]rune(v)) > n {
+		v = string([]rune(v)[:n])
+	}
+	return &v
+}
+
+// ---------------------------------------------------------------- daily review (SPEC 7.3)
+
+// ensureDailyReview returns today's fixed review list, generating it on first request.
+func (s *Server) ensureDailyReview(ctx context.Context, studentID uuid.UUID, now time.Time) ([]db.DailyReview, mastery.Date, error) {
+	today := mastery.LocalDate(now, s.mp.Location)
+	rows, err := s.q.ListDailyReview(ctx, db.ListDailyReviewParams{StudentID: studentID, ReviewDate: pgDate(today)})
+	if err != nil || len(rows) > 0 {
+		return rows, today, err
+	}
+	states, err := s.q.ListWordStatesForStudent(ctx, studentID)
+	if err != nil {
+		return nil, today, err
+	}
+	ms := make([]mastery.State, len(states))
+	for i, w := range states {
+		ms[i] = toMastery(w)
+	}
+	items, total := mastery.BuildDailyReview(ms, now, s.mp)
+	if len(items) == 0 {
+		return nil, today, nil
+	}
+	err = s.tx(ctx, func(q *db.Queries) error {
+		for i, it := range items {
+			if err := q.InsertDailyReviewItem(ctx, db.InsertDailyReviewItemParams{
+				StudentID: studentID, ReviewDate: pgDate(today), WordID: it.WordID, UnitID: it.UnitID,
+				Position: int32(i), ReviewStage: int32(it.Stage), DueAt: it.DueAt, TotalDue: int32(total),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, today, err
+	}
+	rows, err = s.q.ListDailyReview(ctx, db.ListDailyReviewParams{StudentID: studentID, ReviewDate: pgDate(today)})
+	return rows, today, err
+}
+
+func (s *Server) estimatedMinutes(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return int(math.Ceil(float64(n*s.cfg.AvgSecondsPerReviewQuestion) / 60))
+}
+
+func (s *Server) GetTodayReview(ctx context.Context, _ api.GetTodayReviewRequestObject) (api.GetTodayReviewResponseObject, error) {
+	studentID := mustStudent(ctx)
+	now := s.now()
+	rows, today, err := s.ensureDailyReview(ctx, studentID, now)
+	if err != nil {
+		return nil, err
+	}
+	states, err := s.q.ListWordStatesForStudent(ctx, studentID)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]*db.WordState{}
+	for i := range states {
+		byID[states[i].WordID] = &states[i]
+	}
+	out := api.TodayReview{Date: apiDate(today), Items: []api.ReviewItem{}, DailyLimit: s.mp.DailyCap, GeneratedAt: now}
+	for _, r := range rows {
+		item := api.ReviewItem{WordId: r.WordID, UnitId: r.UnitID, Position: int(r.Position), ReviewStage: int(r.ReviewStage), NextReviewAt: r.DueAt, Completed: r.CompletedAt != nil}
+		if w := byID[r.WordID]; w != nil {
+			st := s.wordStateDTO(w, r.WordID, r.UnitID, now).Status
+			item.Status = &st
+		}
+		if item.Completed {
+			out.CompletedCount++
+		}
+		out.TotalDue = int(r.TotalDue)
+		out.GeneratedAt = r.GeneratedAt
+		out.Items = append(out.Items, item)
+	}
+	out.RemainingCount = len(out.Items) - out.CompletedCount
+	out.EstimatedMinutes = s.estimatedMinutes(out.RemainingCount)
+	return api.GetTodayReview200JSONResponse(out), nil
+}
+
+func (s *Server) relearnStages() []api.LearnStage {
+	out := make([]api.LearnStage, len(s.cfg.RelearnStages))
+	for i, st := range s.cfg.RelearnStages {
+		out[i] = api.LearnStage(st)
+	}
+	return out
+}
+
+func (s *Server) GetRelearnList(ctx context.Context, _ api.GetRelearnListRequestObject) (api.GetRelearnListResponseObject, error) {
+	states, err := s.q.ListWordStatesForStudent(ctx, mustStudent(ctx))
+	if err != nil {
+		return nil, err
+	}
+	ms := make([]mastery.State, len(states))
+	for i, w := range states {
+		ms[i] = toMastery(w)
+	}
+	out := api.RelearnList{Items: []api.RelearnItem{}, Stages: s.relearnStages()}
+	for _, m := range mastery.RelearnList(ms) {
+		out.Items = append(out.Items, api.RelearnItem{WordId: m.WordID, UnitId: m.UnitID, ReviewStage: m.ReviewStage, LapseCount: m.LapseCount})
+	}
+	return api.GetRelearnList200JSONResponse(out), nil
+}
+
+// ---------------------------------------------------------------- home (SPEC 7.6, 12)
+
+func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequestObject) (api.GetStudentHomeResponseObject, error) {
+	st, c, err := s.studentClass(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	rows, today, err := s.ensureDailyReview(ctx, st.ID, now)
+	if err != nil {
+		return nil, err
+	}
+	rev := api.ReviewSummary{DueCount: len(rows)}
+	for _, r := range rows {
+		if r.CompletedAt != nil {
+			rev.CompletedCount++
+		}
+	}
+	rev.RemainingCount = rev.DueCount - rev.CompletedCount
+	rev.AllDone = rev.DueCount > 0 && rev.RemainingCount == 0
+	rev.EstimatedMinutes = s.estimatedMinutes(rev.RemainingCount)
+
+	states, err := s.q.ListWordStatesForStudent(ctx, st.ID)
+	if err != nil {
+		return nil, err
+	}
+	progress, err := s.q.ListUnitProgressForStudent(ctx, st.ID)
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.unitProgressList(c.TextbookID, states, progress, now)
+	if err != nil {
+		return nil, err
+	}
+	statusOf := map[string]api.UnitProgressStatus{}
+	for _, u := range units {
+		statusOf[u.UnitId] = u.Status
+	}
+	asg, err := s.q.ListAssignmentsForClass(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	assignments := []api.StudentAssignment{}
+	for _, a := range asg {
+		sa := api.StudentAssignment{Id: a.ID, UnitId: a.UnitID, DueAt: a.DueAt, CreatedAt: a.CreatedAt, ProgressStatus: api.UnitProgressStatusNotStarted}
+		if ps, ok := statusOf[a.UnitID]; ok {
+			sa.ProgressStatus = ps
+		}
+		if u, ok := s.content.Unit(a.UnitID); ok {
+			sa.UnitTitle = &u.Title
+		}
+		assignments = append(assignments, sa)
+	}
+	relearn := 0
+	for _, w := range states {
+		if w.NeedsRelearn && w.GraduatedAt == nil {
+			relearn++
+		}
+	}
+	stats, err := s.errorStats(ctx, st.ID, c.TextbookID, now)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetStudentHome200JSONResponse(api.StudentHome{
+		ServerTime: now, Today: apiDate(today), Assignments: assignments, Review: rev, RelearnCount: relearn, Units: units,
+		LearningConfig: api.LearningConfig{
+			GroupSize: s.cfg.GroupSize, BlankRounds: s.cfg.BlankRounds, PersonalBlankThreshold: s.cfg.PersonalBlankThreshold,
+			PersonalBlankMinAttempts: s.cfg.PersonalBlankMinAttempts, AssembleExtraBlocks: s.cfg.AssembleExtraBlocks,
+			RelearnStages: s.relearnStages(), AttemptsFlushCount: s.cfg.AttemptsFlushCount, AttemptsBatchMax: s.cfg.AttemptsBatchMax,
+			Timezone: s.mp.Location.String(), ErrorStats: stats,
+		},
+	}), nil
+}
+
+// unitProgressList builds per-unit progress + word status counts for a textbook.
+func (s *Server) unitProgressList(textbookID string, states []db.WordState, progress []db.UnitProgress, now time.Time) ([]api.UnitProgress, error) {
+	tb, ok := s.content.Textbook(textbookID)
+	if !ok {
+		return []api.UnitProgress{}, nil
+	}
+	byWord := map[string]*db.WordState{}
+	for i := range states {
+		byWord[states[i].WordID] = &states[i]
+	}
+	byUnit := map[string]db.UnitProgress{}
+	for _, p := range progress {
+		byUnit[p.UnitID] = p
+	}
+	out := []api.UnitProgress{}
+	for _, u := range tb.Units {
+		up := api.UnitProgress{UnitId: u.ID, UnitTitle: &u.Title, Status: api.UnitProgressStatusNotStarted}
+		if p, ok := byUnit[u.ID]; ok {
+			up.Status, up.StartedAt, up.CompletedAt, up.TimeSpentMs = api.UnitProgressStatus(p.Status), p.StartedAt, p.CompletedAt, p.TimeSpentMs
+			if len(p.Position) > 0 {
+				var pos api.UnitPosition
+				if json.Unmarshal(p.Position, &pos) == nil {
+					up.Position = &pos
+				}
+			}
+		}
+		counts := api.WordStatusCounts{Total: len(u.Words)}
+		for _, w := range u.Words {
+			switch s.wordStateDTO(byWord[w.ID], w.ID, u.ID, now).Status {
+			case api.WordStatusNotStarted:
+				counts.NotStarted++
+			case api.WordStatusLearning:
+				counts.Learning++
+			case api.WordStatusMastered:
+				counts.Mastered++
+			case api.WordStatusDormant:
+				counts.Dormant++
+			case api.WordStatusGraduated:
+				counts.Graduated++
+			}
+		}
+		up.WordCounts = &counts
+		out = append(out, up)
+	}
+	return out, nil
+}
+
+// errorStats: recent spelling-type attempts per grapheme / block type (decisions.md #13).
+func (s *Server) errorStats(ctx context.Context, studentID uuid.UUID, textbookID string, now time.Time) (api.PersonalErrorStats, error) {
+	out := api.PersonalErrorStats{WindowDays: s.cfg.PersonalStatsWindowDays, ByGrapheme: []api.GraphemeErrorStat{}, ByBlockType: []api.BlockTypeErrorStat{}}
+	rows, err := s.q.ListSpellingAttemptsSince(ctx, db.ListSpellingAttemptsSinceParams{StudentID: studentID, ClientTs: now.AddDate(0, 0, -s.cfg.PersonalStatsWindowDays)})
+	if err != nil {
+		return out, err
+	}
+	type cell struct{ a, e int }
+	byG, byT := map[string]*cell{}, map[string]*cell{}
+	bump := func(m map[string]*cell, k string, isErr bool) {
+		if m[k] == nil {
+			m[k] = &cell{}
+		}
+		m[k].a++
+		if isErr {
+			m[k].e++
+		}
+	}
+	for _, r := range rows {
+		u, ok := s.content.Unit(r.UnitID)
+		if !ok || r.WordID == nil {
+			continue
+		}
+		w, ok := u.Word(*r.WordID)
+		if !ok {
+			continue
+		}
+		errG := ""
+		if r.ErrorGrapheme != nil {
+			errG = strings.ToLower(*r.ErrorGrapheme)
+		}
+		seenG, seenT := map[string]bool{}, map[string]bool{}
+		for _, b := range w.Phonics {
+			g := strings.ToLower(b.Grapheme)
+			isErr := !r.Correct && errG == g
+			if !seenG[g] {
+				bump(byG, g, isErr)
+				seenG[g] = true
+			}
+			if !seenT[b.Type] {
+				typeErr := !r.Correct && errG != "" && phonicsTypeOf(w, errG) == b.Type
+				bump(byT, b.Type, typeErr)
+				seenT[b.Type] = true
+			}
+		}
+	}
+	rate := func(c *cell) float64 { return math.Round(float64(c.e)/float64(c.a)*1000) / 1000 }
+	for g, c := range byG {
+		out.ByGrapheme = append(out.ByGrapheme, api.GraphemeErrorStat{Grapheme: g, Attempts: c.a, Errors: c.e, ErrorRate: rate(c)})
+	}
+	for t, c := range byT {
+		out.ByBlockType = append(out.ByBlockType, api.BlockTypeErrorStat{Type: api.PhonicsBlockType(t), Attempts: c.a, Errors: c.e, ErrorRate: rate(c)})
+	}
+	sort.Slice(out.ByGrapheme, func(i, j int) bool { return out.ByGrapheme[i].Grapheme < out.ByGrapheme[j].Grapheme })
+	sort.Slice(out.ByBlockType, func(i, j int) bool { return out.ByBlockType[i].Type < out.ByBlockType[j].Type })
+	return out, nil
+}
+
+func phonicsTypeOf(w content.Word, grapheme string) string {
+	for _, b := range w.Phonics {
+		if strings.ToLower(b.Grapheme) == grapheme {
+			return b.Type
+		}
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------- progress (SPEC 4.1 断点续学, 5.5)
+
+const maxTimeDelta = 4 * time.Hour // ignore absurd deltas from a device clock jump
+
+func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressRequestObject) (api.SaveUnitProgressResponseObject, error) {
+	st, c, err := s.studentClass(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, ok := s.studentUnit(c, req.UnitId)
+	if !ok {
+		return nil, errNotFound("单元")
+	}
+	now := s.now()
+	cur, err := s.q.GetUnitProgress(ctx, db.GetUnitProgressParams{StudentID: st.ID, UnitID: u.ID})
+	exists := err == nil
+	pos, err := json.Marshal(req.Body.Position)
+	if err != nil {
+		return nil, err
+	}
+	if len(pos) > 8*1024 {
+		return nil, errBadRequest("进度数据太大。")
+	}
+	p := db.UpsertUnitProgressParams{StudentID: st.ID, UnitID: u.ID, Status: "in_progress", Position: pos, PositionClientTs: &req.Body.ClientTs, StartedAt: &now}
+	if exists {
+		p.Status, p.StartedAt, p.CompletedAt, p.TimeSpentMs = cur.Status, cur.StartedAt, cur.CompletedAt, cur.TimeSpentMs
+		if p.StartedAt == nil {
+			p.StartedAt = &now
+		}
+		if cur.PositionClientTs != nil && req.Body.ClientTs.Before(*cur.PositionClientTs) {
+			p.Position, p.PositionClientTs = cur.Position, cur.PositionClientTs // stale offline write
+		}
+		if p.Status == "not_started" {
+			p.Status = "in_progress"
+		}
+	}
+	if d := req.Body.TimeSpentDeltaMs; d != nil && *d > 0 {
+		p.TimeSpentMs += min(*d, maxTimeDelta.Milliseconds())
+	}
+	if req.Body.Completed != nil && *req.Body.Completed && p.Status != "completed" {
+		n, err := s.q.CountWordsWithS5(ctx, db.CountWordsWithS5Params{StudentID: st.ID, UnitID: u.ID, WordIds: u.WordIDs()})
+		if err != nil {
+			return nil, err
+		}
+		if int(n) < len(u.Words) {
+			return nil, errConflict("unit_not_complete", "还有单词没有完成拼写练习。")
+		}
+		p.Status, p.CompletedAt = "completed", &now
+	}
+	saved, err := s.q.UpsertUnitProgress(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := api.UnitProgress{UnitId: u.ID, UnitTitle: &u.Title, Status: api.UnitProgressStatus(saved.Status), StartedAt: saved.StartedAt, CompletedAt: saved.CompletedAt, TimeSpentMs: saved.TimeSpentMs}
+	var posOut api.UnitPosition
+	if json.Unmarshal(saved.Position, &posOut) == nil {
+		out.Position = &posOut
+	}
+	return api.SaveUnitProgress200JSONResponse(out), nil
+}
+
+func (s *Server) ListMyWordStates(ctx context.Context, req api.ListMyWordStatesRequestObject) (api.ListMyWordStatesResponseObject, error) {
+	st, c, err := s.studentClass(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, ok := s.studentUnit(c, req.Params.UnitId)
+	if !ok {
+		return nil, errNotFound("单元")
+	}
+	rows, err := s.q.ListWordStatesForUnit(ctx, db.ListWordStatesForUnitParams{StudentID: st.ID, UnitID: u.ID})
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]*db.WordState{}
+	for i := range rows {
+		byID[rows[i].WordID] = &rows[i]
+	}
+	now := s.now()
+	out := api.WordStateList{UnitId: u.ID, Items: []api.WordState{}}
+	for _, w := range u.Words {
+		out.Items = append(out.Items, s.wordStateDTO(byID[w.ID], w.ID, u.ID, now))
+	}
+	return api.ListMyWordStates200JSONResponse(out), nil
+}

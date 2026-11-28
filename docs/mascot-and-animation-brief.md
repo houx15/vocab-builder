@@ -1,9 +1,23 @@
 # 吉祥物与动画设计说明（交给设计 / 生成工具使用）
 
 > 用途：把这份文档（或其中某一节）交给 ChatGPT / 图像生成工具 / 设计师，产出吉祥物、**单词插图**、贴纸、特别词角色和动画素材。
-> 应用里现在用的是 SVG 占位版本（吉祥物 `web/src/components/Mascot.tsx`，单词插图 `pipeline/fixtures/images/*.svg`），拿到正式素材后会替换掉。
+> Unit 1 已接入首批正式插图与芽芽动效。维护路径和 Rive 交接说明见下方。
 >
 > **产品负责人的反馈（第一轮）**：吉祥物芽芽很好，保留这个方向；**不要用 emoji**，所有图片都要是统一风格的可爱插画。
+
+---
+
+## 首批素材与维护路径
+
+| 素材 | 路径与用法 |
+|---|---|
+| Unit 1 单词插图 | `pipeline/fixtures/images/*.png`。十张独立的 1024 × 1024 透明 PNG，从约 512 px 的原始画幅放大。运行 `make content` 生成 512 px WebP 并更新内容包。 |
+| 芽芽静态素材 | `web/public/art/yaya/`。八种状态各一张 1024 × 1024 透明 PNG，`idle.svg` 可作矢量导入参考。 |
+| 芽芽网页动画 | `web/src/components/Mascot.tsx` 和 `mascot.css`。作答反应优先于播放读音的聆听状态，支持系统的减少动态效果设置。 |
+| 贴纸、特别词与空状态 | 农场贴纸和复习完成图在 `web/public/art/`。特别词角色、无任务和离线插画的矢量源在 `web/src/components/StudyArt.tsx`。 |
+| 应用图标 | `web/public/favicon.svg`，另有 `web/public/icons/` 的 32、192 和 512 px PNG。 |
+
+Rive 交接使用第 6 节的画板、状态机与输入。当前网页由 SVG 和 CSS 渲染，`mascot.riv` 尚待在 Rive 中制作及导出。贴纸和答题的星星反馈使用应用现有动效。
 
 ---
 

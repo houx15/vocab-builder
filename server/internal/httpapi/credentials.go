@@ -1,0 +1,70 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+
+	"github.com/google/uuid"
+
+	"github.com/houx15/vocab-builder/server/internal/api"
+	"github.com/houx15/vocab-builder/server/internal/db"
+)
+
+// Plaintext passwords exist only (a) in the response that created them and (b) in a
+// short-lived, AES-GCM encrypted credential batch for printing account cards
+// (SPEC 8.2/10.8, decisions.md #15). The key is derived from SIGNING_KEY.
+func (s *Server) credentialKey() []byte {
+	m := hmac.New(sha256.New, s.cfg.SigningKey)
+	m.Write([]byte("credential-batches"))
+	return m.Sum(nil)
+}
+
+func (s *Server) saveCredentialBatch(ctx context.Context, q *db.Queries, classID uuid.UUID, items []api.Credential) (uuid.UUID, error) {
+	plain, err := json.Marshal(items)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	block, err := aes.NewCipher(s.credentialKey())
+	if err != nil {
+		return uuid.Nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return uuid.Nil, err
+	}
+	id := uuid.New()
+	// bind the ciphertext to its batch + class so rows can't be swapped
+	aad := append(id[:], classID[:]...)
+	ct := gcm.Seal(nil, nonce, plain, aad)
+	_, err = q.InsertCredentialBatch(ctx, db.InsertCredentialBatchParams{
+		ID: id, ClassID: classID, Ciphertext: ct, Nonce: nonce, ExpiresAt: s.now().Add(s.cfg.CredentialBatchTTL),
+	})
+	return id, err
+}
+
+func (s *Server) openCredentialBatch(b db.CredentialBatch) ([]api.Credential, error) {
+	block, err := aes.NewCipher(s.credentialKey())
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	aad := append(b.ID[:], b.ClassID[:]...)
+	plain, err := gcm.Open(nil, b.Nonce, b.Ciphertext, aad)
+	if err != nil {
+		return nil, err
+	}
+	var items []api.Credential
+	return items, json.Unmarshal(plain, &items)
+}

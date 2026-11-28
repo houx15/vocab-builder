@@ -10,6 +10,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,7 +18,13 @@ import (
 	"os"
 	"strings"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/houx15/vocab-builder/server/internal/auth"
 	"github.com/houx15/vocab-builder/server/internal/config"
+	"github.com/houx15/vocab-builder/server/internal/db"
 )
 
 func main() {
@@ -75,8 +82,26 @@ func createTeacher(args []string) error {
 		return fmt.Errorf("password must be at least %d characters", cfg.TeacherPasswordMinLength)
 	}
 
-	// TODO(M2): hash with argon2id, insert via db.Queries.CreateTeacher, report conflicts on username.
-	return errors.New("create-teacher is not implemented yet")
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	t, err := db.New(conn).CreateTeacher(ctx, db.CreateTeacherParams{ID: uuid.New(), Username: *username, PasswordHash: hash, DisplayName: *displayName})
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return fmt.Errorf("username %q already exists", *username)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("created teacher %s (%s)\n", t.Username, t.ID)
+	return nil
 }
 
 func readPassword() (string, error) {
