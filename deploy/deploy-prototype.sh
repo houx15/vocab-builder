@@ -21,7 +21,7 @@ cat > ~/.config/systemd/user/vocab-proto.service <<UNIT
 Description=vocab-builder prototype static server
 [Service]
 Environment=PORT=33010
-ExecStart=$(command -v node) %h/apps/vocab-builder/static-server.mjs %h/apps/vocab-builder/current
+ExecStart=\$(command -v node) %h/apps/vocab-builder/static-server.mjs %h/apps/vocab-builder/current
 Restart=always
 [Install]
 WantedBy=default.target
