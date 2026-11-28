@@ -1,0 +1,207 @@
+import { useRef, useState } from 'react'
+import { csvLines, useTeacherMock } from '../../mock/teacher'
+import type { StudentImportResult } from '../types'
+import { Modal, Notice, TButton, tdCls, thCls } from '../ui'
+
+const TEMPLATE = 'student_number,display_name,password\n20260209,林小雨,\n20260210,何子墨,abcd23\n'
+const SAMPLE = `student_number,display_name,password
+20260209,林小雨,
+20260210,何子墨,abcd23
+20260210,马可欣,
+20260301,孙佳怡,
+,高天乐,
+20260212,唐一一,x
+20260213,许诺`
+
+export function ImportCsvDialog({ classId, onClose, onImported }: { classId: string; onClose: () => void; onImported: (batchId: string) => void }) {
+  const importStudents = useTeacherMock((s) => s.importStudents)
+  const [tab, setTab] = useState<'file' | 'paste'>('file')
+  const [csv, setCsv] = useState('')
+  const [fileName, setFileName] = useState<string | null>(null)
+  const [preview, setPreview] = useState<StudentImportResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const runPreview = (text: string) => {
+    setError(null)
+    if (!text.trim()) return setError('CSV 内容为空')
+    if (text.length > 262144) return setError('文件太大（上限 256 KB）')
+    setPreview(importStudents(classId, { csv: text, confirm: false }))
+  }
+
+  const confirm = (text: string) => {
+    const r = importStudents(classId, { csv: text, confirm: true })
+    if (r.committed && r.credentialBatchId) onImported(r.credentialBatchId)
+    else setPreview(r)
+  }
+
+  /** Drop invalid rows (by row number) and re-preview with only the valid ones. */
+  const dropInvalid = () => {
+    if (!preview) return
+    const bad = new Set(preview.rows.filter((r) => r.status === 'invalid').map((r) => r.rowNumber))
+    const next = csvLines(csv)
+      .filter((_, i) => !bad.has(i + 1))
+      .join('\n')
+    setCsv(next)
+    runPreview(next)
+  }
+
+  const onFile = async (f: File | undefined) => {
+    if (!f) return
+    setFileName(f.name)
+    const text = await f.text()
+    setCsv(text)
+    runPreview(text)
+  }
+
+  const downloadTemplate = () => {
+    const url = URL.createObjectURL(new Blob(['﻿' + TEMPLATE], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = '学生导入模板.csv'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const s = preview?.summary
+  const canConfirm = !!preview && s!.invalidRows === 0 && s!.validRows > 0
+
+  return (
+    <Modal
+      open
+      wide
+      onClose={onClose}
+      title="导入学生（CSV）"
+      footer={
+        preview ? (
+          <>
+            <TButton onClick={() => setPreview(null)}>返回修改</TButton>
+            {s!.invalidRows > 0 && s!.validRows > 0 && <TButton onClick={dropInvalid}>去掉 {s!.invalidRows} 行错误，重新预览</TButton>}
+            <TButton variant="primary" disabled={!canConfirm} onClick={() => confirm(csv)}>
+              确认导入 {s!.validRows} 名学生
+            </TButton>
+          </>
+        ) : (
+          <>
+            <TButton onClick={onClose}>取消</TButton>
+            <TButton variant="primary" disabled={!csv.trim()} onClick={() => runPreview(csv)}>
+              预览
+            </TButton>
+          </>
+        )
+      }
+    >
+      {!preview ? (
+        <div className="flex flex-col gap-4">
+          <Notice>
+            列顺序：<code className="font-word">student_number, display_name, password</code>。第一行可以是表头；password 可留空，留空则自动生成 4–6 位易读密码。学号全校唯一，已存在（包括其他班级）的学号不能导入。
+            <button type="button" className="ml-2 font-display font-semibold underline underline-offset-4" onClick={downloadTemplate}>
+              下载模板
+            </button>
+          </Notice>
+          <div className="flex gap-2" role="tablist">
+            {(
+              [
+                ['file', '上传文件'],
+                ['paste', '粘贴内容'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={tab === k}
+                type="button"
+                onClick={() => setTab(k)}
+                className={`min-h-11 rounded-xl border-2 px-4 font-display ${tab === k ? 'border-ink bg-sun' : 'border-ink/20 bg-white text-ink-soft'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === 'file' ? (
+            <div
+              className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-ink/30 bg-bg px-4 py-10 text-center"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault()
+                void onFile(e.dataTransfer.files[0])
+              }}
+            >
+              <p className="text-ink-soft">把 CSV 文件拖到这里，或</p>
+              <TButton onClick={() => fileRef.current?.click()}>选择文件…</TButton>
+              {fileName && <p className="text-sm">已选择：{fileName}</p>}
+              <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => void onFile(e.target.files?.[0])} />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <textarea
+                aria-label="CSV 内容"
+                value={csv}
+                onChange={(e) => setCsv(e.target.value)}
+                rows={9}
+                placeholder={TEMPLATE}
+                className="w-full rounded-xl border-2 border-ink/25 bg-white p-3 font-mono text-sm outline-none focus:border-sky"
+              />
+              <button type="button" className="self-start text-sm text-ink-soft underline underline-offset-4" onClick={() => setCsv(SAMPLE)}>
+                填入示例（含几行错误，方便演示）
+              </button>
+            </div>
+          )}
+          {error && <p className="text-sm text-[#c2410c]">{error}</p>}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-2 text-sm">
+            <span className="rounded-full bg-grass/20 px-3 py-1 font-display">可导入 {s!.validRows} 行</span>
+            <span className={`rounded-full px-3 py-1 font-display ${s!.invalidRows ? 'bg-coral/20' : 'bg-ink/5 text-ink-soft'}`}>有问题 {s!.invalidRows} 行</span>
+          </div>
+          {s!.invalidRows > 0 && <Notice tone="warn">有问题的行需要修改后重新预览；只要还有错误行，就不会导入任何学生。</Notice>}
+          <div className="overflow-x-auto rounded-xl border-2 border-ink/10">
+            <table className="w-full min-w-[600px] text-sm">
+              <thead className="border-b-2 border-ink/10 bg-bg">
+                <tr>
+                  <th className={thCls}>行</th>
+                  <th className={thCls}>学号</th>
+                  <th className={thCls}>显示名</th>
+                  <th className={thCls}>密码</th>
+                  <th className={thCls}>检查结果</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows
+                  .filter((r) => r.status !== 'blank')
+                  .map((r) => (
+                    <tr key={r.rowNumber} className={`border-b border-ink/5 last:border-0 ${r.status === 'invalid' ? 'bg-coral/10' : ''}`}>
+                      <td className={`${tdCls} text-ink-soft`}>{r.rowNumber}</td>
+                      {r.status === 'skipped_header' ? (
+                        <td className={`${tdCls} text-ink-soft`} colSpan={4}>
+                          表头，已跳过
+                        </td>
+                      ) : (
+                        <>
+                          <td className={`${tdCls} font-word ${r.errors.some((e) => e.field === 'student_number') ? 'text-[#c2410c] font-bold' : ''}`}>{r.studentNumber || '—'}</td>
+                          <td className={tdCls}>{r.displayName || '—'}</td>
+                          <td className={`${tdCls} text-ink-soft`}>{r.passwordProvided ? '已填写' : '自动生成'}</td>
+                          <td className={tdCls}>
+                            {r.status === 'valid' ? (
+                              <span className="text-[var(--status-graduated)]">✓ 可以导入</span>
+                            ) : (
+                              <ul className="text-[#c2410c]">
+                                {r.errors.map((e, i) => (
+                                  <li key={i}>{e.message}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}

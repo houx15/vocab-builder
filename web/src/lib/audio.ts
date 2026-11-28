@@ -1,0 +1,119 @@
+import { Howl, Howler } from 'howler'
+
+/** Audio helper: one cached Howl per URL, promise-based playback, iOS/Chrome unlock. */
+const cache = new Map<string, Howl>()
+let current: Howl | null = null
+let unlocked = false
+
+function get(url: string): Howl {
+  let h = cache.get(url)
+  if (!h) {
+    h = new Howl({ src: [url], preload: true, html5: false })
+    cache.set(url, h)
+  }
+  return h
+}
+
+/** Must be called from a user gesture (the 开始 button, spec 9.6). */
+export function unlockAudio(): void {
+  if (unlocked) return
+  unlocked = true
+  const ctx = Howler.ctx
+  if (ctx && ctx.state === 'suspended') void ctx.resume()
+  // play a silent buffer to fully unlock iOS
+  if (ctx) {
+    const src = ctx.createBufferSource()
+    src.buffer = ctx.createBuffer(1, 1, 22050)
+    src.connect(ctx.destination)
+    src.start(0)
+  }
+}
+
+export function isAudioUnlocked(): boolean {
+  return unlocked
+}
+
+/** Preload all URLs; resolves when all loaded (or failed). onProgress gets 0..1. */
+export function preload(urls: string[], onProgress?: (p: number) => void): Promise<void> {
+  const unique = [...new Set(urls)]
+  if (unique.length === 0) return Promise.resolve()
+  let done = 0
+  return new Promise((resolve) => {
+    const tick = () => {
+      done++
+      onProgress?.(done / unique.length)
+      if (done === unique.length) resolve()
+    }
+    for (const u of unique) {
+      const h = get(u)
+      if (h.state() === 'loaded') tick()
+      else {
+        h.once('load', tick)
+        h.once('loaderror', tick)
+      }
+    }
+  })
+}
+
+export function stopAudio(): void {
+  current?.stop()
+  current = null
+}
+
+/** Play a URL; resolves when playback ends (or is stopped / fails). */
+export function play(url: string, opts: { rate?: number } = {}): Promise<void> {
+  stopAudio()
+  const h = get(url)
+  current = h
+  return new Promise((resolve) => {
+    const id = h.play()
+    if (opts.rate) h.rate(opts.rate, id)
+    const finish = () => {
+      h.off('end', finish, id)
+      h.off('stop', finish, id)
+      resolve()
+    }
+    h.once('end', finish, id)
+    h.once('stop', finish, id)
+    h.once('playerror', () => resolve(), id)
+  })
+}
+
+export async function playSequence(urls: string[], gapMs = 250): Promise<void> {
+  for (const u of urls) {
+    await play(u)
+    await sleep(gapMs)
+  }
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+/** Short UI sound effects synthesized with WebAudio (no asset files needed). */
+export function sfx(kind: 'tap' | 'good' | 'soft' | 'pop' | 'win'): void {
+  const ctx = Howler.ctx
+  if (!ctx) return
+  const now = ctx.currentTime
+  const notes: Record<typeof kind, [number, number][]> = {
+    tap: [[660, 0.05]],
+    pop: [[880, 0.06]],
+    soft: [[330, 0.12]],
+    good: [[784, 0.08], [1046, 0.12]],
+    win: [[523, 0.1], [659, 0.1], [784, 0.1], [1046, 0.25]],
+  }
+  let t = now
+  for (const [freq, dur] of notes[kind]) {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = kind === 'soft' ? 'sine' : 'triangle'
+    osc.frequency.setValueAtTime(freq, t)
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(0.18, t + 0.01)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    osc.connect(gain).connect(ctx.destination)
+    osc.start(t)
+    osc.stop(t + dur + 0.02)
+    t += dur * 0.9
+  }
+}

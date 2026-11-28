@@ -1,0 +1,176 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { loadPack, packAudioUrls, packImageUrls, preloadImages, wordById, type Pack } from '../lib/content'
+import { preload, stopAudio } from '../lib/audio'
+import { progressStore, useSession } from '../lib/session'
+import { Mascot } from '../components/Mascot'
+import { TextStep } from '../text/TextStep'
+import { buildPlan, groupsOf, partOf, PART_LABEL, type Step } from './plan'
+import { S1Meet } from './stages/S1Meet'
+import { S2Phonics } from './stages/S2Phonics'
+import { S3Blank } from './stages/S3Blank'
+import { S4Assemble } from './stages/S4Assemble'
+import { S5Spell } from './stages/S5Spell'
+import { GroupQuiz, S6Discriminate, UnitQuiz } from './stages/Quizzes'
+
+function stepKey(s: Step, i: number) {
+  return `${i}-${s.k}`
+}
+
+function stepLabel(s: Step, pack: Pack): string {
+  const w = 'w' in s ? wordById(pack, s.w)?.text : undefined
+  const t = 't' in s ? pack.texts.find((x) => x.id === s.t)?.title : undefined
+  const names: Record<Step['k'], string> = {
+    S1: '认识', S2: '拼读', S3: '挖空', S4: '拼接', S5: '拼写', GQ: '小测验', S6: '辨析', UQ: '单元小测',
+    T1: '圈词', T2: '重点句', T3: '一起读', T4: '练习', DONE: '完成',
+  }
+  return [names[s.k], w, t, 'round' in s ? `第${s.round}轮` : '', 'g' in s && s.k === 'GQ' ? `第${s.g + 1}组` : ''].filter(Boolean).join(' · ')
+}
+
+export function UnitLearnPage() {
+  const { unitId = '' } = useParams()
+  const nav = useNavigate()
+  const cfg = useSession((s) => s.config)
+  const [pack, setPack] = useState<Pack | null>(null)
+  const [loadPct, setLoadPct] = useState(0)
+  const [ready, setReady] = useState(false)
+  const [idx, setIdx] = useState<number>(() => progressStore.load(unitId)?.stepIndex ?? 0)
+  const [jumpOpen, setJumpOpen] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    loadPack(unitId).then(async (p) => {
+      if (!alive) return
+      setPack(p)
+      // Preload everything for the unit before starting (spec 10.11).
+      await Promise.all([preload(packAudioUrls(p), (x) => alive && setLoadPct(x)), preloadImages(packImageUrls(p))])
+      if (alive) setReady(true)
+    })
+    return () => {
+      alive = false
+      stopAudio()
+    }
+  }, [unitId])
+
+  const plan = useMemo(() => (pack ? buildPlan(pack, cfg) : []), [pack, cfg])
+  const groups = useMemo(() => (pack ? groupsOf(pack, cfg) : []), [pack, cfg])
+  const step = plan[Math.min(idx, plan.length - 1)]
+
+  useEffect(() => {
+    if (!pack || !step) return
+    if (step.k === 'DONE') {
+      progressStore.clear(unitId)
+      nav(`/unit/${unitId}/complete`, { replace: true })
+    } else progressStore.save(unitId, { stepIndex: idx, seed: 0 })
+  }, [idx, pack, step, unitId, nav])
+
+  const next = () => {
+    stopAudio()
+    setIdx((i) => Math.min(i + 1, plan.length - 1))
+  }
+
+  if (!pack || !ready) {
+    return (
+      <div className="paper h-full flex flex-col items-center justify-center gap-6">
+        <Mascot size={140} mood="think" />
+        <div className="w-[320px] h-6 rounded-full border-[3px] border-[var(--line)] bg-white overflow-hidden">
+          <motion.div className="h-full bg-grass" animate={{ width: `${Math.round(loadPct * 100)}%` }} />
+        </div>
+        <p className="text-xl font-display text-ink-soft">正在准备单元内容… {Math.round(loadPct * 100)}%</p>
+      </div>
+    )
+  }
+  if (!step) return null
+
+  const part = partOf(step)
+  const g = 'g' in step ? step.g : null
+  const word = 'w' in step ? wordById(pack, step.w) : undefined
+  const text = 't' in step ? pack.texts.find((t) => t.id === step.t) : undefined
+  const pct = Math.round((idx / (plan.length - 1)) * 100)
+
+  return (
+    <div className="paper min-h-full flex flex-col">
+      {/* top bar */}
+      <header className="flex items-center gap-4 px-5 py-3">
+        <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={() => nav('/home')} aria-label="回到首页">
+          🏠
+        </button>
+        <div className="flex-1 flex flex-col gap-1">
+          <div className="flex items-center gap-2 font-display text-lg">
+            <span className="rounded-full bg-sun px-3 py-0.5 border-2 border-[var(--line)]">{PART_LABEL[part]}</span>
+            {g !== null && (
+              <span className="text-ink-soft">
+                第 {g + 1} / {groups.length} 组
+              </span>
+            )}
+            {text && <span className="text-ink-soft">{text.title}</span>}
+            <span className="ml-auto text-ink-soft text-base hidden sm:inline">{pack.unit.title}</span>
+          </div>
+          <div className="h-4 rounded-full border-[3px] border-[var(--line)] bg-white overflow-hidden">
+            <motion.div className="h-full bg-grass" animate={{ width: `${pct}%` }} transition={{ type: 'spring', stiffness: 80 }} />
+          </div>
+        </div>
+        <button type="button" className="btn bg-white text-base w-[56px] h-[56px] !p-0 opacity-60" onClick={() => setJumpOpen(true)} aria-label="原型：跳转">
+          ⏭
+        </button>
+      </header>
+
+      <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-2 relative">
+        <AnimatePresence mode="wait">
+          <motion.div key={stepKey(step, idx)} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -60 }} transition={{ duration: 0.25 }} className="w-full max-w-[1000px] flex flex-col items-center">
+            {step.k === 'S1' && word && <S1Meet pack={pack} word={word} onDone={next} />}
+            {step.k === 'S2' && word && <S2Phonics pack={pack} word={word} onDone={next} />}
+            {step.k === 'S3' && word && <S3Blank pack={pack} word={word} round={step.round} onDone={next} />}
+            {step.k === 'S4' && word && <S4Assemble pack={pack} word={word} onDone={next} />}
+            {step.k === 'S5' && word && <S5Spell pack={pack} word={word} onDone={next} />}
+            {step.k === 'GQ' && <GroupQuiz pack={pack} words={groups[step.g]} g={step.g} onDone={next} />}
+            {step.k === 'S6' && <S6Discriminate pack={pack} onDone={next} />}
+            {step.k === 'UQ' && <UnitQuiz pack={pack} onDone={next} />}
+            {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep pack={pack} text={text} kind={step.k} onDone={next} />}
+          </motion.div>
+        </AnimatePresence>
+        {part !== 'text' && (
+          <div className="fixed bottom-3 left-3 pointer-events-none hidden md:block">
+            <Mascot size={96} />
+          </div>
+        )}
+      </main>
+
+      {/* Prototype-only jump menu so the product owner can review any screen quickly. */}
+      <AnimatePresence>
+        {jumpOpen && (
+          <motion.div className="fixed inset-0 bg-ink/40 z-50 flex items-center justify-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setJumpOpen(false)}>
+            <motion.div className="sticker w-full max-w-[560px] max-h-[80vh] overflow-auto p-4" initial={{ scale: 0.9 }} animate={{ scale: 1 }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-display text-2xl">原型：跳到任意环节</h2>
+                <button type="button" className="btn bg-white px-4" onClick={() => setJumpOpen(false)}>
+                  关闭
+                </button>
+              </div>
+              <ol className="flex flex-col gap-1">
+                {plan.map((s, i) => (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopAudio()
+                        setIdx(i)
+                        setJumpOpen(false)
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl text-lg ${i === idx ? 'bg-sun' : 'hover:bg-bg-deep'}`}
+                    >
+                      <span className="text-ink-soft mr-2 text-sm">{i + 1}.</span>
+                      <span className="text-ink-soft mr-2 text-sm">{PART_LABEL[partOf(s)]}</span>
+                      {stepLabel(s, pack)}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}

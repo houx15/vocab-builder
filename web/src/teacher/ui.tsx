@@ -1,0 +1,219 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { UNIT_STATUS, WORD_STATUS } from './format'
+import type { UnitProgressStatus, WordStatus } from './types'
+
+/* Teacher-side primitives: same tokens / borders / fonts as the student side, but smaller, calmer, no sfx. */
+
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'quiet'
+const VARIANT: Record<Variant, string> = {
+  primary: 'btn bg-sun text-ink',
+  secondary: 'btn bg-white text-ink',
+  danger: 'btn bg-coral text-white',
+  ghost: 'btn bg-transparent text-ink !shadow-none border-transparent hover:bg-ink/5',
+  quiet: 'rounded-xl text-ink-soft hover:bg-ink/5 hover:text-ink font-display min-h-11 px-3 cursor-pointer disabled:opacity-40 disabled:cursor-default',
+}
+
+export function TButton({
+  variant = 'secondary',
+  size = 'md',
+  className = '',
+  type = 'button',
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' }) {
+  const sz = variant === 'quiet' ? 'text-sm' : size === 'sm' ? 'text-sm px-3 !border-2' : 'text-base px-5'
+  return <button type={type} className={`${VARIANT[variant]} ${sz} inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${className}`} {...rest} />
+}
+
+export function Panel({ children, className = '', title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
+  return (
+    <section className={`bg-card rounded-[18px] border-2 border-ink shadow-[0_3px_0_rgba(43,42,76,0.12)] ${className}`}>
+      {(title || actions) && (
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink/10 px-5 py-3">
+          <h2 className="font-display text-lg font-semibold">{title}</h2>
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </header>
+      )}
+      {children}
+    </section>
+  )
+}
+
+export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="font-display text-2xl font-semibold">{title}</h1>
+        {subtitle && <div className="mt-1 text-sm text-ink-soft">{subtitle}</div>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  )
+}
+
+export const inputCls =
+  'h-11 w-full rounded-xl border-2 border-ink/25 bg-white px-3 text-base text-ink outline-none transition-colors focus:border-sky placeholder:text-ink-soft/60'
+
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label: string
+  hint?: ReactNode
+  error?: string | null
+  children: (id: string) => ReactNode
+}) {
+  const id = useId()
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-semibold text-ink">
+        {label}
+      </label>
+      {children(id)}
+      {error ? <p className="text-sm text-[#c2410c]">{error}</p> : hint ? <p className="text-xs text-ink-soft">{hint}</p> : null}
+    </div>
+  )
+}
+
+export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`${inputCls} ${props.className ?? ''}`} />
+}
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  wide,
+}: {
+  open: boolean
+  onClose: () => void
+  title: ReactNode
+  children: ReactNode
+  footer?: ReactNode
+  wide?: boolean
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    const t = window.setTimeout(() => ref.current?.querySelector<HTMLElement>('input, textarea, select, button[data-autofocus]')?.focus(), 30)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.clearTimeout(t)
+    }
+  }, [open, onClose])
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 print:hidden"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.12 }}
+          onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+        >
+          <div
+            ref={ref}
+            role="dialog"
+            aria-modal="true"
+            className={`flex max-h-[90vh] w-full flex-col rounded-[20px] border-[3px] border-ink bg-card shadow-[var(--shadow-pop)] ${wide ? 'max-w-4xl' : 'max-w-md'}`}
+          >
+            <header className="flex items-center justify-between gap-3 border-b-2 border-ink/10 px-5 py-3">
+              <h2 className="font-display text-xl font-semibold">{title}</h2>
+              <button type="button" aria-label="关闭" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-2xl text-ink-soft hover:bg-ink/5">
+                ×
+              </button>
+            </header>
+            <div className="overflow-y-auto px-5 py-4">{children}</div>
+            {footer && <footer className="flex flex-wrap justify-end gap-2 border-t-2 border-ink/10 px-5 py-3">{footer}</footer>}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = '确定',
+  danger,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean
+  title: string
+  message: ReactNode
+  confirmLabel?: string
+  danger?: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onCancel}
+      title={title}
+      footer={
+        <>
+          <TButton onClick={onCancel} data-autofocus>
+            取消
+          </TButton>
+          <TButton variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>
+            {confirmLabel}
+          </TButton>
+        </>
+      }
+    >
+      <div className="text-base leading-relaxed">{message}</div>
+    </Modal>
+  )
+}
+
+export function UnitStatusPill({ status }: { status: UnitProgressStatus }) {
+  const m = UNIT_STATUS[status]
+  return <span className={`inline-flex items-center rounded-full border-2 border-ink/15 px-2.5 py-0.5 text-sm font-display ${m.cls}`}>{m.label}</span>
+}
+
+export function WordStatusChip({ status, long }: { status: WordStatus; long?: boolean }) {
+  const m = WORD_STATUS[status]
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink/15 px-2.5 py-0.5 text-sm font-display" style={{ background: m.bg, color: m.fg }}>
+      {m.glyph && <span aria-hidden>{m.glyph}</span>}
+      {long ? m.label : m.short}
+    </span>
+  )
+}
+
+export function Notice({ tone = 'info', children, className = '' }: { tone?: 'info' | 'warn' | 'success'; children: ReactNode; className?: string }) {
+  const cls = tone === 'warn' ? 'bg-sun/25 border-sun' : tone === 'success' ? 'bg-grass/15 border-grass' : 'bg-sky/15 border-sky'
+  return <div className={`rounded-2xl border-2 px-4 py-3 text-sm leading-relaxed ${cls} ${className}`}>{children}</div>
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="px-5 py-10 text-center text-ink-soft">{children}</div>
+}
+
+export function Spinner({ label = '加载中…' }: { label?: string }) {
+  return <div className="px-5 py-10 text-center text-ink-soft">{label}</div>
+}
+
+/** Stacked bar of counts (completion / word status), calm and static. */
+export function StackBar({ parts, className = '' }: { parts: Array<{ value: number; color: string; label: string }>; className?: string }) {
+  const total = parts.reduce((n, p) => n + p.value, 0)
+  return (
+    <div className={`flex h-3 w-full overflow-hidden rounded-full border-2 border-ink/15 bg-[var(--status-not-started)] ${className}`} role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join('，')}>
+      {total > 0 && parts.map((p) => p.value > 0 && <div key={p.label} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} title={`${p.label} ${p.value}`} />)}
+    </div>
+  )
+}
+
+export const thCls = 'px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-soft whitespace-nowrap'
+export const tdCls = 'px-4 py-2.5 align-middle'

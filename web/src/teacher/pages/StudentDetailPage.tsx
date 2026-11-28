@@ -1,0 +1,335 @@
+import { useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { play } from '../../lib/audio'
+import type { Pack } from '../../lib/content'
+import { useAllPacks, useClassDetail, useRecordings, useStudentProgress, useTeacherBase } from '../data'
+import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmtTime, pct } from '../format'
+import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, StudentProgressDetail, WordState } from '../types'
+import { Empty, Notice, PageHeader, Panel, Spinner, StackBar, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
+
+const NO_PACKS: Pack[] = []
+
+const ACTIVITY: Record<AttemptActivity, string> = {
+  S1_view: '认识新词',
+  S2_tap: '拼读拆分',
+  S3_blank: '局部挖空',
+  S4_assemble: '拼接',
+  S5_spell: '整词拼写',
+  S6_discriminate: '辨析',
+  FLASHCARD_self: '闪卡自评',
+  MC_listen_spelling: '复习：听音选拼写',
+  MC_meaning_word: '复习：看意思选词',
+  MC_word_meaning: '复习：看词选意思',
+  T1_find: '课文圈词',
+  T2_view: '重点句讲解',
+  T3_complete: '完成跟读',
+  T4_order: '句子排序',
+  T4_cloze: '课文填空',
+  T4_roleplay: '角色扮演',
+}
+
+const NO_SCORE: ReadonlySet<AttemptActivity> = new Set(['S1_view', 'T2_view', 'T3_complete'])
+
+export function StudentDetailPage() {
+  const { classId = '', studentId } = useParams()
+  const base = useTeacherBase()
+  const cls = useClassDetail(classId)
+  const { data: packs, error } = useAllPacks()
+  const detail = useStudentProgress(studentId, packs ?? NO_PACKS)
+
+  if (!detail) return <Empty>找不到这个学生（可能已被删除）。</Empty>
+  const { student } = detail
+  const back = `${base}/classes/${classId}/students`
+
+  return (
+    <>
+      <Link to={back} className="mb-2 inline-flex min-h-11 items-center font-display text-ink-soft hover:text-ink">
+        ← {cls?.class.name ?? '学生列表'}
+      </Link>
+      <PageHeader
+        title={student.displayName}
+        subtitle={
+          <>
+            学号 <span className="font-word text-ink">{student.studentNumber}</span> · 最近活跃 {fmtRelative(student.lastActiveAt)}
+          </>
+        }
+      />
+      {error ? <p className="text-[#c2410c]">内容加载失败：{error}</p> : !packs ? <Spinner /> : <Body detail={detail} packs={packs} />}
+    </>
+  )
+}
+
+function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] }) {
+  const words = packs.flatMap((p) => p.words)
+  const masteredN = detail.wordStates.filter((w) => w.status === 'mastered' || w.status === 'graduated').length
+  const planned = detail.reviewHistory.reduce((n, d) => n + d.plannedCount, 0)
+  const done = detail.reviewHistory.reduce((n, d) => n + d.completedCount, 0)
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="累计学习用时" value={fmtDuration(detail.totalTimeSpentMs)} />
+        <Stat label="已掌握单词" value={`${masteredN} / ${words.length}`} />
+        <Stat label="复习完成率（近 30 天）" value={planned ? pct(done / planned) : '—'} sub={planned ? `${done}/${planned} 个词` : '还没有复习任务'} />
+        <Stat label="学过的单元" value={`${detail.units.length} 个`} />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Panel title="单元进度">
+          {detail.units.length === 0 ? (
+            <Empty>还没有开始任何单元。</Empty>
+          ) : (
+            <ul>
+              {detail.units.map((u) => {
+                const c = u.wordCounts
+                return (
+                  <li key={u.unitId} className="border-b border-ink/5 px-5 py-4 last:border-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-display text-lg">{u.unitTitle ?? u.unitId}</span>
+                      <UnitStatusPill status={u.status} />
+                    </div>
+                    {c && (
+                      <StackBar
+                        className="mt-3"
+                        parts={[
+                          { value: c.graduated, color: 'var(--status-graduated)', label: '已毕业' },
+                          { value: c.mastered, color: 'var(--status-mastered)', label: '已掌握' },
+                          { value: c.learning, color: 'var(--status-learning)', label: '学习中' },
+                          { value: c.dormant, color: 'var(--status-dormant)', label: '沉睡' },
+                          { value: c.notStarted, color: 'var(--status-not-started)', label: '未学' },
+                        ]}
+                      />
+                    )}
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft">
+                      <span>开始 {fmtDate(u.startedAt)}</span>
+                      <span>完成 {fmtDate(u.completedAt)}</span>
+                      <span>用时 {fmtDuration(u.timeSpentMs)}</span>
+                      {c && <span>已掌握 {c.mastered + c.graduated}/{c.total}</span>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </Panel>
+        <ReviewPanel days={detail.reviewHistory} />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <WordStatusPanel packs={packs} states={detail.wordStates} />
+        <ActivityPanel attempts={detail.recentAttempts} packs={packs} />
+      </div>
+
+      {packs.map((p) => (
+        <RecordingsPanel key={p.unit.id} studentId={detail.student.id} pack={p} />
+      ))}
+    </div>
+  )
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-[18px] border-2 border-ink bg-card px-4 py-3 shadow-[0_3px_0_rgba(43,42,76,0.12)]">
+      <div className="text-xs text-ink-soft">{label}</div>
+      <div className="mt-1 font-display text-2xl font-semibold">{value}</div>
+      {sub && <div className="text-xs text-ink-soft">{sub}</div>}
+    </div>
+  )
+}
+
+function WordStatusPanel({ packs, states }: { packs: Pack[]; states: WordState[] }) {
+  const byId = new Map(states.map((s) => [s.wordId, s]))
+  return (
+    <Panel title="每个词的状态">
+      <div className="max-h-[480px] overflow-auto">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 border-b-2 border-ink/10 bg-card">
+            <tr>
+              <th className={thCls}>单词</th>
+              <th className={thCls}>状态</th>
+              <th className={thCls}>下次复习</th>
+            </tr>
+          </thead>
+          <tbody>
+            {packs.flatMap((p) =>
+              p.words.map((w) => {
+                const s = byId.get(w.id)
+                const status = s?.status ?? 'not_started'
+                const next = s?.nextReviewAt
+                return (
+                  <tr key={w.id} className="border-b border-ink/5 last:border-0">
+                    <td className={tdCls}>
+                      <span className="font-word text-base font-bold">{w.text}</span>
+                      <span className="ml-2 text-xs text-ink-soft">{w.zh}</span>
+                    </td>
+                    <td className={tdCls}>
+                      <WordStatusChip status={status} long />
+                      {s?.needsRelearn && <span className="ml-1 text-xs text-ink-soft">待重新学习</span>}
+                    </td>
+                    <td className={`${tdCls} text-ink-soft`}>
+                      {status === 'graduated' ? '不再自动复习' : next ? `${fmtDate(next)}${isPast(next) ? '（已逾期）' : ''}` : '—'}
+                    </td>
+                  </tr>
+                )
+              }),
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  )
+}
+
+function ActivityPanel({ attempts, packs }: { attempts: AttemptRecord[]; packs: Pack[] }) {
+  const wordText = useMemo(() => new Map(packs.flatMap((p) => p.words.map((w) => [w.id, w.text] as const))), [packs])
+  const groups = useMemo(() => {
+    const m = new Map<string, AttemptRecord[]>()
+    for (const a of attempts) {
+      const k = fmtDate(a.clientTs)
+      m.set(k, [...(m.get(k) ?? []), a])
+    }
+    return [...m.entries()]
+  }, [attempts])
+  return (
+    <Panel title="最近的学习记录">
+      {attempts.length === 0 ? (
+        <Empty>还没有学习记录。</Empty>
+      ) : (
+        <div className="max-h-[480px] overflow-auto px-5 py-3">
+          {groups.map(([day, list]) => (
+            <div key={day} className="mb-3">
+              <div className="sticky top-0 bg-card py-1 text-xs font-semibold text-ink-soft">{day}</div>
+              <ul>
+                {list.map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 border-b border-ink/5 py-2 text-sm last:border-0">
+                    <span className="w-11 shrink-0 text-xs text-ink-soft">{fmtTime(a.clientTs)}</span>
+                    <span className="min-w-0 flex-1">
+                      {ACTIVITY[a.activity]}
+                      {a.wordId && <span className="ml-2 font-word font-bold">{wordText.get(a.wordId) ?? ''}</span>}
+                      {!a.correct && a.answer && <span className="ml-2 text-xs text-ink-soft">写成 “{a.answer}”</span>}
+                    </span>
+                    {a.responseMs ? <span className="hidden text-xs text-ink-soft sm:inline">{fmtSeconds(a.responseMs)}</span> : null}
+                    {NO_SCORE.has(a.activity) ? (
+                      <span className="w-14 text-right text-xs text-ink-soft">完成</span>
+                    ) : a.correct ? (
+                      <span className="w-14 text-right text-xs text-[var(--status-graduated)]">✓ 正确</span>
+                    ) : (
+                      <span className="w-14 text-right text-xs text-[#b45309]">{a.hintsUsed ? '用了提示' : '答错'}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function ReviewPanel({ days }: { days: ReviewDay[] }) {
+  const max = Math.max(1, ...days.map((d) => d.plannedCount))
+  return (
+    <Panel title="复习完成情况">
+      {days.length === 0 ? (
+        <Empty>还没有复习任务。</Empty>
+      ) : (
+        <div className="px-5 py-4">
+          <div className="flex h-36 items-end gap-1.5">
+            {days.map((d) => (
+              <div key={d.date} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${d.date}：${d.completedCount}/${d.plannedCount}`}>
+                <div className="relative w-full max-w-7 rounded-md bg-[var(--status-not-started)]" style={{ height: `${(d.plannedCount / max) * 100}%` }}>
+                  <div className="absolute inset-x-0 bottom-0 rounded-md bg-[var(--status-mastered)]" style={{ height: `${(d.completedCount / d.plannedCount) * 100}%` }} />
+                </div>
+                <span className="text-[10px] text-ink-soft">{d.date.slice(8)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex gap-4 text-xs text-ink-soft">
+            <span className="flex items-center gap-1">
+              <i className="inline-block h-3 w-3 rounded-sm bg-[var(--status-mastered)]" /> 已完成
+            </span>
+            <span className="flex items-center gap-1">
+              <i className="inline-block h-3 w-3 rounded-sm bg-[var(--status-not-started)]" /> 当天应复习
+            </span>
+          </div>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function RecordingsPanel({ studentId, pack }: { studentId: string; pack: Pack }) {
+  const { items } = useRecordings(studentId, pack)
+  const [playing, setPlaying] = useState<string | null>(null)
+  const bySentence = useMemo(() => {
+    const m = new Map<string, Recording[]>()
+    for (const r of items) m.set(r.sentenceId, [...(m.get(r.sentenceId) ?? []), r])
+    return m
+  }, [items])
+
+  const onPlay = async (r: Recording) => {
+    if (!r.playUrl) return
+    setPlaying(r.id)
+    try {
+      await play(r.playUrl)
+    } finally {
+      setPlaying((p) => (p === r.id ? null : p))
+    }
+  }
+
+  return (
+    <Panel title={`跟读录音 · ${pack.unit.title}`}>
+      <Notice tone="warn" className="mx-5 mt-4">
+        原型阶段还没有真实的学生录音：播放按钮播放的是<b>课文原音</b>，仅用于演示界面。
+      </Notice>
+      {items.length === 0 ? (
+        <Empty>还没有跟读录音（学生完成课文「一起读」后会出现在这里）。</Empty>
+      ) : (
+        <div className="grid gap-4 p-5 lg:grid-cols-2">
+          {pack.texts.map((t) => (
+            <div key={t.id} className="rounded-2xl border-2 border-ink/10">
+              <div className="border-b-2 border-ink/10 px-4 py-2 font-display">
+                {t.title} <span className="text-xs text-ink-soft">{t.kind === 'dialogue' ? '对话' : '短文'}</span>
+              </div>
+              <ul>
+                {t.sentences.map((s) => {
+                  const recs = bySentence.get(s.id) ?? []
+                  return (
+                    <li key={s.id} className="border-b border-ink/5 px-4 py-2.5 last:border-0">
+                      <div className="font-word text-[15px]">
+                        {s.speaker && <span className="mr-1 text-xs font-sans text-ink-soft">{s.speaker}:</span>}
+                        {s.text}
+                      </div>
+                      {recs.length === 0 ? (
+                        <div className="mt-1 text-xs text-ink-soft">没有录音</div>
+                      ) : (
+                        <div className="mt-1.5 flex flex-wrap gap-2">
+                          {recs.map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => void onPlay(r)}
+                              title="原型：播放课文原音代替学生录音"
+                              className={`inline-flex min-h-11 items-center gap-2 rounded-full border-2 px-3 text-sm ${playing === r.id ? 'border-ink bg-sky' : 'border-ink/20 bg-white hover:border-ink'}`}
+                            >
+                              <span aria-hidden>{playing === r.id ? '■' : '▶'}</span>
+                              {r.activity === 'T3_readalong' ? '跟读' : '角色扮演'}
+                              <span className="text-xs text-ink-soft">
+                                {fmtSeconds(r.durationMs)} · {fmtDateTime(r.clientTs)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
+  )
+}

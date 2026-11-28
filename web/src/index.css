@@ -1,0 +1,139 @@
+@import "tailwindcss";
+@import "@fontsource/andika/400.css";
+@import "@fontsource/andika/700.css";
+@import "@fontsource/fredoka/500.css";
+@import "@fontsource/fredoka/600.css";
+
+/* ---------- Design tokens (spec 9.3). Product owner may retune values here. ---------- */
+:root {
+  --bg: #fff8ec;
+  --bg-deep: #ffefd2;
+  --card: #ffffff;
+  --ink: #2b2a4c;
+  --ink-soft: #6b6a8a;
+  --line: #2b2a4c;
+
+  --sun: #ffc23d;
+  --coral: #ff6b6b;
+  --grass: #6cc551;
+  --sky: #4cc9f0;
+  --grape: #9b5de5;
+  --teal: #2ec4b6;
+
+  /* phonics block colors */
+  --block-consonant: #4c8dff;
+  --block-digraph: #17b3a3;
+  --block-vowel: #ff5d73;
+  --block-vowel-team: #ff9f1c;
+  --block-r-controlled: #9b5de5;
+  --block-silent: rgba(150, 150, 175, 0.45);
+  --block-irregular: #f5b700;
+
+  /* word status colors (teacher grid) */
+  --status-not-started: #e8e6f0;
+  --status-learning: #ffd166;
+  --status-mastered: #6cc551;
+  --status-dormant: #a5b4d8;
+  --status-graduated: #2f9e44;
+
+  --radius: 22px;
+  --shadow-pop: 0 5px 0 rgba(43, 42, 76, 0.18);
+  --hit: 56px; /* minimum touch target (spec 9.6) */
+}
+
+@theme {
+  --font-word: "Andika", "Fredoka", ui-rounded, system-ui, sans-serif;
+  --font-display: "Fredoka", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-rounded, sans-serif;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --color-bg: var(--bg);
+  --color-bg-deep: var(--bg-deep);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-sun: var(--sun);
+  --color-coral: var(--coral);
+  --color-grass: var(--grass);
+  --color-sky: var(--sky);
+  --color-grape: var(--grape);
+  --color-teal: var(--teal);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@layer components {
+/* soft dotted paper background */
+.paper {
+  background-color: var(--bg);
+  background-image: radial-gradient(rgba(43, 42, 76, 0.07) 1.5px, transparent 1.5px);
+  background-size: 26px 26px;
+}
+
+/* chunky "sticker" card with slightly hand-drawn border */
+.sticker {
+  background: var(--card);
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+
+.btn {
+  min-height: var(--hit);
+  min-width: var(--hit);
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-display);
+  font-weight: 600;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+  cursor: pointer;
+}
+.btn:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 rgba(43, 42, 76, 0.18);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.irregular-pattern {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.35) 0 6px,
+    transparent 6px 12px
+  );
+}
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

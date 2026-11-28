@@ -1,0 +1,30 @@
+import { MotionConfig } from 'motion/react'
+import { lazy, Suspense } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { UnitLearnPage } from './learn/UnitLearnPage'
+import { CollectionPage, HomePage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
+import { ReviewPage } from './student/ReviewPage'
+// Teacher area is code-split so students never download it.
+const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
+
+export function App() {
+  return (
+    // reducedMotion="user": honours prefers-reduced-motion (spec 9.4)
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/start" element={<StartPage />} />
+          <Route path="/home" element={<RequireStudent><HomePage /></RequireStudent>} />
+          <Route path="/review" element={<RequireStudent><ReviewPage /></RequireStudent>} />
+          <Route path="/unit/:unitId" element={<RequireStudent><UnitLearnPage /></RequireStudent>} />
+          <Route path="/unit/:unitId/complete" element={<RequireStudent><UnitCompletePage /></RequireStudent>} />
+          <Route path="/collection" element={<RequireStudent><CollectionPage /></RequireStudent>} />
+          <Route path="/teacher/*" element={<Suspense fallback={null}><TeacherApp /></Suspense>} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </MotionConfig>
+  )
+}
