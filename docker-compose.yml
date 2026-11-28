@@ -1,0 +1,46 @@
+# Local one-command environment (spec 10.13): `make up` or `docker compose up --build`.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: vocab
+      POSTGRES_PASSWORD: vocab
+      POSTGRES_DB: vocab
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vocab"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./server
+    environment:
+      DATABASE_URL: postgres://vocab:vocab@db:5432/vocab?sslmode=disable
+      LISTEN_ADDR: ":8080"
+      AUTO_MIGRATE: "true"
+      COOKIE_SECURE: "false"
+      SIGNING_KEY: dev-only-signing-key-change-me-0123456789abcdef
+      CONTENT_DIR: /content
+      STORAGE_DIR: /data
+    volumes:
+      - ./content:/content:ro
+      - apidata:/data
+    ports: ["8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  web:
+    image: node:22-alpine
+    working_dir: /repo/web
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev --host 0.0.0.0"
+    volumes:
+      - ./:/repo
+      - webmodules:/repo/web/node_modules
+    ports: ["5173:5173"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  apidata:
+  webmodules:
