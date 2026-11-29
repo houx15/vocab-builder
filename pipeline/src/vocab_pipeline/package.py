@@ -7,6 +7,8 @@ Usage: uv run python -m vocab_pipeline.package fixtures/tb1-g3a-u1.enriched.json
 from __future__ import annotations
 
 import hashlib
+import subprocess
+import tempfile
 import json
 import io
 import sys
@@ -16,7 +18,7 @@ from pathlib import Path
 import jsonschema
 from PIL import Image
 
-from . import tts_say
+from . import phonics_sounds, tts_say
 from .checks import check_pack
 from .models import ContentIndex, ContentPack, UnitIndexEntry
 
@@ -49,7 +51,8 @@ def ipa_to_apple(ipa: str) -> str:
         else:
             raise ValueError(f"no placeholder phoneme mapping for {s[i]!r} in {ipa!r}")
     return "".join(out)
-PHONEME_FILE_NAMES = {"ʃ": "sh", "ð": "th_voiced", "θ": "th", "ŋ": "ng", "dʒ": "j", "tʃ": "ch"}
+# file stems for the shared phoneme library (y-sound and j-sound must not collide)
+PHONEME_FILE_NAMES = {"ʃ": "sh", "ð": "th_voiced", "θ": "th", "ŋ": "ng", "dʒ": "j", "tʃ": "ch", "j": "y", "ʒ": "zh"}
 
 
 def _h(data: bytes) -> str:
@@ -105,13 +108,31 @@ def _image_for(text: str) -> tuple[bytes, str]:
     return (f.read_bytes() if f.exists() else PLACEHOLDER_SVG), "svg"
 
 
+def _normalise_recording(src: Path) -> bytes:
+    """Trim leading/trailing silence, normalise loudness, mono 44.1 kHz MP3."""
+    trim = "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05"
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "out.mp3"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-af",
+             f"{trim},areverse,{trim},areverse,loudnorm=I=-16:TP=-1.5:LRA=11,apad=pad_dur=0.08",
+             "-ac", "1", "-ar", "44100", "-codec:a", "libmp3lame", "-b:a", "96k", str(out)],
+            check=True,
+        )
+        return out.read_bytes()
+
+
 def phoneme_library(phonemes: set[str]) -> dict[str, str]:
     out_dir = CONTENT / "shared" / "ph"
     result = {}
     for ph in sorted(phonemes):
         if not ph:
             continue
-        data, _ = _cached_synth("ESPK:" + ph, lambda: tts_say.synth_ipa(ph))
+        rec = phonics_sounds.recording_for(ph)
+        if rec is not None:
+            data = _normalise_recording(rec)  # a teacher's recording beats the synthetic sound
+        else:
+            data, _ = _cached_synth("ESPK:" + ph, lambda: tts_say.synth_ipa(ph))
         stem = PHONEME_FILE_NAMES.get(ph) or "".join(c if c.isascii() and c.isalnum() else f"u{ord(c):x}" for c in ph)
         result[ph] = _write_hashed(out_dir, stem, "mp3", data)
     return result
