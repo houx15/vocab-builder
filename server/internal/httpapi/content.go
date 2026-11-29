@@ -141,7 +141,7 @@ func (s *Server) GetUnitManifest(ctx context.Context, req api.GetUnitManifestReq
 // AppCSP is the policy for the web app itself: everything same-origin; inline style
 // attributes are needed by the animation library; blob: for recorded audio playback.
 const AppCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; " +
+	"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; " +
 	"worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
 func SecurityHeaders(next http.Handler) http.Handler {
