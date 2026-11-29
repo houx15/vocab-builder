@@ -2,6 +2,7 @@
 // is no public sign-up, SPEC 8.1).
 //
 //	vbadmin create-teacher -username alice -display-name "Alice"
+//	vbadmin publish-content ./content
 //
 // The password is read from the VBADMIN_PASSWORD environment variable or, if
 // unset, from the first line of stdin (never from a flag, to keep it out of
@@ -36,6 +37,8 @@ func main() {
 	switch os.Args[1] {
 	case "create-teacher":
 		err = createTeacher(os.Args[2:])
+	case "publish-content":
+		err = publishContent(os.Args[2:])
 	case "-h", "--help", "help":
 		usage(os.Stdout)
 		return
@@ -54,7 +57,9 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, `usage: vbadmin <command> [flags]
 
 commands:
-  create-teacher   create a teacher account (-username, -display-name; password via VBADMIN_PASSWORD or stdin)`)
+  create-teacher   create a teacher account (-username, -display-name; password via VBADMIN_PASSWORD or stdin)
+  publish-content  upload a built content directory to the content storage (STORAGE_BACKEND);
+                   then send SIGHUP to the API (systemctl --user kill -s HUP vocab-api)`)
 }
 
 func createTeacher(args []string) error {

@@ -12,6 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteRecording = `-- name: DeleteRecording :exec
+DELETE FROM recordings WHERE id = $1
+`
+
+func (q *Queries) DeleteRecording(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecording, id)
+	return err
+}
+
 const getRecording = `-- name: GetRecording :one
 SELECT id, student_id, unit_id, text_id, sentence_id, activity, storage_key, duration_ms, client_ts, server_ts FROM recordings WHERE id = $1
 `
@@ -68,6 +77,41 @@ func (q *Queries) InsertRecording(ctx context.Context, arg InsertRecordingParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listExpiredRecordings = `-- name: ListExpiredRecordings :many
+SELECT id, storage_key FROM recordings WHERE server_ts < $1 ORDER BY server_ts LIMIT $2
+`
+
+type ListExpiredRecordingsParams struct {
+	ServerTs time.Time
+	Limit    int32
+}
+
+type ListExpiredRecordingsRow struct {
+	ID         uuid.UUID
+	StorageKey string
+}
+
+// Recordings older than the retention period (decisions.md #67), oldest first.
+func (q *Queries) ListExpiredRecordings(ctx context.Context, arg ListExpiredRecordingsParams) ([]ListExpiredRecordingsRow, error) {
+	rows, err := q.db.Query(ctx, listExpiredRecordings, arg.ServerTs, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExpiredRecordingsRow{}
+	for rows.Next() {
+		var i ListExpiredRecordingsRow
+		if err := rows.Scan(&i.ID, &i.StorageKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRecordingsForStudent = `-- name: ListRecordingsForStudent :many

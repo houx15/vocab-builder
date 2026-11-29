@@ -54,14 +54,28 @@ func run() error {
 		log.Info("migrations applied")
 	}
 
-	store, err := content.Load(cfg.ContentDir)
+	contentFiles, recordings := cfg.Stores()
+	store, err := content.Load(ctx, contentFiles)
 	if err != nil {
 		return err
 	}
-	apiSrv, err := httpapi.New(*cfg, pool, store, log)
+	log.Info("content loaded", "backend", cfg.StorageBackend, "textbooks", store.TextbookIDs())
+	apiSrv, err := httpapi.New(*cfg, pool, store, recordings, log)
 	if err != nil {
 		return err
 	}
+	// SIGHUP re-reads the content catalog after `vbadmin publish-content` (decisions.md #67).
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		for range hup {
+			if err := store.Reload(ctx); err != nil {
+				log.Error("content reload failed; keeping the previous catalog", "err", err)
+			} else {
+				log.Info("content reloaded", "textbooks", store.TextbookIDs())
+			}
+		}
+	}()
 	// DEV_CLOCK_OFFSET (e.g. "25h") shifts the server clock for end-to-end tests of
 	// next-day review (SPEC 10.10.4). Never set in production.
 	if off := os.Getenv("DEV_CLOCK_OFFSET"); off != "" {
@@ -72,6 +86,7 @@ func run() error {
 		log.Warn("server clock is shifted for testing", "offset", d.String())
 		apiSrv.SetClock(func() time.Time { return time.Now().Add(d) })
 	}
+	go apiSrv.RunRetention(ctx) // after the clock is set: it reads apiSrv's clock
 	var webHandler http.Handler
 	if cfg.WebDir != "" {
 		if webHandler, err = webapp.Handler(cfg.WebDir); err != nil {

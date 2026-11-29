@@ -1,15 +1,18 @@
-// Package content reads the generated content index and packs (CONTENT_DIR) so the
+// Package content reads the generated content index and packs (from blob storage) so the
 // server can validate word/unit ids, show titles and sign access to pack files.
 // The server never interprets learning content beyond ids, titles and word lists.
 package content
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"path"
 	"sort"
 	"sync"
+
+	"github.com/houx15/vocab-builder/server/internal/blob"
 )
 
 type Block struct {
@@ -60,7 +63,7 @@ func (u *Unit) WordIDs() []string {
 }
 
 // Dir is the unit's asset directory relative to CONTENT_DIR.
-func (u *Unit) Dir() string { return filepath.ToSlash(filepath.Dir(u.PackPath)) }
+func (u *Unit) Dir() string { return path.Dir(u.PackPath) }
 
 type Textbook struct {
 	ID    string
@@ -69,16 +72,16 @@ type Textbook struct {
 }
 
 type Store struct {
-	root string
+	files blob.Store
 	mu   sync.RWMutex
 	tbs  map[string]*Textbook
 	unit map[string]*Unit
 }
 
-// Load reads every <root>/<textbook>/index.json and the packs it lists.
-func Load(root string) (*Store, error) {
-	s := &Store{root: root}
-	return s, s.Reload()
+// Load reads every <textbook>/index.json in the content storage and the packs it lists.
+func Load(ctx context.Context, files blob.Store) (*Store, error) {
+	s := &Store{files: files}
+	return s, s.Reload(ctx)
 }
 
 type indexFile struct {
@@ -100,28 +103,30 @@ type packFile struct {
 	Texts       []json.RawMessage `json:"texts"`
 }
 
-func (s *Store) Reload() error {
-	entries, err := os.ReadDir(s.root)
+// Reload re-reads the catalog (start-up, and SIGHUP after `vbadmin publish-content`).
+// On error the previous catalog stays in place.
+func (s *Store) Reload(ctx context.Context) error {
+	dirs, err := s.files.ListDirs(ctx, "")
 	if err != nil {
-		return fmt.Errorf("content: read %s: %w", s.root, err)
+		return fmt.Errorf("content: list textbooks: %w", err)
 	}
 	tbs := map[string]*Textbook{}
 	units := map[string]*Unit{}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(s.root, e.Name(), "index.json"))
-		if err != nil {
+	for _, dir := range dirs {
+		raw, err := s.files.Read(ctx, dir+"/index.json")
+		if errors.Is(err, blob.ErrNotFound) {
 			continue // e.g. "shared/" has no index
+		}
+		if err != nil {
+			return fmt.Errorf("content: %s/index.json: %w", dir, err)
 		}
 		var idx indexFile
 		if err := json.Unmarshal(raw, &idx); err != nil {
-			return fmt.Errorf("content: %s/index.json: %w", e.Name(), err)
+			return fmt.Errorf("content: %s/index.json: %w", dir, err)
 		}
 		tb := &Textbook{ID: idx.Textbook.ID, Name: idx.Textbook.Name}
 		for _, ue := range idx.Units {
-			praw, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(ue.Pack)))
+			praw, err := s.files.Read(ctx, ue.Pack)
 			if err != nil {
 				return fmt.Errorf("content: pack for %s: %w", ue.Unit.ID, err)
 			}
@@ -155,7 +160,8 @@ func (s *Store) Reload() error {
 	return nil
 }
 
-func (s *Store) Root() string { return s.root }
+// Files is the content storage (packs and assets).
+func (s *Store) Files() blob.Store { return s.files }
 
 func (s *Store) Textbook(id string) (*Textbook, bool) {
 	s.mu.RLock()

@@ -2,19 +2,19 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"path"
-	"path/filepath"
-	"regexp"
+	"time"
+
+	"github.com/houx15/vocab-builder/server/internal/blob"
 	"strings"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/db"
 )
-
-var hashedName = regexp.MustCompile(`\.[0-9a-f]{8,}\.[a-z0-9]+$`)
 
 // ContentHandler serves content packs and assets from CONTENT_DIR to logged-in users only
 // (SPEC 10.9 "内容包访问"). Access is checked against the session on every request, which
@@ -36,18 +36,30 @@ func (s *Server) ContentHandler() http.Handler {
 			WriteError(w, r, http.StatusForbidden, "forbidden", "没有权限访问。")
 			return
 		}
-		full := filepath.Join(s.content.Root(), filepath.FromSlash(rel))
-		if fi, err := os.Stat(full); err != nil || fi.IsDir() {
+		files := s.content.Files()
+		if full, ok := files.LocalPath(rel); ok {
+			// local backend (development, e2e): serve the file
+			if fi, err := os.Stat(full); err != nil || fi.IsDir() {
+				WriteError(w, r, http.StatusNotFound, "not_found", "找不到文件。")
+				return
+			}
+			w.Header().Set("Cache-Control", blob.CacheControl(rel))
+			http.ServeFile(w, r, full)
+			return
+		}
+		// object storage: send the browser to a short-lived signed URL (decisions.md #67).
+		// The service worker caches the result under this /content/ path.
+		signed, err := files.SignURL(r.Context(), http.MethodGet, rel, s.cfg.ContentURLTTL, "")
+		if err != nil {
 			WriteError(w, r, http.StatusNotFound, "not_found", "找不到文件。")
 			return
 		}
-		if hashedName.MatchString(rel) {
-			// content-hashed file names never change (SPEC 10.11); "private" keeps shared caches out
-			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		if left := time.Until(signed.Expires) - 2*time.Minute; left > 0 {
+			w.Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(left.Seconds())))
 		} else {
-			w.Header().Set("Cache-Control", "private, no-cache")
+			w.Header().Set("Cache-Control", "no-store")
 		}
-		http.ServeFile(w, r, full)
+		http.Redirect(w, r, signed.URL, http.StatusFound)
 	})
 }
 

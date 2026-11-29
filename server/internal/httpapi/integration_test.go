@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/houx15/vocab-builder/server/internal/blob"
 	"io"
 	"log/slog"
 	"net/http"
@@ -45,7 +46,9 @@ type env struct {
 func (e *env) setNow(t time.Time) { e.mu.Lock(); e.now = t; e.mu.Unlock() }
 func (e *env) clock() time.Time   { e.mu.Lock(); defer e.mu.Unlock(); return e.now }
 
-func setup(t *testing.T) *env {
+// setup starts the API on a fresh schema. wrap (optional) replaces the content storage,
+// e.g. to simulate object storage.
+func setup(t *testing.T, wrap ...func(blob.Store) blob.Store) *env {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -76,12 +79,16 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := content.Load(cfg.ContentDir)
+	contentFiles, recordings := cfg.Stores()
+	for _, f := range wrap {
+		contentFiles = f(contentFiles)
+	}
+	store, err := content.Load(context.Background(), contentFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv, err := httpapi.New(*cfg, pool, store, log)
+	srv, err := httpapi.New(*cfg, pool, store, recordings, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +215,7 @@ func makeWorld(e *env) *world {
 }
 
 func (c *client) patch(path string, body any) resp { return c.do("PATCH", path, body, true) }
-func (c *client) del(path string) resp            { return c.do("DELETE", path, nil, true) }
+func (c *client) del(path string) resp             { return c.do("DELETE", path, nil, true) }
 
 func ids(r resp, key string) []string {
 	var out []string
@@ -902,5 +909,76 @@ func TestClassToGroupMigration(t *testing.T) {
 	}
 	if err := migrate.Up(ctx, pool); err != nil {
 		t.Fatal("up after down: ", err)
+	}
+}
+
+// Recordings older than RECORDING_RETENTION_DAYS (default 90) are deleted; newer ones stay
+// (decisions.md #67).
+func TestRecordingRetention(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	ctx := context.Background()
+	q := db.New(e.pool)
+	sid := uuid.MustParse(w.s1id)
+	add := func(age time.Duration) uuid.UUID {
+		id := uuid.New()
+		if _, err := q.InsertRecording(ctx, db.InsertRecordingParams{ID: id, StudentID: sid, UnitID: "tb1-g3a-u1", TextID: "t", SentenceID: "s",
+			Activity: "T3_readalong", StorageKey: "recordings/" + w.s1id + "/" + id.String() + ".webm", ClientTs: e.clock()}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.pool.Exec(ctx, "UPDATE recordings SET server_ts = $1 WHERE id = $2", e.clock().Add(-age), id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	old, recent := add(91*24*time.Hour), add(89*24*time.Hour)
+	n, err := e.srv.PurgeExpiredRecordings(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("purged %d, err %v; want 1", n, err)
+	}
+	if _, err := q.GetRecording(ctx, old); err == nil {
+		t.Fatal("the 91-day-old recording is still there")
+	}
+	if _, err := q.GetRecording(ctx, recent); err != nil {
+		t.Fatalf("the 89-day-old recording was deleted: %v", err)
+	}
+}
+
+// fakeOSS reads like the local store but, like object storage, has no local path and
+// hands out signed URLs on another host.
+type fakeOSS struct{ blob.Store }
+
+func (fakeOSS) LocalPath(string) (string, bool) { return "", false }
+func (fakeOSS) SignURL(_ context.Context, method, key string, ttl time.Duration, _ string) (blob.Signed, error) {
+	return blob.Signed{URL: "https://bucket.oss.example/" + key + "?sig=x", Method: method, Expires: time.Now().Add(ttl)}, nil
+}
+
+// With object storage, /content/ checks the session and redirects to a signed URL.
+func TestContentRedirectsToSignedObjectURL(t *testing.T) {
+	e := setup(t, func(b blob.Store) blob.Store { return fakeOSS{b} })
+	w := makeWorld(e)
+	st := e.client()
+	want(t, st.loginStudent(w.s1num, w.s1pw), 200, "student login")
+	man := st.get("/api/v1/content/units/tb1-g3a-u1/manifest")
+	want(t, man, 200, "manifest")
+	pack := man.body["packUrl"].(string)
+
+	noRedirect := *st.http
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := noRedirect.Get(e.ts.URL + pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusFound || !strings.HasPrefix(res.Header.Get("Location"), "https://bucket.oss.example/tb1/") {
+		t.Fatalf("got %d %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	if cc := res.Header.Get("Cache-Control"); !strings.HasPrefix(cc, "private, max-age=") {
+		t.Fatalf("Cache-Control %q", cc)
+	}
+	anon, _ := http.Get(e.ts.URL + pack)
+	anon.Body.Close()
+	if anon.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", anon.StatusCode)
 	}
 }

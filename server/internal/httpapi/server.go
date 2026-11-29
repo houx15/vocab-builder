@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/houx15/vocab-builder/server/internal/blob"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -26,6 +27,7 @@ type Server struct {
 	pool          *pgxpool.Pool
 	q             *db.Queries
 	content       *content.Store
+	recordings    blob.Store // private storage for read-along recordings
 	mp            mastery.Params
 	log           *slog.Logger
 	now           func() time.Time // injectable clock (tests simulate "tomorrow")
@@ -33,12 +35,12 @@ type Server struct {
 
 var _ api.StrictServerInterface = (*Server)(nil)
 
-func New(cfg config.Config, pool *pgxpool.Pool, store *content.Store, log *slog.Logger) (*Server, error) {
+func New(cfg config.Config, pool *pgxpool.Pool, store *content.Store, recordings blob.Store, log *slog.Logger) (*Server, error) {
 	mp, err := mastery.ParamsFrom(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, pool: pool, q: db.New(pool), content: store, mp: mp, log: log, now: time.Now}, nil
+	return &Server{cfg: cfg, pool: pool, q: db.New(pool), content: store, recordings: recordings, mp: mp, log: log, now: time.Now}, nil
 }
 
 // SetClock overrides the server clock (tests only).

@@ -30,8 +30,19 @@ type Config struct {
 	// ---- infrastructure
 	DatabaseURL   string // DATABASE_URL (required)
 	ListenAddr    string // LISTEN_ADDR
-	ContentDir    string // CONTENT_DIR: directory holding generated content packs
+	ContentDir    string // CONTENT_DIR: content packs and assets (local backend)
 	StorageDir    string // STORAGE_DIR: private storage for recordings (local backend)
+	// STORAGE_BACKEND: "local" (CONTENT_DIR / STORAGE_DIR on disk; development and e2e) or
+	// "oss" (Aliyun OSS buckets, decisions.md #67).
+	StorageBackend      string
+	OSSRegion           string // OSS_REGION, e.g. us-west-1
+	OSSEndpoint         string // OSS_ENDPOINT (optional; derived from the region)
+	OSSAccessKeyID      string // OSS_ACCESS_KEY_ID
+	OSSAccessKeySecret  string // OSS_ACCESS_KEY_SECRET
+	OSSContentBucket    string // OSS_CONTENT_BUCKET
+	OSSRecordingsBucket string // OSS_RECORDINGS_BUCKET
+	ContentURLTTL       time.Duration // CONTENT_URL_TTL: signed content URLs (OSS backend)
+	RecordingRetention  time.Duration // RECORDING_RETENTION_DAYS: recordings are deleted after this
 	WebDir        string // WEB_DIR: built web app (web/dist) to serve at /; empty = API only
 	SigningKey    []byte // SIGNING_KEY (required, >= 32 bytes): signed URLs, credential batch encryption
 	CookieSecure  bool   // COOKIE_SECURE: set Secure on cookies (disable only for local http dev)
@@ -90,6 +101,16 @@ func LoadFrom(lookup func(string) (string, bool)) (*Config, error) {
 		ListenAddr:    p.str("LISTEN_ADDR", ":8080"),
 		ContentDir:    p.str("CONTENT_DIR", "./content"),
 		StorageDir:    p.str("STORAGE_DIR", "./storage"),
+
+		StorageBackend:      p.str("STORAGE_BACKEND", "local"),
+		OSSRegion:           p.str("OSS_REGION", ""),
+		OSSEndpoint:         p.str("OSS_ENDPOINT", ""),
+		OSSAccessKeyID:      p.str("OSS_ACCESS_KEY_ID", ""),
+		OSSAccessKeySecret:  p.str("OSS_ACCESS_KEY_SECRET", ""),
+		OSSContentBucket:    p.str("OSS_CONTENT_BUCKET", ""),
+		OSSRecordingsBucket: p.str("OSS_RECORDINGS_BUCKET", ""),
+		ContentURLTTL:       p.duration("CONTENT_URL_TTL", time.Hour),
+		RecordingRetention:  p.days("RECORDING_RETENTION_DAYS", 90),
 		WebDir:        p.str("WEB_DIR", ""),
 		SigningKey:    []byte(p.str("SIGNING_KEY", "")),
 		CookieSecure:  p.boolean("COOKIE_SECURE", true),
@@ -142,6 +163,17 @@ func (c *Config) validate() error {
 	}
 	if len(c.SigningKey) < 32 {
 		bad("SIGNING_KEY is required and must be at least 32 bytes")
+	}
+	switch c.StorageBackend {
+	case "local":
+	case "oss":
+		for name, v := range map[string]string{"OSS_REGION": c.OSSRegion, "OSS_ACCESS_KEY_ID": c.OSSAccessKeyID, "OSS_ACCESS_KEY_SECRET": c.OSSAccessKeySecret, "OSS_CONTENT_BUCKET": c.OSSContentBucket, "OSS_RECORDINGS_BUCKET": c.OSSRecordingsBucket} {
+			if v == "" {
+				bad("%s is required when STORAGE_BACKEND=oss", name)
+			}
+		}
+	default:
+		bad("STORAGE_BACKEND must be local or oss, got %q", c.StorageBackend)
 	}
 	loc, err := time.LoadLocation(c.AppTimezone)
 	if err != nil {

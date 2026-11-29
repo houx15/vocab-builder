@@ -71,7 +71,9 @@ func Handler(srv *Server, log *slog.Logger, extra func(mux *http.ServeMux)) (htt
 	}
 	Register(mux, srv, log)
 	mux.Handle("GET /content/", srv.ContentHandler())
-	mux.Handle("/blob/", srv.BlobHandler())
+	if h, ok := srv.recordings.(http.Handler); ok {
+		mux.Handle("/blob/", h) // local backend: signed recording uploads and playback
+	}
 	h, err := RequestValidator(mux)
 	if err != nil {
 		return nil, err
