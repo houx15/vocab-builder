@@ -75,7 +75,7 @@ export function PhonicsBlock({ block, size = 'md', highlight, dim, onClick, clas
       } ${SIZE[size]} ${className}`}
       style={{ ...blockStyle(block.type), opacity: dim ? 0.35 : 1 }}
     >
-      {block.grapheme}
+      {block.grapheme === ' ' ? '␣' : block.grapheme}
       {children}
     </motion.button>
   )

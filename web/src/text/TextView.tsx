@@ -110,6 +110,7 @@ export function TextView({
   activeId,
   dimInactive,
   sentenceRef,
+  groupPhrases = true,
 }: {
   pack: Pack
   text: Text
@@ -117,6 +118,7 @@ export function TextView({
   onSentenceTap?: (s: Sentence) => void
   activeId?: string | null
   dimInactive?: boolean
+  groupPhrases?: boolean
   sentenceRef?: (id: string, el: HTMLElement | null) => void
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -137,7 +139,7 @@ export function TextView({
       </motion.p>
     ) : null
 
-  const line = (s: Sentence) => <TokenLine>{tokensFor(pack, s).map((t) => <span key={t.i}>{renderToken(s, t)}</span>)}</TokenLine>
+  const line = (s: Sentence) => <TokenLine>{tokensFor(pack, s, groupPhrases).map((t) => <span key={t.i}>{renderToken(s, t)}</span>)}</TokenLine>
 
   return (
     <div className="w-full flex flex-col gap-3">

@@ -1,5 +1,5 @@
 # One-stop commands. See docs/decisions.md for context.
-.PHONY: generate generate-schema generate-server generate-web check-generated content test dev up down web-build
+.PHONY: generate generate-schema generate-server generate-web check-generated content content-pep-test test dev up down web-build
 
 generate: generate-schema generate-server generate-web ## regenerate all code from the contracts
 
@@ -18,6 +18,9 @@ check-generated: generate ## CI: fail if generated code is out of date
 
 content: ## build the fake unit content pack
 	cd pipeline && uv run python -m vocab_pipeline.package fixtures/tb1-g3a-u1.enriched.json
+
+content-pep-test: ## build the PEP practice packs into data/pep-test/content
+	cd pipeline && uv run python -m vocab_pipeline.pep_test
 
 test:
 	cd server && go test ./...

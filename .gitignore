@@ -22,3 +22,7 @@ pipeline/.cache/
 # Local source sheets from image generation
 /generated_images/
 web/*.tmp.mjs
+
+# PEP source material for the practice packs (not ours to publish; repo is public)
+/pipeline/input/
+/pipeline/fixtures/pep-test-texts.json

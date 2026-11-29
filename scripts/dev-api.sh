@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export DATABASE_URL="${DATABASE_URL:-postgres:///vocab_dev?sslmode=disable}"
 export SIGNING_KEY="${SIGNING_KEY:-dev-only-signing-key-0123456789abcdefghij}"
-export CONTENT_DIR="$ROOT/content"
+export CONTENT_DIR="${CONTENT_DIR:-$ROOT/content}"
 export STORAGE_DIR="$ROOT/data/storage"
 export COOKIE_SECURE=false
 export AUTO_MIGRATE=true

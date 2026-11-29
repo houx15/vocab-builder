@@ -14,12 +14,16 @@ export function LetterKeyboard({
   onEnter,
   disabled,
   allowShift = true,
+  allowSpace = false,
+  allowApostrophe = false,
 }: {
   onKey: (ch: string) => void
   onBackspace: () => void
   onEnter: () => void
   disabled?: boolean
   allowShift?: boolean
+  allowSpace?: boolean
+  allowApostrophe?: boolean
 }) {
   const [shift, setShift] = useState(false)
 
@@ -31,6 +35,7 @@ export function LetterKeyboard({
         onKey(e.key)
         sfx('tap')
       } else if (e.key === "'") onKey("'")
+      else if (e.key === ' ' && allowSpace) onKey(' ')
       else if (e.key === 'Backspace') onBackspace()
       else if (e.key === 'Enter') onEnter()
       else return
@@ -38,7 +43,7 @@ export function LetterKeyboard({
     }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [onKey, onBackspace, onEnter, disabled])
+  }, [onKey, onBackspace, onEnter, disabled, allowSpace])
 
   const press = (ch: string) => {
     if (disabled) return
@@ -69,7 +74,13 @@ export function LetterKeyboard({
           )}
         </div>
       ))}
-      <div className="flex justify-center">
+      <div className="flex justify-center gap-2">
+        {allowApostrophe && (
+          <button type="button" className={key} onClick={() => press("'")} aria-label="撇号">’</button>
+        )}
+        {allowSpace && (
+          <button type="button" className="btn bg-white h-[60px] px-6" onClick={() => press(' ')}>空格</button>
+        )}
         <motion.button whileTap={{ scale: 0.95 }} type="button" className="btn bg-grass text-white text-2xl h-[60px] px-16" onClick={() => !disabled && onEnter()}>
           写好了 ✓
         </motion.button>

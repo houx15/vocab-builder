@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 VOICE = "Samantha"
+TOKEN = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*")
 TRIM = (
     "silenceremove=start_periods=1:start_threshold=-50dB,"
     "areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse"
@@ -44,9 +45,8 @@ def _run_say(say_input: str, rate: int) -> tuple[bytes, int]:
         return mp3.read_bytes(), int(float(dur) * 1000)
 
 
-def synth_text(text: str, rate: int = 150) -> Synth:
-    data, dur = _run_say(text, rate)
-    tokens = re.findall(r"[A-Za-z']+", text)
+def _estimate_timings(text: str, data: bytes, dur: int) -> Synth:
+    tokens = TOKEN.findall(text)
     weights = [len(t) + 2 for t in tokens]
     total = sum(weights) or 1
     timings, t = [], 0.0
@@ -55,6 +55,16 @@ def synth_text(text: str, rate: int = 150) -> Synth:
         timings.append((tok, int(t), int(t + span)))
         t += span
     return Synth(data, dur, timings)
+
+
+def synth_text(text: str, rate: int = 150) -> Synth:
+    data, dur = _run_say(text, rate)
+    return _estimate_timings(text, data, dur)
+
+
+def synth_espeak_text(text: str, rate: int = 150) -> Synth:
+    audio = _run_espeak(text, rate)
+    return _estimate_timings(text, audio.mp3, audio.duration_ms)
 
 
 def synth_phonemes(apple_phon: str) -> Synth:
@@ -98,16 +108,11 @@ GENTLE_TRIM = (
 )
 
 
-def synth_ipa(ipa: str, speed: int = 110) -> Synth:
-    phon = ipa_to_espeak(ipa)
-    # A lone consonant is near-silent in espeak; say it with a light schwa ("muh", "shuh").
-    # Real phoneme recordings should replace these (clipped stops, held continuants).
-    if ipa in CONSONANTS:
-        phon += "@"
+def _run_espeak(text: str, speed: int) -> Synth:
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "a.wav"
         mp3 = Path(d) / "a.mp3"
-        subprocess.run(["espeak-ng", "-v", "en-us+f3", "-s", str(speed), "-w", str(wav), f"[[{phon}]]"], check=True)
+        subprocess.run(["espeak-ng", "-v", "en-us+f3", "-s", str(speed), "-w", str(wav), text], check=True)
         subprocess.run(
             ["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-af", GENTLE_TRIM, "-ac", "1", "-b:a", "64k", str(mp3)],
             check=True,
@@ -119,3 +124,11 @@ def synth_ipa(ipa: str, speed: int = 110) -> Synth:
             check=True, capture_output=True, text=True,
         ).stdout.strip()
         return Synth(mp3.read_bytes(), int(float(dur) * 1000), [])
+
+
+def synth_ipa(ipa: str, speed: int = 110) -> Synth:
+    phon = ipa_to_espeak(ipa)
+    # A lone consonant is near-silent in espeak; keep a light schwa for prototype playback.
+    if ipa in CONSONANTS:
+        phon += "@"
+    return _run_espeak(f"[[{phon}]]", speed)

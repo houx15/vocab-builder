@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
 import { assetUrl, phonemeUrl, type Block, type Word } from '../../lib/content'
 import { play, sfx, sleep } from '../../lib/audio'
-import { BLOCK_COLOR, PhonicsBlock } from '../../components/Block'
+import { BLOCK_COLOR, MorphemeBar, PhonicsBlock } from '../../components/Block'
 import { Button, Prompt, SpeakerButton, StarBurst } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import { mascotHappy } from '../../components/Mascot'
@@ -224,6 +224,8 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
             )
           })}
         </div>
+
+        {split && <MorphemeBar word={word} />}
 
         {/* whole word button (end of the read-through) */}
         {(split || expanded.size > 0) && beats.some((b) => b.kind === 'word') && (

@@ -17,7 +17,7 @@ export async function startApi(clockOffset = '') {
       ...process.env,
       DATABASE_URL,
       SIGNING_KEY,
-      CONTENT_DIR: resolve(ROOT, 'content'),
+      CONTENT_DIR: process.env.E2E_CONTENT ? resolve(process.env.E2E_CONTENT) : resolve(ROOT, 'content'),
       STORAGE_DIR: resolve(ROOT, 'data/e2e-storage'),
       COOKIE_SECURE: 'false',
       AUTO_MIGRATE: 'true',

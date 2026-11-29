@@ -70,13 +70,13 @@ def _cached_synth(key: str, fn) -> tuple[bytes, list]:
     return mp3.read_bytes(), json.loads(meta.read_text())
 
 
-def _write_hashed(dir_: Path, stem: str, ext: str, data: bytes) -> str:
+def _write_hashed(dir_: Path, stem: str, ext: str, data: bytes, content_root: Path) -> str:
     dir_.mkdir(parents=True, exist_ok=True)
     for old in dir_.glob(f"{stem}.*.{ext}"):
         old.unlink()
     name = f"{stem}.{_h(data)}.{ext}"
     (dir_ / name).write_bytes(data)
-    return str((dir_ / name).relative_to(CONTENT))
+    return (dir_ / name).relative_to(content_root).as_posix()
 
 
 IMAGES = ROOT / "pipeline" / "fixtures" / "images"
@@ -92,11 +92,11 @@ PLACEHOLDER_SVG = (
 ).encode()
 
 
-def _image_for(text: str) -> tuple[bytes, str]:
+def _image_for(text: str, images: Path) -> tuple[bytes, str]:
     """Final art (PNG/WebP from the illustration brief) wins over SVG placeholders."""
     stem = text.lower()
     for ext in ("png", "webp", "jpg"):
-        f = IMAGES / f"{stem}.{ext}"
+        f = images / f"{stem}.{ext}"
         if f.exists():
             # 512px is plenty for the ≤220px display size on 2x screens (spec 10.11: WebP)
             img = Image.open(f).convert("RGBA")
@@ -104,7 +104,7 @@ def _image_for(text: str) -> tuple[bytes, str]:
             buf = io.BytesIO()
             img.save(buf, "WEBP", quality=85, method=6)
             return buf.getvalue(), "webp"
-    f = IMAGES / f"{stem}.svg"
+    f = images / f"{stem}.svg"
     return (f.read_bytes() if f.exists() else PLACEHOLDER_SVG), "svg"
 
 
@@ -122,8 +122,8 @@ def _normalise_recording(src: Path) -> bytes:
         return out.read_bytes()
 
 
-def phoneme_library(phonemes: set[str]) -> dict[str, str]:
-    out_dir = CONTENT / "shared" / "ph"
+def phoneme_library(phonemes: set[str], content_root: Path = CONTENT) -> dict[str, str]:
+    out_dir = content_root / "shared" / "ph"
     result = {}
     for ph in sorted(phonemes):
         if not ph:
@@ -134,59 +134,63 @@ def phoneme_library(phonemes: set[str]) -> dict[str, str]:
         else:
             data, _ = _cached_synth("ESPK:" + ph, lambda: tts_say.synth_ipa(ph))
         stem = PHONEME_FILE_NAMES.get(ph) or "".join(c if c.isascii() and c.isalnum() else f"u{ord(c):x}" for c in ph)
-        result[ph] = _write_hashed(out_dir, stem, "mp3", data)
+        result[ph] = _write_hashed(out_dir, stem, "mp3", data, content_root)
     return result
 
 
-def build(enriched_path: Path) -> Path:
+def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = IMAGES,
+          use_espeak_text: bool = False) -> Path:
     raw = json.loads(enriched_path.read_text())
     raw.pop("_comment", None)
     unit_id = raw["unit"]["id"]
     tb = raw["textbook"]["id"]
-    unit_dir = CONTENT / tb / unit_id
+    unit_dir = content_root / tb / unit_id
     audio_dir, img_dir = unit_dir / "audio", unit_dir / "img"
+    synth_text = tts_say.synth_espeak_text if use_espeak_text else tts_say.synth_text
+    text_cache = "ESPEAK-TEXT:" if use_espeak_text else ""
     print(f"packaging {unit_id}")
 
     for w in raw["words"]:
         short = w["id"].rsplit("-", 1)[-1]
-        data, _ = _cached_synth("WORD:" + w["text"], lambda: tts_say.synth_text(w["text"], rate=120))
-        w["audio"] = _write_hashed(audio_dir, short, "mp3", data)
+        image_stem = w.pop("_imageStem", w["text"])
+        data, _ = _cached_synth(text_cache + "WORD:" + w["text"], lambda: synth_text(w["text"], rate=120))
+        w["audio"] = _write_hashed(audio_dir, short, "mp3", data, content_root)
         if not w.get("imageless"):
-            img, ext = _image_for(w["text"])
+            img, ext = _image_for(image_stem, images)
             for old in img_dir.glob(f"{short}.*"):
                 old.unlink()
-            w["image"] = _write_hashed(img_dir, short, ext, img)
+            w["image"] = _write_hashed(img_dir, short, ext, img, content_root)
         chunks = w.get("readingChunks") or []
         if len(chunks) > 1:
             for ci, ch in enumerate(chunks):
                 d, _ = _cached_synth("ESPK:" + ch["ipa"], lambda: tts_say.synth_ipa(ch["ipa"]))
-                ch["audio"] = _write_hashed(audio_dir, f"{short}-c{ci}", "mp3", d)
+                ch["audio"] = _write_hashed(audio_dir, f"{short}-c{ci}", "mp3", d, content_root)
 
     for t in raw["texts"]:
         for s in t["sentences"]:
-            data, timings = _cached_synth("SENT:" + s["text"], lambda: tts_say.synth_text(s["text"]))
-            s["audio"] = _write_hashed(audio_dir, s["id"], "mp3", data)
+            data, timings = _cached_synth(text_cache + "SENT:v2:" + s["text"], lambda: synth_text(s["text"]))
+            s["audio"] = _write_hashed(audio_dir, s["id"], "mp3", data, content_root)
             s["wordTimings"] = [{"token": a, "startMs": b, "endMs": c} for a, b, c in timings]
             ke = s.get("keyExplanation")
             if ke:
                 subs = []
                 for i, word in enumerate(ke["substitutions"]):
                     sentence = ke["pattern"].replace("___", word)
-                    d, _ = _cached_synth("SENT:" + sentence, lambda: tts_say.synth_text(sentence))
-                    subs.append({"word": word, "audio": _write_hashed(audio_dir, f"{s['id']}-sub{i}", "mp3", d)})
+                    d, _ = _cached_synth(text_cache + "SENT:v2:" + sentence, lambda: synth_text(sentence))
+                    subs.append({"word": word, "audio": _write_hashed(audio_dir, f"{s['id']}-sub{i}", "mp3", d, content_root)})
                 ke["substitutions"] = subs
 
-    sticker = next((IMAGES / f"sticker-{unit_id}.{e}" for e in ("png", "webp") if (IMAGES / f"sticker-{unit_id}.{e}").exists()), None)
+    sticker = next((images / f"sticker-{unit_id}.{e}" for e in ("png", "webp") if (images / f"sticker-{unit_id}.{e}").exists()), None)
     if sticker:
         img = Image.open(sticker).convert("RGBA")
         img.thumbnail((512, 512))
         buf = io.BytesIO()
         img.save(buf, "WEBP", quality=85, method=6)
-        raw["unit"]["sticker"] = _write_hashed(unit_dir, "sticker", "webp", buf.getvalue())
+        raw["unit"]["sticker"] = _write_hashed(unit_dir, "sticker", "webp", buf.getvalue(), content_root)
 
     phonemes = {b["phoneme"] for w in raw["words"] for b in w["phonics"]}
     phonemes |= {b["phoneme"] for w in raw["words"] for c in w.get("readingChunks", []) for b in c["blocks"]}
-    raw["phonemeAudio"] = phoneme_library(phonemes)
+    raw["phonemeAudio"] = phoneme_library(phonemes, content_root)
     raw["packVersion"] = "pending"
 
     pack = ContentPack.model_validate(raw)
@@ -197,24 +201,25 @@ def build(enriched_path: Path) -> Path:
 
     body = pack.model_dump(by_alias=True, exclude_none=False, mode="json")
     content_hash = _h(json.dumps({**body, "packVersion": ""}, sort_keys=True, ensure_ascii=False).encode())
-    body["packVersion"] = f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}-{content_hash}"
-
     schema = json.loads((ROOT / "schemas" / "content.schema.json").read_text())
-    jsonschema.validate(body, schema)
-
-    data = json.dumps(body, ensure_ascii=False, indent=2).encode()
     for old in unit_dir.glob("pack.*.json"):
-        if content_hash in old.name:
-            print(f"  unchanged: {old.relative_to(ROOT)}")
+        old_body = json.loads(old.read_text())
+        old_version = old_body.get("packVersion", "")
+        if isinstance(old_version, str) and old_version.endswith(f"-{content_hash}"):
+            _update_index(pack, old.relative_to(content_root).as_posix(), content_root)
+            print(f"  unchanged: {old}")
             return old
-    pack_rel = _write_hashed(unit_dir, "pack", "json", data)
-    _update_index(pack, pack_rel)
+    body["packVersion"] = f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}-{content_hash}"
+    jsonschema.validate(body, schema)
+    data = json.dumps(body, ensure_ascii=False, indent=2).encode()
+    pack_rel = _write_hashed(unit_dir, "pack", "json", data, content_root)
+    _update_index(pack, pack_rel, content_root)
     print(f"  wrote content/{pack_rel}")
-    return CONTENT / pack_rel
+    return content_root / pack_rel
 
 
-def _update_index(pack: ContentPack, pack_rel: str) -> None:
-    idx_path = CONTENT / pack.textbook.id / "index.json"
+def _update_index(pack: ContentPack, pack_rel: str, content_root: Path) -> None:
+    idx_path = content_root / pack.textbook.id / "index.json"
     entries: dict[str, UnitIndexEntry] = {}
     if idx_path.exists():
         for e in ContentIndex.model_validate_json(idx_path.read_text()).units:

@@ -154,7 +154,8 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
           </Button>
         </div>
       ) : (
-        <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter} />
+        <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter}
+          allowSpace={word.text.includes(' ')} allowApostrophe={word.text.includes("'")} />
       )}
     </div>
   )

@@ -8,7 +8,7 @@ export interface Token {
   lead: string
   core: string
   trail: string
-  /** id of the target word this token matches (case-insensitive equality with word.text), else null */
+  /** ID of the target word or phrase this token matches, else null. */
   wordId: string | null
   timing: { startMs: number; endMs: number } | null
 }
@@ -30,24 +30,62 @@ export function sentencePieces(text: string): string[] {
 
 const cache = new WeakMap<Sentence, Token[]>()
 
-export function tokensFor(pack: Pack, s: Sentence): Token[] {
-  const hit = cache.get(s)
+const normalise = (text: string) => text.toLowerCase().replaceAll('’', "'")
+
+function matchesForm(core: string, target: string): boolean {
+  const stem = target.endsWith('e') ? target.slice(0, -1) : target
+  return [target, target + 's', target + 'es', stem + 'ing', stem + 'ed'].includes(core)
+}
+
+export function tokensFor(pack: Pack, s: Sentence, groupPhrases = true): Token[] {
+  const hit = groupPhrases ? cache.get(s) : undefined
   if (hit) return hit
-  const targets = s.targetWordIds.map((id) => wordById(pack, id)).filter((w) => w !== undefined)
+  const targets = s.targetWordIds.flatMap((id) => {
+    const word = wordById(pack, id)
+    return word ? [{ id, parts: normalise(word.text).split(/\s+/) }] : []
+  }).sort((a, b) => b.parts.length - a.parts.length)
   let j = 0 // wordTimings are given per spoken word, in order
   const out = sentencePieces(s.text).map((raw, i): Token => {
     const { lead, core, trail } = splitRaw(raw)
-    const lc = core.toLowerCase()
-    const w = core ? targets.find((t) => t.text.toLowerCase() === lc) : undefined
     let timing: Token['timing'] = null
     if (core && j < s.wordTimings.length) {
       const wt = s.wordTimings[j++]
       timing = { startMs: wt.startMs, endMs: wt.endMs }
     }
-    return { i, raw, lead, core, trail, wordId: w?.id ?? null, timing }
+    return { i, raw, lead, core, trail, wordId: null, timing }
   })
-  cache.set(s, out)
-  return out
+  if (!groupPhrases) return out
+
+  const grouped: Token[] = []
+  for (let i = 0; i < out.length;) {
+    const first = out[i]
+    const target = first.core && targets.find(({ parts }) =>
+      parts.every((part, offset) => {
+        const token = out[i + offset]
+        if (!token || (offset > 0 && token.lead)) return false
+        if (offset === parts.length - 1) return matchesForm(normalise(token.core), part)
+        return !token.trail && normalise(token.core) === part
+      }),
+    )
+    if (!target) {
+      grouped.push(first)
+      i++
+      continue
+    }
+    const phrase = out.slice(i, i + target.parts.length)
+    const last = phrase[phrase.length - 1]
+    grouped.push({
+      ...first,
+      raw: phrase.map((token) => token.raw).join(' '),
+      core: phrase.map((token) => token.core).join(' '),
+      trail: last.trail,
+      wordId: target.id,
+      timing: first.timing && last.timing ? { startMs: first.timing.startMs, endMs: last.timing.endMs } : null,
+    })
+    i += phrase.length
+  }
+  cache.set(s, grouped)
+  return grouped
 }
 
 export const SPEAKER_BG = ['bg-sky', 'bg-coral', 'bg-grape', 'bg-teal'] as const

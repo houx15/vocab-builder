@@ -11,7 +11,7 @@ function weak(cell: StatCell | undefined, cfg: LearningConfig): boolean {
  * or block type the student often gets wrong moved to the front (stable order otherwise).
  */
 export function chooseBlanks(word: Word, count: number, stats: ErrorStats, cfg: LearningConfig): number[] {
-  const order = word.defaultBlankOrder
+  const order = word.defaultBlankOrder.filter((i) => word.phonics[i].grapheme.trim().length > 0)
   const isWeak = (i: number) => {
     const b = word.phonics[i]
     return weak(stats.byGrapheme[b.grapheme.toLowerCase()], cfg) || weak(stats.byType[b.type], cfg)

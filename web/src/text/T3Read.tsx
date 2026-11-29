@@ -33,7 +33,7 @@ function ListenMode({ pack, text, onComplete, listened }: { pack: Pack; text: Te
     setPlaying(true)
     for (let k = start; k < text.sentences.length; k++) {
       const s = text.sentences[k]
-      const toks = tokensFor(pack, s)
+      const toks = tokensFor(pack, s, false)
       setCur({ sid: s.id, ti: -1 })
       els.current.get(s.id)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' })
       let shown = -1
@@ -76,6 +76,7 @@ function ListenMode({ pack, text, onComplete, listened }: { pack: Pack; text: Te
       <TextView
         pack={pack}
         text={text}
+        groupPhrases={false}
         activeId={cur?.sid ?? null}
         dimInactive={playing}
         sentenceRef={(id, el) => {

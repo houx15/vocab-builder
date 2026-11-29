@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build and deploy the full app (API + web + content) to the test server.
 # Usage: deploy/deploy.sh [ssh-host]   (default: kookat)
+# CONTENT_SRC=<dir> picks the content root to ship (default: data/pep-test/content when it
+# exists — the PEP practice units, built locally and not in git — else content/).
 # Needs on the server: docker group membership (PostgreSQL container), systemd user lingering.
 set -euo pipefail
 HOST="${1:-kookat}"
@@ -8,6 +10,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP='apps/vocab-builder'
 PORT=33011
 REL="$(date +%Y%m%d%H%M%S)"
+if [ -z "${CONTENT_SRC:-}" ]; then
+  if [ -f "$ROOT/data/pep-test/content/pep-test/index.json" ]; then CONTENT_SRC="$ROOT/data/pep-test/content"; else CONTENT_SRC="$ROOT/content"; fi
+fi
+echo "== content: $CONTENT_SRC"
 
 echo "== build"
 (cd "$ROOT/web" && pnpm build >/dev/null)
@@ -19,7 +25,7 @@ echo "== upload release $REL"
 ssh "$HOST" "mkdir -p ~/$APP/releases/$REL ~/$APP/storage ~/.config/systemd/user"
 rsync -az "$STAGE/server" "$STAGE/vbadmin" "$HOST:$APP/releases/$REL/"
 rsync -az --delete "$ROOT/web/dist/" "$HOST:$APP/releases/$REL/web/"
-rsync -az --delete "$ROOT/content/" "$HOST:$APP/releases/$REL/content/"
+rsync -az --delete "$CONTENT_SRC/" "$HOST:$APP/releases/$REL/content/"
 rsync -az "$ROOT/deploy/compose.yml" "$HOST:$APP/compose.yml"
 
 ssh "$HOST" APP="$APP" REL="$REL" PORT="$PORT" bash -s <<'REMOTE'

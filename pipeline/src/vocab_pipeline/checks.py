@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
-import re
-
 from .models import BlockType, ContentPack
+from .tts_say import TOKEN
 
 
 def _tokens(s: str) -> list[str]:
-    return [t.lower() for t in re.findall(r"[A-Za-z']+", s)]
+    return [t.lower().replace("’", "'") for t in TOKEN.findall(s)]
+
+
+def target_spans(tokens: list[str], word: str) -> list[range]:
+    target = _tokens(word)
+    if not target:
+        return []
+    last = target[-1]
+    stem = last[:-1] if last.endswith("e") else last
+    forms = {last, last + "s", last + "es", stem + "ing", stem + "ed"}
+    return [
+        range(i, i + len(target))
+        for i in range(len(tokens) - len(target) + 1)
+        if tokens[i:i + len(target) - 1] == target[:-1] and tokens[i + len(target) - 1] in forms
+    ]
 
 
 def check_pack(pack: ContentPack) -> list[str]:
@@ -71,10 +84,10 @@ def check_pack(pack: ContentPack) -> list[str]:
                 w = words_by_id.get(wid)
                 if w is None:
                     issues.append(f"sentence {s.id}: unknown target {wid}")
-                elif w.text.lower() not in toks:
+                elif not target_spans(toks, w.text):
                     issues.append(f"sentence {s.id}: target '{w.text}' not found in text")
             if s.word_timings:
-                timing_toks = [x.token.lower() for x in s.word_timings]
+                timing_toks = _tokens(" ".join(x.token for x in s.word_timings))
                 if timing_toks != toks:
                     issues.append(f"sentence {s.id}: wordTimings tokens do not match text")
             if s.is_key_sentence and s.key_explanation is None:

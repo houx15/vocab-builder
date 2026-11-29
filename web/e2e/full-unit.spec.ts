@@ -14,7 +14,8 @@ import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock } fr
  * The loop below just follows those hooks, plus a few deliberate mistakes.
  */
 
-const UNIT = 'tb1-g3a-u1'
+/** E2E_UNITS=a,b,c plays several units (e.g. with E2E_CONTENT pointing at another content root). */
+const UNITS = (process.env.E2E_UNITS ?? 'tb1-g3a-u1').split(',').map((u) => u.trim()).filter(Boolean)
 const IDLE_MS = 20_000 // nothing to do for this long → the child is stuck
 const BUSY_MS = 120_000 // …unless a long audio (whole text) is playing
 const SAME_TARGET_MAX = 4 // tapping the same element this often without effect → stuck
@@ -96,7 +97,8 @@ async function tap(el: ElementHandle) {
   await el.click({ force: true, timeout: 5000 })
 }
 
-test('a child plays the whole unit, step by step, to the end', async ({ page, request }, info) => {
+for (const UNIT of UNITS)
+test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ? ` (${UNIT})` : ''}`, async ({ page, request }, info) => {
   test.setTimeout(20 * 60_000)
   const t0 = Date.now()
 
@@ -110,9 +112,9 @@ test('a child plays the whole unit, step by step, to the end', async ({ page, re
   })
 
   // ---- teacher: group (one per viewport project), student, assignment
-  const studentNumber = `e2e-full-${info.project.name}-${Date.now() % 100000}`
+  const studentNumber = `e2e-full-${info.project.name}-${UNIT.replace(/[^a-z0-9]/gi, '').slice(-8)}-${Date.now() % 100000}`
   const teacher = await teacherApi(request)
-  const group = await teacher.post('/groups', { name: `E2E full ${info.project.name}` })
+  const group = await teacher.post('/groups', { name: `E2E ${info.project.name} ${UNIT}`.slice(0, 32) })
   const created = await teacher.post('/students', { studentNumber, displayName: '小玩家', password: 'pass1', groupIds: [group.id] })
   await teacher.post('/assignments', { unitId: UNIT, studentIds: [created.student.id] })
 
@@ -120,7 +122,7 @@ test('a child plays the whole unit, step by step, to the end', async ({ page, re
   await studentLogin(page, studentNumber, 'pass1')
   const manifest = await (await page.request.get(`/api/v1/content/units/${UNIT}/manifest`)).json()
   const pack = await (await page.request.get(manifest.packUrl)).json()
-  const words: { id: string; text: string; isSightWord: boolean; phonics: unknown[] }[] = pack.words
+  const words: { id: string; text: string; isSightWord: boolean; phonics: unknown[]; confusableWordIds?: string[] }[] = pack.words
 
   await page.goto(`/unit/${UNIT}`)
   await unlock(page)
@@ -230,7 +232,11 @@ test('a child plays the whole unit, step by step, to the end', async ({ page, re
   const total = (activity: string) => rows.filter((r) => r[1] === activity).reduce((a, r) => a + Number(r[3]), 0)
   expect(total('S3_blank')).toBeGreaterThan(0)
   expect(total('S4_assemble')).toBeGreaterThan(0)
-  expect(total('S6_discriminate')).toBeGreaterThan(0)
+  // S6 only runs when two of the unit's words are marked confusable with each other
+  const ids = new Set(words.map((w) => w.id))
+  const hasPairs = words.some((w) => (w.confusableWordIds ?? []).some((c: string) => ids.has(c)))
+  if (hasPairs) expect(total('S6_discriminate')).toBeGreaterThan(0)
+  else expect(total('S6_discriminate')).toBe(0)
   expect(total('T1_find')).toBeGreaterThan(0)
   expect(total('T3_complete')).toBe(2 * pack.texts.length) // listen + shadow per text
   expect(total('T4_cloze')).toBeGreaterThan(0)

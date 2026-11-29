@@ -150,7 +150,7 @@ function OrderTask({ text, rec, onDone }: { text: Text; rec: Rec; onDone: () => 
 // ---------------------------------------------------------------------------------------------
 // (2) 课文选词填空
 
-type Blank = { key: string; sid: string; ti: number; wordId: string }
+type Blank = { key: string; sid: string; ti: number; wordId: string; surface: string }
 
 /** One blank per sentence (longest target word, no repeated words), at most 4. */
 function chooseBlanks(pack: Pack, text: Text, max = 4): Blank[] {
@@ -162,7 +162,7 @@ function chooseBlanks(pack: Pack, text: Text, max = 4): Blank[] {
     const cands = tokensFor(pack, s).filter((t) => t.wordId && !usedWords.has(t.wordId) && !wordById(pack, t.wordId)?.isSightWord)
     if (cands.length === 0) continue
     const best = cands.reduce((a, b) => (b.core.length > a.core.length ? b : a))
-    out.push({ key: `${s.id}:${best.i}`, sid: s.id, ti: best.i, wordId: best.wordId! })
+    out.push({ key: `${s.id}:${best.i}`, sid: s.id, ti: best.i, wordId: best.wordId!, surface: best.core })
     usedWords.add(best.wordId!)
   }
   return out
@@ -303,7 +303,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
           usedChips.has(w.id) ? null : (
             <motion.div key={`${w.id}-${shake[w.id] ?? 0}`} animate={shake[w.id] ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }}>
               <DragTile disabled={done} qaNext={qaBlank?.wordId === w.id} onTap={() => void attempt(w.id, null)} onDrop={(slot) => slot !== null && void attempt(w.id, slot)}>
-                <div className={`${TILE_CLS} bg-sky/20 pointer-events-none`}>{w.text}</div>
+                <div className={`${TILE_CLS} bg-sky/20 pointer-events-none`}>{blanks.find((b) => b.wordId === w.id)?.surface ?? w.text}</div>
               </DragTile>
             </motion.div>
           ),

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { assetUrl, sentenceById, type Pack, type Word } from '../lib/content'
 import { useSession } from '../lib/session'
 import type { Activity, Attempt, AttemptContext } from '../lib/types'
+import { tokensFor } from '../text/tokens'
 
 export interface StageProps {
   pack: Pack
@@ -78,20 +79,18 @@ export function WordImage({ word, size = 220 }: { word: Word; size?: number }) {
 export function ExampleSentence({ pack, word, strong = false }: { pack: Pack; word: Word; strong?: boolean }) {
   const s = sentenceById(pack, word.exampleSentenceId)
   if (!s) return null
-  const re = new RegExp(`\\b(${word.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i')
-  const parts = s.text.split(re)
+  const parts = tokensFor(pack, { ...s, targetWordIds: [word.id] })
   return (
     <div className={`text-center ${strong ? 'text-4xl text-ink' : 'text-2xl text-ink-soft/80'} font-word`}>
       <p>
-        {parts.map((p, i) =>
-          re.test(p) && p.toLowerCase() === word.text.toLowerCase() ? (
-            <mark key={i} className={`rounded-lg px-1 ${strong ? 'bg-sun' : 'bg-sun/40'} text-ink`}>
-              {p}
-            </mark>
-          ) : (
-            <span key={i}>{p}</span>
-          ),
-        )}
+        {parts.map((p, i) => (
+          <span key={p.i}>
+            {i > 0 && ' '}
+            {p.wordId ? (
+              <>{p.lead}<mark className={`rounded-lg px-1 ${strong ? 'bg-sun' : 'bg-sun/40'} text-ink`}>{p.core}</mark>{p.trail}</>
+            ) : p.raw}
+          </span>
+        ))}
       </p>
       <p className={`font-sans mt-1 ${strong ? 'text-xl text-ink-soft' : 'text-base text-ink-soft/70'}`}>{s.zh}</p>
     </div>
