@@ -21,3 +21,4 @@ pipeline/.cache/
 
 # Local source sheets from image generation
 /generated_images/
+web/*.tmp.mjs
