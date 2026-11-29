@@ -53,6 +53,49 @@ export function distractorWords(pack: Pack, word: Word, preferIds: string[], see
   return out
 }
 
+/** One answer choice, before rendering: English word, Chinese gloss or picture. */
+export interface ChoiceSpec {
+  key: string
+  correct: boolean
+  kind: 'word' | 'zh' | 'image'
+  value: string
+}
+
+/**
+ * The 4 choices for a meaning question. When the pack lists its own options for the word
+ * (meaningOptions: look/sound-alike words; wordOptions: close meaning or sound) those are used,
+ * so even a 4-word unit gets real choices; otherwise the unit's other words are used.
+ */
+export function mcChoices(pack: Pack, word: Word, type: Exclude<MCType, 'listen_spelling'>, preferIds: string[] = []): ChoiceSpec[] {
+  const seed = hashString(word.id + type)
+  const rand = mulberry32(seed)
+  const own = type === 'word_meaning' ? word.reviewDistractors.meaningOptions : word.reviewDistractors.wordOptions
+  if (own && own.length === 3) {
+    const answer = type === 'word_meaning' ? word.zh : word.text
+    const kind = type === 'word_meaning' ? 'zh' : 'word'
+    return shuffle(
+      [
+        { key: word.id, correct: true, kind, value: answer },
+        ...own.map((o) => ({ key: `opt:${o.text}`, correct: false, kind, value: kind === 'zh' ? o.zh : o.text })),
+      ] as ChoiceSpec[],
+      rand,
+    )
+  }
+  const all = [word, ...distractorWords(pack, word, preferIds, seed)]
+  if (type === 'meaning_word') {
+    return shuffle(all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: 'word' as const, value: w.text })), rand)
+  }
+  // word_meaning: picture if every option has one, otherwise Chinese
+  const pictures = all.every((w) => w.image)
+  return shuffle(
+    all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: pictures ? ('image' as const) : ('zh' as const), value: pictures ? w.image! : w.zh })),
+    rand,
+  )
+}
+
+/** Long glosses (叔叔；伯伯；舅舅；姑父；姨父) get smaller type so they fit a half-width button. */
+const zhSize = (zh: string) => (zh.length <= 6 ? 'text-3xl' : zh.length <= 10 ? 'text-2xl' : 'text-xl')
+
 interface Option {
   key: string
   correct: boolean
@@ -81,9 +124,8 @@ export function MCQuestion({
   const [picked, setPicked] = useState<string | null>(null)
 
   const options = useMemo<Option[]>(() => {
-    const seed = hashString(word.id + type)
-    const rand = mulberry32(seed)
     if (type === 'listen_spelling') {
+      const rand = mulberry32(hashString(word.id + type))
       return shuffle(
         [word.text, ...word.reviewDistractors.spelling].map((s) => ({
           key: s,
@@ -93,24 +135,18 @@ export function MCQuestion({
         rand,
       )
     }
-    const ds = distractorWords(pack, word, preferIds, seed)
-    if (type === 'meaning_word') {
-      return shuffle(
-        [word, ...ds].map((w) => ({ key: w.id, correct: w.id === word.id, label: <span className="font-word text-5xl font-bold">{w.text}</span> })),
-        rand,
-      )
-    }
-    // word_meaning: picture if every option has one, otherwise Chinese
-    const all = [word, ...ds]
-    const pictures = all.every((w) => w.image)
-    return shuffle(
-      all.map((w) => ({
-        key: w.id,
-        correct: w.id === word.id,
-        label: pictures ? <img src={assetUrl(w.image!)} alt="" className="w-[110px] h-[110px]" draggable={false} /> : <span className="text-3xl">{w.zh}</span>,
-      })),
-      rand,
-    )
+    return mcChoices(pack, word, type, preferIds).map((c) => ({
+      key: c.key,
+      correct: c.correct,
+      label:
+        c.kind === 'image' ? (
+          <img src={assetUrl(c.value)} alt="" className="w-[110px] h-[110px]" draggable={false} />
+        ) : c.kind === 'zh' ? (
+          <span className={`${zhSize(c.value)} leading-snug`}>{c.value}</span>
+        ) : (
+          <span className="font-word text-5xl font-bold">{c.value}</span>
+        ),
+    }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [word.id, type])
 
@@ -157,7 +193,7 @@ export function MCQuestion({
           <>
             <p className="text-xl text-ink-soft font-display">这是哪个单词？</p>
             {showImageStem && <WordImage word={word} size={130} />}
-            <p className="text-4xl">{word.zh}</p>
+            <p className={`${word.zh.length > 8 ? 'text-3xl' : 'text-4xl'} leading-snug text-center`}>{word.zh}</p>
           </>
         )}
         {type === 'word_meaning' && (

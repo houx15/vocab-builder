@@ -78,9 +78,22 @@ class ReadingChunk(_Model):
     audio: str | None = None
 
 
+class ChoiceOption(_Model):
+    """A quiz option that need not be a word of this unit: an English word and its gloss."""
+    text: str = Field(min_length=1)
+    zh: str = Field(min_length=1)
+
+
 class ReviewDistractors(_Model):
     spelling: list[str] = Field(min_length=3, max_length=3)
     meaning_word_ids: list[str] = Field(min_length=3, max_length=3)
+    # Word -> meaning questions (options shown in Chinese): glosses of words that look or
+    # sound like this one but are not its inflections or derivations (tall: tail, tell, ball).
+    # Empty = fall back to the unit's other words.
+    meaning_options: list[ChoiceOption] = Field(default_factory=list, max_length=3)
+    # Meaning -> word questions (options shown in English): words whose Chinese is close
+    # (高的: long, big) or that sound alike (tell) - never another correct translation.
+    word_options: list[ChoiceOption] = Field(default_factory=list, max_length=3)
 
 
 class Word(_Model):

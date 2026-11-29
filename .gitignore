@@ -26,3 +26,4 @@ web/*.tmp.mjs
 # PEP source material for the practice packs (not ours to publish; repo is public)
 /pipeline/input/
 /pipeline/fixtures/pep-test-texts.json
+/pipeline/fixtures/pep-test-lexicon.json

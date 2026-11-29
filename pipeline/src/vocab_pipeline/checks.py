@@ -24,6 +24,67 @@ def target_spans(tokens: list[str], word: str) -> list[range]:
     ]
 
 
+_SUFFIXES = ("s", "es", "ed", "d", "ing", "er", "r", "est", "st", "ly", "y", "ful", "ness", "less", "ish")
+_PREFIXES = ("un", "re", "dis")
+
+
+def _stems(w: str) -> set[str]:
+    w = w.lower()
+    out = {w}
+    for suf in _SUFFIXES:
+        if w.endswith(suf) and len(w) - len(suf) >= 2:
+            base = w[: -len(suf)]
+            if suf in ("d", "r", "st") and not base.endswith("e"):
+                continue  # used/user/latest come from use/late; hold/odd/first do not
+            out |= {base, base + "e"}
+            if len(base) > 2 and base[-1] == base[-2]:
+                out.add(base[:-1])  # bigger -> big
+            if base.endswith("i"):
+                out.add(base[:-1] + "y")  # happier -> happy
+    for pre in _PREFIXES:
+        if w.startswith(pre) and len(w) - len(pre) >= 3:
+            out.add(w[len(pre):])
+    return out
+
+
+def is_word_variant(a: str, b: str) -> bool:
+    """True when one word is just an inflection/derivation of the other (tall/taller, quick/quickly)."""
+    return bool(_stems(a) & _stems(b))
+
+
+def _meaning_cores(zh: str) -> set[str]:
+    """Same rule as the quiz (web MCQuestion.sameMeaning): drop bracketed notes, split alternatives."""
+    import re
+    zh = re.sub(r"（[^）]*）|\([^)]*\)", "", zh)
+    return {x.strip() for x in re.split(r"[；;，,、/]", zh) if x.strip()}
+
+
+def same_meaning(a: str, b: str) -> bool:
+    return a == b or bool(_meaning_cores(a) & _meaning_cores(b))
+
+
+def check_choice_options(w) -> list[str]:
+    """meaningOptions / wordOptions: 0 or 3 each; distinct; never the word itself, a form of it,
+    or something that means the same (the child must be able to rule every option out)."""
+    issues = []
+    for field in ("meaning_options", "word_options"):
+        opts = getattr(w.review_distractors, field)
+        if not opts:
+            continue
+        if len(opts) != 3:
+            issues.append(f"{field}: need 3 options, got {len(opts)}")
+        if len({o.text.lower() for o in opts}) != len(opts) or any(
+            same_meaning(a.zh, b.zh) for i, a in enumerate(opts) for b in opts[i + 1:]
+        ):
+            issues.append(f"{field}: options repeat a word or a meaning")
+        for o in opts:
+            if o.text.lower() == w.text.lower() or is_word_variant(o.text, w.text):
+                issues.append(f"{field}: '{o.text}' is a form of '{w.text}'")
+            if same_meaning(o.zh, w.zh):
+                issues.append(f"{field}: '{o.text}' ({o.zh}) means the same as {w.zh}")
+    return issues
+
+
 def check_pack(pack: ContentPack) -> list[str]:
     issues: list[str] = []
     ids = {w.id for w in pack.words}
@@ -68,6 +129,7 @@ def check_pack(pack: ContentPack) -> list[str]:
         for mid in w.review_distractors.meaning_word_ids:
             if mid not in ids or mid == w.id:
                 issues.append(f"{p}: meaning distractor {mid} invalid")
+        issues.extend(f"{p}: {i}" for i in check_choice_options(w))
         for cid in w.confusable_word_ids:
             if cid == w.id:
                 issues.append(f"{p}: confusable with itself")

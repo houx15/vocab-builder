@@ -15,6 +15,10 @@ from .tts_say import ipa_to_espeak
 SOURCE = ROOT / "pipeline/input/pep"
 TEACHING = SOURCE / "test"
 TEXTS = ROOT / "pipeline/fixtures/pep-test-texts.json"
+# Per-word corrections checked against the Oxford Learner's Dictionaries (zh / pos), and the
+# quiz options: meaningOptions (look/sound-alike words) and wordOptions (close meaning or sound).
+# Keyed by word text, or "text (pos)" where one spelling has two senses (orange).
+LEXICON = ROOT / "pipeline/fixtures/pep-test-lexicon.json"
 DEFAULT_OUTPUT = ROOT / "data/pep-test/content"
 SIGHT_WORDS = {"can", "me", "us", "them"}
 MORPHEMES = {
@@ -120,6 +124,10 @@ def word_data(entry: dict, unit_id: str, pron: dict[str, list[str]], art: Path) 
     }
 
 
+def lexicon_entry(lexicon: dict, entry: dict) -> dict:
+    return lexicon.get(f"{entry['word']} ({entry['pos']})") or lexicon.get(entry["word"]) or {}
+
+
 def enrich_choices(words: list[dict]) -> None:
     by_text = {w["text"]: w for w in words}
     answer_forms = set(w.lower() for w in by_text)
@@ -144,7 +152,9 @@ def enrich_choices(words: list[dict]) -> None:
         synonyms = next((g for g in SYNONYMS if text in g), set())
         choices = [w for w in words if w is not word and w["text"] not in synonyms and w["zh"] != word["zh"]]
         choices.sort(key=lambda w: (w["pos"] != word["pos"], abs(len(w["text"]) - len(text))))
-        word["reviewDistractors"] = {"spelling": spelling, "meaningWordIds": [w["id"] for w in choices[:3]]}
+        word["reviewDistractors"] = {"spelling": spelling, "meaningWordIds": [w["id"] for w in choices[:3]],
+                                     "meaningOptions": word.pop("_meaningOptions", []),
+                                     "wordOptions": word.pop("_wordOptions", [])}
 
 
 def annotate_text(text: dict, words: list[dict], key_row: list[str]) -> None:
@@ -183,6 +193,7 @@ def main() -> None:
     catalog = {b["id"]: b for b in json.loads((SOURCE / "catalog.json").read_text())["books"]}
     fixture = {(b["bookId"], u["unitId"]): u["texts"] for b in json.loads(TEXTS.read_text())["books"] for u in b["units"]}
     pron = {word: spec for word, *spec in read_rows("phonics.tsv")}
+    lexicon = json.loads(LEXICON.read_text(encoding="utf-8")) if LEXICON.is_file() else {}
     key_rows = {(b, u): extra for b, u, *extra in read_rows("key-sentences.tsv")}
     source_words = defaultdict(list)
     with (SOURCE / "g3a-vocabulary.csv").open(encoding="utf-8", newline="") as handle:
@@ -203,7 +214,12 @@ def main() -> None:
         entries = source_words[uid] if not selection else [
             dict(zip(("word", "zh", "pos"), item.split(":", 2), strict=True)) for item in selection.split("|")
         ]
-        words = [word_data(entry, unit_id, pron, art) for entry in entries]
+        words = []
+        for entry in entries:
+            lex = lexicon_entry(lexicon, entry)
+            word = word_data({**entry, **{k: lex[k] for k in ("zh", "pos") if k in lex}}, unit_id, pron, art)
+            word["_meaningOptions"], word["_wordOptions"] = lex.get("meaningOptions", []), lex.get("wordOptions", [])
+            words.append(word)
         enrich_choices(words)
         texts = fixture[(bid, uid)]
         for text in texts:

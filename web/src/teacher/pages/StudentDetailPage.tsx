@@ -315,6 +315,13 @@ function ActivityPanel({ attempts, packs }: { attempts: AttemptRecord[]; packs: 
   const wordById = useMemo(() => new Map(packs.flatMap((p) => p.words.map((w) => [w.id, w] as const))), [packs])
   // answers to meaning questions are stored as the chosen word's id: show what the child actually saw
   const answerText = (a: AttemptRecord) => {
+    // …or as "opt:<text>" when it was one of the word's own options (a word from outside the unit)
+    if (a.answer?.startsWith('opt:')) {
+      const text = a.answer.slice(4)
+      const d = wordById.get(a.wordId)?.reviewDistractors
+      const o = [...(d?.meaningOptions ?? []), ...(d?.wordOptions ?? [])].find((x) => x.text === text)
+      return a.activity === 'MC_word_meaning' ? (o?.zh ?? text) : text
+    }
     const w = a.answer ? wordById.get(a.answer) : undefined
     if (!w) return a.answer
     return a.activity === 'MC_word_meaning' ? w.zh : w.text

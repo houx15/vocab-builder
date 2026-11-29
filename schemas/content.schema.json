@@ -16,6 +16,28 @@
       "title": "BlockType",
       "type": "string"
     },
+    "ChoiceOption": {
+      "additionalProperties": false,
+      "description": "A quiz option that need not be a word of this unit: an English word and its gloss.",
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "zh": {
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "zh"
+      ],
+      "title": "ChoiceOption",
+      "type": "object"
+    },
     "Chunk": {
       "additionalProperties": false,
       "properties": {
@@ -205,6 +227,22 @@
           "maxItems": 3,
           "minItems": 3,
           "title": "Meaningwordids",
+          "type": "array"
+        },
+        "meaningOptions": {
+          "items": {
+            "$ref": "#/$defs/ChoiceOption"
+          },
+          "maxItems": 3,
+          "title": "Meaningoptions",
+          "type": "array"
+        },
+        "wordOptions": {
+          "items": {
+            "$ref": "#/$defs/ChoiceOption"
+          },
+          "maxItems": 3,
+          "title": "Wordoptions",
           "type": "array"
         }
       },
