@@ -398,32 +398,39 @@
 - 第一版只需支持少量老师账号，通过命令行工具或种子脚本创建（不需要开放注册）。
 - 老师用用户名和密码登录。
 
-### 8.2 班级与学生管理
+### 8.2 学生与分组管理【已定，decisions.md #66】
 
-- **创建班级**：输入班级名称，选择教材版本；系统生成 **6 位班级码**（使用不易混淆的字符：去掉 0/O、1/I/L），用于在教师端标识班级，**不参与学生登录**。
-- **学号全局唯一**【已定】：学生只用学号 + 密码登录。添加或导入学生时，如果学号已存在（包括其他班级），要拒绝并提示。
-- **添加学生**，两种方式：
+- **没有班级**：老师带的是不同年级的一个个学生，不是一个班。每个学生属于一位老师；可以有多位老师使用系统，每位老师**只能看到自己的学生和分组**。
+- **分组（可选）**：老师可以建分组（如"周六小组"），一个学生可以在零个或多个分组里。分组用于筛选学生列表、布置任务时快速选人、筛选数据页。可以新建、重命名、删除分组（删除分组不删除学生）。
+- **当前册**：每个学生有一个"当前册"（年级），由老师设置——逐个修改，或勾选多个学生后"设为某册"。没有设置时按教材的第一册处理。学生首页的单元地图默认打开当前册。
+- **学号全局唯一**【已定】：学生只用学号 + 密码登录。添加或导入学生时，如果学号已存在（包括其他老师的学生），要拒绝并提示（不透露其他老师的学生信息）。
+- **添加学生**，两种方式（都可以同时选当前册和分组）：
   1. 手动逐个添加：学号、显示名，密码可以手填，也可以自动生成；
   2. **导入表格**：上传 CSV 文件，列为 `student_number, display_name, password`（password 可留空，留空则自动生成）。导入前显示预览，标出重复的学号或格式错误的行。
-- 自动生成的初始密码使用 4–6 位易读的字符组合；导入完成后，可以**下载或打印账号信息表**（每个学生一张小卡片：姓名、学号、密码）。
+- 自动生成的初始密码使用 4–6 位易读的字符组合；添加、导入或重置密码后，可以**下载或打印账号信息表**（每个学生一张小卡片：姓名、学号、密码）。账号信息表属于老师：上一批还在有效期内时，新的账号合并进同一批。
+- 学生列表：姓名、学号、当前册、分组、最近活跃；按分组筛选；勾选学生后可以批量"设为某册""加入组 / 移出组""布置单元"。
 - **重置学生密码**、修改显示名、删除学生（删除前需要确认）。
 
 ### 8.3 布置单元任务
 
-- 选择班级 → 选择单元 → 设置截止时间（可选）→ 发布。
-- 学生首页会显示被布置的单元和截止时间。
-- 学生也可以自己选择单元学习（不限于被布置的单元）。
+- 任务按学生布置：选择单元 → 勾选学生（快捷方式：选中整个分组；选中当前册就是这个单元所在册的学生；全选）→ 设置截止时间（可选）→ 发布。每个学生一条任务。
+- 已经布置过这个单元的学生自动跳过（不改原来的截止时间），发布后提示"布置给 N 人，跳过 M 人"。
+- 老师可以取消布置给某个学生的单元（学习进度不受影响）。
+- 学生首页最上方显示被布置的单元和截止时间。
+- 学生可以学习**任何一册的任何单元**（更早的或更晚的都可以，不锁定）。
+- **教材内容**页：按册 → 单元浏览每个词（图片、单词、拼读块颜色、中文、读音）和每篇课文（标题、每句的说话人、英文 + 中文、读音），并可以直接"布置给学生…"。
 
 ### 8.4 数据查看
 
 **P1（第一版必须有）：**
-1. **任务完成情况**：每个任务下，每个学生的状态（未开始 / 进行中 / 已完成）、完成时间、学习用时。
-2. **单元单词掌握情况**：一张"学生 × 单词"的方格图，每格按单词状态着色（未学 / 学习中 / 已掌握 / 沉睡）。每列底部显示该词的全班掌握比例，每行末尾显示该学生的掌握比例。
-3. **学生详情**：某个学生各单元的进度、每个词的状态、最近的学习记录、累计学习用时、复习完成情况，以及跟读录音（按课文和句子列出，可以回放）。
+数据页先选单元（可再按分组筛选），列出**被布置了这个单元、或已经开始学这个单元**的学生：
+1. **完成情况**：每个学生的任务（截止时间 / 自己学的）、状态（未开始 / 进行中 / 已完成）、开始和完成时间、学习用时。
+2. **单元单词掌握情况**：一张"学生 × 单词"的方格图，每格按单词状态着色（未学 / 学习中 / 已掌握 / 沉睡）。每列底部显示该词在这些学生中的掌握比例，每行末尾显示该学生的掌握比例。
+3. **学生详情**：某个学生的当前册和分组（可修改）、布置的单元（可取消）、各单元的进度、每个词的状态、最近的学习记录、累计学习用时、复习完成情况，以及跟读录音（按课文和句子列出，可以回放）。
 
 **P2（之后再做）：**
-4. **全班常错的拼读规律**：按 grapheme 统计全班的错误率，例如"ea：错误率 45%，常被写成 ee"。
-5. **手动布置复习任务**：选择一个单元或一批词，给班级布置一次复习（包括已毕业的词）。
+4. **常错的拼读规律**：按 grapheme 统计（全部学生或一个分组）的错误率，例如"ea：错误率 45%，常被写成 ee"。
+5. **手动布置复习任务**：选择一个单元或一批词，给选中的学生布置一次复习（包括已毕业的词）。
 
 ---
 
@@ -503,7 +510,7 @@
 
 **核心原则：**
 1. 所有学习内容都在开发阶段**离线生成**为静态文件。运行时不调用大模型、不调用 TTS。
-2. 运行时，服务端只负责账号、班级、任务、作答记录和单词状态。
+2. 运行时，服务端只负责账号、学生分组、任务、作答记录和单词状态。
 3. 复习和掌握度的逻辑只在 Go 服务端实现一份。
 4. 接口和内容包的结构各有一份唯一约定，所有代码从约定生成。
 
@@ -576,22 +583,31 @@ teachers (
   created_at      timestamptz not null default now()
 );
 
-classes (
+-- 没有班级（decisions.md #66）：学生属于老师，可以在老师的任意个分组里
+students (
+  id              uuid primary key,
+  teacher_id      uuid not null references teachers(id),
+  textbook_id     text not null,
+  current_book_id text,                       -- 当前册；null = 教材的第一册
+  student_number  text not null,              -- 未删除的学生中全局唯一，用于登录
+  display_name    text not null,
+  password_hash   text not null,
+  last_active_at  timestamptz,
+  created_at      timestamptz not null default now(),
+  deleted_at      timestamptz                 -- 软删除
+);
+
+student_groups (
   id              uuid primary key,
   teacher_id      uuid not null references teachers(id),
   name            text not null,
-  class_code      char(6) unique not null,
-  textbook_id     text not null,
   created_at      timestamptz not null default now()
 );
 
-students (
-  id              uuid primary key,
-  class_id        uuid not null references classes(id),
-  student_number  text unique not null,       -- 全局唯一，用于登录
-  display_name    text not null,
-  password_hash   text not null,
-  created_at      timestamptz not null default now()
+student_group_members (
+  group_id        uuid not null references student_groups(id) on delete cascade,
+  student_id      uuid not null references students(id),
+  primary key (group_id, student_id)
 );
 
 sessions (
@@ -603,12 +619,14 @@ sessions (
   last_seen_at    timestamptz not null default now()
 );
 
-assignments (
+student_assignments (                        -- 每个学生一条
   id              uuid primary key,
-  class_id        uuid not null references classes(id),
+  student_id      uuid not null references students(id),
   unit_id         text not null,
   due_at          timestamptz,
-  created_at      timestamptz not null default now()
+  assigned_by     uuid not null references teachers(id),
+  created_at      timestamptz not null default now(),
+  unique (student_id, unit_id)
 );
 
 unit_progress (
@@ -687,11 +705,11 @@ create index on word_states (unit_id);
 - `GET  /auth/me`：当前用户信息
 
 **内容**
-- `GET /content/units`：当前班级教材的单元目录
+- `GET /content/units`：单元目录（学生：自己的教材；老师：`?textbookId=` 或默认教材）
 - `GET /content/units/{unitId}/manifest`：返回内容包的签名 URL（有时效）
 
 **学生**
-- `GET  /me/home`：首页数据（被布置的任务、今日复习数量和预计时长、单元进度）
+- `GET  /me/home`：首页数据（被布置的任务、今日复习数量和预计时长、单元进度、当前册）
 - `GET  /me/review/today`：今日复习列表（服务端按 7.3 生成）
 - `GET  /me/relearn`：需要重新学习的词
 - `POST /me/attempts:batch`：批量上传作答记录；返回受影响词的最新状态
@@ -701,15 +719,17 @@ create index on word_states (unit_id);
 - `POST /me/recordings`：登记一条录音的元数据
 
 **老师**
-- `GET  /classes`，`POST /classes`
-- `GET  /classes/{classId}`
-- `POST /classes/{classId}/students`：手动添加学生
-- `POST /classes/{classId}/students:import`：导入 CSV（先返回预览，确认后再写入）
-- `GET  /classes/{classId}/students:credentials`：导出账号信息表（仅返回本次新生成或刚重置的密码）
+（只能访问自己的学生和分组，其他老师的返回 404）
+- `GET  /students?groupId=`，`POST /students`：学生列表 / 手动添加学生（可带当前册、分组）
+- `POST /students:import`：导入 CSV（先返回预览，确认后再写入；可带当前册、分组）
+- `GET  /students:credentials?batchId=`：导出账号信息表（仅返回新生成或刚重置的密码）
+- `POST /students:setBook`：批量设置当前册
 - `POST /students/{studentId}/reset-password`
-- `PATCH /students/{studentId}`，`DELETE /students/{studentId}`
-- `GET  /classes/{classId}/assignments`，`POST /classes/{classId}/assignments`
-- `GET  /classes/{classId}/dashboard?unitId=`：任务完成情况 + 学生 × 单词状态方格图数据
+- `PATCH /students/{studentId}`（显示名、当前册、分组），`DELETE /students/{studentId}`
+- `GET  /groups`，`POST /groups`，`PATCH /groups/{groupId}`，`DELETE /groups/{groupId}`，`POST /groups/{groupId}/members`
+- `GET  /assignments`：按单元汇总的布置情况；`POST /assignments`：把一个单元布置给选中的学生（返回新建 / 跳过人数）
+- `DELETE /students/{studentId}/assignments/{unitId}`：取消布置
+- `GET  /units/{unitId}/dashboard?groupId=`：被布置或已开始的学生的完成情况 + 学生 × 单词状态方格图数据
 - `GET  /students/{studentId}/progress`：学生详情
 - `GET  /students/{studentId}/recordings?unitId=`：学生的跟读录音列表，每条带有时效的播放 URL
 
@@ -726,7 +746,7 @@ create index on word_states (unit_id);
 - 老师密码最少 10 位。
 
 **权限隔离**
-- 所有数据访问都按归属限定范围：学生只能读写自己的数据；老师只能访问自己创建的班级及其学生。
+- 所有数据访问都按归属限定范围：学生只能读写自己的数据；老师只能访问自己的学生和分组。
 - 权限检查统一在服务端中间件和 SQL 条件中实现，**不依赖前端**。
 - 必须为权限隔离编写专门的测试（见 10.10）。
 
@@ -762,7 +782,7 @@ create index on word_states (unit_id);
    - 沉睡的判定（包括 `DORMANT_GRACE_DAYS` 的边界）；
    - 每日复习列表的排序和截断；
    - 时区：按学生所在时区计算"今天"（配置项 `APP_TIMEZONE`【默认值：America/New_York】）。
-2. **权限隔离测试**：学生 A 不能读写学生 B 的数据；老师甲不能访问老师乙的班级；未登录用户不能访问任何业务接口或内容包。
+2. **权限隔离测试**：学生 A 不能读写学生 B 的数据；老师甲不能访问老师乙的学生、分组和任务；未登录用户不能访问任何业务接口或内容包。
 3. **作答记录去重**：同一批记录重复上传时，不产生重复数据，单词状态也不会被重复更新。
 4. **端到端测试**（Playwright，平板和电脑两种视口）：学生登录 → 学完一个假数据单元 → 次日（模拟时间）完成复习 → 老师端看到正确的数据。
 5. **内容包检查**：每个内容包都通过 JSON Schema 校验和第 11 节的自动检查。
@@ -848,11 +868,13 @@ create index on word_states (unit_id);
 ## 13. 教师端页面
 
 1. 登录页
-2. 班级列表 / 创建班级
-3. 班级详情：学生列表（添加、导入、重置密码、导出账号信息表）
-4. 任务列表 / 布置任务
-5. 班级数据：任务完成情况；单元的"学生 × 单词"状态方格图
-6. 学生详情
+导航：学生 | 布置任务 | 教材内容 | 数据（没有班级，decisions.md #66）
+
+2. 学生：学生列表（分组筛选、新建 / 重命名 / 删除分组、勾选后批量设为某册 / 加入或移出分组 / 布置单元；添加、导入、重置密码、打印账号信息表）
+3. 布置任务：按单元汇总的布置情况；布置单元（选单元、勾选学生、截止时间）
+4. 教材内容：按册 → 单元预览单词和课文，可直接布置
+5. 数据：选单元（+ 分组）→ 被布置或已开始的学生的完成情况；"学生 × 单词"状态方格图
+6. 学生详情：当前册、分组、布置的单元，学习数据
 
 教师端以清晰为主，不需要学生端那样的大量动效，但视觉风格要保持一致。
 
@@ -904,7 +926,7 @@ create index on word_states (unit_id);
 
 **M2 后端基础**
 - 老师和学生登录、会话、限速、CSRF；
-- 班级、学生（手动添加 + CSV 导入 + 账号信息表）、任务；
+- 学生与分组（手动添加 + CSV 导入 + 账号信息表）、任务；
 - 作答记录批量上传与去重、单词状态纯函数、学习进度保存；
 - 权限隔离测试。
 - 验收：前端接入后端，作答数据正确写入，状态计算的单元测试全部通过。
@@ -950,7 +972,7 @@ create index on word_states (unit_id);
 
 ## 17. 总体验收标准
 
-1. 老师可以创建班级、导入学生、打印账号信息、布置单元任务。
+1. 老师可以导入学生、分组、设置当前册、打印账号信息、给学生布置单元任务。
 2. 学生可以用学号和密码登录，在电脑和平板上学完一个单元的单词和课文。
 3. 学完后，系统按第 7 节的规则自动安排复习；每日复习有上限，积压会分摊；答错的词进入缩短版重新学习。
 4. 每个词的状态按第 6 节的规则变化，老师在方格图中能看到每个学生每个词的状态。
