@@ -3,7 +3,11 @@
 > 用途：把这份文档（或其中某一节）交给 ChatGPT / 图像生成工具 / 设计师，产出吉祥物、**单词插图**、贴纸、特别词角色和动画素材。
 > Unit 1 已接入首批正式插图与芽芽动效。维护路径和 Rive 交接说明见下方。
 >
-> **产品负责人的反馈（第一轮）**：吉祥物芽芽很好，保留这个方向；**不要用 emoji**，所有图片都要是统一风格的可爱插画。
+> **产品负责人的反馈（第一轮）**：**不要用 emoji**，所有图片都要是统一风格的可爱插画。
+>
+> **产品负责人的反馈（第二轮，2026-11-29）——吉祥物要重新设计**：现在这版粗黑描边的芽芽“不可爱、有点吓人、不自然、难看”。
+> 新方向见第 2 节：**柔和的色块团子 + 简单的眼睛**，或者**毛茸茸的小东西**；**不要粗描边**。
+> 单词插图、贴纸、界面卡片的粗描边风格**保持不变**（产品负责人认为可以），只重做吉祥物。
 
 ---
 
@@ -12,7 +16,7 @@
 | 素材 | 路径与用法 |
 |---|---|
 | Unit 1 单词插图 | `pipeline/fixtures/images/*.png`。十张独立的 1024 × 1024 透明 PNG，从约 512 px 的原始画幅放大。运行 `make content` 生成 512 px WebP 并更新内容包。 |
-| 芽芽静态素材 | `web/public/art/yaya/`。八种状态各一张 1024 × 1024 透明 PNG，`idle.svg` 可作矢量导入参考。 |
+| 芽芽静态素材 | `web/public/art/yaya/`。八种状态各一张 1024 × 1024 透明 PNG。**第二轮反馈后要整体重画**（见第 2 节）。 |
 | 芽芽网页动画 | `web/src/components/Mascot.tsx` 和 `mascot.css`。作答反应优先于播放读音的聆听状态，支持系统的减少动态效果设置。 |
 | 贴纸、特别词与空状态 | 农场贴纸和复习完成图在 `web/public/art/`。特别词角色、无任务和离线插画的矢量源在 `web/src/components/StudyArt.tsx`。 |
 | 应用图标 | `web/public/favicon.svg`，另有 `web/public/icons/` 的 32、192 和 512 px PNG。 |
@@ -28,29 +32,52 @@ Rive 交接使用第 6 节的画板、状态机与输入。当前网页由 SVG �
 风格关键词：**温暖、可爱、精致、略带手绘感、颜色鲜明但不刺眼**。参考的整体气质：Khan Academy Kids 的温暖奇想风格、Endless Alphabet 的“没有失败、没有压力”。
 **必须完全原创**：不能像 Duolingo 的猫头鹰、Khan Kids 的角色、Endless 系列的小怪物，也不能像任何现有 IP。
 
-## 2. 吉祥物：芽芽（Yaya）—— 已确认方向
+## 2. 吉祥物：芽芽（Yaya）—— 重新设计（第二轮）
 
-产品负责人已认可这个方向。正式版在占位版的基础上细化即可：
+### 产品负责人想要的感觉
 
-- **形象**：一颗圆滚滚的小豆芽 / 种子精灵，头顶两片叶子。寓意“单词像种子，学会后发芽长大”。
-- **身体**：圆润的水滴形或豆子形，嫩绿色（#8BD46E 左右），浅绿色肚皮，粉色腮红。
-- **五官**：大而圆的黑眼睛，带高光；嘴巴简单；没有鼻子。
-- **线条**：深靛蓝色描边（#2B2A4C），粗细略有变化，像手绘。
-- **比例**：头身一体，Q 版，在 96×96 px 的小尺寸下也要认得出来。
-- **性格**：好奇、温柔、爱鼓励人。孩子答错时它不会失望，而是“没关系，再试试！”。
+- **喜欢**：① 一团有质感的**柔和色块**（像软糖、麻薯、果冻），配**非常简单的眼睛**（两个小黑点或小椭圆）；或者 ② **毛茸茸的小东西**（绒毛球、小毛团）。
+- **不要**：**粗黑描边**、贴纸式的硬轮廓、细长的手臂、复杂的五官、写实的手。上一版被评价为“不可爱、吓人、不自然”，主要原因就是粗描边和“插上去”的手臂。
+- 关键词：**soft、squishy、round、gentle、calm**。像可以捏一捏的小团子。
 
-> 正式版保持现在的形象（圆身体、两片叶子、深靛蓝描边、粉腮红），在细节、线条质感和表情上做得更精致。
+### 形象要求
+
+- **身体**：一个完整的圆润形状（团子 / 半球 / 绒球），没有脖子、没有分开的头和身体；可以没有手脚，或者只有很小的、贴在身体上的小手/小脚（不能是细长的“棍子手”）。
+- **质感**：柔和渐变和高光代替描边（软糖的光泽，或者绒毛的毛边）。**没有深色轮廓线**；如果需要边缘，用同色系稍深一点的颜色，非常柔和。
+- **五官**：只有两只简单的眼睛（小黑点 / 小椭圆，带一个小白高光），小小的嘴（可以没有），淡淡的粉色腮红。没有鼻子。表情靠眼睛形状变化：开心时眯成 ^ ^。
+- **名字的由来**：芽芽 = 小芽。头顶可以有一片或两片**小嫩芽叶子**（同样没有描边），这是它唯一的“装饰”。
+- **颜色**：柔和、偏粉彩（嫩绿、蜜桃、奶黄、淡紫都可以，请给 2–3 个配色方案让产品负责人选）。不要和拼读块的颜色撞（见第 8 节），不要高饱和。
+- **在小尺寸下**（界面角落约 72–96 px）也要一眼认得出、不糊。
+- **必须完全原创**：不能像任何现有 IP（包括煤炭精灵、史莱姆、Molang、Pusheen、Kirby 等）。
+
+### 方向参考（Claude 画的粗略草稿，只表示“感觉”，不是最终图）
+
+`docs/assets/mascot-style-drafts.png`：A 软糖团子、B 毛绒球、C 果冻水滴。正式设计要比草稿精致得多，可以自由发挥。
+
+### 第一步：先出概念稿让产品负责人挑
+
+请先画 **3–4 个不同的概念**（至少一个“软糖团子”、至少一个“毛绒球”），每个给 `idle` 和 `happy` 两个表情，放在同一张图里。产品负责人选定一个之后，再画第 3 节的全部状态。
 
 ### 给图像生成工具的提示词示例（英文）
 
 ```
-An original cute mascot for a children's English learning app: a round little sprout/seed spirit
-with two small leaves on its head, soft mint-green body, light green belly, pink blush cheeks,
-big round dark eyes with highlights, simple smile, slightly hand-drawn thick dark-indigo outline
-(#2B2A4C), flat colors with subtle texture, warm whimsical storybook style, friendly and gentle,
-chibi proportions, readable at small sizes, white background, character turnaround sheet
-(front, 3/4, side, back). Not resembling any existing brand mascot.
+An original, very cute mascot for a children's learning app: a soft, squishy, round blob
+character, like a mochi / gummy candy, pastel color with gentle gradient and a soft glossy
+highlight, NO outlines, NO black line art, no arms or only tiny nub hands attached to the body,
+two simple small black oval eyes with a tiny white highlight, tiny mouth, faint pink blush,
+one or two tiny sprout leaves on top (also no outline). Calm, gentle, huggable, minimal,
+kawaii but not childish-busy. Readable at 80px. Transparent background, centered, full body.
+Not resembling any existing character (not a slime, not Kirby, not Molang, not Pusheen).
 ```
+
+毛绒球版本把第一行换成：`a fluffy round puffball character with soft fur texture at the edges, tiny feet`。
+
+### 交付格式
+
+- 每个状态一张 **1024×1024 透明 PNG**，角色居中、大小一致（身体约占画面 70%），同一个视角，方便在状态之间切换时不跳动。
+- 文件名就是状态 ID：`idle.png`、`wave.png`、`happy.png`、`celebrate.png`、`encourage.png`、`think.png`、`listen.png`、`sleep.png`，放进 `web/public/art/yaya/`（替换现有文件），或者直接发给 Claude。
+- 另外一张 **App 图标**：只有头部/身体正面，512×512，背景用 #FFF8EC。
+- 动画先由网页代码做（整体轻轻上下浮动、跳一下、眨眼用状态图切换），不需要额外的动画文件。
 
 ## 3. 需要的表情 / 状态
 

@@ -3,6 +3,11 @@
   flex-shrink: 0;
 }
 
+/* the PNG version animates as a whole: transform-box only applies to SVG */
+img.yaya-character {
+  transform-origin: center bottom;
+}
+
 .yaya-character, .yaya-shadow, .yaya-eyes, .yaya-arm, .yaya-leaves, .yaya-sparks {
   transform-box: fill-box;
   transform-origin: center;
