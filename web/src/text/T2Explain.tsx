@@ -154,7 +154,7 @@ function KeySentence({ text, s, onNext, last }: { text: Text; s: Sentence; onNex
           <span className="inline-flex items-center gap-1"><Icon name="replay" size={22} />重播</span>
         </Button>
         <motion.div animate={phase >= 3 && !reduce ? { scale: [1, 1.06, 1] } : {}} transition={{ duration: 1.2, repeat: Infinity }}>
-          <Button tone="grass" onClick={onNext}>
+          <Button tone="grass" onClick={onNext} data-qa-next={phase >= 3 || undefined}>
             {last ? '继续 →' : '下一句 →'}
           </Button>
         </motion.div>
@@ -173,7 +173,7 @@ export function T2Explain({ pack, text, onDone }: { pack: Pack; text: Text; onDo
     return (
       <div className="flex flex-col items-center gap-6">
         <Prompt>这篇课文没有重点句，我们继续吧！</Prompt>
-        <Button tone="grass" size="lg" onClick={onDone}>
+        <Button tone="grass" size="lg" onClick={onDone} data-qa-next>
           继续 →
         </Button>
       </div>

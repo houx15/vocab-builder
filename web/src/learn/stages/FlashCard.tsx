@@ -24,6 +24,7 @@ export function FlashCard({ word, onAnswer }: { word: Word; onAnswer: (gotIt: bo
           style={{ transformStyle: 'preserve-3d' }}
           animate={{ rotateY: flipped ? 180 : 0 }}
           transition={{ duration: 0.6, type: 'spring', stiffness: 110, damping: 14 }}
+          data-qa-next={!flipped || undefined}
           onClick={flip}
         >
           <div className="sticker absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#FFFDF5]" style={{ backfaceVisibility: 'hidden' }}>
@@ -47,7 +48,7 @@ export function FlashCard({ word, onAnswer }: { word: Word; onAnswer: (gotIt: bo
             <Button tone="white" size="lg" onClick={() => onAnswer(false)}>
               <span className="inline-flex items-center gap-2"><Icon name="no" size={28} />没想到</span>
             </Button>
-            <Button tone="grass" size="lg" onClick={() => onAnswer(true)}>
+            <Button tone="grass" size="lg" onClick={() => onAnswer(true)} data-qa-next>
               <span className="inline-flex items-center gap-2"><Icon name="yes" size={28} />我想到了</span>
             </Button>
           </>

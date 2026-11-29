@@ -99,7 +99,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
   }, [result, typed, word, hint, rec, audio])
 
   return (
-    <div className="flex flex-col items-center gap-4 w-full">
+    <div className="flex flex-col items-center gap-4 w-full" data-qa-type={result ? undefined : word.text}>
       <Prompt>{hint === 3 ? '照着拼一遍吧' : '听读音，自己拼出整个单词'}</Prompt>
       <div className="sticker w-full max-w-[760px] px-6 py-5 flex flex-col items-center gap-3 relative">
         <div className="flex items-center gap-6">
@@ -149,7 +149,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
       </div>
       {result ? (
         <div className="h-[200px] flex items-center">
-          <Button tone="grass" size="lg" onClick={onDone}>
+          <Button tone="grass" size="lg" onClick={onDone} data-qa-next>
             下一个 →
           </Button>
         </div>

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { loadPack, packAudioUrls, packImageUrls, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
@@ -84,10 +84,18 @@ export function UnitLearnPage() {
     } else void progressStore.save(unitId, idx)
   }, [idx, pack, step, unitId, nav])
 
+  // A step that is animating out still has its buttons on screen; a late tap there must not
+  // advance a second time (that skipped the whole next step, e.g. the unit quiz after S6).
+  const idxRef = useRef(idx)
+  useEffect(() => {
+    idxRef.current = idx
+  }, [idx])
+  const from = idx
   const next = () => {
+    if (from !== idxRef.current) return
     stopAudio()
     void flushAttempts() // end of a stage (spec 10.11)
-    setIdx((i) => Math.min((i ?? 0) + 1, plan.length - 1))
+    setIdx((i) => (i === from ? Math.min((i ?? 0) + 1, plan.length - 1) : i))
   }
 
   if (!pack || !ready || idx === null) {
@@ -138,13 +146,13 @@ export function UnitLearnPage() {
 
       <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-2 relative">
         <AnimatePresence mode="wait">
-          <motion.div key={stepKey(step, idx)} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -60 }} transition={{ duration: 0.25 }} className="w-full max-w-[1000px] flex flex-col items-center">
+          <motion.div key={stepKey(step, idx)} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -60 }} transition={{ duration: 0.25 }} className="w-full max-w-[1000px] flex flex-col items-center" data-stage={step.k} data-word-id={'w' in step ? step.w : undefined} data-text-id={'t' in step ? step.t : undefined}>
             {step.k === 'BREAK' && (
               <div className="flex flex-col items-center gap-5 pt-10 text-center">
                 <Mascot size={150} mood="celebrate" />
                 <h2 className="font-display text-5xl">{step.title}</h2>
                 <p className="text-2xl text-ink-soft">{step.sub}</p>
-                <Button tone="grass" size="lg" onClick={next}>
+                <Button tone="grass" size="lg" onClick={next} data-qa-next>
                   继续 →
                 </Button>
               </div>

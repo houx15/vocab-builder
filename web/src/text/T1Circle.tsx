@@ -48,6 +48,7 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
   const [found, setFound] = useState<Set<string>>(new Set()) // token keys circled
   const [shake, setShake] = useState<Record<string, number>>({})
   const missed = useRef<Set<string>>(new Set())
+  const celebrating = useRef(false) // a second tap during the 0.9 s celebration must not count again
 
   // One quest per distinct (non-sight) target word appearing in this text, in reading order.
   const quests = useMemo(() => {
@@ -61,17 +62,25 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
   }, [pack, text])
   const quest: Word | undefined = quests[q]
   const finished = pass === 2 && q >= quests.length
+  // e2e hook: the first occurrence of the current quest word (none while the found one is celebrated)
+  const qaKey = useMemo(() => {
+    if (pass !== 2 || !quest) return null
+    for (const s of text.sentences) for (const t of tokensFor(pack, s)) if (t.core && t.wordId === quest.id) return `${s.id}:${t.i}`
+    return null
+  }, [pass, quest, pack, text])
 
   const tapInGame = async (s: Sentence, t: Token) => {
-    if (!quest || finished) return
+    if (!quest || finished || celebrating.current) return
     const key = `${s.id}:${t.i}`
     if (t.wordId === quest.id) {
+      celebrating.current = true
       setFound((f) => new Set(f).add(key))
       sfx('good')
       mascotHappy()
       rec('T1_find', quest.id, !missed.current.has(quest.id), { answer: t.core })
       void play(assetUrl(quest.audio))
       await sleep(900)
+      celebrating.current = false
       setQ((n) => n + 1)
       resetTimer()
       if (q + 1 >= quests.length) sfx('win')
@@ -115,6 +124,7 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
         className={`${TOKEN_CLS} cursor-pointer ${isFound ? 'bg-sun/60' : 'hover:bg-ink/5'}`}
         animate={shake[key] ? { x: [0, -8, 8, -5, 5, 0] } : isFound ? { scale: [1, 1.15, 1] } : {}}
         transition={{ duration: 0.4 }}
+        data-qa-next={(qaKey === key && !isFound) || undefined}
         onClick={(e) => {
           e.stopPropagation()
           void tapInGame(s, t)
@@ -164,6 +174,7 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
           <Button
             tone="grape"
             size="lg"
+            data-qa-next
             onClick={() => {
               if (quests.length === 0) onDone()
               else {
@@ -178,7 +189,7 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
           </Button>
         )}
         {finished && (
-          <Button tone="grass" size="lg" onClick={onDone}>
+          <Button tone="grass" size="lg" onClick={onDone} data-qa-next>
             继续 →
           </Button>
         )}

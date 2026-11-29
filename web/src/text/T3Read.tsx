@@ -13,7 +13,7 @@ import { Icon } from '../components/Icon'
 type Mode = 'listen' | 'shadow'
 
 /** 听读: whole text with karaoke highlighting driven by wordTimings. */
-function ListenMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComplete: () => void }) {
+function ListenMode({ pack, text, onComplete, listened }: { pack: Pack; text: Text; onComplete: () => void; listened: boolean }) {
   const reduce = useReducedMotion()
   const [playing, setPlaying] = useState(false)
   const [cur, setCur] = useState<{ sid: string; ti: number } | null>(null)
@@ -100,13 +100,13 @@ function ListenMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
           )
         }}
       />
-      <div className="h-[80px] flex items-center">
+      <div className="h-[80px] flex items-center" data-qa-busy={playing || undefined}>
         {playing ? (
           <Button tone="coral" onClick={stop}>
             <span className="inline-flex items-center gap-1"><Icon name="stop" size={20} />停一停</span>
           </Button>
         ) : (
-          <Button tone="sky" size="lg" onClick={() => void playFrom(0)}>
+          <Button tone="sky" size="lg" onClick={() => void playFrom(0)} data-qa-next={!listened || undefined}>
             ▶ 从头听
           </Button>
         )}
@@ -223,6 +223,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
           <motion.button
             type="button"
             onClick={() => void startRec()}
+            data-qa-next
             whileTap={{ scale: 0.92 }}
             className="btn bg-coral text-white w-[104px] h-[104px] text-5xl flex items-center justify-center"
             aria-label="开始录音"
@@ -236,6 +237,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
             <motion.button
               type="button"
               onClick={mic.stop}
+              data-qa-next
               animate={{ scale: [1, 1.08, 1] }}
               transition={{ duration: 1, repeat: Infinity }}
               className="btn bg-coral text-white w-[104px] h-[104px] text-4xl flex items-center justify-center ring-8 ring-coral/30"
@@ -257,7 +259,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
           </>
         )}
         {(step === 'review' || (noMic && step === 'ready')) && (
-          <Button tone="grass" onClick={next}>
+          <Button tone="grass" onClick={next} data-qa-next>
             {k + 1 >= text.sentences.length ? '读完了 ✓' : '下一句 →'}
           </Button>
         )}
@@ -301,19 +303,19 @@ export function T3Read({ pack, text, onDone }: { pack: Pack; text: Text; onDone:
       </div>
       <Prompt>{mode === 'listen' ? '听课文，看看读到哪个词了（点句子可以从这里听）' : '听一句，跟着读一句'}</Prompt>
       {mode === 'listen' ? (
-        <ListenMode pack={pack} text={text} onComplete={() => complete('listen')} />
+        <ListenMode pack={pack} text={text} onComplete={() => complete('listen')} listened={done.has('listen')} />
       ) : (
         <ShadowMode pack={pack} text={text} onComplete={() => complete('shadow')} />
       )}
       <div className="h-[72px] flex items-center gap-4">
         {done.has('listen') && !done.has('shadow') && mode === 'listen' && (
-          <Button tone="grape" onClick={() => setMode('shadow')}>
+          <Button tone="grape" onClick={() => setMode('shadow')} data-qa-next>
             <span className="inline-flex items-center gap-1">去跟读<Icon name="mic" size={22} /></span>
           </Button>
         )}
         {/* shadow reading is part of the step (spec 5.3); without a mic it becomes "listen, tap to continue" */}
         {done.has('shadow') && (
-          <Button tone="grass" onClick={onDone}>
+          <Button tone="grass" onClick={onDone} data-qa-next>
             继续 →
           </Button>
         )}

@@ -43,6 +43,9 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
   const used = new Set(Object.values(filled))
   const nextEmpty = blanks.find((i) => filled[i] === undefined)
   // tapping (no drag): the block goes to the empty blank it fits; a wrong block counts against the first empty one
+  // e2e hook: one unused pool tile whose grapheme fits an empty blank
+  const emptyGraphemes = new Set(blanks.filter((i) => filled[i] === undefined).map((i) => word.phonics[i].grapheme))
+  const qaKey = done ? null : (pool.find((p) => !used.has(p.k) && emptyGraphemes.has(p.g))?.k ?? null)
   const tapTarget = (g: string) => blanks.find((i) => filled[i] === undefined && word.phonics[i].grapheme === g) ?? nextEmpty
 
   const attempt = async (poolKey: number, slot: number | undefined) => {
@@ -116,7 +119,7 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
               <div key={p.k} className="min-w-[76px] h-[92px]" />
             ) : (
               <motion.div key={`${p.k}-${shakeKey[p.k] ?? 0}`} animate={shakeKey[p.k] ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }}>
-                <DragTile glow={glowKey === p.k} disabled={done} onDrop={(slot) => attempt(p.k, slot === null ? undefined : Number(slot))} onTap={() => attempt(p.k, tapTarget(p.g))}>
+                <DragTile glow={glowKey === p.k} disabled={done} qaNext={qaKey === p.k} onDrop={(slot) => attempt(p.k, slot === null ? undefined : Number(slot))} onTap={() => attempt(p.k, tapTarget(p.g))}>
                   <PhonicsBlock block={{ grapheme: p.g, type: 'consonant' }} size="lg" className="!bg-white !text-ink pointer-events-none" />
                 </DragTile>
               </motion.div>
@@ -126,7 +129,7 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
       </DndArea>
       <div className="h-[72px]">
         {done && (
-          <Button tone="grass" size="lg" onClick={onDone}>
+          <Button tone="grass" size="lg" onClick={onDone} data-qa-next>
             下一个 →
           </Button>
         )}

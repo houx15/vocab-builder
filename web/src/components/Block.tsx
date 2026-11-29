@@ -53,15 +53,18 @@ interface Props {
   className?: string
   children?: ReactNode
   layoutId?: string
+  /** e2e hook: this tile is what a child who knows the answer taps next. */
+  qaNext?: boolean
 }
 
 /** A coloured grapheme tile. Colours follow spec 9.3 everywhere in the app. */
-export function PhonicsBlock({ block, size = 'md', highlight, dim, onClick, className = '', children, layoutId }: Props) {
+export function PhonicsBlock({ block, size = 'md', highlight, dim, onClick, className = '', children, layoutId, qaNext }: Props) {
   const irregular = block.type === 'irregular'
   return (
     <motion.button
       type="button"
       layoutId={layoutId}
+      data-qa-next={qaNext || undefined}
       onClick={onClick}
       disabled={!onClick}
       animate={highlight ? { y: -10, scale: 1.08 } : { y: 0, scale: 1 }}

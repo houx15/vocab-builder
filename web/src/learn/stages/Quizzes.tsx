@@ -130,19 +130,18 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
       await play(assetUrl(round.target.audio))
     }
     await sleep(800)
+    // after the last round the choice stays locked while the screen animates out
+    if (i + 1 >= rounds.length) return onDone()
     setPicked(null)
-    if (i + 1 >= rounds.length) onDone()
-    else {
-      setI(i + 1)
-      resetTimer()
-      await sleep(250)
-      void play(assetUrl(rounds[i + 1].target.audio))
-    }
+    setI(i + 1)
+    resetTimer()
+    await sleep(250)
+    void play(assetUrl(rounds[i + 1].target.audio))
   }
 
   if (!round) return null
   return (
-    <div className="w-full flex flex-col items-center gap-6">
+    <div className="w-full flex flex-col items-center gap-6" data-testid="s6" data-word-id={round.target.id}>
       <Prompt>它们长得很像！听一听，点出你听到的词，注意看拼写哦</Prompt>
       <Counter i={i} n={rounds.length} results={results} />
       <SpeakerButton url={assetUrl(round.target.audio)} size={96} />
@@ -156,6 +155,8 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
               initial={{ scale: 0.8, opacity: 0 }}
               animate={state === 'wrong' ? { x: [0, -10, 10, -6, 6, 0], scale: 1, opacity: 1 } : state === 'right' ? { scale: [1, 1.1, 1], opacity: 1 } : { scale: 1, opacity: 1 }}
               whileTap={{ scale: 0.95 }}
+              data-option={w.id}
+              data-qa-next={(!picked && w.id === round.target.id) || undefined}
               onClick={() => choose(w)}
               className={`sticker px-12 py-10 min-w-[260px] flex flex-col items-center gap-3 ${state === 'right' ? '!bg-[#E6F8DD]' : ''}`}
             >
@@ -182,7 +183,7 @@ export function Relearn({ pack, word, context, onDone }: { pack: Pack; word: Wor
   const stage = stages[i]
   return (
     <div className="w-full flex flex-col items-center">
-      <div className="mb-2 rounded-full bg-sun/40 px-4 py-1 font-display text-lg">再学一次：{word.text}</div>
+      <div className="mb-2 rounded-full bg-sun/40 px-4 py-1 font-display text-lg" data-stage={`relearn-${stage}`}>再学一次：{word.text}</div>
       <AnimatePresence mode="wait">
         <motion.div key={stage + i} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
           {stage === 'S2' && <S2Phonics pack={pack} word={word} onDone={next} context={context} />}

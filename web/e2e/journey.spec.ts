@@ -1,74 +1,12 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { resolve } from 'node:path'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock } from './helpers'
 
 /**
  * SPEC 10.10.4: a student logs in → learns the fake unit → the next day (simulated server
  * clock) completes the review → the teacher sees correct data. Runs per viewport project.
  */
 
-const ROOT = resolve(import.meta.dirname, '../..')
 const UNIT = 'tb1-g3a-u1'
-let api: ChildProcess | null = null
-
-async function startApi(clockOffset = '') {
-  if (api) {
-    api.kill()
-    await new Promise((r) => api!.once('exit', r))
-  }
-  api = spawn(resolve(ROOT, 'server/bin/e2e-server'), [], {
-    env: {
-      ...process.env,
-      DATABASE_URL: 'postgres:///vocab_e2e?sslmode=disable',
-      SIGNING_KEY: 'e2e-signing-key-0123456789abcdefghijklmn',
-      CONTENT_DIR: resolve(ROOT, 'content'),
-      STORAGE_DIR: resolve(ROOT, 'data/e2e-storage'),
-      COOKIE_SECURE: 'false',
-      AUTO_MIGRATE: 'true',
-      LISTEN_ADDR: ':8081',
-      DEV_CLOCK_OFFSET: clockOffset,
-    },
-    stdio: 'ignore',
-  })
-  for (let i = 0; i < 50; i++) {
-    try {
-      if ((await fetch('http://localhost:8081/healthz')).ok) return
-    } catch {
-      /* not up yet */
-    }
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  throw new Error('API did not start')
-}
-
-async function ensureTeacher() {
-  await new Promise<void>((done) => {
-    const p = spawn(resolve(ROOT, 'server/bin/e2e-vbadmin'), ['create-teacher', '-username', 'e2e-teacher', '-display-name', '测试老师'], {
-      env: { ...process.env, DATABASE_URL: 'postgres:///vocab_e2e?sslmode=disable', SIGNING_KEY: 'e2e-signing-key-0123456789abcdefghijklmn', VBADMIN_PASSWORD: 'e2e-teacher-pass' },
-      stdio: 'ignore',
-    })
-    p.on('exit', () => done()) // "already exists" on the second project is fine
-  })
-}
-
-async function teacherApi(request: APIRequestContext) {
-  const login = await request.post('/api/v1/auth/teacher/login', { data: { username: 'e2e-teacher', password: 'e2e-teacher-pass' } })
-  expect(login.ok()).toBeTruthy()
-  const csrf = (await login.json()).csrfToken as string
-  const post = async (path: string, data: unknown) => {
-    const r = await request.post('/api/v1' + path, { data, headers: { 'X-CSRF-Token': csrf } })
-    expect(r.ok(), `${path}: ${await r.text()}`).toBeTruthy()
-    return r.json()
-  }
-  return { post, get: async (path: string) => (await request.get('/api/v1' + path)).json() }
-}
-
-/** The start page (audio unlock, spec 9.6) appears after login and after every full reload. */
-async function unlock(page: Page) {
-  const start = page.getByRole('button', { name: /开始 ▶/ })
-  await start.waitFor({ timeout: 10_000 })
-  await start.click({ force: true })
-}
 
 async function jumpTo(page: Page, label: RegExp) {
   // the previous menu must have finished its exit animation before reopening
@@ -84,8 +22,8 @@ test.beforeAll(async () => {
   await startApi()
   await ensureTeacher()
 })
-test.afterAll(() => {
-  api?.kill()
+test.afterAll(async () => {
+  await stopApi()
 })
 
 test('learn the unit, review the next day, teacher sees it', async ({ page, request }, info) => {
@@ -97,11 +35,7 @@ test('learn the unit, review the next day, teacher sees it', async ({ page, requ
 
   // ---- day 0: student logs in and learns the unit
   await page.addInitScript(() => localStorage.setItem('vb.dev', '1'))
-  await page.goto('/login')
-  await page.locator('input[autocomplete=username]').fill(studentNumber)
-  await page.locator('input[type=password]').fill('pass1')
-  await page.getByRole('button', { name: '登录' }).click()
-  await unlock(page)
+  await studentLogin(page, studentNumber, 'pass1')
   await expect(page.getByText('Unit 1 On the Farm').first()).toBeVisible()
 
   // word list from the real (session-protected) pack

@@ -54,6 +54,7 @@ export function S1Meet({ pack, word, onDone }: StageProps) {
       <Button
         tone="grass"
         size="lg"
+        data-qa-next
         onClick={() => {
           rec('S1_view', word.id, true)
           onDone()

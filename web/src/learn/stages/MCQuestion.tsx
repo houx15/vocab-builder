@@ -178,6 +178,7 @@ export function MCQuestion({
               key={o.key}
               type="button"
               data-option={o.key}
+              data-qa-next={(picked === null && o.correct) || undefined}
               initial={{ opacity: 0, y: 20 }}
               animate={
                 state === 'right'

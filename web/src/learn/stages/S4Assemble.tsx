@@ -37,6 +37,8 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
 
   const used = new Set(filled.filter((x) => x !== undefined))
   const nextEmpty = filled.findIndex((x) => x === undefined)
+  // e2e hook: one unused tile for the next empty slot
+  const qaKey = nextEmpty < 0 ? null : (pool.find((p) => !used.has(p.k) && p.g === word.phonics[nextEmpty].grapheme)?.k ?? null)
 
   const attempt = async (poolKey: number, slot: number) => {
     if (slot < 0 || filled[slot] !== undefined || alive) return
@@ -105,7 +107,7 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
                 <div key={p.k} className="min-w-[76px] h-[92px]" />
               ) : (
                 <motion.div key={`${p.k}-${shake[p.k] ?? 0}`} initial={{ y: -20, opacity: 0 }} animate={shake[p.k] ? { x: [0, -10, 10, -6, 6, 0], y: 0, opacity: 1 } : { y: 0, opacity: 1 }} transition={{ duration: 0.4, delay: shake[p.k] ? 0 : p.k * 0.05 }}>
-                  <DragTile onDrop={(slot) => attempt(p.k, slot === null ? -1 : Number(slot))} onTap={() => attempt(p.k, nextEmpty)}>
+                  <DragTile qaNext={qaKey === p.k} onDrop={(slot) => attempt(p.k, slot === null ? -1 : Number(slot))} onTap={() => attempt(p.k, nextEmpty)}>
                     <PhonicsBlock block={{ grapheme: p.g, type: 'consonant' }} size="lg" className="!bg-white !text-ink pointer-events-none" />
                   </DragTile>
                 </motion.div>
@@ -115,7 +117,7 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
       </DndArea>
       <div className="h-[72px]">
         {alive && (
-          <Button tone="grass" size="lg" onClick={onDone}>
+          <Button tone="grass" size="lg" onClick={onDone} data-qa-next>
             下一个 →
           </Button>
         )}

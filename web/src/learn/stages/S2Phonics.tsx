@@ -64,6 +64,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
   const [lit, setLit] = useState<string | null>(null)
   const [next, setNext] = useState(0) // next expected beat in "your turn"
   const cancelled = useRef(false)
+  const advancing = useRef(false) // the expected beat is playing: a second tap must not count twice
   const multi = chunks.length > 1
 
   const chunkAudio = (ci: number) => {
@@ -138,6 +139,8 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
     const b = beats.find((x) => x.id === id)
     if (!b) return
     if (phase === 'yourTurn' && beats[next]?.id === id) {
+      if (advancing.current) return
+      advancing.current = true
       sfx('pop')
       if (b.kind === 'chunk') {
         setExpanded((s) => {
@@ -156,6 +159,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
           return n
         })
       }
+      advancing.current = false
       if (next + 1 >= beats.length) {
         rec('S2_tap', word.id, true)
         mascotHappy()
@@ -166,10 +170,12 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
   }
 
   const expected = phase === 'yourTurn' ? beats[next]?.id : null
+  // e2e hook: the expected beat, once the previous beat's sound has finished
+  const qa = (id: string) => (expected === id && lit === null) || undefined
   const pulse = (id: string) => (expected === id ? { scale: [1, 1.1, 1] } : {})
 
   return (
-    <div className="flex flex-col items-center gap-5 w-full">
+    <div className="flex flex-col items-center gap-5 w-full" data-qa-phase={phase}>
       <Prompt>{phase === 'demo' ? '听一听，这个词是怎么拼读出来的' : phase === 'yourTurn' ? '轮到你了！按顺序点一点，自己读一遍' : '读得真好！'}</Prompt>
       <div className="sticker w-full max-w-[820px] px-6 py-8 flex flex-col items-center gap-6 relative">
         <div className="flex items-center gap-5">
@@ -189,7 +195,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
                     <motion.div key="blocks" className="flex gap-2" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }}>
                       {c.blocks.map((b, bi) => (
                         <motion.div key={bi} className="flex flex-col items-center gap-1" animate={pulse(`c${ci}b${bi}`)} transition={{ repeat: expected === `c${ci}b${bi}` ? Infinity : 0, duration: 1 }}>
-                          <PhonicsBlock block={b} size="lg" highlight={lit === `c${ci}b${bi}`} onClick={phase === 'demo' ? undefined : () => tap(`c${ci}b${bi}`)} />
+                          <PhonicsBlock block={b} size="lg" highlight={lit === `c${ci}b${bi}`} qaNext={qa(`c${ci}b${bi}`)} onClick={phase === 'demo' ? undefined : () => tap(`c${ci}b${bi}`)} />
                           <span className="text-base text-ink-soft font-word h-6">{b.phoneme ? `/${b.phoneme}/` : '不发音'}</span>
                         </motion.div>
                       ))}
@@ -199,6 +205,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
                       key="chunk"
                       type="button"
                       disabled={phase === 'demo'}
+                      data-qa-next={qa(split || chunks.length === 1 ? `c${ci}` : 'w')}
                       onClick={() => tap(split || chunks.length === 1 ? `c${ci}` : 'w')}
                       initial={{ opacity: 0, scale: 0.8 }}
                       animate={{ opacity: 1, scale: lit === `c${ci}` || lit === 'w' ? 1.12 : 1, ...pulse(split || chunks.length === 1 ? `c${ci}` : 'w') }}
@@ -223,6 +230,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
           <motion.button
             type="button"
             disabled={phase === 'demo'}
+            data-qa-next={qa('w')}
             onClick={() => tap('w')}
             animate={{ scale: lit === 'w' ? 1.1 : 1, ...pulse('w') }}
             transition={{ repeat: expected === 'w' ? Infinity : 0, duration: 1 }}
@@ -247,7 +255,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
           </Button>
         )}
         {phase === 'done' && (
-          <Button tone="grass" size="lg" onClick={onDone}>
+          <Button tone="grass" size="lg" onClick={onDone} data-qa-next>
             下一个 →
           </Button>
         )}

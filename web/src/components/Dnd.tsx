@@ -65,6 +65,7 @@ export function DragTile({
   disabled,
   glow,
   className = '',
+  qaNext,
 }: {
   children: ReactNode
   /** Called with the slot id the tile was released over (or null). */
@@ -73,10 +74,13 @@ export function DragTile({
   disabled?: boolean
   glow?: boolean
   className?: string
+  /** e2e hook: this tile is what a child who knows the answer taps next. */
+  qaNext?: boolean
 }) {
   const reg = useContext(Ctx)
   return (
     <motion.div
+      data-qa-next={(qaNext && !disabled) || undefined}
       drag={!disabled}
       dragSnapToOrigin
       dragElastic={0.9}

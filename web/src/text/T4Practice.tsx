@@ -38,6 +38,8 @@ function OrderOne({ s, rec, onDone, last }: { s: Sentence; rec: Rec; onDone: () 
   const wrongStreak = useRef(0)
   const used = new Set(placed.filter((p): p is number => p !== null))
   const nextEmpty = placed.findIndex((p) => p === null)
+  // e2e hook: one unused tile for the next empty slot
+  const qaKey = done || nextEmpty < 0 ? null : (tiles.find((t) => !used.has(t.key) && t.w === pieces[nextEmpty])?.key ?? null)
 
   const attempt = async (tileKey: number, slot: number) => {
     if (done || slot < 0 || placed[slot] !== null) return
@@ -106,6 +108,7 @@ function OrderOne({ s, rec, onDone, last }: { s: Sentence; rec: Rec; onDone: () 
               <DragTile
                 glow={glow === t.key}
                 disabled={done}
+                qaNext={qaKey === t.key}
                 onTap={() => void attempt(t.key, nextEmpty)}
                 onDrop={(slot) => slot !== null && void attempt(t.key, Number(slot))}
               >
@@ -117,7 +120,7 @@ function OrderOne({ s, rec, onDone, last }: { s: Sentence; rec: Rec; onDone: () 
       </div>
       <div className="h-[72px]">
         {done && (
-          <Button tone="grass" onClick={onDone}>
+          <Button tone="grass" onClick={onDone} data-qa-next>
             {last ? '继续 →' : '下一句 →'}
           </Button>
         )}
@@ -193,6 +196,8 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
   const [done, setDone] = useState(false)
   const tried = useRef(new Set<string>())
   const usedChips = new Set(blanks.filter((b) => filled.has(b.key)).map((b) => b.wordId))
+  // e2e hook: the chip for the selected blank (or the first empty one, where a tap would go)
+  const qaBlank = blanks.find((x) => x.key === selected && !filled.has(x.key)) ?? blanks.find((x) => !filled.has(x.key))
   const selectedSentence = text.sentences.find((x) => x.id === blanks.find((b) => b.key === selected)?.sid)
 
   const attempt = async (wordId: string, blankKey: string | null) => {
@@ -230,7 +235,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
     return (
       <div className="flex flex-col items-center gap-6">
         <Prompt>这一关没有要填的词，继续吧！</Prompt>
-        <Button tone="grass" onClick={onDone}>
+        <Button tone="grass" onClick={onDone} data-qa-next>
           继续 →
         </Button>
       </div>
@@ -297,7 +302,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
         {chips.map((w) =>
           usedChips.has(w.id) ? null : (
             <motion.div key={`${w.id}-${shake[w.id] ?? 0}`} animate={shake[w.id] ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }}>
-              <DragTile disabled={done} onTap={() => void attempt(w.id, null)} onDrop={(slot) => slot !== null && void attempt(w.id, slot)}>
+              <DragTile disabled={done} qaNext={qaBlank?.wordId === w.id} onTap={() => void attempt(w.id, null)} onDrop={(slot) => slot !== null && void attempt(w.id, slot)}>
                 <div className={`${TILE_CLS} bg-sky/20 pointer-events-none`}>{w.text}</div>
               </DragTile>
             </motion.div>
@@ -306,7 +311,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
       </div>
       <div className="h-[72px]">
         {done && (
-          <Button tone="grass" onClick={onDone}>
+          <Button tone="grass" onClick={onDone} data-qa-next>
             继续 →
           </Button>
         )}
@@ -411,10 +416,11 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
       <div className="flex flex-col items-center gap-6">
         <Prompt>我们来演一演！你想当谁？</Prompt>
         <div className="flex gap-6 flex-wrap justify-center">
-          {text.speakers.map((sp) => (
+          {text.speakers.map((sp, k) => (
             <motion.button
               key={sp}
               type="button"
+              data-qa-next={k === 0 || undefined}
               whileTap={{ scale: 0.95 }}
               onClick={() => {
                 sfx('tap')
@@ -474,6 +480,8 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
                 key={`${cur.id}-${c.id}-${isWrong ? 1 : 0}`}
                 type="button"
                 disabled={busy}
+                data-qa-next={(!busy && c.id === cur.id) || undefined}
+                data-option={c.id}
                 onClick={() => void pick(c)}
                 animate={isWrong ? { x: [0, -10, 10, -6, 6, 0] } : hint && !reduce ? { scale: [1, 1.04, 1] } : {}}
                 transition={hint ? { duration: 1.2, repeat: Infinity } : { duration: 0.4 }}
@@ -497,7 +505,7 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
                 换我当 {others[0]}
               </Button>
             )}
-            <Button tone="grass" onClick={onDone}>
+            <Button tone="grass" onClick={onDone} data-qa-next>
               继续 →
             </Button>
           </>
@@ -544,7 +552,7 @@ export function T4Practice({ pack, text, onDone }: { pack: Pack; text: Text; onD
         ))}
       </div>
       <AnimatePresence mode="wait">
-        <motion.div key={part} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="w-full">
+        <motion.div key={part} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="w-full" data-stage={`T4-${part}`}>
           {part === 'order' && <OrderTask text={text} rec={rec} onDone={next} />}
           {part === 'cloze' && <ClozeTask pack={pack} text={text} rec={rec} onDone={next} />}
           {part === 'roleplay' && <RolePlay pack={pack} text={text} rec={rec} onDone={next} />}
