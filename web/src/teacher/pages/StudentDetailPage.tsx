@@ -318,7 +318,7 @@ function ActivityPanel({ attempts, packs }: { attempts: AttemptRecord[]; packs: 
     // …or as "opt:<text>" when it was one of the word's own options (a word from outside the unit)
     if (a.answer?.startsWith('opt:')) {
       const text = a.answer.slice(4)
-      const d = wordById.get(a.wordId)?.reviewDistractors
+      const d = (a.wordId ? wordById.get(a.wordId) : undefined)?.reviewDistractors
       const o = [...(d?.meaningOptions ?? []), ...(d?.wordOptions ?? [])].find((x) => x.text === text)
       return a.activity === 'MC_word_meaning' ? (o?.zh ?? text) : text
     }
