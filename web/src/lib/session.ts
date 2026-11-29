@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiFailure, call, setUnauthorizedHandler, type Schemas } from './api'
-import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, startAttemptSync } from './attempts'
+import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, setAttemptOwner, startAttemptSync } from './attempts'
 import { clearContentCache } from './content'
 import { uuid } from './rng'
 import type { Attempt, ErrorStats, LearningConfig } from './types'
@@ -28,6 +28,9 @@ export const DEFAULT_CONFIG: LearningConfig = {
 }
 /** @deprecated kept for tests */
 export const MOCK_CONFIG = DEFAULT_CONFIG
+
+/** Device storage is shared by every child who uses the tablet: scope per-child data to the student. */
+const mineKey = (k: string) => `${k}.${useSession.getState().student?.id ?? 'anon'}`
 
 function readJSON<T>(key: string, fallback: T): T {
   try {
@@ -84,6 +87,7 @@ export const useSession = create<SessionState>((set, get) => ({
         set({ status: 'anon', student: null })
         return
       }
+      setAttemptOwner(me.user.id)
       set({ status: 'student', student: me.user })
       startAttemptSync()
       void get().loadHome()
@@ -91,6 +95,7 @@ export const useSession = create<SessionState>((set, get) => ({
       // offline with a previous session: keep learning from cache (spec 10.12)
       const cached = readJSON<CurrentUser | null>('vb.student', null)
       if (e instanceof ApiFailure && e.status === 0 && cached) {
+        setAttemptOwner(cached.id)
         set({ status: 'student', student: cached })
         startAttemptSync()
         void get().loadHome() // falls back to the cached home
@@ -101,6 +106,7 @@ export const useSession = create<SessionState>((set, get) => ({
   login: async (studentNumber, password) => {
     const s = await call(api.POST('/auth/student/login', { body: { studentNumber, password } }))
     writeJSON('vb.student', s.user)
+    setAttemptOwner(s.user.id)
     set({ status: 'student', student: s.user })
     startAttemptSync()
     await get().loadHome()
@@ -120,6 +126,7 @@ export const useSession = create<SessionState>((set, get) => ({
       /* ignore */
     }
     clearContentCache()
+    setAttemptOwner(null)
     set({ status: 'anon', student: null, home: null })
   },
 
@@ -188,7 +195,7 @@ const lastSave = new Map<string, number>()
  */
 export const progressStore = {
   load: (unitId: string): SavedProgress | null => {
-    const local = readJSON<SavedProgress | null>(`vb.progress.${unitId}`, null)
+    const local = readJSON<SavedProgress | null>(mineKey(`vb.progress.${unitId}`), null)
     const srv = useSession.getState().home?.units.find((u) => u.unitId === unitId)
     const pos = srv?.position as { stepIndex?: number; updatedAt?: string } | null | undefined
     const remote = pos && typeof pos.stepIndex === 'number' ? { stepIndex: pos.stepIndex, updatedAt: pos.updatedAt ?? '' } : null
@@ -197,7 +204,7 @@ export const progressStore = {
   },
   save: (unitId: string, stepIndex: number, opts: { completed?: boolean } = {}) => {
     const updatedAt = new Date().toISOString()
-    writeJSON(`vb.progress.${unitId}`, { stepIndex, updatedAt })
+    writeJSON(mineKey(`vb.progress.${unitId}`), { stepIndex, updatedAt })
     const now = Date.now()
     const prev = lastSave.get(unitId) ?? now
     lastSave.set(unitId, now)
@@ -212,7 +219,7 @@ export const progressStore = {
   },
   clear: (unitId: string) => {
     try {
-      localStorage.removeItem(`vb.progress.${unitId}`)
+      localStorage.removeItem(mineKey(`vb.progress.${unitId}`))
     } catch {
       /* ignore */
     }
@@ -226,10 +233,10 @@ export const progressStore = {
  * Derived from server data where possible; the local list makes a fresh unlock show instantly.
  */
 export const collectionStore = {
-  load: () => readJSON<{ stickers: string[]; exceptionWords: string[] }>('vb.collected', { stickers: [], exceptionWords: [] }),
+  load: () => readJSON<{ stickers: string[]; exceptionWords: string[] }>(mineKey('vb.collected'), { stickers: [], exceptionWords: [] }),
   add: (kind: 'stickers' | 'exceptionWords', id: string) => {
     const c = collectionStore.load()
     if (!c[kind].includes(id)) c[kind].push(id)
-    writeJSON('vb.collected', c)
+    writeJSON(mineKey('vb.collected'), c)
   },
 }

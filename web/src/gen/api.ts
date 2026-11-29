@@ -1168,13 +1168,22 @@ export interface components {
             wordStates: components["schemas"]["WordState"][];
             /** @description 最近的作答记录（按 clientTs 倒序）。 */
             recentAttempts: components["schemas"]["AttemptRecord"][];
-            /** @description 最近 30 天每天的复习完成情况（只包含生成过复习列表的日期）。 */
+            /**
+             * @description 最近 30 个自然日中有复习任务的每一天（从早到晚）。没打开 App 的日子也算在内：
+             *     根据单词到期日推算当天有词要复习却没复习（status = missed）。没有到期词的日子不出现。
+             */
             reviewHistory: components["schemas"]["ReviewDay"][];
         };
         ReviewDay: {
             date: components["schemas"]["LocalDate"];
+            /** @description 当天要复习的词数（missed 日为当天已到期的词数）。 */
             plannedCount: number;
             completedCount: number;
+            /**
+             * @description done 完成；partial 打开了但没做完；missed 有词到期但没有复习；today 今天还没做完。
+             * @enum {string}
+             */
+            status: "done" | "partial" | "missed" | "today";
         };
     };
     responses: {
@@ -1978,6 +1987,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             default: components["responses"]["DefaultError"];
         };
     };

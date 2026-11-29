@@ -25,7 +25,8 @@ export function fmtTime(isoStr: string): string {
 
 export function fmtDuration(ms: number): string {
   if (ms <= 0) return '—'
-  const totalMin = Math.max(1, Math.round(ms / 60000))
+  if (ms < 60000) return '不到 1 分钟'
+  const totalMin = Math.round(ms / 60000)
   const h = Math.floor(totalMin / 60)
   const m = totalMin % 60
   if (h === 0) return `${m} 分钟`
@@ -84,4 +85,9 @@ export const isPast = (isoStr: string | null | undefined) => !!isoStr && Date.pa
 export function todayInputValue(): string {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** A one-character meaning like 一 reads as a dash in small type: quote it. */
+export function zhLabel(zh: string): string {
+  return [...zh].length === 1 ? `「${zh}」` : zh
 }

@@ -104,7 +104,7 @@ function CreateAssignmentDialog({
   const [unitId, setUnitId] = useState('')
   const [due, setDue] = useState('')
   const units = idx?.units ?? []
-  const selected = units.find((u) => u.unit.id === unitId) ?? units[0]
+  const selected = units.find((u) => u.unit.id === unitId) ?? units.find((u) => !assignedUnitIds.has(u.unit.id))
   const books = [...new Map(units.map((u) => [u.book.id, u.book.name])).entries()]
   const minDate = todayInputValue()
 
@@ -143,8 +143,8 @@ function CreateAssignmentDialog({
                       .filter((u) => u.book.id === bookId)
                       .sort((a, b) => a.unit.order - b.unit.order)
                       .map((u) => (
-                        <option key={u.unit.id} value={u.unit.id}>
-                          {u.unit.title}（{u.wordCount} 词）
+                        <option key={u.unit.id} value={u.unit.id} disabled={assignedUnitIds.has(u.unit.id)}>
+                          {u.unit.title}（{u.wordCount} 词）{assignedUnitIds.has(u.unit.id) ? ' · 已布置' : ''}
                         </option>
                       ))}
                   </optgroup>
@@ -152,7 +152,7 @@ function CreateAssignmentDialog({
               </select>
             )}
           </Field>
-          {selected && assignedUnitIds.has(selected.unit.id) && <Notice tone="warn">这个单元已经给本班布置过了，再次发布会新增一条任务。</Notice>}
+          {!selected && <Notice tone="warn">本教材的单元都已经布置给这个班了。</Notice>}
           <Field label="截止日期（可选）" hint="截止时间为当天 23:59；不填则不设截止时间">
             {(id) => (
               <div className="flex gap-2">

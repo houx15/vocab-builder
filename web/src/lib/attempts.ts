@@ -11,7 +11,24 @@ import type { Attempt } from './types'
 type WordState = Schemas['WordState']
 
 let dbp: Promise<IDBPDatabase> | null = null
-const memoryQueue: Attempt[] = [] // fallback when IndexedDB is unavailable (private mode, tests)
+/** Queued attempts remember which student made them: on a shared tablet, attempts left over from
+ * one child (logged out while offline) must never be uploaded under the next child's session. */
+interface Queued {
+  id: string
+  owner: string | null
+  attempt: Attempt
+}
+const memoryQueue: Queued[] = [] // fallback when IndexedDB is unavailable (private mode, tests)
+let owner: string | null = null
+
+/** Set the logged-in student; only their queued attempts are uploaded. */
+export function setAttemptOwner(studentId: string | null) {
+  owner = studentId
+}
+
+// records written before owners existed were plain attempts
+const asQueued = (r: Queued | Attempt): Queued => ('attempt' in r ? r : { id: r.id, owner: null, attempt: r })
+const mine = (q: Queued) => q.owner === null || q.owner === owner
 
 function db(): Promise<IDBPDatabase> | null {
   if (typeof indexedDB === 'undefined') return null
@@ -39,12 +56,18 @@ export function onWordStates(fn: (states: WordState[]) => void): () => void {
 }
 
 async function readAll(limit: number): Promise<Attempt[]> {
+  const pick = (all: Queued[]) =>
+    all
+      .filter(mine)
+      .map((q) => q.attempt)
+      .sort((a, b) => a.clientTs.localeCompare(b.clientTs))
+      .slice(0, limit)
   const d = db()
-  if (!d) return memoryQueue.slice(0, limit)
+  if (!d) return pick(memoryQueue)
   try {
-    return ((await (await d).getAll('attempts')) as Attempt[]).sort((a, b) => a.clientTs.localeCompare(b.clientTs)).slice(0, limit)
+    return pick(((await (await d).getAll('attempts')) as (Queued | Attempt)[]).map(asQueued))
   } catch {
-    return memoryQueue.slice(0, limit)
+    return pick(memoryQueue)
   }
 }
 
@@ -63,26 +86,27 @@ async function remove(ids: string[]) {
 
 export async function pendingCount(): Promise<number> {
   const d = db()
-  if (!d) return memoryQueue.length
+  if (!d) return memoryQueue.filter(mine).length
   try {
-    return await (await d).count('attempts')
+    return ((await (await d).getAll('attempts')) as (Queued | Attempt)[]).map(asQueued).filter(mine).length
   } catch {
-    return memoryQueue.length
+    return memoryQueue.filter(mine).length
   }
 }
 
 export async function enqueueAttempt(a: Attempt): Promise<void> {
   const d = db()
+  const rec: Queued = { id: a.id, owner, attempt: a }
   let stored = false
   if (d) {
     try {
-      await (await d).put('attempts', a)
+      await (await d).put('attempts', rec)
       stored = true
     } catch {
       /* fall through to memory */
     }
   }
-  if (!stored) memoryQueue.push(a)
+  if (!stored) memoryQueue.push(rec)
   if ((await pendingCount()) >= flushCount) void flushAttempts()
 }
 

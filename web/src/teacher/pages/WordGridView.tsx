@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTeacherBase } from '../data'
-import { pct, WORD_STATUS, WORD_STATUS_ORDER } from '../format'
+import { pct, WORD_STATUS, WORD_STATUS_ORDER, zhLabel } from '../format'
 import type { WordGrid, WordStatus } from '../types'
 
 interface Tip {
@@ -82,7 +82,7 @@ export function WordGridView({ grid, classId }: { grid: WordGrid; classId: strin
                 <th key={w.wordId} scope="col" className={`w-11 min-w-11 rounded-lg px-0 pb-1 align-bottom font-normal ${tip?.col === j ? 'bg-sun/30' : ''}`}>
                   <div className="font-word text-[15px] font-bold leading-tight">{w.text}</div>
                   <div className="mt-0.5 max-w-11 truncate text-[10px] leading-tight text-ink-soft" title={w.zh}>
-                    {w.zh}
+                    {zhLabel(w.zh ?? "")}
                   </div>
                 </th>
               ))}

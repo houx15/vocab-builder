@@ -207,7 +207,10 @@ function PasswordChoice({ mode, setMode, value, setValue }: { mode: PwMode; setM
         ))}
       </div>
       {mode === 'manual' ? (
-        <TextInput aria-label="密码" value={value} onChange={(e) => setValue(e.target.value)} placeholder="4–64 位" className="font-word" />
+        <>
+          <TextInput aria-label="密码" value={value} onChange={(e) => setValue(e.target.value.toLowerCase())} placeholder="4–64 位" className="font-word" />
+          <p className="text-xs text-ink-soft">密码统一用小写字母，孩子登录时不用分大小写。</p>
+        </>
       ) : (
         <p className="text-xs text-ink-soft">系统生成 4–6 位易读的字母数字组合（不含 l/1、o/0 等易混字符）。</p>
       )}
@@ -249,6 +252,7 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
   const submit = async () => {
     if (busy) return
     if (!sn.trim()) return setErr({ field: 'sn', msg: '请填写学号' })
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(sn.trim())) return setErr({ field: 'sn', msg: '学号只能包含字母、数字、- 和 _（不能有空格，最多 32 位）' })
     if (!name.trim()) return setErr({ field: 'name', msg: '请填写显示名' })
     if (mode === 'manual' && pw.length < 4) return setErr({ field: 'pw', msg: '密码至少 4 位' })
     setErr(null)

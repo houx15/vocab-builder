@@ -14,6 +14,20 @@ const SAMPLE = `student_number,display_name,password
 20260212,唐一一,x
 20260213,许诺`
 
+/**
+ * Chinese Excel saves CSV as GBK by default; decoding that as UTF-8 garbles every name.
+ * Try strict UTF-8 first and fall back to GB18030 (a superset of GBK).
+ */
+async function readCsvFile(f: File): Promise<string> {
+  const buf = await f.arrayBuffer()
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf)
+  } catch {
+    return new TextDecoder('gb18030').decode(buf)
+  }
+}
+
+// line numbers here are physical lines, matching the server's rowNumber
 const csvLines = (csv: string) => csv.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)
 
 export function ImportCsvDialog({ classId, onClose, onImported }: { classId: string; onClose: () => void; onImported: (batchId: string) => void }) {
@@ -73,7 +87,7 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
   const onFile = async (f: File | undefined) => {
     if (!f) return
     setFileName(f.name)
-    const text = await f.text()
+    const text = await readCsvFile(f)
     setCsv(text)
     void runPreview(text)
   }

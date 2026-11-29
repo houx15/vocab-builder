@@ -114,6 +114,25 @@ export function StartPage() {
 
 /* ------------------------------------------------------------------ home */
 
+/** Stars for a finished unit reflect how many of its words are mastered now (not just "completed"). */
+function starsFor(c: { total: number; mastered: number; graduated: number } | undefined): number {
+  if (!c || c.total === 0) return 1
+  const r = (c.mastered + c.graduated) / c.total
+  return r >= 0.9 ? 3 : r >= 0.6 ? 2 : 1
+}
+
+function Stars({ n }: { n: number }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={`${n} 颗星`}>
+      {[0, 1, 2].map((i) => (
+        <span key={i} className={i < n ? '' : 'opacity-25 grayscale'}>
+          <StarShape size={18} />
+        </span>
+      ))}
+    </span>
+  )
+}
+
 function useUnitProgress(index: ContentIndex | null) {
   const cfg = useSession((s) => s.config)
   const home = useSession((s) => s.home)
@@ -143,7 +162,11 @@ export function HomePage() {
   useEffect(() => void useSession.getState().loadHome(), [])
   const assignments = (home?.assignments ?? []).flatMap((assignment) => {
     const unit = index?.units.find((entry) => entry.unit.id === assignment.unitId)
-    return unit ? [{ ...assignment, unit, dueLabel: assignment.dueAt ? `截止 ${formatDue(assignment.dueAt)}` : '没有截止时间' }] : []
+    // server time, so a wrong tablet clock can't hide (or invent) an overdue task
+    const now = home?.serverTime ? new Date(home.serverTime).getTime() : Date.now()
+    const overdue = !!assignment.dueAt && assignment.progressStatus !== 'completed' && new Date(assignment.dueAt).getTime() < now
+    const dueLabel = assignment.dueAt ? `${overdue ? '已经过了截止时间' : '截止'} ${formatDue(assignment.dueAt)}` : '没有截止时间'
+    return unit ? [{ ...assignment, unit, dueLabel, overdue }] : []
   })
   const review = home?.review
   const reviewCount = review?.remainingCount ?? 0
@@ -181,7 +204,9 @@ export function HomePage() {
                 {reviewCount > 0 ? (
                   <>
                     <p className="font-display text-2xl">今天要复习 {reviewCount} 个词</p>
-                    <p className="text-ink-soft text-lg">大约 {Math.max(1, minutes)} 分钟</p>
+                    <p className="text-ink-soft text-lg">
+                      大约 {Math.max(1, minutes)} 分钟{relearnCount > 0 ? `，还有 ${relearnCount} 个词要再学一次` : ''}
+                    </p>
                   </>
                 ) : (
                   <p className="font-display text-2xl">有 {relearnCount} 个词要再学一次</p>
@@ -211,10 +236,10 @@ export function HomePage() {
             {assignments.map((a) => {
                 const pct = Math.round(progressOf(a.unitId) * 100)
                 return (
-                  <button key={a.unitId} type="button" onClick={() => nav(`/unit/${a.unitId}`)} className="w-full text-left rounded-2xl bg-bg-deep p-4 flex items-center gap-4 min-h-[72px]">
+                  <button key={a.id} type="button" onClick={() => nav(`/unit/${a.unitId}`)} className="w-full text-left rounded-2xl bg-bg-deep p-4 flex items-center gap-4 min-h-[72px]">
                     <div className="flex-1">
                       <p className="font-display text-xl">{a.unit.unit.title}</p>
-                      <p className="text-ink-soft">{a.dueLabel}</p>
+                      <p className={a.overdue ? 'text-[#c2410c] font-semibold' : 'text-ink-soft'}>{a.dueLabel}</p>
                     </div>
                     <Pill className="bg-white">{pct >= 100 ? <><StarShape size={18} />已完成</> : pct > 0 ? `进行中 ${pct}%` : '未开始'}</Pill>
                   </button>
@@ -243,7 +268,7 @@ export function HomePage() {
                   <UnitBubble pct={pct} label={String(u.unit.order)} />
                   <div className="text-left">
                     <p className="font-display text-xl">{u.unit.title}</p>
-                    <p className="text-ink-soft flex items-center gap-1">{u.wordCount} 个词 · {pct >= 1 ? <><StarShape size={18} /><StarShape size={18} /><StarShape size={18} /></> : pct > 0 ? '学习中' : '去学习'}</p>
+                    <p className="text-ink-soft flex items-center gap-1">{u.wordCount} 个词 · {pct >= 1 ? <Stars n={starsFor(home?.units.find((x) => x.unitId === u.unit.id)?.wordCounts)} /> : pct > 0 ? '学习中' : '去学习'}</p>
                   </div>
                 </motion.button>
               )

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Pack } from '../../lib/content'
 import { invalidate, useAllPacks, useClassDetail, useRecordings, useStudentProgress, useTeacherBase } from '../data'
-import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmtTime, pct } from '../format'
+import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmtTime, zhLabel } from '../format'
 import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, StudentProgressDetail, WordState } from '../types'
 import { Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
 
@@ -14,15 +14,30 @@ const ACTIVITY: Record<AttemptActivity, string> = {
   S5_spell: '整词拼写',
   S6_discriminate: '辨析',
   FLASHCARD_self: '闪卡自评',
-  MC_listen_spelling: '复习：听音选拼写',
-  MC_meaning_word: '复习：看意思选词',
-  MC_word_meaning: '复习：看词选意思',
+  MC_listen_spelling: '听音选拼写',
+  MC_meaning_word: '看意思选词',
+  MC_word_meaning: '看词选意思',
   T1_find: '课文圈词',
   T2_view: '重点句讲解',
   T3_complete: '完成跟读',
   T4_order: '句子排序',
   T4_cloze: '课文填空',
   T4_roleplay: '角色扮演',
+}
+
+/** Where the answer was given: the same question type means different things in learning vs review. */
+const CONTEXT: Record<AttemptRecord['context'], string> = {
+  learn: '',
+  group_quiz: '小测验：',
+  unit_quiz: '单元小测：',
+  review: '复习：',
+  relearn: '再学一次：',
+}
+
+function activityLabel(a: AttemptRecord): string {
+  const ctx = CONTEXT[a.context] ?? ''
+  // learning stages are self-explanatory; prefix quizzes / review / relearn so a miss is not read as a failed review
+  return a.activity.startsWith('MC_') || a.activity.startsWith('FLASHCARD') || a.context === 'review' || a.context === 'relearn' ? ctx + ACTIVITY[a.activity] : ACTIVITY[a.activity]
 }
 
 const NO_SCORE: ReadonlySet<AttemptActivity> = new Set(['S1_view', 'T2_view', 'T3_complete'])
@@ -60,16 +75,23 @@ export function StudentDetailPage() {
 function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] }) {
   const words = packs.flatMap((p) => p.words)
   const masteredN = detail.wordStates.filter((w) => w.status === 'mastered' || w.status === 'graduated').length
-  const planned = detail.reviewHistory.reduce((n, d) => n + d.plannedCount, 0)
-  const done = detail.reviewHistory.reduce((n, d) => n + d.completedCount, 0)
+  // review days in the last 30 calendar days (incl. days the child never opened the app); today only counts once finished
+  const reviewDays = detail.reviewHistory.filter((d) => d.status !== 'today')
+  const doneDays = reviewDays.filter((d) => d.status === 'done').length
+  const missedDays = reviewDays.filter((d) => d.status === 'missed').length
+  const startedUnits = detail.units.filter((u) => u.status !== 'not_started').length
 
   return (
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="累计学习用时" value={fmtDuration(detail.totalTimeSpentMs)} />
         <Stat label="已掌握单词" value={`${masteredN} / ${words.length}`} />
-        <Stat label="复习完成率（近 30 天）" value={planned ? pct(done / planned) : '—'} sub={planned ? `${done}/${planned} 个词` : '还没有复习任务'} />
-        <Stat label="学过的单元" value={`${detail.units.length} 个`} />
+        <Stat
+          label="按时复习（近 30 天）"
+          value={reviewDays.length ? `${doneDays} / ${reviewDays.length} 天` : '—'}
+          sub={reviewDays.length ? (missedDays ? `有 ${missedDays} 天该复习却没打开` : '该复习的日子都复习了') : '还没有到期要复习的词'}
+        />
+        <Stat label="学过的单元" value={`${startedUnits} 个`} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
@@ -158,14 +180,19 @@ function WordStatusPanel({ packs, states }: { packs: Pack[]; states: WordState[]
                   <tr key={w.id} className="border-b border-ink/5 last:border-0">
                     <td className={tdCls}>
                       <span className="font-word text-base font-bold">{w.text}</span>
-                      <span className="ml-2 text-xs text-ink-soft">{w.zh}</span>
+                      <span className="ml-2 text-xs text-ink-soft">{zhLabel(w.zh)}</span>
                     </td>
                     <td className={tdCls}>
                       <WordStatusChip status={status} long />
-                      {s?.needsRelearn && <span className="ml-1 text-xs text-ink-soft">待重新学习</span>}
                     </td>
                     <td className={`${tdCls} text-ink-soft`}>
-                      {status === 'graduated' ? '不再自动复习' : next ? `${fmtDate(next)}${isPast(next) ? '（已逾期）' : ''}` : '—'}
+                      {status === 'graduated'
+                        ? '不再自动复习'
+                        : s?.needsRelearn || status === 'dormant'
+                          ? '需要再学一次'
+                          : next
+                            ? `${fmtDate(next)}${isPast(next) ? '（已逾期）' : ''}`
+                            : '—'}
                     </td>
                   </tr>
                 )
@@ -179,7 +206,13 @@ function WordStatusPanel({ packs, states }: { packs: Pack[]; states: WordState[]
 }
 
 function ActivityPanel({ attempts, packs }: { attempts: AttemptRecord[]; packs: Pack[] }) {
-  const wordText = useMemo(() => new Map(packs.flatMap((p) => p.words.map((w) => [w.id, w.text] as const))), [packs])
+  const wordById = useMemo(() => new Map(packs.flatMap((p) => p.words.map((w) => [w.id, w] as const))), [packs])
+  // answers to meaning questions are stored as the chosen word's id: show what the child actually saw
+  const answerText = (a: AttemptRecord) => {
+    const w = a.answer ? wordById.get(a.answer) : undefined
+    if (!w) return a.answer
+    return a.activity === 'MC_word_meaning' ? w.zh : w.text
+  }
   const groups = useMemo(() => {
     const m = new Map<string, AttemptRecord[]>()
     for (const a of attempts) {
@@ -202,9 +235,13 @@ function ActivityPanel({ attempts, packs }: { attempts: AttemptRecord[]; packs: 
                   <li key={a.id} className="flex items-center gap-3 border-b border-ink/5 py-2 text-sm last:border-0">
                     <span className="w-11 shrink-0 text-xs text-ink-soft">{fmtTime(a.clientTs)}</span>
                     <span className="min-w-0 flex-1">
-                      {ACTIVITY[a.activity]}
-                      {a.wordId && <span className="ml-2 font-word font-bold">{wordText.get(a.wordId) ?? ''}</span>}
-                      {!a.correct && a.answer && <span className="ml-2 text-xs text-ink-soft">写成 “{a.answer}”</span>}
+                      {activityLabel(a)}
+                      {a.wordId && <span className="ml-2 font-word font-bold">{wordById.get(a.wordId)?.text ?? ''}</span>}
+                      {!a.correct && a.answer && (
+                        <span className="ml-2 text-xs text-ink-soft">
+                          {a.activity === 'S5_spell' || a.activity === 'S3_blank' ? '写成' : '选了'} “{answerText(a)}”
+                        </span>
+                      )}
                     </span>
                     {a.responseMs ? <span className="hidden text-xs text-ink-soft sm:inline">{fmtSeconds(a.responseMs)}</span> : null}
                     {NO_SCORE.has(a.activity) ? (
@@ -225,30 +262,44 @@ function ActivityPanel({ attempts, packs }: { attempts: AttemptRecord[]; packs: 
   )
 }
 
+const DAY_LABEL: Record<ReviewDay['status'], string> = { done: '完成', partial: '没做完', missed: '没打开', today: '今天（还没做完）' }
+
 function ReviewPanel({ days }: { days: ReviewDay[] }) {
   const max = Math.max(1, ...days.map((d) => d.plannedCount))
   return (
-    <Panel title="复习完成情况">
+    <Panel title="复习情况（近 30 天，有到期词的日子）">
       {days.length === 0 ? (
-        <Empty>还没有复习任务。</Empty>
+        <Empty>还没有到期要复习的词。</Empty>
       ) : (
         <div className="px-5 py-4">
           <div className="flex h-36 items-end gap-1.5">
             {days.map((d) => (
-              <div key={d.date} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${d.date}：${d.completedCount}/${d.plannedCount}`}>
-                <div className="relative w-full max-w-7 rounded-md bg-[var(--status-not-started)]" style={{ height: `${(d.plannedCount / max) * 100}%` }}>
-                  <div className="absolute inset-x-0 bottom-0 rounded-md bg-[var(--status-mastered)]" style={{ height: `${(d.completedCount / d.plannedCount) * 100}%` }} />
+              <div
+                key={d.date}
+                className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
+                title={`${Number(d.date.slice(5, 7))}月${Number(d.date.slice(8))}日：${DAY_LABEL[d.status]}，${d.completedCount}/${d.plannedCount} 个词`}
+              >
+                <div
+                  className={`relative w-full max-w-7 rounded-md ${d.status === 'missed' ? 'bg-[#fecaca]' : 'bg-[var(--status-not-started)]'}`}
+                  style={{ height: `${Math.max(8, (d.plannedCount / max) * 100)}%` }}
+                >
+                  <div className="absolute inset-x-0 bottom-0 rounded-md bg-[var(--status-mastered)]" style={{ height: `${(d.completedCount / Math.max(1, d.plannedCount)) * 100}%` }} />
                 </div>
-                <span className="text-[10px] text-ink-soft">{d.date.slice(8)}</span>
+                <span className="text-[10px] leading-tight text-ink-soft">
+                  {Number(d.date.slice(5, 7))}/{Number(d.date.slice(8))}
+                </span>
               </div>
             ))}
           </div>
-          <div className="mt-3 flex gap-4 text-xs text-ink-soft">
+          <div className="mt-3 flex flex-wrap gap-4 text-xs text-ink-soft">
             <span className="flex items-center gap-1">
-              <i className="inline-block h-3 w-3 rounded-sm bg-[var(--status-mastered)]" /> 已完成
+              <i className="inline-block h-3 w-3 rounded-sm bg-[var(--status-mastered)]" /> 复习完成的词
             </span>
             <span className="flex items-center gap-1">
-              <i className="inline-block h-3 w-3 rounded-sm bg-[var(--status-not-started)]" /> 当天应复习
+              <i className="inline-block h-3 w-3 rounded-sm bg-[var(--status-not-started)]" /> 当天要复习、没做完的词
+            </span>
+            <span className="flex items-center gap-1">
+              <i className="inline-block h-3 w-3 rounded-sm bg-[#fecaca]" /> 有词到期但没打开 App
             </span>
           </div>
         </div>
