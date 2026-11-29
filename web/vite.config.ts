@@ -38,7 +38,8 @@ export default defineConfig({
             // hashed pack + asset files never change → cache first
             urlPattern: ({ url }) => url.pathname.startsWith('/content/') && /\.[0-9a-f]{8,}\.[a-z0-9]+$/.test(url.pathname),
             handler: 'CacheFirst',
-            options: { cacheName: 'vb-content', expiration: { maxEntries: 2000 }, cacheableResponse: { statuses: [200] } },
+            // size is managed per unit by lib/prefetch.ts (200 MB, least recently used units dropped)
+            options: { cacheName: 'vb-content', expiration: { maxEntries: 8000 }, cacheableResponse: { statuses: [200] } },
           },
         ],
       },

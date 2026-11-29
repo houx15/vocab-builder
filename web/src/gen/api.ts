@@ -240,6 +240,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/companion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 保存学生选的学习伙伴（换设备也一样） */
+        put: operations["setCompanion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/recordings:upload-url": {
         parameters: {
             query?: never;
@@ -402,7 +419,9 @@ export interface paths {
         post?: never;
         /**
          * 删除学生
-         * @description 软删除：学生无法再登录、从学生列表和数据页中消失，会话被撤销；作答记录与录音按 SPEC 10.9 保留。
+         * @description 默认软删除：学生无法再登录、从学生列表和数据页中消失，会话被撤销；作答记录与录音按 SPEC 10.9 保留。
+         *     `erase=true` 彻底删除：学生和他的全部学习数据（作答记录、进度、单词状态、布置、分组关系、录音文件）都被永久删除，
+         *     无法恢复（家长要求删除孩子数据时使用，decisions.md #67）。
          *     已删除学生的学号可以被重新使用。删除前的确认由前端完成。
          */
         delete: operations["deleteStudent"];
@@ -628,6 +647,15 @@ export interface components {
             studentNumber?: string;
             /** @description 仅学生：使用的教材。 */
             textbookId?: string;
+            /**
+             * @description 仅学生：选好的学习伙伴；还没选时不返回（decisions.md
+             * @enum {string}
+             */
+            companion?: "peach" | "puff" | "dew";
+        };
+        CompanionChoice: {
+            /** @enum {string} */
+            companion: "peach" | "puff" | "dew";
         };
         SessionInfo: {
             user: components["schemas"]["CurrentUser"];
@@ -1709,6 +1737,32 @@ export interface operations {
             default: components["responses"]["DefaultError"];
         };
     };
+    setCompanion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanionChoice"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
     createRecordingUploadUrl: {
         parameters: {
             query?: never;
@@ -1963,7 +2017,9 @@ export interface operations {
     };
     deleteStudent: {
         parameters: {
-            query?: never;
+            query?: {
+                erase?: boolean;
+            };
             header?: never;
             path: {
                 studentId: components["parameters"]["StudentIdPath"];

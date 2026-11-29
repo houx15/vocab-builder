@@ -3,6 +3,8 @@
 # Usage: deploy/deploy.sh [ssh-host]   (default: kookat)
 # CONTENT_SRC=<dir> picks the content root to ship (default: data/pep-test/content when it
 # exists — the PEP practice units, built locally and not in git — else content/).
+# Storage (decisions.md #67): STORAGE_BACKEND and OSS_* go in the server's ~/apps/vocab-builder/.env
+# (OSS keys never leave the server); without them content and recordings stay on its disk.
 # Needs on the server: docker group membership (PostgreSQL container), systemd user lingering.
 set -euo pipefail
 HOST="${1:-kookat}"
@@ -25,7 +27,10 @@ echo "== upload release $REL"
 ssh "$HOST" "mkdir -p ~/$APP/releases/$REL ~/$APP/storage ~/.config/systemd/user"
 rsync -az "$STAGE/server" "$STAGE/vbadmin" "$HOST:$APP/releases/$REL/"
 rsync -az --delete "$ROOT/web/dist/" "$HOST:$APP/releases/$REL/web/"
-rsync -az --delete "$CONTENT_SRC/" "$HOST:$APP/releases/$REL/content/"
+# content is not part of the release: it is staged, then published to the content storage
+# (OSS, or storage/content on disk while STORAGE_BACKEND=local) by vbadmin (decisions.md #67)
+ssh "$HOST" "mkdir -p ~/$APP/content-staging"
+rsync -az --delete "$CONTENT_SRC/" "$HOST:$APP/content-staging/"
 rsync -az "$ROOT/deploy/compose.yml" "$HOST:$APP/compose.yml"
 
 ssh "$HOST" APP="$APP" REL="$REL" PORT="$PORT" bash -s <<'REMOTE'
@@ -42,15 +47,25 @@ cat > api.env <<ENV
 DATABASE_URL=postgres://vocab:${DB_PASSWORD}@127.0.0.1:5433/vocab?sslmode=disable
 SIGNING_KEY=${SIGNING_KEY}
 LISTEN_ADDR=127.0.0.1:${PORT}
-CONTENT_DIR=%h/${APP}/current/content
 WEB_DIR=%h/${APP}/current/web
+CONTENT_DIR=%h/${APP}/storage/content
 STORAGE_DIR=%h/${APP}/storage
+STORAGE_BACKEND=${STORAGE_BACKEND:-local}
+OSS_REGION=${OSS_REGION:-}
+OSS_ENDPOINT=${OSS_ENDPOINT:-}
+OSS_ACCESS_KEY_ID=${OSS_ACCESS_KEY_ID:-}
+OSS_ACCESS_KEY_SECRET=${OSS_ACCESS_KEY_SECRET:-}
+OSS_CONTENT_BUCKET=${OSS_CONTENT_BUCKET:-}
+OSS_RECORDINGS_BUCKET=${OSS_RECORDINGS_BUCKET:-}
 AUTO_MIGRATE=true
 COOKIE_SECURE=${COOKIE_SECURE:-false}
 ENV
 chmod 600 api.env
 # systemd expands %h only in unit files, not EnvironmentFile: substitute here
 sed -i "s|%h|$HOME|g" api.env
+# publish content with the new release's vbadmin before the API restarts and loads it
+mkdir -p storage/content
+( set -a; . ./api.env; set +a; "./releases/$REL/vbadmin" publish-content content-staging | head -1 )
 ln -sfn "releases/$REL" current
 ls -1dt releases/* | tail -n +4 | xargs -r rm -rf   # keep 3 releases
 cat > ~/.config/systemd/user/vocab-api.service <<UNIT

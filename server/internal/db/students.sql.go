@@ -15,7 +15,7 @@ import (
 const createStudent = `-- name: CreateStudent :one
 INSERT INTO students (id, teacher_id, textbook_id, current_book_id, student_number, display_name, password_hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id
+RETURNING id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id, companion
 `
 
 type CreateStudentParams struct {
@@ -50,8 +50,81 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (S
 		&i.TeacherID,
 		&i.TextbookID,
 		&i.CurrentBookID,
+		&i.Companion,
 	)
 	return i, err
+}
+
+const eraseStudentAssignments = `-- name: EraseStudentAssignments :exec
+DELETE FROM student_assignments WHERE student_id = $1
+`
+
+func (q *Queries) EraseStudentAssignments(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentAssignments, studentID)
+	return err
+}
+
+const eraseStudentAttempts = `-- name: EraseStudentAttempts :exec
+DELETE FROM attempts WHERE student_id = $1
+`
+
+func (q *Queries) EraseStudentAttempts(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentAttempts, studentID)
+	return err
+}
+
+const eraseStudentDailyReviews = `-- name: EraseStudentDailyReviews :exec
+DELETE FROM daily_reviews WHERE student_id = $1
+`
+
+func (q *Queries) EraseStudentDailyReviews(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentDailyReviews, studentID)
+	return err
+}
+
+const eraseStudentGroupMemberships = `-- name: EraseStudentGroupMemberships :exec
+DELETE FROM student_group_members WHERE student_id = $1
+`
+
+func (q *Queries) EraseStudentGroupMemberships(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentGroupMemberships, studentID)
+	return err
+}
+
+const eraseStudentProgress = `-- name: EraseStudentProgress :exec
+DELETE FROM unit_progress WHERE student_id = $1
+`
+
+func (q *Queries) EraseStudentProgress(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentProgress, studentID)
+	return err
+}
+
+const eraseStudentRecordings = `-- name: EraseStudentRecordings :exec
+DELETE FROM recordings WHERE student_id = $1
+`
+
+func (q *Queries) EraseStudentRecordings(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentRecordings, studentID)
+	return err
+}
+
+const eraseStudentSessions = `-- name: EraseStudentSessions :exec
+DELETE FROM sessions WHERE user_type = 'student' AND user_id = $1
+`
+
+func (q *Queries) EraseStudentSessions(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentSessions, userID)
+	return err
+}
+
+const eraseStudentWordStates = `-- name: EraseStudentWordStates :exec
+DELETE FROM word_states WHERE student_id = $1
+`
+
+func (q *Queries) EraseStudentWordStates(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudentWordStates, studentID)
+	return err
 }
 
 const findTakenStudentNumbers = `-- name: FindTakenStudentNumbers :many
@@ -87,7 +160,7 @@ func (q *Queries) FindTakenStudentNumbers(ctx context.Context, numbers []string)
 }
 
 const getActiveStudentByID = `-- name: GetActiveStudentByID :one
-SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students WHERE id = $1 AND deleted_at IS NULL
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id, companion FROM students WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetActiveStudentByID(ctx context.Context, id uuid.UUID) (Student, error) {
@@ -104,12 +177,13 @@ func (q *Queries) GetActiveStudentByID(ctx context.Context, id uuid.UUID) (Stude
 		&i.TeacherID,
 		&i.TextbookID,
 		&i.CurrentBookID,
+		&i.Companion,
 	)
 	return i, err
 }
 
 const getActiveStudentByNumber = `-- name: GetActiveStudentByNumber :one
-SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students WHERE student_number = $1 AND deleted_at IS NULL
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id, companion FROM students WHERE student_number = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetActiveStudentByNumber(ctx context.Context, studentNumber string) (Student, error) {
@@ -126,12 +200,13 @@ func (q *Queries) GetActiveStudentByNumber(ctx context.Context, studentNumber st
 		&i.TeacherID,
 		&i.TextbookID,
 		&i.CurrentBookID,
+		&i.Companion,
 	)
 	return i, err
 }
 
 const getStudentForTeacher = `-- name: GetStudentForTeacher :one
-SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id, companion FROM students WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL
 `
 
 type GetStudentForTeacherParams struct {
@@ -154,12 +229,52 @@ func (q *Queries) GetStudentForTeacher(ctx context.Context, arg GetStudentForTea
 		&i.TeacherID,
 		&i.TextbookID,
 		&i.CurrentBookID,
+		&i.Companion,
 	)
 	return i, err
 }
 
+const hardDeleteStudent = `-- name: HardDeleteStudent :execrows
+DELETE FROM students WHERE id = $1
+`
+
+func (q *Queries) HardDeleteStudent(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, hardDeleteStudent, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listRecordingKeysForStudent = `-- name: ListRecordingKeysForStudent :many
+
+SELECT storage_key FROM recordings WHERE student_id = $1
+`
+
+// Erasing a student (DELETE /students/{id}?erase=true, decisions.md #67): every row that
+// belongs to the student, then the student. Recording files are deleted by the caller.
+func (q *Queries) ListRecordingKeysForStudent(ctx context.Context, studentID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRecordingKeysForStudent, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStudentsForTeacher = `-- name: ListStudentsForTeacher :many
-SELECT s.id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at, s.last_active_at, s.teacher_id, s.textbook_id, s.current_book_id FROM students s
+SELECT s.id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at, s.last_active_at, s.teacher_id, s.textbook_id, s.current_book_id, s.companion FROM students s
 WHERE s.teacher_id = $1 AND s.deleted_at IS NULL
   AND ($2::uuid IS NULL OR EXISTS (
     SELECT 1 FROM student_group_members m WHERE m.student_id = s.id AND m.group_id = $2::uuid))
@@ -192,6 +307,7 @@ func (q *Queries) ListStudentsForTeacher(ctx context.Context, arg ListStudentsFo
 			&i.TeacherID,
 			&i.TextbookID,
 			&i.CurrentBookID,
+			&i.Companion,
 		); err != nil {
 			return nil, err
 		}
@@ -204,7 +320,7 @@ func (q *Queries) ListStudentsForTeacher(ctx context.Context, arg ListStudentsFo
 }
 
 const listStudentsForTeacherByIDs = `-- name: ListStudentsForTeacherByIDs :many
-SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id, companion FROM students
 WHERE teacher_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[])
 `
 
@@ -233,6 +349,7 @@ func (q *Queries) ListStudentsForTeacherByIDs(ctx context.Context, arg ListStude
 			&i.TeacherID,
 			&i.TextbookID,
 			&i.CurrentBookID,
+			&i.Companion,
 		); err != nil {
 			return nil, err
 		}
@@ -242,6 +359,20 @@ func (q *Queries) ListStudentsForTeacherByIDs(ctx context.Context, arg ListStude
 		return nil, err
 	}
 	return items, nil
+}
+
+const setStudentCompanion = `-- name: SetStudentCompanion :exec
+UPDATE students SET companion = $2 WHERE id = $1 AND deleted_at IS NULL
+`
+
+type SetStudentCompanionParams struct {
+	ID        uuid.UUID
+	Companion *string
+}
+
+func (q *Queries) SetStudentCompanion(ctx context.Context, arg SetStudentCompanionParams) error {
+	_, err := q.db.Exec(ctx, setStudentCompanion, arg.ID, arg.Companion)
+	return err
 }
 
 const setStudentsBook = `-- name: SetStudentsBook :execrows
@@ -307,7 +438,7 @@ func (q *Queries) UpdateStudentPassword(ctx context.Context, arg UpdateStudentPa
 
 const updateStudentProfile = `-- name: UpdateStudentProfile :one
 UPDATE students SET display_name = $2, current_book_id = $3
-WHERE id = $1 AND deleted_at IS NULL RETURNING id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id
+WHERE id = $1 AND deleted_at IS NULL RETURNING id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id, companion
 `
 
 type UpdateStudentProfileParams struct {
@@ -330,6 +461,7 @@ func (q *Queries) UpdateStudentProfile(ctx context.Context, arg UpdateStudentPro
 		&i.TeacherID,
 		&i.TextbookID,
 		&i.CurrentBookID,
+		&i.Companion,
 	)
 	return i, err
 }

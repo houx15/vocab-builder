@@ -43,3 +43,11 @@ it('draws the child’s own companion, scoped per student on a shared tablet', a
   expect(who(container)).toBe('peach')
   act(() => useSession.setState({ student: null as never }))
 })
+
+it('on a new device, the companion comes from the server copy', async () => {
+  const { useSession } = await import('../lib/session')
+  const { container } = render(<Mascot mood="idle" />)
+  act(() => useSession.setState({ student: { id: 'fresh-device', companion: 'puff' } as never }))
+  expect(container.querySelector('[data-companion]')?.getAttribute('data-companion')).toBe('puff')
+  act(() => useSession.setState({ student: null as never }))
+})

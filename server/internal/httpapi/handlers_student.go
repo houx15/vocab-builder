@@ -629,3 +629,19 @@ func (s *Server) ListMyWordStates(ctx context.Context, req api.ListMyWordStatesR
 	}
 	return api.ListMyWordStates200JSONResponse(out), nil
 }
+
+// SetCompanion stores the child's companion so it follows them to other devices (decisions.md #67).
+func (s *Server) SetCompanion(ctx context.Context, req api.SetCompanionRequestObject) (api.SetCompanionResponseObject, error) {
+	st, err := s.currentStudent(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !req.Body.Companion.Valid() {
+		return nil, errBadRequest("没有这个伙伴。")
+	}
+	c := string(req.Body.Companion)
+	if err := s.q.SetStudentCompanion(ctx, db.SetStudentCompanionParams{ID: st.ID, Companion: &c}); err != nil {
+		return nil, err
+	}
+	return api.SetCompanion204Response{}, nil
+}

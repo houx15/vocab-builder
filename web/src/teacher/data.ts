@@ -254,8 +254,9 @@ export async function setStudentsBook(studentIds: string[], bookId: string): Pro
   return r.updated
 }
 
-export async function deleteStudent(student: Student): Promise<void> {
-  await call(api.DELETE('/students/{studentId}', { params: { path: { studentId: student.id } } }))
+/** erase: also delete all of the student's learning data and recordings, permanently (decisions.md #67). */
+export async function deleteStudent(student: Student, erase = false): Promise<void> {
+  await call(api.DELETE('/students/{studentId}', { params: { path: { studentId: student.id }, query: erase ? { erase: true } : {} } }))
   invalidate(...studentKeys)
 }
 

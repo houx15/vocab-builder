@@ -381,6 +381,12 @@ func (s *Server) DeleteStudent(ctx context.Context, req api.DeleteStudentRequest
 	if err != nil {
 		return nil, err
 	}
+	if req.Params.Erase != nil && *req.Params.Erase {
+		if err := s.eraseStudent(ctx, st.ID); err != nil {
+			return nil, err
+		}
+		return api.DeleteStudent204Response{}, nil
+	}
 	err = s.tx(ctx, func(q *db.Queries) error {
 		if _, err := q.SoftDeleteStudent(ctx, st.ID); err != nil {
 			return err
@@ -622,4 +628,35 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+// eraseStudent permanently deletes a student and all of their learning data (a parent's
+// deletion request, decisions.md #67). Recording files are deleted after the rows are gone;
+// a file that fails to delete is logged (the 90-day lifecycle rule removes it anyway).
+func (s *Server) eraseStudent(ctx context.Context, id uuid.UUID) error {
+	keys, err := s.q.ListRecordingKeysForStudent(ctx, id)
+	if err != nil {
+		return err
+	}
+	err = s.tx(ctx, func(q *db.Queries) error {
+		for _, f := range []func(context.Context, uuid.UUID) error{
+			q.EraseStudentAttempts, q.EraseStudentWordStates, q.EraseStudentProgress, q.EraseStudentDailyReviews,
+			q.EraseStudentRecordings, q.EraseStudentAssignments, q.EraseStudentGroupMemberships, q.EraseStudentSessions,
+		} {
+			if err := f(ctx, id); err != nil {
+				return err
+			}
+		}
+		_, err := q.HardDeleteStudent(ctx, id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := s.recordings.Delete(ctx, k); err != nil {
+			s.log.Error("erase student: recording file not deleted", "key", k, "err", err)
+		}
+	}
+	return nil
 }

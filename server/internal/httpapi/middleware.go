@@ -84,6 +84,7 @@ var operationRoles = map[string]role{
 	"SaveUnitProgress":         roleStudent,
 	"ListMyWordStates":         roleStudent,
 	"CreateRecordingUploadUrl": roleStudent,
+	"SetCompanion":             roleStudent,
 	"CreateRecording":          roleStudent,
 
 	"ListStudents":            roleTeacher,
@@ -103,8 +104,8 @@ var operationRoles = map[string]role{
 	"ListAssignments":         roleTeacher,
 	"CreateAssignment":        roleTeacher,
 	"GetUnitDashboard":        roleTeacher,
-	"GetStudentProgress":    roleTeacher,
-	"ListStudentRecordings": roleTeacher,
+	"GetStudentProgress":      roleTeacher,
+	"ListStudentRecordings":   roleTeacher,
 }
 
 // authenticate resolves the session cookie to a Principal (nil if absent / invalid / expired).

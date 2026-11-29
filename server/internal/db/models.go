@@ -93,6 +93,7 @@ type Student struct {
 	TeacherID     uuid.UUID
 	TextbookID    string
 	CurrentBookID *string
+	Companion     *string
 }
 
 type StudentAssignment struct {

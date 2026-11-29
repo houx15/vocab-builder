@@ -1,11 +1,13 @@
 import { create } from 'zustand'
+import { api } from './api'
 import { useSession } from './session'
 
 /**
  * The child's learning companion (the mascot). Three characters, each drawn in the same
- * eight moods. The choice is per child and kept on this
- * device (scoped by student id, since tablets are shared); before a child picks, and on
- * the teacher side, the default is peach.
+ * eight moods. The choice is per child: saved on the server (so it follows the child to
+ * another device, decisions.md #67) and on this device (scoped by student id, since tablets
+ * are shared; also works offline). Before a child picks, and on the teacher side, the
+ * default is peach.
  */
 export type CompanionId = 'peach' | 'puff' | 'dew'
 
@@ -22,14 +24,21 @@ const key = (studentId: string) => `vb.companion.${studentId}`
 /** Bumped on every change so components re-read storage. */
 const useVersion = create<{ v: number }>(() => ({ v: 0 }))
 
+/** The server's copy, from GET /auth/me (only for the logged-in child). */
+function serverChoice(studentId: string): CompanionId | null {
+  const st = useSession.getState().student
+  return st?.id === studentId && isCompanion(st.companion) ? st.companion : null
+}
+
 export function chosenCompanion(studentId: string | undefined): CompanionId | null {
   if (!studentId) return null
   try {
     const v = localStorage.getItem(key(studentId))
-    return isCompanion(v) ? v : null
+    if (isCompanion(v)) return v
   } catch {
-    return null
+    /* storage unavailable */
   }
+  return memory.get(studentId) ?? serverChoice(studentId)
 }
 
 export function chooseCompanion(studentId: string, id: CompanionId) {
@@ -40,6 +49,10 @@ export function chooseCompanion(studentId: string, id: CompanionId) {
     memory.set(studentId, id)
   }
   useVersion.setState((s) => ({ v: s.v + 1 }))
+  // keep the server in step (best effort: offline, the device copy is used until next time)
+  if (useSession.getState().student?.id === studentId) {
+    void api.PUT('/me/companion', { body: { companion: id } }).catch(() => undefined)
+  }
 }
 const memory = new Map<string, CompanionId>()
 
@@ -47,7 +60,8 @@ const memory = new Map<string, CompanionId>()
 export function useCompanion(): CompanionId {
   const studentId = useSession((s) => s.student?.id)
   useVersion((s) => s.v)
-  return chosenCompanion(studentId) ?? (studentId ? memory.get(studentId) : undefined) ?? DEFAULT_COMPANION
+  useSession((s) => s.student?.companion)
+  return chosenCompanion(studentId) ?? DEFAULT_COMPANION
 }
 
 export const companionName = (id: CompanionId) => COMPANIONS.find((c) => c.id === id)!.name

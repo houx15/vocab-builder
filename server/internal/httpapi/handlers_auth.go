@@ -201,8 +201,13 @@ func teacherUser(t db.Teacher) api.CurrentUser {
 }
 
 func (s *Server) studentUser(ctx context.Context, st db.Student) (api.CurrentUser, error) {
-	return api.CurrentUser{
+	u := api.CurrentUser{
 		Id: st.ID, UserType: api.UserTypeStudent, DisplayName: st.DisplayName,
 		StudentNumber: &st.StudentNumber, TextbookId: &st.TextbookID,
-	}, nil
+	}
+	if st.Companion != nil {
+		c := api.CurrentUserCompanion(*st.Companion)
+		u.Companion = &c
+	}
+	return u, nil
 }

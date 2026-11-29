@@ -7,6 +7,7 @@ import { Icon, StarShape } from '../components/Icon'
 import { Brand } from '../components/Brand'
 import { StudentShell } from './StudentShell'
 import './student.css'
+import { prefetchReview } from '../lib/prefetch'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
 import { Mascot } from '../components/Mascot'
@@ -220,6 +221,11 @@ export function HomePage() {
   }, [retry])
   const home = useSession((s) => s.home)
   useEffect(() => void useSession.getState().loadHome(), [])
+  // words due for review: fetch their packs, audio and pictures in the background (decisions.md #67)
+  const dueCount = home?.review.dueCount ?? 0
+  useEffect(() => {
+    if (dueCount > 0) void prefetchReview()
+  }, [dueCount])
   // 单元地图 opens on the student's current book (set by the teacher); every book stays reachable
   const books = booksOf(index)
   const [bookPick, setBookPick] = useState<string | null>(null)

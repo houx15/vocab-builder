@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { loadPack, packAudioUrls, packImageUrls, preloadImages, wordById, type Pack } from '../lib/content'
+import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
+import { assetTiers, enforceCacheLimit, protectedUnitDirs, touchUnit, warm } from '../lib/prefetch'
 import { flushAttempts } from '../lib/attempts'
 import { progressStore, useSession } from '../lib/session'
 import { Mascot } from '../components/Mascot'
@@ -46,13 +47,8 @@ export function UnitLearnPage() {
 
   useEffect(() => {
     let alive = true
-    loadPack(unitId).then(async (p) => {
-      if (!alive) return
-      setPack(p)
-      // Preload everything for the unit before starting (spec 10.11).
-      await Promise.all([preload(packAudioUrls(p), (x) => alive && setLoadPct(x)), preloadImages(packImageUrls(p))])
-      if (alive) setReady(true)
-    })
+    setReady(false)
+    loadPack(unitId).then((p) => alive && setPack(p))
     return () => {
       alive = false
       stopAudio()
@@ -61,6 +57,28 @@ export function UnitLearnPage() {
 
   const plan = useMemo(() => (pack ? buildPlan(pack, cfg) : []), [pack, cfg])
   const groups = useMemo(() => (pack ? groupsOf(pack, cfg) : []), [pack, cfg])
+
+  // Loading (decisions.md #67): only the group or text where the child resumes must be ready
+  // before the unit opens; the rest of the unit follows in the background.
+  useEffect(() => {
+    if (!pack || plan.length === 0) return
+    let alive = true
+    const resume = plan[Math.min(progressStore.load(unitId)?.stepIndex ?? 0, plan.length - 1)]
+    const [first, rest] = assetTiers(pack, groups, resume)
+    void (async () => {
+      await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
+      // decode the first audio into memory and paint the first pictures (both now come from the cache)
+      await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
+      if (!alive) return
+      setReady(true)
+      touchUnit(pack)
+      await warm(rest)
+      await enforceCacheLimit(protectedUnitDirs(pack.textbook.id, unitId))
+    })()
+    return () => {
+      alive = false
+    }
+  }, [pack, plan, groups, unitId])
 
   // resume position: wait for /me/home (server copy) so another device's progress is honoured
   useEffect(() => {

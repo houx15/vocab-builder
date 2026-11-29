@@ -146,3 +146,7 @@ func (Unimplemented) SetStudentsBook(context.Context, api.SetStudentsBookRequest
 func (Unimplemented) GetUnitDashboard(context.Context, api.GetUnitDashboardRequestObject) (api.GetUnitDashboardResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) SetCompanion(context.Context, api.SetCompanionRequestObject) (api.SetCompanionResponseObject, error) {
+	return nil, ErrNotImplemented
+}

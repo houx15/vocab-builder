@@ -982,3 +982,38 @@ func TestContentRedirectsToSignedObjectURL(t *testing.T) {
 		t.Fatalf("anonymous: %d", anon.StatusCode)
 	}
 }
+
+// The companion is stored on the server; erase removes the student and every row of theirs.
+func TestCompanionAndEraseStudent(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	st := e.client()
+	want(t, st.loginStudent(w.s1num, w.s1pw), 200, "login")
+	want(t, st.put("/api/v1/me/companion", map[string]string{"companion": "dew"}), 204, "set companion")
+	want(t, st.put("/api/v1/me/companion", map[string]string{"companion": "slime"}), 400, "unknown companion")
+	me := st.get("/api/v1/auth/me")
+	if me.body["user"].(map[string]any)["companion"] != "dew" {
+		t.Fatalf("companion not returned: %v", me.body["user"])
+	}
+
+	ctx := context.Background()
+	sid := uuid.MustParse(w.s1id)
+	if _, err := db.New(e.pool).InsertRecording(ctx, db.InsertRecordingParams{ID: uuid.New(), StudentID: sid, UnitID: "tb1-g3a-u1", TextID: "t", SentenceID: "s",
+		Activity: "T3_readalong", StorageKey: "recordings/" + w.s1id + "/x.webm", ClientTs: e.clock()}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, w.t1.post("/api/v1/assignments", map[string]any{"unitId": "tb1-g3a-u1", "studentIds": []string{w.s1id}}), 200, "assign")
+
+	want(t, w.t2.del("/api/v1/students/"+w.s1id+"?erase=true"), 404, "other teacher cannot erase")
+	want(t, w.t1.del("/api/v1/students/"+w.s1id+"?erase=true"), 204, "erase")
+	for _, table := range []string{"students WHERE id", "recordings WHERE student_id", "student_assignments WHERE student_id", "student_group_members WHERE student_id", "sessions WHERE user_id"} {
+		var n int
+		if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM "+table+" = $1", sid).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Errorf("%s: %d rows left", table, n)
+		}
+	}
+	want(t, st.get("/api/v1/auth/me"), 401, "erased student's session is gone")
+}

@@ -48,3 +48,39 @@ UPDATE students SET password_hash = $2 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: SoftDeleteStudent :execrows
 UPDATE students SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: SetStudentCompanion :exec
+UPDATE students SET companion = $2 WHERE id = $1 AND deleted_at IS NULL;
+
+-- Erasing a student (DELETE /students/{id}?erase=true, decisions.md #67): every row that
+-- belongs to the student, then the student. Recording files are deleted by the caller.
+
+-- name: ListRecordingKeysForStudent :many
+SELECT storage_key FROM recordings WHERE student_id = $1;
+
+-- name: EraseStudentAttempts :exec
+DELETE FROM attempts WHERE student_id = $1;
+
+-- name: EraseStudentWordStates :exec
+DELETE FROM word_states WHERE student_id = $1;
+
+-- name: EraseStudentProgress :exec
+DELETE FROM unit_progress WHERE student_id = $1;
+
+-- name: EraseStudentDailyReviews :exec
+DELETE FROM daily_reviews WHERE student_id = $1;
+
+-- name: EraseStudentRecordings :exec
+DELETE FROM recordings WHERE student_id = $1;
+
+-- name: EraseStudentAssignments :exec
+DELETE FROM student_assignments WHERE student_id = $1;
+
+-- name: EraseStudentGroupMemberships :exec
+DELETE FROM student_group_members WHERE student_id = $1;
+
+-- name: EraseStudentSessions :exec
+DELETE FROM sessions WHERE user_type = 'student' AND user_id = $1;
+
+-- name: HardDeleteStudent :execrows
+DELETE FROM students WHERE id = $1;

@@ -55,6 +55,7 @@ export function StudentsPage() {
   const [renaming, setRenaming] = useState<Student | null>(null)
   const [resetting, setResetting] = useState<Student | null>(null)
   const [deleting, setDeleting] = useState<Student | null>(null)
+  const [eraseAll, setEraseAll] = useState(false)
   const [groupDialog, setGroupDialog] = useState<{ group: Group | null } | null>(null)
   const [deletingGroup, setDeletingGroup] = useState<Group | null>(null)
   const [assigning, setAssigning] = useState(false)
@@ -299,19 +300,31 @@ export function StudentsPage() {
               确定删除 <b>{deleting.displayName}</b>（学号 {deleting.studentNumber}）吗？
               <ul className="mt-2 list-disc pl-5 text-sm text-ink-soft">
                 <li>该学生将无法登录，并从学生列表和数据页中消失；</li>
-                <li>作答记录和录音按规定保留；</li>
+                <li>{eraseAll ? '全部学习数据和录音将被永久删除；' : '作答记录和录音按规定保留；'}</li>
                 <li>删除后，这个学号可以重新分配给其他学生。</li>
               </ul>
+              <label className="mt-3 flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1 h-4 w-4" checked={eraseAll} onChange={(e) => setEraseAll(e.target.checked)} />
+                <span>
+                  同时彻底删除这个学生的全部学习数据和录音
+                  <span className="block text-ink-soft">家长要求删除孩子的数据时使用。删除后无法恢复。</span>
+                </span>
+              </label>
             </>
           )
         }
-        onCancel={() => setDeleting(null)}
+        onCancel={() => {
+          setDeleting(null)
+          setEraseAll(false)
+        }}
         onConfirm={() => {
           const s = deleting
+          const erase = eraseAll
           setDeleting(null)
+          setEraseAll(false)
           if (!s) return
-          deleteStudent(s).then(
-            () => setFlash(`已删除 ${s.displayName}。`),
+          deleteStudent(s, erase).then(
+            () => setFlash(erase ? `已彻底删除 ${s.displayName} 和全部学习数据。` : `已删除 ${s.displayName}。`),
             (e: unknown) => setFlash(`删除失败：${errMessage(e)}`),
           )
         }}
