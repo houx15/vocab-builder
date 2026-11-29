@@ -1,5 +1,5 @@
 // Package auth holds password hashing, session tokens, CSRF tokens and the
-// generators for human-readable passwords and class codes (SPEC 8.2, 10.9).
+// generators for human-readable passwords (SPEC 8.2, 10.9).
 package auth
 
 import (
@@ -106,11 +106,8 @@ func CheckCSRF(key, sessionHash []byte, presented string) bool {
 	return presented != "" && subtle.ConstantTimeCompare([]byte(want), []byte(presented)) == 1
 }
 
-// Readable alphabets: no 0/O, 1/I/L (SPEC 8.2); passwords are lower-case for small children.
-const (
-	ClassCodeAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
-	passwordAlphabet  = "abcdefghjkmnpqrstuvwxyz23456789"
-)
+// Readable alphabet: no 0/o, 1/i/l (SPEC 8.2); passwords are lower-case for small children.
+const passwordAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
 
 func randomString(alphabet string, n int) (string, error) {
 	var sb strings.Builder
@@ -125,8 +122,6 @@ func randomString(alphabet string, n int) (string, error) {
 	return sb.String(), nil
 }
 
-// NewClassCode returns a 6-character class code.
-func NewClassCode() (string, error) { return randomString(ClassCodeAlphabet, 6) }
 
 // NewStudentPassword returns an easy-to-read 5-character password (SPEC 8.2: 4–6 chars).
 func NewStudentPassword() (string, error) { return randomString(passwordAlphabet, 5) }

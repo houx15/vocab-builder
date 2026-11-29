@@ -69,9 +69,9 @@ func pgDate(d mastery.Date) pgtype.Date {
 }
 
 // studentUnit returns the unit if it belongs to the student's textbook.
-func (s *Server) studentUnit(c db.Class, unitID string) (*content.Unit, bool) {
+func (s *Server) studentUnit(st db.Student, unitID string) (*content.Unit, bool) {
 	u, ok := s.content.Unit(unitID)
-	if !ok || u.TextbookID != c.TextbookID {
+	if !ok || u.TextbookID != st.TextbookID {
 		return nil, false
 	}
 	return u, true
@@ -85,7 +85,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 	if len(req.Body.Attempts) > s.cfg.AttemptsBatchMax {
 		return nil, errBadRequest("一次上传的记录太多了。")
 	}
-	st, c, err := s.studentClass(ctx)
+	st, err := s.currentStudent(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 	var ok []valid
 	touched := map[string]string{} // word id -> unit id (for the response)
 	for _, a := range req.Body.Attempts {
-		u, inTextbook := s.studentUnit(c, a.UnitId)
+		u, inTextbook := s.studentUnit(st, a.UnitId)
 		switch {
 		case !inTextbook:
 			reject(a.Id, "unit_not_accessible", "这个单元不在你的教材里。")
@@ -350,7 +350,7 @@ func (s *Server) GetRelearnList(ctx context.Context, _ api.GetRelearnListRequest
 // ---------------------------------------------------------------- home (SPEC 7.6, 12)
 
 func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequestObject) (api.GetStudentHomeResponseObject, error) {
-	st, c, err := s.studentClass(ctx)
+	st, err := s.currentStudent(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +377,7 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	if err != nil {
 		return nil, err
 	}
-	units, err := s.unitProgressList(c.TextbookID, states, progress, now)
+	units, err := s.unitProgressList(st.TextbookID, states, progress, now)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +385,7 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	for _, u := range units {
 		statusOf[u.UnitId] = u.Status
 	}
-	asg, err := s.q.ListAssignmentsForClass(ctx, c.ID)
+	asg, err := s.q.ListAssignmentsForStudent(ctx, st.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -406,12 +406,12 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 			relearn++
 		}
 	}
-	stats, err := s.errorStats(ctx, st.ID, c.TextbookID, now)
+	stats, err := s.errorStats(ctx, st.ID, st.TextbookID, now)
 	if err != nil {
 		return nil, err
 	}
 	return api.GetStudentHome200JSONResponse(api.StudentHome{
-		ServerTime: now, Today: apiDate(today), Assignments: assignments, Review: rev, RelearnCount: relearn, Units: units,
+		ServerTime: now, Today: apiDate(today), CurrentBookId: s.effectiveBook(st), Assignments: assignments, Review: rev, RelearnCount: relearn, Units: units,
 		LearningConfig: api.LearningConfig{
 			GroupSize: s.cfg.GroupSize, BlankRounds: s.cfg.BlankRounds, PersonalBlankThreshold: s.cfg.PersonalBlankThreshold,
 			PersonalBlankMinAttempts: s.cfg.PersonalBlankMinAttempts, AssembleExtraBlocks: s.cfg.AssembleExtraBlocks,
@@ -540,11 +540,11 @@ func phonicsTypeOf(w content.Word, grapheme string) string {
 const maxTimeDelta = 4 * time.Hour // ignore absurd deltas from a device clock jump
 
 func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressRequestObject) (api.SaveUnitProgressResponseObject, error) {
-	st, c, err := s.studentClass(ctx)
+	st, err := s.currentStudent(ctx)
 	if err != nil {
 		return nil, err
 	}
-	u, ok := s.studentUnit(c, req.UnitId)
+	u, ok := s.studentUnit(st, req.UnitId)
 	if !ok {
 		return nil, errNotFound("单元")
 	}
@@ -597,11 +597,11 @@ func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressR
 }
 
 func (s *Server) ListMyWordStates(ctx context.Context, req api.ListMyWordStatesRequestObject) (api.ListMyWordStatesResponseObject, error) {
-	st, c, err := s.studentClass(ctx)
+	st, err := s.currentStudent(ctx)
 	if err != nil {
 		return nil, err
 	}
-	u, ok := s.studentUnit(c, req.Params.UnitId)
+	u, ok := s.studentUnit(st, req.Params.UnitId)
 	if !ok {
 		return nil, errNotFound("单元")
 	}

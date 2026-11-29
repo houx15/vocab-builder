@@ -51,35 +51,23 @@ func (s *Server) ContentHandler() http.Handler {
 	})
 }
 
+// canReadTextbook: a student reads only their own textbook; teachers may preview every textbook
+// (the 教材内容 page, decisions.md #66).
 func (s *Server) canReadTextbook(ctx context.Context, p Principal, textbookID string) bool {
 	if p.Type == "student" {
 		st, err := s.q.GetActiveStudentByID(ctx, p.ID)
-		if err != nil {
-			return false
-		}
-		c, err := s.q.GetClassByID(ctx, st.ClassID)
-		return err == nil && c.TextbookID == textbookID
+		return err == nil && st.TextbookID == textbookID
 	}
-	classes, err := s.q.ListClassesForTeacher(ctx, p.ID)
-	if err != nil {
-		return false
-	}
-	for _, c := range classes {
-		if c.TextbookID == textbookID {
-			return true
-		}
-	}
-	return false
+	return p.Type == "teacher"
 }
 
-// studentClass returns the current student's row and class.
-func (s *Server) studentClass(ctx context.Context) (db.Student, db.Class, error) {
+// currentStudent returns the logged-in student's row.
+func (s *Server) currentStudent(ctx context.Context) (db.Student, error) {
 	st, err := s.q.GetActiveStudentByID(ctx, mustStudent(ctx))
 	if err != nil {
-		return st, db.Class{}, errUnauthorized()
+		return st, errUnauthorized()
 	}
-	c, err := s.q.GetClassByID(ctx, st.ClassID)
-	return st, c, err
+	return st, nil
 }
 
 // ---------------------------------------------------------------- content API
@@ -88,20 +76,15 @@ func (s *Server) ListUnits(ctx context.Context, req api.ListUnitsRequestObject) 
 	p, _ := principalFrom(ctx)
 	var textbookID string
 	if p.Type == "student" {
-		_, c, err := s.studentClass(ctx)
+		st, err := s.currentStudent(ctx)
 		if err != nil {
 			return nil, err
 		}
-		textbookID = c.TextbookID
+		textbookID = st.TextbookID
+	} else if req.Params.TextbookId != nil {
+		textbookID = *req.Params.TextbookId
 	} else {
-		if req.Params.ClassId == nil {
-			return nil, errBadRequest("请指定班级。")
-		}
-		c, err := s.ownClass(ctx, *req.Params.ClassId)
-		if err != nil {
-			return nil, err
-		}
-		textbookID = c.TextbookID
+		textbookID = s.content.DefaultTextbookID()
 	}
 	tb, ok := s.content.Textbook(textbookID)
 	if !ok {

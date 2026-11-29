@@ -58,19 +58,12 @@ func (q *Queries) GetUnitProgress(ctx context.Context, arg GetUnitProgressParams
 	return i, err
 }
 
-const listUnitProgressForClassUnit = `-- name: ListUnitProgressForClassUnit :many
-SELECT up.student_id, up.unit_id, up.status, up.position, up.position_client_ts, up.started_at, up.completed_at, up.time_spent_ms, up.updated_at FROM unit_progress up
-JOIN students s ON s.id = up.student_id
-WHERE s.class_id = $1 AND s.deleted_at IS NULL AND up.unit_id = $2
+const listUnitProgressForStudent = `-- name: ListUnitProgressForStudent :many
+SELECT student_id, unit_id, status, position, position_client_ts, started_at, completed_at, time_spent_ms, updated_at FROM unit_progress WHERE student_id = $1
 `
 
-type ListUnitProgressForClassUnitParams struct {
-	ClassID uuid.UUID
-	UnitID  string
-}
-
-func (q *Queries) ListUnitProgressForClassUnit(ctx context.Context, arg ListUnitProgressForClassUnitParams) ([]UnitProgress, error) {
-	rows, err := q.db.Query(ctx, listUnitProgressForClassUnit, arg.ClassID, arg.UnitID)
+func (q *Queries) ListUnitProgressForStudent(ctx context.Context, studentID uuid.UUID) ([]UnitProgress, error) {
+	rows, err := q.db.Query(ctx, listUnitProgressForStudent, studentID)
 	if err != nil {
 		return nil, err
 	}
@@ -99,12 +92,19 @@ func (q *Queries) ListUnitProgressForClassUnit(ctx context.Context, arg ListUnit
 	return items, nil
 }
 
-const listUnitProgressForStudent = `-- name: ListUnitProgressForStudent :many
-SELECT student_id, unit_id, status, position, position_client_ts, started_at, completed_at, time_spent_ms, updated_at FROM unit_progress WHERE student_id = $1
+const listUnitProgressForTeacherUnit = `-- name: ListUnitProgressForTeacherUnit :many
+SELECT up.student_id, up.unit_id, up.status, up.position, up.position_client_ts, up.started_at, up.completed_at, up.time_spent_ms, up.updated_at FROM unit_progress up
+JOIN students s ON s.id = up.student_id
+WHERE s.teacher_id = $1 AND s.deleted_at IS NULL AND up.unit_id = $2
 `
 
-func (q *Queries) ListUnitProgressForStudent(ctx context.Context, studentID uuid.UUID) ([]UnitProgress, error) {
-	rows, err := q.db.Query(ctx, listUnitProgressForStudent, studentID)
+type ListUnitProgressForTeacherUnitParams struct {
+	TeacherID uuid.UUID
+	UnitID    string
+}
+
+func (q *Queries) ListUnitProgressForTeacherUnit(ctx context.Context, arg ListUnitProgressForTeacherUnitParams) ([]UnitProgress, error) {
+	rows, err := q.db.Query(ctx, listUnitProgressForTeacherUnit, arg.TeacherID, arg.UnitID)
 	if err != nil {
 		return nil, err
 	}

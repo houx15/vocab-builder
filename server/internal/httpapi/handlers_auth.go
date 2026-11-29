@@ -201,12 +201,8 @@ func teacherUser(t db.Teacher) api.CurrentUser {
 }
 
 func (s *Server) studentUser(ctx context.Context, st db.Student) (api.CurrentUser, error) {
-	c, err := s.q.GetClassByID(ctx, st.ClassID)
-	if err != nil {
-		return api.CurrentUser{}, err
-	}
 	return api.CurrentUser{
 		Id: st.ID, UserType: api.UserTypeStudent, DisplayName: st.DisplayName,
-		StudentNumber: &st.StudentNumber, ClassId: &c.ID, ClassName: &c.Name, TextbookId: &c.TextbookID,
+		StudentNumber: &st.StudentNumber, TextbookId: &st.TextbookID,
 	}, nil
 }

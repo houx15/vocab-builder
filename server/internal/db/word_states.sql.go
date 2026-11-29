@@ -54,19 +54,12 @@ func (q *Queries) GetWordStatesForUpdate(ctx context.Context, arg GetWordStatesF
 	return items, nil
 }
 
-const listWordStatesForClassUnit = `-- name: ListWordStatesForClassUnit :many
-SELECT ws.student_id, ws.word_id, ws.unit_id, ws.has_mastered_once, ws.review_stage, ws.next_review_at, ws.needs_relearn, ws.last_correct_at, ws.first_mastered_at, ws.graduated_at, ws.lapse_count, ws.updated_at FROM word_states ws
-JOIN students s ON s.id = ws.student_id
-WHERE s.class_id = $1 AND s.deleted_at IS NULL AND ws.unit_id = $2
+const listWordStatesForStudent = `-- name: ListWordStatesForStudent :many
+SELECT student_id, word_id, unit_id, has_mastered_once, review_stage, next_review_at, needs_relearn, last_correct_at, first_mastered_at, graduated_at, lapse_count, updated_at FROM word_states WHERE student_id = $1
 `
 
-type ListWordStatesForClassUnitParams struct {
-	ClassID uuid.UUID
-	UnitID  string
-}
-
-func (q *Queries) ListWordStatesForClassUnit(ctx context.Context, arg ListWordStatesForClassUnitParams) ([]WordState, error) {
-	rows, err := q.db.Query(ctx, listWordStatesForClassUnit, arg.ClassID, arg.UnitID)
+func (q *Queries) ListWordStatesForStudent(ctx context.Context, studentID uuid.UUID) ([]WordState, error) {
+	rows, err := q.db.Query(ctx, listWordStatesForStudent, studentID)
 	if err != nil {
 		return nil, err
 	}
@@ -98,12 +91,19 @@ func (q *Queries) ListWordStatesForClassUnit(ctx context.Context, arg ListWordSt
 	return items, nil
 }
 
-const listWordStatesForStudent = `-- name: ListWordStatesForStudent :many
-SELECT student_id, word_id, unit_id, has_mastered_once, review_stage, next_review_at, needs_relearn, last_correct_at, first_mastered_at, graduated_at, lapse_count, updated_at FROM word_states WHERE student_id = $1
+const listWordStatesForTeacherUnit = `-- name: ListWordStatesForTeacherUnit :many
+SELECT ws.student_id, ws.word_id, ws.unit_id, ws.has_mastered_once, ws.review_stage, ws.next_review_at, ws.needs_relearn, ws.last_correct_at, ws.first_mastered_at, ws.graduated_at, ws.lapse_count, ws.updated_at FROM word_states ws
+JOIN students s ON s.id = ws.student_id
+WHERE s.teacher_id = $1 AND s.deleted_at IS NULL AND ws.unit_id = $2
 `
 
-func (q *Queries) ListWordStatesForStudent(ctx context.Context, studentID uuid.UUID) ([]WordState, error) {
-	rows, err := q.db.Query(ctx, listWordStatesForStudent, studentID)
+type ListWordStatesForTeacherUnitParams struct {
+	TeacherID uuid.UUID
+	UnitID    string
+}
+
+func (q *Queries) ListWordStatesForTeacherUnit(ctx context.Context, arg ListWordStatesForTeacherUnitParams) ([]WordState, error) {
+	rows, err := q.db.Query(ctx, listWordStatesForTeacherUnit, arg.TeacherID, arg.UnitID)
 	if err != nil {
 		return nil, err
 	}

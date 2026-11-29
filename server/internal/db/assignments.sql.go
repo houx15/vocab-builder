@@ -12,55 +12,152 @@ import (
 	"github.com/google/uuid"
 )
 
-const createAssignment = `-- name: CreateAssignment :one
-INSERT INTO assignments (id, class_id, unit_id, due_at)
-VALUES ($1, $2, $3, $4)
-RETURNING id, class_id, unit_id, due_at, created_at
+const createStudentAssignment = `-- name: CreateStudentAssignment :execrows
+INSERT INTO student_assignments (id, student_id, unit_id, due_at, assigned_by)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (student_id, unit_id) DO NOTHING
 `
 
-type CreateAssignmentParams struct {
-	ID      uuid.UUID
-	ClassID uuid.UUID
-	UnitID  string
-	DueAt   *time.Time
+type CreateStudentAssignmentParams struct {
+	ID         uuid.UUID
+	StudentID  uuid.UUID
+	UnitID     string
+	DueAt      *time.Time
+	AssignedBy uuid.UUID
 }
 
-func (q *Queries) CreateAssignment(ctx context.Context, arg CreateAssignmentParams) (Assignment, error) {
-	row := q.db.QueryRow(ctx, createAssignment,
+// 0 rows = the student already has this unit (skipped).
+func (q *Queries) CreateStudentAssignment(ctx context.Context, arg CreateStudentAssignmentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createStudentAssignment,
 		arg.ID,
-		arg.ClassID,
+		arg.StudentID,
 		arg.UnitID,
 		arg.DueAt,
+		arg.AssignedBy,
 	)
-	var i Assignment
-	err := row.Scan(
-		&i.ID,
-		&i.ClassID,
-		&i.UnitID,
-		&i.DueAt,
-		&i.CreatedAt,
-	)
-	return i, err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const listAssignmentsForClass = `-- name: ListAssignmentsForClass :many
-SELECT id, class_id, unit_id, due_at, created_at FROM assignments WHERE class_id = $1 ORDER BY created_at DESC
+const deleteStudentAssignment = `-- name: DeleteStudentAssignment :execrows
+DELETE FROM student_assignments WHERE student_id = $1 AND unit_id = $2
 `
 
-func (q *Queries) ListAssignmentsForClass(ctx context.Context, classID uuid.UUID) ([]Assignment, error) {
-	rows, err := q.db.Query(ctx, listAssignmentsForClass, classID)
+type DeleteStudentAssignmentParams struct {
+	StudentID uuid.UUID
+	UnitID    string
+}
+
+func (q *Queries) DeleteStudentAssignment(ctx context.Context, arg DeleteStudentAssignmentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStudentAssignment, arg.StudentID, arg.UnitID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listAssignmentStatusForTeacher = `-- name: ListAssignmentStatusForTeacher :many
+SELECT sa.unit_id, sa.student_id, sa.due_at, sa.created_at, coalesce(up.status, 'not_started')::text AS status
+FROM student_assignments sa
+JOIN students s ON s.id = sa.student_id
+LEFT JOIN unit_progress up ON up.student_id = sa.student_id AND up.unit_id = sa.unit_id
+WHERE s.teacher_id = $1 AND s.deleted_at IS NULL
+`
+
+type ListAssignmentStatusForTeacherRow struct {
+	UnitID    string
+	StudentID uuid.UUID
+	DueAt     *time.Time
+	CreatedAt time.Time
+	Status    string
+}
+
+// Every assignment of the teacher's (non-deleted) students with the student's progress on it.
+func (q *Queries) ListAssignmentStatusForTeacher(ctx context.Context, teacherID uuid.UUID) ([]ListAssignmentStatusForTeacherRow, error) {
+	rows, err := q.db.Query(ctx, listAssignmentStatusForTeacher, teacherID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Assignment{}
+	items := []ListAssignmentStatusForTeacherRow{}
 	for rows.Next() {
-		var i Assignment
+		var i ListAssignmentStatusForTeacherRow
+		if err := rows.Scan(
+			&i.UnitID,
+			&i.StudentID,
+			&i.DueAt,
+			&i.CreatedAt,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssignmentsForStudent = `-- name: ListAssignmentsForStudent :many
+SELECT id, student_id, unit_id, due_at, assigned_by, created_at FROM student_assignments WHERE student_id = $1 ORDER BY created_at DESC, unit_id
+`
+
+func (q *Queries) ListAssignmentsForStudent(ctx context.Context, studentID uuid.UUID) ([]StudentAssignment, error) {
+	rows, err := q.db.Query(ctx, listAssignmentsForStudent, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StudentAssignment{}
+	for rows.Next() {
+		var i StudentAssignment
 		if err := rows.Scan(
 			&i.ID,
-			&i.ClassID,
+			&i.StudentID,
 			&i.UnitID,
 			&i.DueAt,
+			&i.AssignedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssignmentsForTeacherUnit = `-- name: ListAssignmentsForTeacherUnit :many
+SELECT sa.id, sa.student_id, sa.unit_id, sa.due_at, sa.assigned_by, sa.created_at FROM student_assignments sa
+JOIN students s ON s.id = sa.student_id
+WHERE s.teacher_id = $1 AND s.deleted_at IS NULL AND sa.unit_id = $2
+`
+
+type ListAssignmentsForTeacherUnitParams struct {
+	TeacherID uuid.UUID
+	UnitID    string
+}
+
+func (q *Queries) ListAssignmentsForTeacherUnit(ctx context.Context, arg ListAssignmentsForTeacherUnitParams) ([]StudentAssignment, error) {
+	rows, err := q.db.Query(ctx, listAssignmentsForTeacherUnit, arg.TeacherID, arg.UnitID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StudentAssignment{}
+	for rows.Next() {
+		var i StudentAssignment
+		if err := rows.Scan(
+			&i.ID,
+			&i.StudentID,
+			&i.UnitID,
+			&i.DueAt,
+			&i.AssignedBy,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

@@ -2,9 +2,9 @@ package httpapi
 
 import (
 	"context"
-	"fmt"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -18,28 +18,126 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/db"
 )
 
+// Teacher side (SPEC 8, decisions.md #66): there are no classes. Every student belongs to one
+// teacher (students.teacher_id); every lookup is scoped to the calling teacher and returns 404
+// for anything else, so other teachers' ids are indistinguishable from non-existent ones.
+
 var studentNumberRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
 const maxDisplayName = 64
-
-// ownClass returns the class if it belongs to the current teacher (404 otherwise, so
-// other teachers' class ids are indistinguishable from non-existent ones).
-func (s *Server) ownClass(ctx context.Context, classID uuid.UUID) (db.GetClassForTeacherRow, error) {
-	c, err := s.q.GetClassForTeacher(ctx, db.GetClassForTeacherParams{ID: classID, TeacherID: mustTeacher(ctx)})
-	return c, notFoundIfNoRows(err, "班级")
-}
 
 func (s *Server) ownStudent(ctx context.Context, studentID uuid.UUID) (db.Student, error) {
 	st, err := s.q.GetStudentForTeacher(ctx, db.GetStudentForTeacherParams{ID: studentID, TeacherID: mustTeacher(ctx)})
 	return st, notFoundIfNoRows(err, "学生")
 }
 
-func classSummary(c db.Class, count int32) api.ClassSummary {
-	return api.ClassSummary{Id: c.ID, Name: c.Name, ClassCode: strings.TrimSpace(c.ClassCode), TextbookId: c.TextbookID, StudentCount: int(count), CreatedAt: c.CreatedAt}
+// ownStudents returns the given students; 404 if any of them is not the teacher's (or deleted).
+func (s *Server) ownStudents(ctx context.Context, ids []uuid.UUID) ([]db.Student, error) {
+	uniq := uniqueIDs(ids)
+	sts, err := s.q.ListStudentsForTeacherByIDs(ctx, db.ListStudentsForTeacherByIDsParams{TeacherID: mustTeacher(ctx), Ids: uniq})
+	if err != nil {
+		return nil, err
+	}
+	if len(sts) != len(uniq) {
+		return nil, errNotFound("学生")
+	}
+	return sts, nil
 }
 
-func studentDTO(st db.Student) api.Student {
-	return api.Student{Id: st.ID, ClassId: st.ClassID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, CreatedAt: st.CreatedAt, LastActiveAt: st.LastActiveAt}
+// checkOwnGroups returns 404 unless every id is one of the teacher's groups.
+func (s *Server) checkOwnGroups(ctx context.Context, q *db.Queries, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	groups, err := q.ListGroupsForTeacher(ctx, mustTeacher(ctx))
+	if err != nil {
+		return err
+	}
+	own := map[uuid.UUID]bool{}
+	for _, g := range groups {
+		own[g.ID] = true
+	}
+	for _, id := range ids {
+		if !own[id] {
+			return errNotFound("分组")
+		}
+	}
+	return nil
+}
+
+func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
+	seen := map[uuid.UUID]bool{}
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func derefIDs(p *[]uuid.UUID) []uuid.UUID {
+	if p == nil {
+		return nil
+	}
+	return uniqueIDs(*p)
+}
+
+// validBook checks that bookID is a book of the textbook (400 otherwise).
+func (s *Server) validBook(textbookID, bookID string) error {
+	tb, ok := s.content.Textbook(textbookID)
+	if !ok || !tb.HasBook(bookID) {
+		return errBadRequest("没有这一册（不属于学生使用的教材）。")
+	}
+	return nil
+}
+
+// effectiveBook is the student's current book, defaulting to the textbook's first book.
+func (s *Server) effectiveBook(st db.Student) string {
+	tb, ok := s.content.Textbook(st.TextbookID)
+	if !ok {
+		if st.CurrentBookID != nil {
+			return *st.CurrentBookID
+		}
+		return ""
+	}
+	if st.CurrentBookID != nil && tb.HasBook(*st.CurrentBookID) {
+		return *st.CurrentBookID
+	}
+	return tb.FirstBookID()
+}
+
+// groupsOf maps student id -> the teacher's groups the student is in.
+func (s *Server) groupsOf(ctx context.Context) (map[uuid.UUID][]uuid.UUID, error) {
+	rows, err := s.q.ListGroupMembershipsForTeacher(ctx, mustTeacher(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID][]uuid.UUID{}
+	for _, r := range rows {
+		out[r.StudentID] = append(out[r.StudentID], r.GroupID)
+	}
+	return out, nil
+}
+
+func studentDTO(st db.Student, groups []uuid.UUID) api.Student {
+	if groups == nil {
+		groups = []uuid.UUID{}
+	}
+	return api.Student{
+		Id: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, TextbookId: st.TextbookID,
+		CurrentBookId: st.CurrentBookID, GroupIds: groups, CreatedAt: st.CreatedAt, LastActiveAt: st.LastActiveAt,
+	}
+}
+
+// studentDTOWithGroups loads the student's groups (single-student responses).
+func (s *Server) studentDTOWithGroups(ctx context.Context, st db.Student) (api.Student, error) {
+	g, err := s.groupsOf(ctx)
+	if err != nil {
+		return api.Student{}, err
+	}
+	return studentDTO(st, g[st.ID]), nil
 }
 
 func isUniqueViolation(err error) bool {
@@ -47,79 +145,56 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pe) && pe.Code == "23505"
 }
 
-// ---------------------------------------------------------------- classes
-
-func (s *Server) ListClasses(ctx context.Context, _ api.ListClassesRequestObject) (api.ListClassesResponseObject, error) {
-	rows, err := s.q.ListClassesForTeacher(ctx, mustTeacher(ctx))
-	if err != nil {
-		return nil, err
-	}
-	out := api.ClassList{Items: []api.ClassSummary{}}
-	for _, r := range rows {
-		out.Items = append(out.Items, classSummary(db.Class{ID: r.ID, TeacherID: r.TeacherID, Name: r.Name, ClassCode: r.ClassCode, TextbookID: r.TextbookID, CreatedAt: r.CreatedAt}, r.StudentCount))
-	}
-	return api.ListClasses200JSONResponse(out), nil
-}
-
-func (s *Server) CreateClass(ctx context.Context, req api.CreateClassRequestObject) (api.CreateClassResponseObject, error) {
-	name := strings.TrimSpace(req.Body.Name)
-	if name == "" || utf8.RuneCountInString(name) > 64 {
-		return nil, errBadRequest("请填写班级名称（不超过 64 个字）。")
-	}
-	if _, ok := s.content.Textbook(req.Body.TextbookId); !ok {
-		return nil, errBadRequest("没有这个教材版本。")
-	}
-	for range 10 { // retry on the (unlikely) class-code collision
-		code, err := auth.NewClassCode()
-		if err != nil {
-			return nil, err
-		}
-		c, err := s.q.CreateClass(ctx, db.CreateClassParams{ID: uuid.New(), TeacherID: mustTeacher(ctx), Name: name, ClassCode: code, TextbookID: req.Body.TextbookId})
-		if isUniqueViolation(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		return api.CreateClass201JSONResponse(classSummary(c, 0)), nil
-	}
-	return nil, errors.New("could not allocate a class code")
-}
-
-func (s *Server) GetClass(ctx context.Context, req api.GetClassRequestObject) (api.GetClassResponseObject, error) {
-	c, err := s.ownClass(ctx, req.ClassId)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.q.ListStudentsInClass(ctx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := api.ClassDetail{
-		Class:    classSummary(db.Class{ID: c.ID, Name: c.Name, ClassCode: c.ClassCode, TextbookID: c.TextbookID, CreatedAt: c.CreatedAt}, c.StudentCount),
-		Students: []api.Student{},
-	}
-	for _, r := range rows {
-		out.Students = append(out.Students, studentDTO(r))
-	}
-	return api.GetClass200JSONResponse(out), nil
-}
-
 // ---------------------------------------------------------------- students
 
-func errNumberTaken(num, className string) error {
-	msg := "学号 " + num + " 已经被使用了。"
-	if className != "" {
-		msg = "学号 " + num + " 已经在“" + className + "”中使用了。"
+func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestObject) (api.ListStudentsResponseObject, error) {
+	if req.Params.GroupId != nil {
+		if _, err := s.ownGroup(ctx, *req.Params.GroupId); err != nil {
+			return nil, err
+		}
 	}
-	return errConflict("student_number_taken", msg)
+	rows, err := s.q.ListStudentsForTeacher(ctx, db.ListStudentsForTeacherParams{TeacherID: mustTeacher(ctx), GroupID: req.Params.GroupId})
+	if err != nil {
+		return nil, err
+	}
+	groups, err := s.groupsOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := api.StudentList{Items: []api.Student{}}
+	for _, r := range rows {
+		out.Items = append(out.Items, studentDTO(r, groups[r.ID]))
+	}
+	return api.ListStudents200JSONResponse(out), nil
+}
+
+// takenMessage does not reveal another teacher's student; for the teacher's own student it names them.
+func takenMessage(t db.FindTakenStudentNumbersRow, teacher uuid.UUID) string {
+	if t.TeacherID == teacher {
+		return "学号 " + t.StudentNumber + " 已经是你的学生“" + t.DisplayName + "”的学号了。"
+	}
+	return "学号 " + t.StudentNumber + " 已经被使用了。"
+}
+
+func errNumberTaken(msg string) error { return errConflict("student_number_taken", msg) }
+
+// newStudentSetup validates the book + groups given when creating / importing students.
+func (s *Server) newStudentSetup(ctx context.Context, bookID *string, groupIDs []uuid.UUID) (textbookID string, book *string, err error) {
+	textbookID = s.content.DefaultTextbookID()
+	if textbookID == "" {
+		return "", nil, errors.New("no textbook loaded")
+	}
+	if bookID != nil && *bookID != "" {
+		if err := s.validBook(textbookID, *bookID); err != nil {
+			return "", nil, err
+		}
+		book = bookID
+	}
+	return textbookID, book, s.checkOwnGroups(ctx, s.q, groupIDs)
 }
 
 func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequestObject) (api.CreateStudentResponseObject, error) {
-	c, err := s.ownClass(ctx, req.ClassId)
-	if err != nil {
-		return nil, err
-	}
+	teacher := mustTeacher(ctx)
 	num := strings.TrimSpace(req.Body.StudentNumber)
 	name := strings.TrimSpace(req.Body.DisplayName)
 	if !studentNumberRe.MatchString(num) {
@@ -127,6 +202,11 @@ func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequest
 	}
 	if name == "" || utf8.RuneCountInString(name) > maxDisplayName {
 		return nil, errBadRequest("请填写学生姓名（不超过 64 个字）。")
+	}
+	groupIDs := derefIDs(req.Body.GroupIds)
+	textbookID, book, err := s.newStudentSetup(ctx, req.Body.CurrentBookId, groupIDs)
+	if err != nil {
+		return nil, err
 	}
 	password, generated, err := chooseStudentPassword(req.Body.Password)
 	if err != nil {
@@ -137,7 +217,7 @@ func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequest
 		return nil, err
 	}
 	if len(taken) > 0 {
-		return nil, errNumberTaken(num, taken[0].ClassName)
+		return nil, errNumberTaken(takenMessage(taken[0], teacher))
 	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
@@ -145,19 +225,24 @@ func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequest
 	}
 	var out api.StudentCreated
 	err = s.tx(ctx, func(q *db.Queries) error {
-		st, err := q.CreateStudent(ctx, db.CreateStudentParams{ID: uuid.New(), ClassID: c.ID, StudentNumber: num, DisplayName: name, PasswordHash: hash})
+		st, err := q.CreateStudent(ctx, db.CreateStudentParams{ID: uuid.New(), TeacherID: teacher, TextbookID: textbookID, CurrentBookID: book, StudentNumber: num, DisplayName: name, PasswordHash: hash})
 		if isUniqueViolation(err) {
-			return errNumberTaken(num, "")
+			return errNumberTaken("学号 " + num + " 已经被使用了。")
 		}
 		if err != nil {
 			return err
+		}
+		for _, g := range groupIDs {
+			if err := q.AddGroupMember(ctx, db.AddGroupMemberParams{GroupID: g, StudentID: st.ID}); err != nil {
+				return err
+			}
 		}
 		cred := api.Credential{StudentId: st.ID, StudentNumber: num, DisplayName: name, Password: password, Generated: generated}
-		batch, err := s.saveCredentialBatch(ctx, q, c.ID, []api.Credential{cred})
+		batch, err := s.saveCredentialBatch(ctx, q, teacher, []api.Credential{cred})
 		if err != nil {
 			return err
 		}
-		out = api.StudentCreated{Student: studentDTO(st), Credential: cred, CredentialBatchId: batch}
+		out = api.StudentCreated{Student: studentDTO(st, groupIDs), Credential: cred, CredentialBatchId: batch}
 		return nil
 	})
 	if err != nil {
@@ -205,7 +290,7 @@ func (s *Server) ResetStudentPassword(ctx context.Context, req api.ResetStudentP
 			return err
 		}
 		cred := api.Credential{StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, Password: password, Generated: generated}
-		batch, err := s.saveCredentialBatch(ctx, q, st.ClassID, []api.Credential{cred})
+		batch, err := s.saveCredentialBatch(ctx, q, st.TeacherID, []api.Credential{cred})
 		out = api.PasswordResetResult{Credential: cred, CredentialBatchId: batch}
 		return err
 	})
@@ -221,15 +306,74 @@ func (s *Server) UpdateStudent(ctx context.Context, req api.UpdateStudentRequest
 	if err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(req.Body.DisplayName)
-	if name == "" || utf8.RuneCountInString(name) > maxDisplayName {
-		return nil, errBadRequest("请填写学生姓名（不超过 64 个字）。")
+	b := req.Body
+	if b.DisplayName == nil && b.CurrentBookId == nil && b.GroupIds == nil {
+		return nil, errBadRequest("没有要修改的内容。")
 	}
-	updated, err := s.q.UpdateStudentName(ctx, db.UpdateStudentNameParams{ID: st.ID, DisplayName: name})
+	name, book := st.DisplayName, st.CurrentBookID
+	if b.DisplayName != nil {
+		name = strings.TrimSpace(*b.DisplayName)
+		if name == "" || utf8.RuneCountInString(name) > maxDisplayName {
+			return nil, errBadRequest("请填写学生姓名（不超过 64 个字）。")
+		}
+	}
+	if b.CurrentBookId != nil {
+		if *b.CurrentBookId == "" {
+			book = nil
+		} else {
+			if err := s.validBook(st.TextbookID, *b.CurrentBookId); err != nil {
+				return nil, err
+			}
+			book = b.CurrentBookId
+		}
+	}
+	groupIDs := derefIDs(b.GroupIds)
+	var updated db.Student
+	err = s.tx(ctx, func(q *db.Queries) error {
+		if b.GroupIds != nil {
+			if err := s.checkOwnGroups(ctx, q, groupIDs); err != nil {
+				return err
+			}
+			// memberships only ever reference the owning teacher's groups
+			if err := q.RemoveStudentFromAllGroups(ctx, st.ID); err != nil {
+				return err
+			}
+			for _, g := range groupIDs {
+				if err := q.AddGroupMember(ctx, db.AddGroupMemberParams{GroupID: g, StudentID: st.ID}); err != nil {
+					return err
+				}
+			}
+		}
+		var err error
+		updated, err = q.UpdateStudentProfile(ctx, db.UpdateStudentProfileParams{ID: st.ID, DisplayName: name, CurrentBookID: book})
+		return notFoundIfNoRows(err, "学生")
+	})
 	if err != nil {
-		return nil, notFoundIfNoRows(err, "学生")
+		return nil, err
 	}
-	return api.UpdateStudent200JSONResponse(studentDTO(updated)), nil
+	dto, err := s.studentDTOWithGroups(ctx, updated)
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateStudent200JSONResponse(dto), nil
+}
+
+func (s *Server) SetStudentsBook(ctx context.Context, req api.SetStudentsBookRequestObject) (api.SetStudentsBookResponseObject, error) {
+	sts, err := s.ownStudents(ctx, req.Body.StudentIds)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range sts {
+		if err := s.validBook(st.TextbookID, req.Body.BookId); err != nil {
+			return nil, err
+		}
+	}
+	book := req.Body.BookId
+	n, err := s.q.SetStudentsBook(ctx, db.SetStudentsBookParams{BookID: &book, TeacherID: mustTeacher(ctx), Ids: uniqueIDs(req.Body.StudentIds)})
+	if err != nil {
+		return nil, err
+	}
+	return api.SetStudentsBook200JSONResponse(api.StudentSetBookResult{Updated: int(n)}), nil
 }
 
 func (s *Server) DeleteStudent(ctx context.Context, req api.DeleteStudentRequestObject) (api.DeleteStudentResponseObject, error) {
@@ -250,15 +394,13 @@ func (s *Server) DeleteStudent(ctx context.Context, req api.DeleteStudentRequest
 }
 
 func (s *Server) GetStudentCredentials(ctx context.Context, req api.GetStudentCredentialsRequestObject) (api.GetStudentCredentialsResponseObject, error) {
-	c, err := s.ownClass(ctx, req.ClassId)
-	if err != nil {
-		return nil, err
-	}
+	teacher := mustTeacher(ctx)
 	var b db.CredentialBatch
+	var err error
 	if req.Params.BatchId != nil {
-		b, err = s.q.GetCredentialBatch(ctx, db.GetCredentialBatchParams{ID: *req.Params.BatchId, ClassID: c.ID})
+		b, err = s.q.GetCredentialBatch(ctx, db.GetCredentialBatchParams{ID: *req.Params.BatchId, TeacherID: teacher})
 	} else {
-		b, err = s.q.GetLatestCredentialBatch(ctx, c.ID)
+		b, err = s.q.GetLatestCredentialBatch(ctx, teacher)
 	}
 	if err != nil {
 		return nil, notFoundIfNoRows(err, "账号信息表")
@@ -270,8 +412,12 @@ func (s *Server) GetStudentCredentials(ctx context.Context, req api.GetStudentCr
 	if err != nil {
 		return nil, err
 	}
+	t, err := s.q.GetTeacherByID(ctx, teacher)
+	if err != nil {
+		return nil, err
+	}
 	return api.GetStudentCredentials200JSONResponse(api.CredentialSheet{
-		BatchId: b.ID, ClassId: c.ID, ClassName: c.Name, CreatedAt: b.CreatedAt, ExpiresAt: b.ExpiresAt, Items: items,
+		BatchId: b.ID, TeacherName: t.DisplayName, CreatedAt: b.CreatedAt, ExpiresAt: b.ExpiresAt, Items: items,
 	}), nil
 }
 
@@ -364,12 +510,14 @@ func parseImportCSV(text string, maxRows int) ([]parsedRow, error) {
 }
 
 func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsRequestObject) (api.ImportStudentsResponseObject, error) {
-	c, err := s.ownClass(ctx, req.ClassId)
-	if err != nil {
-		return nil, err
-	}
+	teacher := mustTeacher(ctx)
 	if len(req.Body.Csv) > s.cfg.CSVImportMaxBytes {
 		return nil, errBadRequest("文件太大了。")
+	}
+	groupIDs := derefIDs(req.Body.GroupIds)
+	textbookID, book, err := s.newStudentSetup(ctx, req.Body.CurrentBookId, groupIDs)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := parseImportCSV(req.Body.Csv, s.cfg.CSVImportMaxRows)
 	if err != nil {
@@ -385,9 +533,9 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 	if err != nil {
 		return nil, err
 	}
-	takenIn := map[string]string{}
+	takenBy := map[string]db.FindTakenStudentNumbersRow{}
 	for _, t := range taken {
-		takenIn[t.StudentNumber] = t.ClassName
+		takenBy[t.StudentNumber] = t
 	}
 	res := api.StudentImportResult{Rows: []api.ImportRow{}}
 	for i := range rows {
@@ -396,8 +544,8 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 			res.Rows = append(res.Rows, r.row)
 			continue
 		}
-		if cls, ok := takenIn[r.number]; ok {
-			r.row.Errors = append(r.row.Errors, importErr(api.StudentNumberTaken, api.ImportRowErrorFieldStudentNumber, "学号已经在“"+cls+"”中使用了。"))
+		if t, ok := takenBy[r.number]; ok {
+			r.row.Errors = append(r.row.Errors, importErr(api.StudentNumberTaken, api.ImportRowErrorFieldStudentNumber, takenMessage(t, teacher)))
 		}
 		res.Summary.TotalRows++
 		if len(r.row.Errors) == 0 {
@@ -434,17 +582,22 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 			if err != nil {
 				return err
 			}
-			st, err := q.CreateStudent(ctx, db.CreateStudentParams{ID: uuid.New(), ClassID: c.ID, StudentNumber: r.number, DisplayName: r.name, PasswordHash: hash})
+			st, err := q.CreateStudent(ctx, db.CreateStudentParams{ID: uuid.New(), TeacherID: teacher, TextbookID: textbookID, CurrentBookID: book, StudentNumber: r.number, DisplayName: r.name, PasswordHash: hash})
 			if isUniqueViolation(err) {
-				return errNumberTaken(r.number, "")
+				return errNumberTaken("学号 " + r.number + " 已经被使用了。")
 			}
 			if err != nil {
 				return err
 			}
-			created = append(created, studentDTO(st))
+			for _, g := range groupIDs {
+				if err := q.AddGroupMember(ctx, db.AddGroupMemberParams{GroupID: g, StudentID: st.ID}); err != nil {
+					return err
+				}
+			}
+			created = append(created, studentDTO(st, groupIDs))
 			creds = append(creds, api.Credential{StudentId: st.ID, StudentNumber: r.number, DisplayName: r.name, Password: pw, Generated: generated})
 		}
-		batch, err := s.saveCredentialBatch(ctx, q, c.ID, creds)
+		batch, err := s.saveCredentialBatch(ctx, q, teacher, creds)
 		res.CredentialBatchId = &batch
 		return err
 	})
@@ -455,79 +608,6 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 	res.Created = &created
 	res.Credentials = &creds
 	return api.ImportStudents200JSONResponse(res), nil
-}
-
-// ---------------------------------------------------------------- assignments (SPEC 8.3)
-
-func (s *Server) ListAssignments(ctx context.Context, req api.ListAssignmentsRequestObject) (api.ListAssignmentsResponseObject, error) {
-	c, err := s.ownClass(ctx, req.ClassId)
-	if err != nil {
-		return nil, err
-	}
-	as, err := s.q.ListAssignmentsForClass(ctx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := api.AssignmentList{Items: []api.Assignment{}}
-	for _, a := range as {
-		dto, err := s.assignmentDTO(ctx, a, int(c.StudentCount))
-		if err != nil {
-			return nil, err
-		}
-		out.Items = append(out.Items, dto)
-	}
-	return api.ListAssignments200JSONResponse(out), nil
-}
-
-func (s *Server) assignmentDTO(ctx context.Context, a db.Assignment, studentCount int) (api.Assignment, error) {
-	dto := api.Assignment{Id: a.ID, ClassId: a.ClassID, UnitId: a.UnitID, DueAt: a.DueAt, CreatedAt: a.CreatedAt}
-	if u, ok := s.content.Unit(a.UnitID); ok {
-		dto.UnitTitle = &u.Title
-	}
-	prog, err := s.q.ListUnitProgressForClassUnit(ctx, db.ListUnitProgressForClassUnitParams{ClassID: a.ClassID, UnitID: a.UnitID})
-	if err != nil {
-		return dto, err
-	}
-	dto.Counts.Total = studentCount
-	for _, p := range prog {
-		switch p.Status {
-		case "completed":
-			dto.Counts.Completed++
-		case "in_progress":
-			dto.Counts.InProgress++
-		}
-	}
-	dto.Counts.NotStarted = studentCount - dto.Counts.Completed - dto.Counts.InProgress
-	return dto, nil
-}
-
-func (s *Server) CreateAssignment(ctx context.Context, req api.CreateAssignmentRequestObject) (api.CreateAssignmentResponseObject, error) {
-	c, err := s.ownClass(ctx, req.ClassId)
-	if err != nil {
-		return nil, err
-	}
-	u, ok := s.content.Unit(req.Body.UnitId)
-	if !ok || u.TextbookID != c.TextbookID {
-		return nil, errBadRequest("这个单元不属于本班的教材。")
-	}
-	existing, err := s.q.ListAssignmentsForClass(ctx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range existing {
-		if e.UnitID == u.ID {
-			return nil, errConflict("already_assigned", "这个单元已经布置给本班了。")
-		}
-	}
-	a, err := s.q.CreateAssignment(ctx, db.CreateAssignmentParams{ID: uuid.New(), ClassID: c.ID, UnitID: u.ID, DueAt: req.Body.DueAt})
-	if err != nil {
-		return nil, err
-	}
-	dto, err := s.assignmentDTO(ctx, a, int(c.StudentCount))
-	if err != nil {
-		return nil, err
-	}
-	return api.CreateAssignment201JSONResponse(dto), nil
 }
 
 func itoa(n int) string {

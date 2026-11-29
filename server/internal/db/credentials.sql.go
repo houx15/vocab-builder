@@ -34,55 +34,55 @@ func (q *Queries) DeleteExpiredCredentialBatches(ctx context.Context) (int64, er
 }
 
 const getCredentialBatch = `-- name: GetCredentialBatch :one
-SELECT id, class_id, ciphertext, nonce, created_at, expires_at FROM credential_batches WHERE id = $1 AND class_id = $2
+SELECT id, ciphertext, nonce, created_at, expires_at, teacher_id FROM credential_batches WHERE id = $1 AND teacher_id = $2
 `
 
 type GetCredentialBatchParams struct {
-	ID      uuid.UUID
-	ClassID uuid.UUID
+	ID        uuid.UUID
+	TeacherID uuid.UUID
 }
 
 func (q *Queries) GetCredentialBatch(ctx context.Context, arg GetCredentialBatchParams) (CredentialBatch, error) {
-	row := q.db.QueryRow(ctx, getCredentialBatch, arg.ID, arg.ClassID)
+	row := q.db.QueryRow(ctx, getCredentialBatch, arg.ID, arg.TeacherID)
 	var i CredentialBatch
 	err := row.Scan(
 		&i.ID,
-		&i.ClassID,
 		&i.Ciphertext,
 		&i.Nonce,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.TeacherID,
 	)
 	return i, err
 }
 
 const getLatestCredentialBatch = `-- name: GetLatestCredentialBatch :one
-SELECT id, class_id, ciphertext, nonce, created_at, expires_at FROM credential_batches WHERE class_id = $1 ORDER BY created_at DESC LIMIT 1
+SELECT id, ciphertext, nonce, created_at, expires_at, teacher_id FROM credential_batches WHERE teacher_id = $1 ORDER BY created_at DESC LIMIT 1
 `
 
-func (q *Queries) GetLatestCredentialBatch(ctx context.Context, classID uuid.UUID) (CredentialBatch, error) {
-	row := q.db.QueryRow(ctx, getLatestCredentialBatch, classID)
+func (q *Queries) GetLatestCredentialBatch(ctx context.Context, teacherID uuid.UUID) (CredentialBatch, error) {
+	row := q.db.QueryRow(ctx, getLatestCredentialBatch, teacherID)
 	var i CredentialBatch
 	err := row.Scan(
 		&i.ID,
-		&i.ClassID,
 		&i.Ciphertext,
 		&i.Nonce,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.TeacherID,
 	)
 	return i, err
 }
 
 const insertCredentialBatch = `-- name: InsertCredentialBatch :one
-INSERT INTO credential_batches (id, class_id, ciphertext, nonce, expires_at)
+INSERT INTO credential_batches (id, teacher_id, ciphertext, nonce, expires_at)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, class_id, ciphertext, nonce, created_at, expires_at
+RETURNING id, ciphertext, nonce, created_at, expires_at, teacher_id
 `
 
 type InsertCredentialBatchParams struct {
 	ID         uuid.UUID
-	ClassID    uuid.UUID
+	TeacherID  uuid.UUID
 	Ciphertext []byte
 	Nonce      []byte
 	ExpiresAt  time.Time
@@ -91,7 +91,7 @@ type InsertCredentialBatchParams struct {
 func (q *Queries) InsertCredentialBatch(ctx context.Context, arg InsertCredentialBatchParams) (CredentialBatch, error) {
 	row := q.db.QueryRow(ctx, insertCredentialBatch,
 		arg.ID,
-		arg.ClassID,
+		arg.TeacherID,
 		arg.Ciphertext,
 		arg.Nonce,
 		arg.ExpiresAt,
@@ -99,11 +99,11 @@ func (q *Queries) InsertCredentialBatch(ctx context.Context, arg InsertCredentia
 	var i CredentialBatch
 	err := row.Scan(
 		&i.ID,
-		&i.ClassID,
 		&i.Ciphertext,
 		&i.Nonce,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.TeacherID,
 	)
 	return i, err
 }

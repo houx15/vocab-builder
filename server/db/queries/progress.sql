@@ -4,10 +4,10 @@ SELECT * FROM unit_progress WHERE student_id = $1 AND unit_id = $2;
 -- name: ListUnitProgressForStudent :many
 SELECT * FROM unit_progress WHERE student_id = $1;
 
--- name: ListUnitProgressForClassUnit :many
+-- name: ListUnitProgressForTeacherUnit :many
 SELECT up.* FROM unit_progress up
 JOIN students s ON s.id = up.student_id
-WHERE s.class_id = $1 AND s.deleted_at IS NULL AND up.unit_id = $2;
+WHERE s.teacher_id = $1 AND s.deleted_at IS NULL AND up.unit_id = $2;
 
 -- name: UpsertUnitProgress :one
 INSERT INTO unit_progress (student_id, unit_id, status, position, position_client_ts, started_at, completed_at, time_spent_ms, updated_at)

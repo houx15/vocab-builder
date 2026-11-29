@@ -23,7 +23,7 @@ ON CONFLICT (student_id, word_id) DO UPDATE SET
   updated_at = now()
 RETURNING *;
 
--- name: ListWordStatesForClassUnit :many
+-- name: ListWordStatesForTeacherUnit :many
 SELECT ws.* FROM word_states ws
 JOIN students s ON s.id = ws.student_id
-WHERE s.class_id = $1 AND s.deleted_at IS NULL AND ws.unit_id = $2;
+WHERE s.teacher_id = $1 AND s.deleted_at IS NULL AND ws.unit_id = $2;

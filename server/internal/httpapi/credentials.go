@@ -24,12 +24,12 @@ func (s *Server) credentialKey() []byte {
 	return m.Sum(nil)
 }
 
-// saveCredentialBatch stores new credentials for the class's sheet. While the previous batch is
+// saveCredentialBatch stores new credentials for the teacher's sheet. While the previous batch is
 // still valid, its entries are carried over (newer passwords replace older ones for the same
 // student), so a teacher who adds students one by one or resets several passwords can still print
 // one sheet with everyone (QA finding: only the very last student used to be printable).
-func (s *Server) saveCredentialBatch(ctx context.Context, q *db.Queries, classID uuid.UUID, items []api.Credential) (uuid.UUID, error) {
-	if prev, err := q.GetLatestCredentialBatch(ctx, classID); err == nil && prev.ExpiresAt.After(s.now()) {
+func (s *Server) saveCredentialBatch(ctx context.Context, q *db.Queries, teacherID uuid.UUID, items []api.Credential) (uuid.UUID, error) {
+	if prev, err := q.GetLatestCredentialBatch(ctx, teacherID); err == nil && prev.ExpiresAt.After(s.now()) {
 		if old, err := s.openCredentialBatch(prev); err == nil {
 			fresh := map[uuid.UUID]bool{}
 			for _, c := range items {
@@ -64,11 +64,11 @@ func (s *Server) saveCredentialBatch(ctx context.Context, q *db.Queries, classID
 		return uuid.Nil, err
 	}
 	id := uuid.New()
-	// bind the ciphertext to its batch + class so rows can't be swapped
-	aad := append(id[:], classID[:]...)
+	// bind the ciphertext to its batch + teacher so rows can't be swapped
+	aad := append(id[:], teacherID[:]...)
 	ct := gcm.Seal(nil, nonce, plain, aad)
 	_, err = q.InsertCredentialBatch(ctx, db.InsertCredentialBatchParams{
-		ID: id, ClassID: classID, Ciphertext: ct, Nonce: nonce, ExpiresAt: s.now().Add(s.cfg.CredentialBatchTTL),
+		ID: id, TeacherID: teacherID, Ciphertext: ct, Nonce: nonce, ExpiresAt: s.now().Add(s.cfg.CredentialBatchTTL),
 	})
 	return id, err
 }
@@ -82,7 +82,7 @@ func (s *Server) openCredentialBatch(b db.CredentialBatch) ([]api.Credential, er
 	if err != nil {
 		return nil, err
 	}
-	aad := append(b.ID[:], b.ClassID[:]...)
+	aad := append(b.ID[:], b.TeacherID[:]...)
 	plain, err := gcm.Open(nil, b.Nonce, b.Ciphertext, aad)
 	if err != nil {
 		return nil, err

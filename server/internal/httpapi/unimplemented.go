@@ -15,6 +15,14 @@ type Unimplemented struct{}
 
 var _ api.StrictServerInterface = Unimplemented{}
 
+func (Unimplemented) ListAssignments(context.Context, api.ListAssignmentsRequestObject) (api.ListAssignmentsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CreateAssignment(context.Context, api.CreateAssignmentRequestObject) (api.CreateAssignmentResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (Unimplemented) Logout(context.Context, api.LogoutRequestObject) (api.LogoutResponseObject, error) {
 	return nil, ErrNotImplemented
 }
@@ -31,47 +39,31 @@ func (Unimplemented) TeacherLogin(context.Context, api.TeacherLoginRequestObject
 	return nil, ErrNotImplemented
 }
 
-func (Unimplemented) ListClasses(context.Context, api.ListClassesRequestObject) (api.ListClassesResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) CreateClass(context.Context, api.CreateClassRequestObject) (api.CreateClassResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) GetClass(context.Context, api.GetClassRequestObject) (api.GetClassResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) ListAssignments(context.Context, api.ListAssignmentsRequestObject) (api.ListAssignmentsResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) CreateAssignment(context.Context, api.CreateAssignmentRequestObject) (api.CreateAssignmentResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) GetClassDashboard(context.Context, api.GetClassDashboardRequestObject) (api.GetClassDashboardResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) CreateStudent(context.Context, api.CreateStudentRequestObject) (api.CreateStudentResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) GetStudentCredentials(context.Context, api.GetStudentCredentialsRequestObject) (api.GetStudentCredentialsResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (Unimplemented) ImportStudents(context.Context, api.ImportStudentsRequestObject) (api.ImportStudentsResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (Unimplemented) ListUnits(context.Context, api.ListUnitsRequestObject) (api.ListUnitsResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
 func (Unimplemented) GetUnitManifest(context.Context, api.GetUnitManifestRequestObject) (api.GetUnitManifestResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) ListGroups(context.Context, api.ListGroupsRequestObject) (api.ListGroupsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CreateGroup(context.Context, api.CreateGroupRequestObject) (api.CreateGroupResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) DeleteGroup(context.Context, api.DeleteGroupRequestObject) (api.DeleteGroupResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) UpdateGroup(context.Context, api.UpdateGroupRequestObject) (api.UpdateGroupResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) UpdateGroupMembers(context.Context, api.UpdateGroupMembersRequestObject) (api.UpdateGroupMembersResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
@@ -107,11 +99,23 @@ func (Unimplemented) ListMyWordStates(context.Context, api.ListMyWordStatesReque
 	return nil, ErrNotImplemented
 }
 
+func (Unimplemented) ListStudents(context.Context, api.ListStudentsRequestObject) (api.ListStudentsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CreateStudent(context.Context, api.CreateStudentRequestObject) (api.CreateStudentResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (Unimplemented) DeleteStudent(context.Context, api.DeleteStudentRequestObject) (api.DeleteStudentResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
 func (Unimplemented) UpdateStudent(context.Context, api.UpdateStudentRequestObject) (api.UpdateStudentResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) DeleteStudentAssignment(context.Context, api.DeleteStudentAssignmentRequestObject) (api.DeleteStudentAssignmentResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
@@ -124,5 +128,21 @@ func (Unimplemented) ListStudentRecordings(context.Context, api.ListStudentRecor
 }
 
 func (Unimplemented) ResetStudentPassword(context.Context, api.ResetStudentPasswordRequestObject) (api.ResetStudentPasswordResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetStudentCredentials(context.Context, api.GetStudentCredentialsRequestObject) (api.GetStudentCredentialsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) ImportStudents(context.Context, api.ImportStudentsRequestObject) (api.ImportStudentsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) SetStudentsBook(context.Context, api.SetStudentsBookRequestObject) (api.SetStudentsBookResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetUnitDashboard(context.Context, api.GetUnitDashboardRequestObject) (api.GetUnitDashboardResponseObject, error) {
 	return nil, ErrNotImplemented
 }

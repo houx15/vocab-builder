@@ -96,11 +96,11 @@ func (s *Server) BlobHandler() http.Handler {
 }
 
 func (s *Server) CreateRecordingUploadUrl(ctx context.Context, req api.CreateRecordingUploadUrlRequestObject) (api.CreateRecordingUploadUrlResponseObject, error) {
-	st, c, err := s.studentClass(ctx)
+	st, err := s.currentStudent(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := s.studentUnit(c, req.Body.UnitId); !ok {
+	if _, ok := s.studentUnit(st, req.Body.UnitId); !ok {
 		return nil, errNotFound("单元")
 	}
 	ext, ok := recordingExt[req.Body.ContentType]
@@ -127,12 +127,12 @@ func recordingDTO(r db.Recording) api.Recording {
 }
 
 func (s *Server) CreateRecording(ctx context.Context, req api.CreateRecordingRequestObject) (api.CreateRecordingResponseObject, error) {
-	st, c, err := s.studentClass(ctx)
+	st, err := s.currentStudent(ctx)
 	if err != nil {
 		return nil, err
 	}
 	b := req.Body
-	if _, ok := s.studentUnit(c, b.UnitId); !ok {
+	if _, ok := s.studentUnit(st, b.UnitId); !ok {
 		return nil, errNotFound("单元")
 	}
 	// the key must be the one issued to this student for this recording id

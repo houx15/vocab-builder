@@ -24,98 +24,108 @@ func countsAsMastered(st api.WordStatus) bool {
 	return st == api.WordStatusMastered || st == api.WordStatusGraduated
 }
 
-// GetClassDashboard: assignment completion + the student × word status grid (SPEC 8.4 P1).
-func (s *Server) GetClassDashboard(ctx context.Context, req api.GetClassDashboardRequestObject) (api.GetClassDashboardResponseObject, error) {
-	c, err := s.ownClass(ctx, req.ClassId)
-	if err != nil {
-		return nil, err
+// GetUnitDashboard: for one unit, every student of the teacher (optionally of one group) who was
+// assigned the unit or has started it — completion + the student × word status grid (SPEC 8.4).
+func (s *Server) GetUnitDashboard(ctx context.Context, req api.GetUnitDashboardRequestObject) (api.GetUnitDashboardResponseObject, error) {
+	teacher := mustTeacher(ctx)
+	u, ok := s.content.Unit(req.UnitId)
+	if !ok {
+		return nil, errNotFound("单元")
+	}
+	if req.Params.GroupId != nil {
+		if _, err := s.ownGroup(ctx, *req.Params.GroupId); err != nil {
+			return nil, err
+		}
 	}
 	now := s.now()
-	students, err := s.q.ListStudentsInClass(ctx, c.ID)
+	all, err := s.q.ListStudentsForTeacher(ctx, db.ListStudentsForTeacherParams{TeacherID: teacher, GroupID: req.Params.GroupId})
 	if err != nil {
 		return nil, err
 	}
-	out := api.ClassDashboard{ClassId: c.ID, GeneratedAt: now, Assignments: []api.AssignmentCompletion{}, UnitId: req.Params.UnitId}
-
-	asg, err := s.q.ListAssignmentsForClass(ctx, c.ID)
+	asg, err := s.q.ListAssignmentsForTeacherUnit(ctx, db.ListAssignmentsForTeacherUnitParams{TeacherID: teacher, UnitID: u.ID})
 	if err != nil {
 		return nil, err
 	}
+	assigned := map[uuid.UUID]db.StudentAssignment{}
 	for _, a := range asg {
-		dto, err := s.assignmentDTO(ctx, a, len(students))
-		if err != nil {
-			return nil, err
+		assigned[a.StudentID] = a
+	}
+	prog, err := s.q.ListUnitProgressForTeacherUnit(ctx, db.ListUnitProgressForTeacherUnitParams{TeacherID: teacher, UnitID: u.ID})
+	if err != nil {
+		return nil, err
+	}
+	progress := map[uuid.UUID]db.UnitProgress{}
+	for _, p := range prog {
+		progress[p.StudentID] = p
+	}
+	out := api.UnitDashboard{
+		UnitId: u.ID, UnitTitle: &u.Title, BookId: &u.BookID, BookName: &u.BookName, GroupId: req.Params.GroupId,
+		GeneratedAt: now, Students: []api.UnitStudentStatus{},
+	}
+	var students []db.Student
+	for _, st := range all {
+		a, isAssigned := assigned[st.ID]
+		p, hasProgress := progress[st.ID]
+		started := hasProgress && p.Status != "not_started"
+		if !isAssigned && !started {
+			continue
 		}
-		prog, err := s.q.ListUnitProgressForClassUnit(ctx, db.ListUnitProgressForClassUnitParams{ClassID: c.ID, UnitID: a.UnitID})
-		if err != nil {
-			return nil, err
+		students = append(students, st)
+		row := api.UnitStudentStatus{
+			StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, CurrentBookId: st.CurrentBookID,
+			Assigned: isAssigned, Status: api.UnitProgressStatusNotStarted,
 		}
-		byStudent := map[[16]byte]db.UnitProgress{}
-		for _, p := range prog {
-			byStudent[p.StudentID] = p
+		if isAssigned {
+			row.AssignedAt, row.DueAt = &a.CreatedAt, a.DueAt
 		}
-		ac := api.AssignmentCompletion{Assignment: dto, Students: []api.StudentAssignmentStatus{}}
-		for _, st := range students {
-			row := api.StudentAssignmentStatus{StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, Status: api.UnitProgressStatusNotStarted}
-			if p, ok := byStudent[st.ID]; ok {
-				row.Status, row.StartedAt, row.CompletedAt, row.TimeSpentMs = api.UnitProgressStatus(p.Status), p.StartedAt, p.CompletedAt, p.TimeSpentMs
-			}
-			ac.Students = append(ac.Students, row)
+		if hasProgress {
+			row.Status, row.StartedAt, row.CompletedAt, row.TimeSpentMs = api.UnitProgressStatus(p.Status), p.StartedAt, p.CompletedAt, p.TimeSpentMs
 		}
-		out.Assignments = append(out.Assignments, ac)
+		addCount(&out.Counts, string(row.Status))
+		out.Students = append(out.Students, row)
 	}
 
-	if req.Params.UnitId != nil {
-		u, ok := s.content.Unit(*req.Params.UnitId)
-		if !ok || u.TextbookID != c.TextbookID {
-			return nil, errNotFound("单元")
-		}
-		states, err := s.q.ListWordStatesForClassUnit(ctx, db.ListWordStatesForClassUnitParams{ClassID: c.ID, UnitID: u.ID})
-		if err != nil {
-			return nil, err
-		}
-		type key struct {
-			student [16]byte
-			word    string
-		}
-		byKey := map[key]*db.WordState{}
-		for i := range states {
-			byKey[key{states[i].StudentID, states[i].WordID}] = &states[i]
-		}
-		grid := api.WordGrid{UnitId: u.ID, Words: []api.WordGridColumn{}, Rows: []api.WordGridRow{}}
-		colMastered := make([]int, len(u.Words))
-		for _, st := range students {
-			row := api.WordGridRow{StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, Cells: []api.WordStatus{}}
-			for j, w := range u.Words {
-				status := s.wordStateDTO(byKey[key{st.ID, w.ID}], w.ID, u.ID, now).Status
-				row.Cells = append(row.Cells, status)
-				if countsAsMastered(status) {
-					row.MasteredCount++
-					colMastered[j]++
-				}
-			}
-			row.MasteryRatio = ratio(row.MasteredCount, len(u.Words))
-			grid.Rows = append(grid.Rows, row)
-		}
-		total := 0
-		for j, w := range u.Words {
-			zh := w.Zh
-			grid.Words = append(grid.Words, api.WordGridColumn{WordId: w.ID, Text: w.Text, Zh: &zh, MasteredCount: colMastered[j], MasteryRatio: ratio(colMastered[j], len(students))})
-			total += colMastered[j]
-		}
-		grid.ClassMasteryRatio = ratio(total, len(students)*len(u.Words))
-		out.WordGrid = &grid
+	states, err := s.q.ListWordStatesForTeacherUnit(ctx, db.ListWordStatesForTeacherUnitParams{TeacherID: teacher, UnitID: u.ID})
+	if err != nil {
+		return nil, err
 	}
-	return api.GetClassDashboard200JSONResponse(out), nil
+	type key struct {
+		student [16]byte
+		word    string
+	}
+	byKey := map[key]*db.WordState{}
+	for i := range states {
+		byKey[key{states[i].StudentID, states[i].WordID}] = &states[i]
+	}
+	grid := api.WordGrid{UnitId: u.ID, Words: []api.WordGridColumn{}, Rows: []api.WordGridRow{}}
+	colMastered := make([]int, len(u.Words))
+	for _, st := range students {
+		row := api.WordGridRow{StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, Cells: []api.WordStatus{}}
+		for j, w := range u.Words {
+			status := s.wordStateDTO(byKey[key{st.ID, w.ID}], w.ID, u.ID, now).Status
+			row.Cells = append(row.Cells, status)
+			if countsAsMastered(status) {
+				row.MasteredCount++
+				colMastered[j]++
+			}
+		}
+		row.MasteryRatio = ratio(row.MasteredCount, len(u.Words))
+		grid.Rows = append(grid.Rows, row)
+	}
+	total := 0
+	for j, w := range u.Words {
+		zh := w.Zh
+		grid.Words = append(grid.Words, api.WordGridColumn{WordId: w.ID, Text: w.Text, Zh: &zh, MasteredCount: colMastered[j], MasteryRatio: ratio(colMastered[j], len(students))})
+		total += colMastered[j]
+	}
+	grid.OverallMasteryRatio = ratio(total, len(students)*len(u.Words))
+	out.WordGrid = grid
+	return api.GetUnitDashboard200JSONResponse(out), nil
 }
 
 // GetStudentProgress: one student's detail page (SPEC 8.4 P1 #3).
 func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgressRequestObject) (api.GetStudentProgressResponseObject, error) {
 	st, err := s.ownStudent(ctx, req.StudentId)
-	if err != nil {
-		return nil, err
-	}
-	c, err := s.q.GetClassByID(ctx, st.ClassID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +138,7 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
-	units, err := s.unitProgressList(c.TextbookID, states, progress, now)
+	units, err := s.unitProgressList(st.TextbookID, states, progress, now)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +154,11 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
-	out := api.StudentProgressDetail{Student: studentDTO(st), Units: units, WordStates: []api.WordState{}, RecentAttempts: []api.AttemptRecord{}, ReviewHistory: []api.ReviewDay{}}
+	dto, err := s.studentDTOWithGroups(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	out := api.StudentProgressDetail{Student: dto, Units: units, WordStates: []api.WordState{}, RecentAttempts: []api.AttemptRecord{}, ReviewHistory: []api.ReviewDay{}}
 	for i := range states {
 		out.WordStates = append(out.WordStates, s.wordStateDTO(&states[i], states[i].WordID, states[i].UnitID, now))
 	}

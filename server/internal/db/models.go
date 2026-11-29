@@ -12,14 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type Assignment struct {
-	ID        uuid.UUID
-	ClassID   uuid.UUID
-	UnitID    string
-	DueAt     *time.Time
-	CreatedAt time.Time
-}
-
 type Attempt struct {
 	ID              uuid.UUID
 	StudentID       uuid.UUID
@@ -37,22 +29,13 @@ type Attempt struct {
 	ServerTs        time.Time
 }
 
-type Class struct {
-	ID         uuid.UUID
-	TeacherID  uuid.UUID
-	Name       string
-	ClassCode  string
-	TextbookID string
-	CreatedAt  time.Time
-}
-
 type CredentialBatch struct {
 	ID         uuid.UUID
-	ClassID    uuid.UUID
 	Ciphertext []byte
 	Nonce      []byte
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
+	TeacherID  uuid.UUID
 }
 
 type DailyReview struct {
@@ -101,13 +84,37 @@ type Session struct {
 
 type Student struct {
 	ID            uuid.UUID
-	ClassID       uuid.UUID
 	StudentNumber string
 	DisplayName   string
 	PasswordHash  string
 	CreatedAt     time.Time
 	DeletedAt     *time.Time
 	LastActiveAt  *time.Time
+	TeacherID     uuid.UUID
+	TextbookID    string
+	CurrentBookID *string
+}
+
+type StudentAssignment struct {
+	ID         uuid.UUID
+	StudentID  uuid.UUID
+	UnitID     string
+	DueAt      *time.Time
+	AssignedBy uuid.UUID
+	CreatedAt  time.Time
+}
+
+type StudentGroup struct {
+	ID        uuid.UUID
+	TeacherID uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+type StudentGroupMember struct {
+	GroupID   uuid.UUID
+	StudentID uuid.UUID
+	CreatedAt time.Time
 }
 
 type Teacher struct {

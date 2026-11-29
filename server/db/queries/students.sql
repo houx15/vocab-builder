@@ -5,16 +5,20 @@ SELECT * FROM students WHERE student_number = $1 AND deleted_at IS NULL;
 SELECT * FROM students WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetStudentForTeacher :one
--- Ownership-scoped lookup: a teacher can only see students in their own classes.
-SELECT s.*
-FROM students s
-JOIN classes c ON c.id = s.class_id
-WHERE s.id = $1 AND c.teacher_id = $2 AND s.deleted_at IS NULL;
+-- Ownership-scoped lookup: a teacher can only see their own students.
+SELECT * FROM students WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL;
 
--- name: ListStudentsInClass :many
+-- name: ListStudentsForTeacher :many
+-- Optionally only the members of one group.
+SELECT s.* FROM students s
+WHERE s.teacher_id = @teacher_id AND s.deleted_at IS NULL
+  AND (sqlc.narg(group_id)::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM student_group_members m WHERE m.student_id = s.id AND m.group_id = sqlc.narg(group_id)::uuid))
+ORDER BY s.student_number;
+
+-- name: ListStudentsForTeacherByIDs :many
 SELECT * FROM students
-WHERE class_id = $1 AND deleted_at IS NULL
-ORDER BY student_number;
+WHERE teacher_id = @teacher_id AND deleted_at IS NULL AND id = ANY(@ids::uuid[]);
 
 -- name: TouchStudentActive :exec
 -- Called (throttled) on authenticated student requests and on attempt uploads.
@@ -22,18 +26,22 @@ UPDATE students SET last_active_at = @at::timestamptz
 WHERE id = @id AND (last_active_at IS NULL OR last_active_at < @at::timestamptz);
 
 -- name: CreateStudent :one
-INSERT INTO students (id, class_id, student_number, display_name, password_hash)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO students (id, teacher_id, textbook_id, current_book_id, student_number, display_name, password_hash)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: FindTakenStudentNumbers :many
--- Which of these student numbers are already used (in any class)?
-SELECT s.student_number, c.name AS class_name
-FROM students s JOIN classes c ON c.id = s.class_id
-WHERE s.deleted_at IS NULL AND s.student_number = ANY(@numbers::text[]);
+-- Which of these student numbers are already used (by any teacher)?
+SELECT student_number, teacher_id, display_name FROM students
+WHERE deleted_at IS NULL AND student_number = ANY(@numbers::text[]);
 
--- name: UpdateStudentName :one
-UPDATE students SET display_name = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING *;
+-- name: UpdateStudentProfile :one
+UPDATE students SET display_name = $2, current_book_id = $3
+WHERE id = $1 AND deleted_at IS NULL RETURNING *;
+
+-- name: SetStudentsBook :execrows
+UPDATE students SET current_book_id = @book_id
+WHERE teacher_id = @teacher_id AND deleted_at IS NULL AND id = ANY(@ids::uuid[]);
 
 -- name: UpdateStudentPassword :exec
 UPDATE students SET password_hash = $2 WHERE id = $1 AND deleted_at IS NULL;

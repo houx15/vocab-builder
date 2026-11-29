@@ -181,3 +181,47 @@ func (s *Store) TextbookIDs() []string {
 	sort.Strings(ids)
 	return ids
 }
+
+// Book is one volume (册) of a textbook.
+type Book struct {
+	ID   string
+	Name string
+}
+
+// Books in textbook order (the order of Units).
+func (t *Textbook) Books() []Book {
+	var out []Book
+	for _, u := range t.Units {
+		if len(out) == 0 || out[len(out)-1].ID != u.BookID {
+			out = append(out, Book{ID: u.BookID, Name: u.BookName})
+		}
+	}
+	return out
+}
+
+// HasBook reports whether bookID is a book of this textbook.
+func (t *Textbook) HasBook(bookID string) bool {
+	for _, u := range t.Units {
+		if u.BookID == bookID {
+			return true
+		}
+	}
+	return false
+}
+
+// FirstBookID is the default current book of a student ("" if the textbook has no units).
+func (t *Textbook) FirstBookID() string {
+	if len(t.Units) == 0 {
+		return ""
+	}
+	return t.Units[0].BookID
+}
+
+// DefaultTextbookID is the textbook new students get (the first by id; there is one for now).
+func (s *Store) DefaultTextbookID() string {
+	ids := s.TextbookIDs()
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
+}

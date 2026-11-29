@@ -126,13 +126,13 @@ paths:
       operationId: listUnits
       summary: 教材单元目录
       description: |
-        学生：返回其所在班级教材的单元目录（忽略 `classId`）。
-        老师：必须提供 `classId`（自己的班级），返回该班级教材的目录。
+        学生：返回自己教材的单元目录（忽略 `textbookId`）。
+        老师：返回 `textbookId` 指定的教材；不提供时返回默认教材（目前只有一套）。
       parameters:
-        - name: classId
+        - name: textbookId
           in: query
           required: false
-          schema: { type: string, format: uuid }
+          schema: { type: string, minLength: 1, maxLength: 64 }
       responses:
         '200':
           description: 单元目录
@@ -353,73 +353,41 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/DefaultError' }
 
-  # ---------------------------------------------------------------- teacher: classes
-  /classes:
+  # ---------------------------------------------------------------- teacher: students
+  # 没有班级（decisions.md #66）：每个学生属于一位老师，可以加入老师的任意个分组；老师只能看到自己的学生和分组，
+  # 访问其他老师的学生 / 分组一律返回 404。
+  /students:
     get:
       tags: [teacher]
-      operationId: listClasses
-      summary: 当前老师的班级列表
-      responses:
-        '200':
-          description: 班级列表
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ClassList' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        default: { $ref: '#/components/responses/DefaultError' }
-    post:
-      tags: [teacher]
-      operationId: createClass
-      summary: 创建班级（系统生成 6 位班级码）
-      security:
-        - cookieAuth: []
-          csrfHeader: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ClassCreate' }
-      responses:
-        '201':
-          description: 已创建
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ClassSummary' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        default: { $ref: '#/components/responses/DefaultError' }
-
-  /classes/{classId}:
-    get:
-      tags: [teacher]
-      operationId: getClass
-      summary: 班级详情（含学生列表）
+      operationId: listStudents
+      summary: 当前老师的学生列表
       parameters:
-        - $ref: '#/components/parameters/ClassIdPath'
+        - name: groupId
+          in: query
+          required: false
+          description: 只返回这个分组的学生。
+          schema: { type: string, format: uuid }
       responses:
         '200':
-          description: 班级详情
+          description: 学生列表（按学号排序）
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ClassDetail' }
+              schema: { $ref: '#/components/schemas/StudentList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/DefaultError' }
-
-  /classes/{classId}/students:
     post:
       tags: [teacher]
       operationId: createStudent
       summary: 手动添加学生
-      description: 学号全局唯一，已存在（包括其他班级）时返回 409 `student_number_taken`。不填密码时自动生成。
+      description: |
+        学号全局唯一，已存在（包括其他老师的学生）时返回 409 `student_number_taken`。不填密码时自动生成。
+        `currentBookId` 必须是该学生教材中的一册（否则 400）；`groupIds` 必须是自己的分组（否则 404）。
       security:
         - cookieAuth: []
           csrfHeader: []
-      parameters:
-        - $ref: '#/components/parameters/ClassIdPath'
       requestBody:
         required: true
         content:
@@ -438,14 +406,14 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/DefaultError' }
 
-  /classes/{classId}/students:import:
+  /students:import:
     post:
       tags: [teacher]
       operationId: importStudents
       summary: 导入学生 CSV（两步：预览 → 确认）
       description: |
         CSV 列为 `student_number, display_name, password`（password 可留空，留空自动生成；首行若为表头则跳过）。
-        大小与行数受 `CSV_IMPORT_MAX_BYTES`、`CSV_IMPORT_MAX_ROWS` 限制。
+        大小与行数受 `CSV_IMPORT_MAX_BYTES`、`CSV_IMPORT_MAX_ROWS` 限制。`currentBookId`、`groupIds` 应用到本次导入的所有学生。
 
         1. `confirm = false`（预览）：逐行校验，返回每行的错误（文件内重复学号、学号已存在、格式错误等），不写入。
         2. `confirm = true`（确认）：用同一份 CSV 再次提交。服务端重新校验，全部合法时在一个事务中写入
@@ -456,8 +424,6 @@ paths:
       security:
         - cookieAuth: []
           csrfHeader: []
-      parameters:
-        - $ref: '#/components/parameters/ClassIdPath'
       requestBody:
         required: true
         content:
@@ -481,18 +447,17 @@ paths:
               schema: { $ref: '#/components/schemas/StudentImportResult' }
         default: { $ref: '#/components/responses/DefaultError' }
 
-  /classes/{classId}/students:credentials:
+  /students:credentials:
     get:
       tags: [teacher]
       operationId: getStudentCredentials
       summary: 导出账号信息表
       description: |
-        只包含某一次操作（添加、导入、重置密码）当下设置的密码。服务端以加密形式临时保存这批密码
-        `CREDENTIAL_BATCH_TTL_MINUTES` 分钟，过期后删除，之后只能重置、不能再查看。
-        不传 `batchId` 时返回该班级最近一批未过期的账号信息。
+        只包含添加、导入、重置密码时设置的密码。服务端以加密形式临时保存这批密码
+        `CREDENTIAL_BATCH_TTL_MINUTES` 分钟，过期后删除，之后只能重置、不能再查看。上一批仍在有效期内时，
+        新的账号会合并进同一批。不传 `batchId` 时返回当前老师最近一批未过期的账号信息。
         `Accept: text/csv` 时返回 CSV（`student_number,display_name,password`）。
       parameters:
-        - $ref: '#/components/parameters/ClassIdPath'
         - name: batchId
           in: query
           required: false
@@ -505,13 +470,40 @@ paths:
               schema: { $ref: '#/components/schemas/CredentialSheet' }
             text/csv:
               schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '410': { $ref: '#/components/responses/Gone' }
         default: { $ref: '#/components/responses/DefaultError' }
 
-  # ---------------------------------------------------------------- teacher: students
+  /students:setBook:
+    post:
+      tags: [teacher]
+      operationId: setStudentsBook
+      summary: 批量设置学生的当前册
+      description: |
+        `bookId` 必须属于每个学生的教材（否则 400）；任何一个学生不属于当前老师时返回 404，不做任何修改。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StudentSetBook' }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentSetBookResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
   /students/{studentId}/reset-password:
     post:
       tags: [teacher]
@@ -543,7 +535,10 @@ paths:
     patch:
       tags: [teacher]
       operationId: updateStudent
-      summary: 修改学生信息（显示名）
+      summary: 修改学生信息（显示名、当前册、分组）
+      description: |
+        字段都可选，至少提供一个。`currentBookId` 为空字符串时清除（按教材的第一册处理）；
+        `groupIds` 是学生所在分组的完整列表（替换原来的分组）。
       security:
         - cookieAuth: []
           csrfHeader: []
@@ -570,7 +565,7 @@ paths:
       operationId: deleteStudent
       summary: 删除学生
       description: |
-        软删除：学生无法再登录、从班级列表和数据看板中消失，会话被撤销；作答记录与录音按 SPEC 10.9 保留。
+        软删除：学生无法再登录、从学生列表和数据页中消失，会话被撤销；作答记录与录音按 SPEC 10.9 保留。
         已删除学生的学号可以被重新使用。删除前的确认由前端完成。
       security:
         - cookieAuth: []
@@ -585,73 +580,200 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/DefaultError' }
 
+  /students/{studentId}/assignments/{unitId}:
+    delete:
+      tags: [teacher]
+      operationId: deleteStudentAssignment
+      summary: 取消布置给这个学生的单元
+      description: 只删除任务，学习进度和作答记录不受影响。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+        - $ref: '#/components/parameters/UnitIdPath'
+      responses:
+        '204':
+          description: 已取消
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  # ---------------------------------------------------------------- teacher: groups
+  /groups:
+    get:
+      tags: [teacher]
+      operationId: listGroups
+      summary: 当前老师的分组
+      responses:
+        '200':
+          description: 分组列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+    post:
+      tags: [teacher]
+      operationId: createGroup
+      summary: 新建分组
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupCreate' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Group' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /groups/{groupId}:
+    patch:
+      tags: [teacher]
+      operationId: updateGroup
+      summary: 重命名分组
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/GroupIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupUpdate' }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Group' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+    delete:
+      tags: [teacher]
+      operationId: deleteGroup
+      summary: 删除分组（学生本身不受影响）
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/GroupIdPath'
+      responses:
+        '204':
+          description: 已删除
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /groups/{groupId}/members:
+    post:
+      tags: [teacher]
+      operationId: updateGroupMembers
+      summary: 把学生加入 / 移出分组
+      description: 学生必须属于当前老师（否则 404，不做任何修改）。已在组里 / 不在组里的学生忽略。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/GroupIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupMembersUpdate' }
+      responses:
+        '200':
+          description: 更新后的分组
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Group' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
   # ---------------------------------------------------------------- teacher: assignments
-  /classes/{classId}/assignments:
+  /assignments:
     get:
       tags: [teacher]
       operationId: listAssignments
-      summary: 班级任务列表
-      parameters:
-        - $ref: '#/components/parameters/ClassIdPath'
+      summary: 已布置的单元（按单元汇总当前老师的学生）
       responses:
         '200':
-          description: 任务列表
+          description: 每个单元一条，最近布置的在前
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AssignmentList' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/DefaultError' }
     post:
       tags: [teacher]
       operationId: createAssignment
-      summary: 布置单元任务
+      summary: 把一个单元布置给选中的学生
+      description: |
+        每个学生一条任务。已经布置过这个单元的学生跳过（不修改原来的截止时间），响应里报告新建和跳过的人数。
+        任何一个学生不属于当前老师时返回 404，不做任何修改；单元不属于学生的教材时返回 400。
       security:
         - cookieAuth: []
           csrfHeader: []
-      parameters:
-        - $ref: '#/components/parameters/ClassIdPath'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/AssignmentCreate' }
       responses:
-        '201':
+        '200':
           description: 已布置
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Assignment' }
+              schema: { $ref: '#/components/schemas/AssignmentCreateResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/DefaultError' }
 
   # ---------------------------------------------------------------- teacher: data
-  /classes/{classId}/dashboard:
+  /units/{unitId}/dashboard:
     get:
       tags: [teacher]
-      operationId: getClassDashboard
-      summary: 班级数据：任务完成情况 + 学生 × 单词状态方格图
+      operationId: getUnitDashboard
+      summary: 单元数据：学生完成情况 + 学生 × 单词状态方格图
       description: |
-        `assignments`：每个任务下每个学生的完成状态（提供 `unitId` 时只包含该单元的任务）。
-        `wordGrid`：仅在提供 `unitId` 时返回。掌握比例按 `mastered` + `graduated` 计算
-        （毕业的词在老师端显示为已掌握）；`dormant` 不计入。
+        只包含被布置了这个单元、或者已经开始学这个单元的学生（当前老师的；提供 `groupId` 时只看这个分组）。
+        掌握比例按 `mastered` + `graduated` 计算（毕业的词在老师端显示为已掌握）；`dormant` 不计入。
       parameters:
-        - $ref: '#/components/parameters/ClassIdPath'
-        - name: unitId
+        - $ref: '#/components/parameters/UnitIdPath'
+        - name: groupId
           in: query
           required: false
-          schema: { $ref: '#/components/schemas/UnitId' }
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: 看板数据
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ClassDashboard' }
+              schema: { $ref: '#/components/schemas/UnitDashboard' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -722,8 +844,8 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/UnitId' }
-    ClassIdPath:
-      name: classId
+    GroupIdPath:
+      name: groupId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -876,16 +998,9 @@ components:
         studentNumber:
           type: string
           description: 仅学生。
-        classId:
-          type: string
-          format: uuid
-          description: 仅学生：所在班级。
-        className:
-          type: string
-          description: 仅学生。
         textbookId:
           type: string
-          description: 仅学生：所在班级的教材。
+          description: 仅学生：使用的教材。
 
     SessionInfo:
       type: object
@@ -1211,9 +1326,12 @@ components:
     # ------------------------------------------------------------ home
     StudentHome:
       type: object
-      required: [today, serverTime, review, relearnCount, assignments, units, learningConfig]
+      required: [today, serverTime, review, relearnCount, assignments, units, learningConfig, currentBookId]
       properties:
         today: { $ref: '#/components/schemas/LocalDate' }
+        currentBookId:
+          type: string
+          description: 学生的当前册（老师没有设置时为教材的第一册）。单元地图默认打开这一册。
         serverTime:
           type: string
           format: date-time
@@ -1227,7 +1345,7 @@ components:
           items: { $ref: '#/components/schemas/StudentAssignment' }
         units:
           type: array
-          description: 学生已开始（或被布置）的单元进度。
+          description: 学生教材中每个单元的进度（所有册）。
           items: { $ref: '#/components/schemas/UnitProgress' }
         learningConfig: { $ref: '#/components/schemas/LearningConfig' }
 
@@ -1519,47 +1637,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Recording' }
 
-    # ------------------------------------------------------------ classes & students
-    ClassCreate:
-      type: object
-      required: [name, textbookId]
-      properties:
-        name: { type: string, minLength: 1, maxLength: 64 }
-        textbookId: { type: string, minLength: 1, maxLength: 64 }
-
-    ClassSummary:
-      type: object
-      required: [id, name, classCode, textbookId, studentCount, createdAt]
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string }
-        classCode:
-          type: string
-          pattern: '^[2-9A-HJKMNP-Z]{6}$'
-          description: 6 位班级码，不含 0/O、1/I/L。
-        textbookId: { type: string }
-        studentCount: { type: integer, minimum: 0 }
-        createdAt:
-          type: string
-          format: date-time
-
-    ClassList:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/ClassSummary' }
-
-    ClassDetail:
-      type: object
-      required: [class, students]
-      properties:
-        class: { $ref: '#/components/schemas/ClassSummary' }
-        students:
-          type: array
-          items: { $ref: '#/components/schemas/Student' }
-
+    # ------------------------------------------------------------ students & groups
     StudentNumber:
       type: string
       pattern: '^[A-Za-z0-9_-]{1,32}$'
@@ -1571,14 +1649,29 @@ components:
       maxLength: 64
       description: 学生密码（自动生成的为 4–6 位易读字符）。
 
+    BookId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+      example: tb1-g3a
+
     Student:
       type: object
-      required: [id, classId, studentNumber, displayName, createdAt]
+      required: [id, studentNumber, displayName, textbookId, currentBookId, groupIds, createdAt]
       properties:
         id: { type: string, format: uuid }
-        classId: { type: string, format: uuid }
         studentNumber: { $ref: '#/components/schemas/StudentNumber' }
         displayName: { type: string }
+        textbookId: { type: string }
+        currentBookId:
+          type: string
+          nullable: true
+          description: 当前册；null 表示老师没有设置（按教材的第一册处理）。
+        groupIds:
+          type: array
+          description: 学生所在的分组（当前老师的）。
+          items: { type: string, format: uuid }
         createdAt:
           type: string
           format: date-time
@@ -1586,6 +1679,14 @@ components:
           type: string
           format: date-time
           nullable: true
+
+    StudentList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Student' }
 
     StudentCreate:
       type: object
@@ -1597,6 +1698,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/StudentPassword'
           description: 不填则自动生成。
+        currentBookId: { $ref: '#/components/schemas/BookId' }
+        groupIds:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
 
     StudentCreated:
       type: object
@@ -1607,13 +1713,83 @@ components:
         credentialBatchId:
           type: string
           format: uuid
-          description: 可用于 `GET /classes/{classId}/students:credentials?batchId=` 打印账号卡片。
+          description: 可用于 `GET /students:credentials?batchId=` 打印账号卡片。
 
     StudentUpdate:
       type: object
-      required: [displayName]
+      minProperties: 1
       properties:
         displayName: { type: string, minLength: 1, maxLength: 64 }
+        currentBookId:
+          type: string
+          maxLength: 64
+          description: 空字符串 = 清除（按教材的第一册处理）。
+        groupIds:
+          type: array
+          maxItems: 50
+          description: 完整的分组列表（替换原来的）。
+          items: { type: string, format: uuid }
+
+    StudentSetBook:
+      type: object
+      required: [studentIds, bookId]
+      properties:
+        studentIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { type: string, format: uuid }
+        bookId: { $ref: '#/components/schemas/BookId' }
+
+    StudentSetBookResult:
+      type: object
+      required: [updated]
+      properties:
+        updated: { type: integer, minimum: 0 }
+
+    Group:
+      type: object
+      required: [id, name, memberCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        memberCount: { type: integer, minimum: 0 }
+        createdAt:
+          type: string
+          format: date-time
+
+    GroupList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Group' }
+
+    GroupCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 32 }
+
+    GroupUpdate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 32 }
+
+    GroupMembersUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        add:
+          type: array
+          maxItems: 1000
+          items: { type: string, format: uuid }
+        remove:
+          type: array
+          maxItems: 1000
+          items: { type: string, format: uuid }
 
     PasswordResetRequest:
       type: object
@@ -1646,11 +1822,12 @@ components:
 
     CredentialSheet:
       type: object
-      required: [batchId, classId, className, createdAt, expiresAt, items]
+      required: [batchId, teacherName, createdAt, expiresAt, items]
       properties:
         batchId: { type: string, format: uuid }
-        classId: { type: string, format: uuid }
-        className: { type: string }
+        teacherName:
+          type: string
+          description: 老师的显示名（印在卡片上）。
         createdAt:
           type: string
           format: date-time
@@ -1673,6 +1850,11 @@ components:
         confirm:
           type: boolean
           description: false = 只预览；true = 校验通过后写入。
+        currentBookId: { $ref: '#/components/schemas/BookId' }
+        groupIds:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
 
     ImportRowStatus:
       type: string
@@ -1751,13 +1933,31 @@ components:
     # ------------------------------------------------------------ assignments
     AssignmentCreate:
       type: object
-      required: [unitId]
+      required: [unitId, studentIds]
       properties:
         unitId: { $ref: '#/components/schemas/UnitId' }
+        studentIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { type: string, format: uuid }
         dueAt:
           type: string
           format: date-time
           nullable: true
+
+    AssignmentCreateResult:
+      type: object
+      required: [created, skipped]
+      properties:
+        created:
+          type: integer
+          minimum: 0
+          description: 新布置的学生数。
+        skipped:
+          type: integer
+          minimum: 0
+          description: 已经布置过、被跳过的学生数。
 
     AssignmentCompletionCounts:
       type: object
@@ -1770,20 +1970,29 @@ components:
 
     Assignment:
       type: object
-      required: [id, classId, unitId, createdAt, counts]
+      description: 一个单元的布置情况（当前老师的所有学生汇总）。
+      required: [unitId, counts, firstAssignedAt, lastAssignedAt, dueDates]
       properties:
-        id: { type: string, format: uuid }
-        classId: { type: string, format: uuid }
         unitId: { $ref: '#/components/schemas/UnitId' }
         unitTitle: { type: string }
-        dueAt:
+        bookId: { type: string }
+        bookName: { type: string }
+        counts:
+          allOf:
+            - $ref: '#/components/schemas/AssignmentCompletionCounts'
+          description: total = 布置了这个单元的学生数。
+        firstAssignedAt:
           type: string
           format: date-time
-          nullable: true
-        createdAt:
+        lastAssignedAt:
           type: string
           format: date-time
-        counts: { $ref: '#/components/schemas/AssignmentCompletionCounts' }
+        dueDates:
+          type: array
+          description: 出现过的截止时间（去重，从早到晚）；没有截止时间的任务不列出。
+          items:
+            type: string
+            format: date-time
 
     AssignmentList:
       type: object
@@ -1794,39 +2003,49 @@ components:
           items: { $ref: '#/components/schemas/Assignment' }
 
     # ------------------------------------------------------------ dashboard
-    ClassDashboard:
+    UnitDashboard:
       type: object
-      required: [classId, generatedAt, assignments]
+      required: [unitId, generatedAt, counts, students, wordGrid]
       properties:
-        classId: { type: string, format: uuid }
-        unitId:
-          allOf:
-            - $ref: '#/components/schemas/UnitId'
+        unitId: { $ref: '#/components/schemas/UnitId' }
+        unitTitle: { type: string }
+        bookId: { type: string }
+        bookName: { type: string }
+        groupId:
+          type: string
+          format: uuid
           nullable: true
         generatedAt:
           type: string
           format: date-time
-        assignments:
-          type: array
-          items: { $ref: '#/components/schemas/AssignmentCompletion' }
-        wordGrid: { $ref: '#/components/schemas/WordGrid' }
-
-    AssignmentCompletion:
-      type: object
-      required: [assignment, students]
-      properties:
-        assignment: { $ref: '#/components/schemas/Assignment' }
+        counts: { $ref: '#/components/schemas/AssignmentCompletionCounts' }
         students:
           type: array
-          items: { $ref: '#/components/schemas/StudentAssignmentStatus' }
+          description: 被布置了这个单元或已经开始学的学生（按学号排序）。
+          items: { $ref: '#/components/schemas/UnitStudentStatus' }
+        wordGrid: { $ref: '#/components/schemas/WordGrid' }
 
-    StudentAssignmentStatus:
+    UnitStudentStatus:
       type: object
-      required: [studentId, studentNumber, displayName, status, timeSpentMs]
+      required: [studentId, studentNumber, displayName, assigned, status, timeSpentMs]
       properties:
         studentId: { type: string, format: uuid }
         studentNumber: { type: string }
         displayName: { type: string }
+        currentBookId:
+          type: string
+          nullable: true
+        assigned:
+          type: boolean
+          description: 是否被布置了这个单元（false = 学生自己开始学的）。
+        assignedAt:
+          type: string
+          format: date-time
+          nullable: true
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
         status: { $ref: '#/components/schemas/UnitProgressStatus' }
         startedAt:
           type: string
@@ -1844,7 +2063,7 @@ components:
     WordGrid:
       type: object
       description: 学生 × 单词状态方格图。`rows[i].cells[j]` 对应 `words[j]`。
-      required: [unitId, words, rows, classMasteryRatio]
+      required: [unitId, words, rows, overallMasteryRatio]
       properties:
         unitId: { $ref: '#/components/schemas/UnitId' }
         words:
@@ -1853,12 +2072,12 @@ components:
         rows:
           type: array
           items: { $ref: '#/components/schemas/WordGridRow' }
-        classMasteryRatio:
+        overallMasteryRatio:
           type: number
           format: double
           minimum: 0
           maximum: 1
-          description: 全班所有格子中已掌握（含毕业）的比例。
+          description: 所有格子中已掌握（含毕业）的比例。
 
     WordGridColumn:
       type: object

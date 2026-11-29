@@ -88,8 +88,8 @@ export interface paths {
         };
         /**
          * 教材单元目录
-         * @description 学生：返回其所在班级教材的单元目录（忽略 `classId`）。
-         *     老师：必须提供 `classId`（自己的班级），返回该班级教材的目录。
+         * @description 学生：返回自己教材的单元目录（忽略 `textbookId`）。
+         *     老师：返回 `textbookId` 指定的教材；不提供时返回默认教材（目前只有一套）。
          */
         get: operations["listUnits"];
         put?: never;
@@ -280,53 +280,20 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/classes": {
+    "/students": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 当前老师的班级列表 */
-        get: operations["listClasses"];
-        put?: never;
-        /** 创建班级（系统生成 6 位班级码） */
-        post: operations["createClass"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/classes/{classId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 班级详情（含学生列表） */
-        get: operations["getClass"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/classes/{classId}/students": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
+        /** 当前老师的学生列表 */
+        get: operations["listStudents"];
         put?: never;
         /**
          * 手动添加学生
-         * @description 学号全局唯一，已存在（包括其他班级）时返回 409 `student_number_taken`。不填密码时自动生成。
+         * @description 学号全局唯一，已存在（包括其他老师的学生）时返回 409 `student_number_taken`。不填密码时自动生成。
+         *     `currentBookId` 必须是该学生教材中的一册（否则 400）；`groupIds` 必须是自己的分组（否则 404）。
          */
         post: operations["createStudent"];
         delete?: never;
@@ -335,7 +302,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/classes/{classId}/students:import": {
+    "/students:import": {
         parameters: {
             query?: never;
             header?: never;
@@ -347,7 +314,7 @@ export interface paths {
         /**
          * 导入学生 CSV（两步：预览 → 确认）
          * @description CSV 列为 `student_number, display_name, password`（password 可留空，留空自动生成；首行若为表头则跳过）。
-         *     大小与行数受 `CSV_IMPORT_MAX_BYTES`、`CSV_IMPORT_MAX_ROWS` 限制。
+         *     大小与行数受 `CSV_IMPORT_MAX_BYTES`、`CSV_IMPORT_MAX_ROWS` 限制。`currentBookId`、`groupIds` 应用到本次导入的所有学生。
          *
          *     1. `confirm = false`（预览）：逐行校验，返回每行的错误（文件内重复学号、学号已存在、格式错误等），不写入。
          *     2. `confirm = true`（确认）：用同一份 CSV 再次提交。服务端重新校验，全部合法时在一个事务中写入
@@ -363,7 +330,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/classes/{classId}/students:credentials": {
+    "/students:credentials": {
         parameters: {
             query?: never;
             header?: never;
@@ -372,14 +339,34 @@ export interface paths {
         };
         /**
          * 导出账号信息表
-         * @description 只包含某一次操作（添加、导入、重置密码）当下设置的密码。服务端以加密形式临时保存这批密码
-         *     `CREDENTIAL_BATCH_TTL_MINUTES` 分钟，过期后删除，之后只能重置、不能再查看。
-         *     不传 `batchId` 时返回该班级最近一批未过期的账号信息。
+         * @description 只包含添加、导入、重置密码时设置的密码。服务端以加密形式临时保存这批密码
+         *     `CREDENTIAL_BATCH_TTL_MINUTES` 分钟，过期后删除，之后只能重置、不能再查看。上一批仍在有效期内时，
+         *     新的账号会合并进同一批。不传 `batchId` 时返回当前老师最近一批未过期的账号信息。
          *     `Accept: text/csv` 时返回 CSV（`student_number,display_name,password`）。
          */
         get: operations["getStudentCredentials"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students:setBook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量设置学生的当前册
+         * @description `bookId` 必须属于每个学生的教材（否则 400）；任何一个学生不属于当前老师时返回 404，不做任何修改。
+         */
+        post: operations["setStudentsBook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -415,27 +402,111 @@ export interface paths {
         post?: never;
         /**
          * 删除学生
-         * @description 软删除：学生无法再登录、从班级列表和数据看板中消失，会话被撤销；作答记录与录音按 SPEC 10.9 保留。
+         * @description 软删除：学生无法再登录、从学生列表和数据页中消失，会话被撤销；作答记录与录音按 SPEC 10.9 保留。
          *     已删除学生的学号可以被重新使用。删除前的确认由前端完成。
          */
         delete: operations["deleteStudent"];
         options?: never;
         head?: never;
-        /** 修改学生信息（显示名） */
+        /**
+         * 修改学生信息（显示名、当前册、分组）
+         * @description 字段都可选，至少提供一个。`currentBookId` 为空字符串时清除（按教材的第一册处理）；
+         *     `groupIds` 是学生所在分组的完整列表（替换原来的分组）。
+         */
         patch: operations["updateStudent"];
         trace?: never;
     };
-    "/classes/{classId}/assignments": {
+    "/students/{studentId}/assignments/{unitId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 班级任务列表 */
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 取消布置给这个学生的单元
+         * @description 只删除任务，学习进度和作答记录不受影响。
+         */
+        delete: operations["deleteStudentAssignment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前老师的分组 */
+        get: operations["listGroups"];
+        put?: never;
+        /** 新建分组 */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除分组（学生本身不受影响） */
+        delete: operations["deleteGroup"];
+        options?: never;
+        head?: never;
+        /** 重命名分组 */
+        patch: operations["updateGroup"];
+        trace?: never;
+    };
+    "/groups/{groupId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 把学生加入 / 移出分组
+         * @description 学生必须属于当前老师（否则 404，不做任何修改）。已在组里 / 不在组里的学生忽略。
+         */
+        post: operations["updateGroupMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 已布置的单元（按单元汇总当前老师的学生） */
         get: operations["listAssignments"];
         put?: never;
-        /** 布置单元任务 */
+        /**
+         * 把一个单元布置给选中的学生
+         * @description 每个学生一条任务。已经布置过这个单元的学生跳过（不修改原来的截止时间），响应里报告新建和跳过的人数。
+         *     任何一个学生不属于当前老师时返回 404，不做任何修改；单元不属于学生的教材时返回 400。
+         */
         post: operations["createAssignment"];
         delete?: never;
         options?: never;
@@ -443,7 +514,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/classes/{classId}/dashboard": {
+    "/units/{unitId}/dashboard": {
         parameters: {
             query?: never;
             header?: never;
@@ -451,12 +522,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 班级数据：任务完成情况 + 学生 × 单词状态方格图
-         * @description `assignments`：每个任务下每个学生的完成状态（提供 `unitId` 时只包含该单元的任务）。
-         *     `wordGrid`：仅在提供 `unitId` 时返回。掌握比例按 `mastered` + `graduated` 计算
-         *     （毕业的词在老师端显示为已掌握）；`dormant` 不计入。
+         * 单元数据：学生完成情况 + 学生 × 单词状态方格图
+         * @description 只包含被布置了这个单元、或者已经开始学这个单元的学生（当前老师的；提供 `groupId` 时只看这个分组）。
+         *     掌握比例按 `mastered` + `graduated` 计算（毕业的词在老师端显示为已掌握）；`dormant` 不计入。
          */
-        get: operations["getClassDashboard"];
+        get: operations["getUnitDashboard"];
         put?: never;
         post?: never;
         delete?: never;
@@ -556,14 +626,7 @@ export interface components {
             username?: string;
             /** @description 仅学生。 */
             studentNumber?: string;
-            /**
-             * Format: uuid
-             * @description 仅学生：所在班级。
-             */
-            classId?: string;
-            /** @description 仅学生。 */
-            className?: string;
-            /** @description 仅学生：所在班级的教材。 */
+            /** @description 仅学生：使用的教材。 */
             textbookId?: string;
         };
         SessionInfo: {
@@ -749,13 +812,15 @@ export interface components {
         };
         StudentHome: {
             today: components["schemas"]["LocalDate"];
+            /** @description 学生的当前册（老师没有设置时为教材的第一册）。单元地图默认打开这一册。 */
+            currentBookId: string;
             /** Format: date-time */
             serverTime: string;
             review: components["schemas"]["ReviewSummary"];
             /** @description 需要重新学习的词数。 */
             relearnCount: number;
             assignments: components["schemas"]["StudentAssignment"][];
-            /** @description 学生已开始（或被布置）的单元进度。 */
+            /** @description 学生教材中每个单元的进度（所有册）。 */
             units: components["schemas"]["UnitProgress"][];
             learningConfig: components["schemas"]["LearningConfig"];
         };
@@ -944,61 +1009,84 @@ export interface components {
         RecordingList: {
             items: components["schemas"]["Recording"][];
         };
-        ClassCreate: {
-            name: string;
-            textbookId: string;
-        };
-        ClassSummary: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            /** @description 6 位班级码，不含 0/O、1/I/L。 */
-            classCode: string;
-            textbookId: string;
-            studentCount: number;
-            /** Format: date-time */
-            createdAt: string;
-        };
-        ClassList: {
-            items: components["schemas"]["ClassSummary"][];
-        };
-        ClassDetail: {
-            class: components["schemas"]["ClassSummary"];
-            students: components["schemas"]["Student"][];
-        };
         /** @example 20260101 */
         StudentNumber: string;
         /** @description 学生密码（自动生成的为 4–6 位易读字符）。 */
         StudentPassword: string;
+        /**
+         * @description 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+         * @example tb1-g3a
+         */
+        BookId: string;
         Student: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            classId: string;
             studentNumber: components["schemas"]["StudentNumber"];
             displayName: string;
+            textbookId: string;
+            /** @description 当前册；null 表示老师没有设置（按教材的第一册处理）。 */
+            currentBookId: string | null;
+            /** @description 学生所在的分组（当前老师的）。 */
+            groupIds: string[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             lastActiveAt?: string | null;
+        };
+        StudentList: {
+            items: components["schemas"]["Student"][];
         };
         StudentCreate: {
             studentNumber: components["schemas"]["StudentNumber"];
             displayName: string;
             /** @description 不填则自动生成。 */
             password?: components["schemas"]["StudentPassword"];
+            currentBookId?: components["schemas"]["BookId"];
+            groupIds?: string[];
         };
         StudentCreated: {
             student: components["schemas"]["Student"];
             credential: components["schemas"]["Credential"];
             /**
              * Format: uuid
-             * @description 可用于 `GET /classes/{classId}/students:credentials?batchId=` 打印账号卡片。
+             * @description 可用于 `GET /students:credentials?batchId=` 打印账号卡片。
              */
             credentialBatchId: string;
         };
         StudentUpdate: {
-            displayName: string;
+            displayName?: string;
+            /** @description 空字符串 = 清除（按教材的第一册处理）。 */
+            currentBookId?: string;
+            /** @description 完整的分组列表（替换原来的）。 */
+            groupIds?: string[];
+        };
+        StudentSetBook: {
+            studentIds: string[];
+            bookId: components["schemas"]["BookId"];
+        };
+        StudentSetBookResult: {
+            updated: number;
+        };
+        Group: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            memberCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GroupList: {
+            items: components["schemas"]["Group"][];
+        };
+        GroupCreate: {
+            name: string;
+        };
+        GroupUpdate: {
+            name: string;
+        };
+        GroupMembersUpdate: {
+            add?: string[];
+            remove?: string[];
         };
         PasswordResetRequest: {
             /** @description 不填则自动生成。 */
@@ -1022,9 +1110,8 @@ export interface components {
         CredentialSheet: {
             /** Format: uuid */
             batchId: string;
-            /** Format: uuid */
-            classId: string;
-            className: string;
+            /** @description 老师的显示名（印在卡片上）。 */
+            teacherName: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1036,6 +1123,8 @@ export interface components {
             csv: string;
             /** @description false = 只预览；true = 校验通过后写入。 */
             confirm: boolean;
+            currentBookId?: components["schemas"]["BookId"];
+            groupIds?: string[];
         };
         /** @enum {string} */
         ImportRowStatus: "valid" | "invalid" | "skipped_header" | "blank";
@@ -1078,8 +1167,15 @@ export interface components {
         };
         AssignmentCreate: {
             unitId: components["schemas"]["UnitId"];
+            studentIds: string[];
             /** Format: date-time */
             dueAt?: string | null;
+        };
+        AssignmentCreateResult: {
+            /** @description 新布置的学生数。 */
+            created: number;
+            /** @description 已经布置过、被跳过的学生数。 */
+            skipped: number;
         };
         AssignmentCompletionCounts: {
             total: number;
@@ -1087,40 +1183,50 @@ export interface components {
             inProgress: number;
             completed: number;
         };
+        /** @description 一个单元的布置情况（当前老师的所有学生汇总）。 */
         Assignment: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            classId: string;
             unitId: components["schemas"]["UnitId"];
             unitTitle?: string;
-            /** Format: date-time */
-            dueAt?: string | null;
-            /** Format: date-time */
-            createdAt: string;
+            bookId?: string;
+            bookName?: string;
+            /** @description total = 布置了这个单元的学生数。 */
             counts: components["schemas"]["AssignmentCompletionCounts"];
+            /** Format: date-time */
+            firstAssignedAt: string;
+            /** Format: date-time */
+            lastAssignedAt: string;
+            /** @description 出现过的截止时间（去重，从早到晚）；没有截止时间的任务不列出。 */
+            dueDates: string[];
         };
         AssignmentList: {
             items: components["schemas"]["Assignment"][];
         };
-        ClassDashboard: {
+        UnitDashboard: {
+            unitId: components["schemas"]["UnitId"];
+            unitTitle?: string;
+            bookId?: string;
+            bookName?: string;
             /** Format: uuid */
-            classId: string;
-            unitId?: components["schemas"]["UnitId"] | null;
+            groupId?: string | null;
             /** Format: date-time */
             generatedAt: string;
-            assignments: components["schemas"]["AssignmentCompletion"][];
-            wordGrid?: components["schemas"]["WordGrid"];
+            counts: components["schemas"]["AssignmentCompletionCounts"];
+            /** @description 被布置了这个单元或已经开始学的学生（按学号排序）。 */
+            students: components["schemas"]["UnitStudentStatus"][];
+            wordGrid: components["schemas"]["WordGrid"];
         };
-        AssignmentCompletion: {
-            assignment: components["schemas"]["Assignment"];
-            students: components["schemas"]["StudentAssignmentStatus"][];
-        };
-        StudentAssignmentStatus: {
+        UnitStudentStatus: {
             /** Format: uuid */
             studentId: string;
             studentNumber: string;
             displayName: string;
+            currentBookId?: string | null;
+            /** @description 是否被布置了这个单元（false = 学生自己开始学的）。 */
+            assigned: boolean;
+            /** Format: date-time */
+            assignedAt?: string | null;
+            /** Format: date-time */
+            dueAt?: string | null;
             status: components["schemas"]["UnitProgressStatus"];
             /** Format: date-time */
             startedAt?: string | null;
@@ -1136,9 +1242,9 @@ export interface components {
             rows: components["schemas"]["WordGridRow"][];
             /**
              * Format: double
-             * @description 全班所有格子中已掌握（含毕业）的比例。
+             * @description 所有格子中已掌握（含毕业）的比例。
              */
-            classMasteryRatio: number;
+            overallMasteryRatio: number;
         };
         WordGridColumn: {
             wordId: components["schemas"]["WordId"];
@@ -1282,7 +1388,7 @@ export interface components {
     };
     parameters: {
         UnitIdPath: components["schemas"]["UnitId"];
-        ClassIdPath: string;
+        GroupIdPath: string;
         StudentIdPath: string;
     };
     requestBodies: never;
@@ -1395,7 +1501,7 @@ export interface operations {
     listUnits: {
         parameters: {
             query?: {
-                classId?: string;
+                textbookId?: string;
             };
             header?: never;
             path?: never;
@@ -1667,77 +1773,28 @@ export interface operations {
             default: components["responses"]["DefaultError"];
         };
     };
-    listClasses: {
+    listStudents: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 只返回这个分组的学生。 */
+                groupId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 班级列表 */
+            /** @description 学生列表（按学号排序） */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ClassList"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            default: components["responses"]["DefaultError"];
-        };
-    };
-    createClass: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ClassCreate"];
-            };
-        };
-        responses: {
-            /** @description 已创建 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClassSummary"];
+                    "application/json": components["schemas"]["StudentList"];
                 };
             };
             400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            default: components["responses"]["DefaultError"];
-        };
-    };
-    getClass: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                classId: components["parameters"]["ClassIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 班级详情 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClassDetail"];
-                };
-            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -1748,9 +1805,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                classId: components["parameters"]["ClassIdPath"];
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -1780,9 +1835,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                classId: components["parameters"]["ClassIdPath"];
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -1823,9 +1876,7 @@ export interface operations {
                 batchId?: string;
             };
             header?: never;
-            path: {
-                classId: components["parameters"]["ClassIdPath"];
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -1840,10 +1891,40 @@ export interface operations {
                     "text/csv": string;
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             410: components["responses"]["Gone"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    setStudentsBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentSetBook"];
+            };
+        };
+        responses: {
+            /** @description 已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentSetBookResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["DefaultError"];
         };
     };
@@ -1933,18 +2014,180 @@ export interface operations {
             default: components["responses"]["DefaultError"];
         };
     };
-    listAssignments: {
+    deleteStudentAssignment: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                classId: components["parameters"]["ClassIdPath"];
+                studentId: components["parameters"]["StudentIdPath"];
+                unitId: components["parameters"]["UnitIdPath"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 任务列表 */
+            /** @description 已取消 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    listGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分组列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupCreate"];
+            };
+        };
+        responses: {
+            /** @description 已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    deleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description 已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    updateGroupMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: components["parameters"]["GroupIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupMembersUpdate"];
+            };
+        };
+        responses: {
+            /** @description 更新后的分组 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    listAssignments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 每个单元一条，最近布置的在前 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1955,7 +2198,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
             default: components["responses"]["DefaultError"];
         };
     };
@@ -1963,9 +2205,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                classId: components["parameters"]["ClassIdPath"];
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -1975,30 +2215,29 @@ export interface operations {
         };
         responses: {
             /** @description 已布置 */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Assignment"];
+                    "application/json": components["schemas"]["AssignmentCreateResult"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             default: components["responses"]["DefaultError"];
         };
     };
-    getClassDashboard: {
+    getUnitDashboard: {
         parameters: {
             query?: {
-                unitId?: components["schemas"]["UnitId"];
+                groupId?: string;
             };
             header?: never;
             path: {
-                classId: components["parameters"]["ClassIdPath"];
+                unitId: components["parameters"]["UnitIdPath"];
             };
             cookie?: never;
         };
@@ -2010,7 +2249,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ClassDashboard"];
+                    "application/json": components["schemas"]["UnitDashboard"];
                 };
             };
             400: components["responses"]["BadRequest"];

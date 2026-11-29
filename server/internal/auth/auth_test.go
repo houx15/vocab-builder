@@ -52,10 +52,6 @@ func TestSessionTokenAndCSRF(t *testing.T) {
 
 func TestReadableGenerators(t *testing.T) {
 	for range 200 {
-		c, _ := NewClassCode()
-		if len(c) != 6 || strings.ContainsAny(c, "0O1IL") {
-			t.Fatalf("bad class code %q", c)
-		}
 		p, _ := NewStudentPassword()
 		if len(p) < 4 || len(p) > 6 || strings.ContainsAny(p, "0o1il") {
 			t.Fatalf("bad password %q", p)

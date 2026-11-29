@@ -13,14 +13,16 @@ import (
 )
 
 const createStudent = `-- name: CreateStudent :one
-INSERT INTO students (id, class_id, student_number, display_name, password_hash)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at
+INSERT INTO students (id, teacher_id, textbook_id, current_book_id, student_number, display_name, password_hash)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id
 `
 
 type CreateStudentParams struct {
 	ID            uuid.UUID
-	ClassID       uuid.UUID
+	TeacherID     uuid.UUID
+	TextbookID    string
+	CurrentBookID *string
 	StudentNumber string
 	DisplayName   string
 	PasswordHash  string
@@ -29,7 +31,9 @@ type CreateStudentParams struct {
 func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (Student, error) {
 	row := q.db.QueryRow(ctx, createStudent,
 		arg.ID,
-		arg.ClassID,
+		arg.TeacherID,
+		arg.TextbookID,
+		arg.CurrentBookID,
 		arg.StudentNumber,
 		arg.DisplayName,
 		arg.PasswordHash,
@@ -37,29 +41,31 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (S
 	var i Student
 	err := row.Scan(
 		&i.ID,
-		&i.ClassID,
 		&i.StudentNumber,
 		&i.DisplayName,
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
 		&i.LastActiveAt,
+		&i.TeacherID,
+		&i.TextbookID,
+		&i.CurrentBookID,
 	)
 	return i, err
 }
 
 const findTakenStudentNumbers = `-- name: FindTakenStudentNumbers :many
-SELECT s.student_number, c.name AS class_name
-FROM students s JOIN classes c ON c.id = s.class_id
-WHERE s.deleted_at IS NULL AND s.student_number = ANY($1::text[])
+SELECT student_number, teacher_id, display_name FROM students
+WHERE deleted_at IS NULL AND student_number = ANY($1::text[])
 `
 
 type FindTakenStudentNumbersRow struct {
 	StudentNumber string
-	ClassName     string
+	TeacherID     uuid.UUID
+	DisplayName   string
 }
 
-// Which of these student numbers are already used (in any class)?
+// Which of these student numbers are already used (by any teacher)?
 func (q *Queries) FindTakenStudentNumbers(ctx context.Context, numbers []string) ([]FindTakenStudentNumbersRow, error) {
 	rows, err := q.db.Query(ctx, findTakenStudentNumbers, numbers)
 	if err != nil {
@@ -69,7 +75,7 @@ func (q *Queries) FindTakenStudentNumbers(ctx context.Context, numbers []string)
 	items := []FindTakenStudentNumbersRow{}
 	for rows.Next() {
 		var i FindTakenStudentNumbersRow
-		if err := rows.Scan(&i.StudentNumber, &i.ClassName); err != nil {
+		if err := rows.Scan(&i.StudentNumber, &i.TeacherID, &i.DisplayName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -81,7 +87,7 @@ func (q *Queries) FindTakenStudentNumbers(ctx context.Context, numbers []string)
 }
 
 const getActiveStudentByID = `-- name: GetActiveStudentByID :one
-SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at FROM students WHERE id = $1 AND deleted_at IS NULL
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetActiveStudentByID(ctx context.Context, id uuid.UUID) (Student, error) {
@@ -89,19 +95,21 @@ func (q *Queries) GetActiveStudentByID(ctx context.Context, id uuid.UUID) (Stude
 	var i Student
 	err := row.Scan(
 		&i.ID,
-		&i.ClassID,
 		&i.StudentNumber,
 		&i.DisplayName,
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
 		&i.LastActiveAt,
+		&i.TeacherID,
+		&i.TextbookID,
+		&i.CurrentBookID,
 	)
 	return i, err
 }
 
 const getActiveStudentByNumber = `-- name: GetActiveStudentByNumber :one
-SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at FROM students WHERE student_number = $1 AND deleted_at IS NULL
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students WHERE student_number = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetActiveStudentByNumber(ctx context.Context, studentNumber string) (Student, error) {
@@ -109,22 +117,21 @@ func (q *Queries) GetActiveStudentByNumber(ctx context.Context, studentNumber st
 	var i Student
 	err := row.Scan(
 		&i.ID,
-		&i.ClassID,
 		&i.StudentNumber,
 		&i.DisplayName,
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
 		&i.LastActiveAt,
+		&i.TeacherID,
+		&i.TextbookID,
+		&i.CurrentBookID,
 	)
 	return i, err
 }
 
 const getStudentForTeacher = `-- name: GetStudentForTeacher :one
-SELECT s.id, s.class_id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at, s.last_active_at
-FROM students s
-JOIN classes c ON c.id = s.class_id
-WHERE s.id = $1 AND c.teacher_id = $2 AND s.deleted_at IS NULL
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students WHERE id = $1 AND teacher_id = $2 AND deleted_at IS NULL
 `
 
 type GetStudentForTeacherParams struct {
@@ -132,31 +139,41 @@ type GetStudentForTeacherParams struct {
 	TeacherID uuid.UUID
 }
 
-// Ownership-scoped lookup: a teacher can only see students in their own classes.
+// Ownership-scoped lookup: a teacher can only see their own students.
 func (q *Queries) GetStudentForTeacher(ctx context.Context, arg GetStudentForTeacherParams) (Student, error) {
 	row := q.db.QueryRow(ctx, getStudentForTeacher, arg.ID, arg.TeacherID)
 	var i Student
 	err := row.Scan(
 		&i.ID,
-		&i.ClassID,
 		&i.StudentNumber,
 		&i.DisplayName,
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
 		&i.LastActiveAt,
+		&i.TeacherID,
+		&i.TextbookID,
+		&i.CurrentBookID,
 	)
 	return i, err
 }
 
-const listStudentsInClass = `-- name: ListStudentsInClass :many
-SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at FROM students
-WHERE class_id = $1 AND deleted_at IS NULL
-ORDER BY student_number
+const listStudentsForTeacher = `-- name: ListStudentsForTeacher :many
+SELECT s.id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at, s.last_active_at, s.teacher_id, s.textbook_id, s.current_book_id FROM students s
+WHERE s.teacher_id = $1 AND s.deleted_at IS NULL
+  AND ($2::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM student_group_members m WHERE m.student_id = s.id AND m.group_id = $2::uuid))
+ORDER BY s.student_number
 `
 
-func (q *Queries) ListStudentsInClass(ctx context.Context, classID uuid.UUID) ([]Student, error) {
-	rows, err := q.db.Query(ctx, listStudentsInClass, classID)
+type ListStudentsForTeacherParams struct {
+	TeacherID uuid.UUID
+	GroupID   *uuid.UUID
+}
+
+// Optionally only the members of one group.
+func (q *Queries) ListStudentsForTeacher(ctx context.Context, arg ListStudentsForTeacherParams) ([]Student, error) {
+	rows, err := q.db.Query(ctx, listStudentsForTeacher, arg.TeacherID, arg.GroupID)
 	if err != nil {
 		return nil, err
 	}
@@ -166,13 +183,15 @@ func (q *Queries) ListStudentsInClass(ctx context.Context, classID uuid.UUID) ([
 		var i Student
 		if err := rows.Scan(
 			&i.ID,
-			&i.ClassID,
 			&i.StudentNumber,
 			&i.DisplayName,
 			&i.PasswordHash,
 			&i.CreatedAt,
 			&i.DeletedAt,
 			&i.LastActiveAt,
+			&i.TeacherID,
+			&i.TextbookID,
+			&i.CurrentBookID,
 		); err != nil {
 			return nil, err
 		}
@@ -182,6 +201,66 @@ func (q *Queries) ListStudentsInClass(ctx context.Context, classID uuid.UUID) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const listStudentsForTeacherByIDs = `-- name: ListStudentsForTeacherByIDs :many
+SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id FROM students
+WHERE teacher_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[])
+`
+
+type ListStudentsForTeacherByIDsParams struct {
+	TeacherID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+func (q *Queries) ListStudentsForTeacherByIDs(ctx context.Context, arg ListStudentsForTeacherByIDsParams) ([]Student, error) {
+	rows, err := q.db.Query(ctx, listStudentsForTeacherByIDs, arg.TeacherID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Student{}
+	for rows.Next() {
+		var i Student
+		if err := rows.Scan(
+			&i.ID,
+			&i.StudentNumber,
+			&i.DisplayName,
+			&i.PasswordHash,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.LastActiveAt,
+			&i.TeacherID,
+			&i.TextbookID,
+			&i.CurrentBookID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setStudentsBook = `-- name: SetStudentsBook :execrows
+UPDATE students SET current_book_id = $1
+WHERE teacher_id = $2 AND deleted_at IS NULL AND id = ANY($3::uuid[])
+`
+
+type SetStudentsBookParams struct {
+	BookID    *string
+	TeacherID uuid.UUID
+	Ids       []uuid.UUID
+}
+
+func (q *Queries) SetStudentsBook(ctx context.Context, arg SetStudentsBookParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setStudentsBook, arg.BookID, arg.TeacherID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const softDeleteStudent = `-- name: SoftDeleteStudent :execrows
@@ -212,31 +291,6 @@ func (q *Queries) TouchStudentActive(ctx context.Context, arg TouchStudentActive
 	return err
 }
 
-const updateStudentName = `-- name: UpdateStudentName :one
-UPDATE students SET display_name = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at
-`
-
-type UpdateStudentNameParams struct {
-	ID          uuid.UUID
-	DisplayName string
-}
-
-func (q *Queries) UpdateStudentName(ctx context.Context, arg UpdateStudentNameParams) (Student, error) {
-	row := q.db.QueryRow(ctx, updateStudentName, arg.ID, arg.DisplayName)
-	var i Student
-	err := row.Scan(
-		&i.ID,
-		&i.ClassID,
-		&i.StudentNumber,
-		&i.DisplayName,
-		&i.PasswordHash,
-		&i.CreatedAt,
-		&i.DeletedAt,
-		&i.LastActiveAt,
-	)
-	return i, err
-}
-
 const updateStudentPassword = `-- name: UpdateStudentPassword :exec
 UPDATE students SET password_hash = $2 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -249,4 +303,33 @@ type UpdateStudentPasswordParams struct {
 func (q *Queries) UpdateStudentPassword(ctx context.Context, arg UpdateStudentPasswordParams) error {
 	_, err := q.db.Exec(ctx, updateStudentPassword, arg.ID, arg.PasswordHash)
 	return err
+}
+
+const updateStudentProfile = `-- name: UpdateStudentProfile :one
+UPDATE students SET display_name = $2, current_book_id = $3
+WHERE id = $1 AND deleted_at IS NULL RETURNING id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id
+`
+
+type UpdateStudentProfileParams struct {
+	ID            uuid.UUID
+	DisplayName   string
+	CurrentBookID *string
+}
+
+func (q *Queries) UpdateStudentProfile(ctx context.Context, arg UpdateStudentProfileParams) (Student, error) {
+	row := q.db.QueryRow(ctx, updateStudentProfile, arg.ID, arg.DisplayName, arg.CurrentBookID)
+	var i Student
+	err := row.Scan(
+		&i.ID,
+		&i.StudentNumber,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.DeletedAt,
+		&i.LastActiveAt,
+		&i.TeacherID,
+		&i.TextbookID,
+		&i.CurrentBookID,
+	)
+	return i, err
 }

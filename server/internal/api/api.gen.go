@@ -417,23 +417,22 @@ func (e WordStatus) Valid() bool {
 	}
 }
 
-// Assignment defines model for Assignment.
+// Assignment 一个单元的布置情况（当前老师的所有学生汇总）。
 type Assignment struct {
-	ClassId   openapi_types.UUID         `json:"classId"`
-	Counts    AssignmentCompletionCounts `json:"counts"`
-	CreatedAt time.Time                  `json:"createdAt"`
-	DueAt     *time.Time                 `json:"dueAt"`
-	Id        openapi_types.UUID         `json:"id"`
+	BookId   *string `json:"bookId,omitempty"`
+	BookName *string `json:"bookName,omitempty"`
+
+	// Counts total = 布置了这个单元的学生数。
+	Counts AssignmentCompletionCounts `json:"counts"`
+
+	// DueDates 出现过的截止时间（去重，从早到晚）；没有截止时间的任务不列出。
+	DueDates        []time.Time `json:"dueDates"`
+	FirstAssignedAt time.Time   `json:"firstAssignedAt"`
+	LastAssignedAt  time.Time   `json:"lastAssignedAt"`
 
 	// UnitId Example: tb1-g3a-u1
 	UnitId    UnitId  `json:"unitId"`
 	UnitTitle *string `json:"unitTitle,omitempty"`
-}
-
-// AssignmentCompletion defines model for AssignmentCompletion.
-type AssignmentCompletion struct {
-	Assignment Assignment                `json:"assignment"`
-	Students   []StudentAssignmentStatus `json:"students"`
 }
 
 // AssignmentCompletionCounts defines model for AssignmentCompletionCounts.
@@ -446,10 +445,20 @@ type AssignmentCompletionCounts struct {
 
 // AssignmentCreate defines model for AssignmentCreate.
 type AssignmentCreate struct {
-	DueAt *time.Time `json:"dueAt"`
+	DueAt      *time.Time           `json:"dueAt"`
+	StudentIds []openapi_types.UUID `json:"studentIds"`
 
 	// UnitId Example: tb1-g3a-u1
 	UnitId UnitId `json:"unitId"`
+}
+
+// AssignmentCreateResult defines model for AssignmentCreateResult.
+type AssignmentCreateResult struct {
+	// Created 新布置的学生数。
+	Created int `json:"created"`
+
+	// Skipped 已经布置过、被跳过的学生数。
+	Skipped int `json:"skipped"`
 }
 
 // AssignmentList defines model for AssignmentList.
@@ -567,44 +576,10 @@ type BookEntry struct {
 	Units []UnitEntry `json:"units"`
 }
 
-// ClassCreate defines model for ClassCreate.
-type ClassCreate struct {
-	Name       string `json:"name"`
-	TextbookId string `json:"textbookId"`
-}
-
-// ClassDashboard defines model for ClassDashboard.
-type ClassDashboard struct {
-	Assignments []AssignmentCompletion `json:"assignments"`
-	ClassId     openapi_types.UUID     `json:"classId"`
-	GeneratedAt time.Time              `json:"generatedAt"`
-	UnitId      *UnitId                `json:"unitId"`
-
-	// WordGrid 学生 × 单词状态方格图。`rows[i].cells[j]` 对应 `words[j]`。
-	WordGrid *WordGrid `json:"wordGrid,omitempty"`
-}
-
-// ClassDetail defines model for ClassDetail.
-type ClassDetail struct {
-	Class    ClassSummary `json:"class"`
-	Students []Student    `json:"students"`
-}
-
-// ClassList defines model for ClassList.
-type ClassList struct {
-	Items []ClassSummary `json:"items"`
-}
-
-// ClassSummary defines model for ClassSummary.
-type ClassSummary struct {
-	// ClassCode 6 位班级码，不含 0/O、1/I/L。
-	ClassCode    string             `json:"classCode"`
-	CreatedAt    time.Time          `json:"createdAt"`
-	Id           openapi_types.UUID `json:"id"`
-	Name         string             `json:"name"`
-	StudentCount int                `json:"studentCount"`
-	TextbookId   string             `json:"textbookId"`
-}
+// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+//
+// Example: tb1-g3a
+type BookId = string
 
 // Credential defines model for Credential.
 type Credential struct {
@@ -624,27 +599,23 @@ type Credential struct {
 // CredentialSheet defines model for CredentialSheet.
 type CredentialSheet struct {
 	BatchId   openapi_types.UUID `json:"batchId"`
-	ClassId   openapi_types.UUID `json:"classId"`
-	ClassName string             `json:"className"`
 	CreatedAt time.Time          `json:"createdAt"`
 	ExpiresAt time.Time          `json:"expiresAt"`
 	Items     []Credential       `json:"items"`
+
+	// TeacherName 老师的显示名（印在卡片上）。
+	TeacherName string `json:"teacherName"`
 }
 
 // CurrentUser defines model for CurrentUser.
 type CurrentUser struct {
-	// ClassId 仅学生：所在班级。
-	ClassId *openapi_types.UUID `json:"classId,omitempty"`
-
-	// ClassName 仅学生。
-	ClassName   *string            `json:"className,omitempty"`
 	DisplayName string             `json:"displayName"`
 	Id          openapi_types.UUID `json:"id"`
 
 	// StudentNumber 仅学生。
 	StudentNumber *string `json:"studentNumber,omitempty"`
 
-	// TextbookId 仅学生：所在班级的教材。
+	// TextbookId 仅学生：使用的教材。
 	TextbookId *string  `json:"textbookId,omitempty"`
 	UserType   UserType `json:"userType"`
 
@@ -692,6 +663,35 @@ type GraphemeErrorStat struct {
 
 	// Grapheme Example: ea
 	Grapheme string `json:"grapheme"`
+}
+
+// Group defines model for Group.
+type Group struct {
+	CreatedAt   time.Time          `json:"createdAt"`
+	Id          openapi_types.UUID `json:"id"`
+	MemberCount int                `json:"memberCount"`
+	Name        string             `json:"name"`
+}
+
+// GroupCreate defines model for GroupCreate.
+type GroupCreate struct {
+	Name string `json:"name"`
+}
+
+// GroupList defines model for GroupList.
+type GroupList struct {
+	Items []Group `json:"items"`
+}
+
+// GroupMembersUpdate defines model for GroupMembersUpdate.
+type GroupMembersUpdate struct {
+	Add    *[]openapi_types.UUID `json:"add,omitempty"`
+	Remove *[]openapi_types.UUID `json:"remove,omitempty"`
+}
+
+// GroupUpdate defines model for GroupUpdate.
+type GroupUpdate struct {
+	Name string `json:"name"`
 }
 
 // ImportRow defines model for ImportRow.
@@ -961,14 +961,20 @@ type SessionInfo struct {
 
 // Student defines model for Student.
 type Student struct {
-	ClassId      openapi_types.UUID `json:"classId"`
-	CreatedAt    time.Time          `json:"createdAt"`
-	DisplayName  string             `json:"displayName"`
-	Id           openapi_types.UUID `json:"id"`
-	LastActiveAt *time.Time         `json:"lastActiveAt"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CurrentBookId 当前册；null 表示老师没有设置（按教材的第一册处理）。
+	CurrentBookId *string `json:"currentBookId"`
+	DisplayName   string  `json:"displayName"`
+
+	// GroupIds 学生所在的分组（当前老师的）。
+	GroupIds     []openapi_types.UUID `json:"groupIds"`
+	Id           openapi_types.UUID   `json:"id"`
+	LastActiveAt *time.Time           `json:"lastActiveAt"`
 
 	// StudentNumber Example: 20260101
 	StudentNumber StudentNumber `json:"studentNumber"`
+	TextbookId    string        `json:"textbookId"`
 }
 
 // StudentAssignment defines model for StudentAssignment.
@@ -983,20 +989,14 @@ type StudentAssignment struct {
 	UnitTitle *string `json:"unitTitle,omitempty"`
 }
 
-// StudentAssignmentStatus defines model for StudentAssignmentStatus.
-type StudentAssignmentStatus struct {
-	CompletedAt   *time.Time         `json:"completedAt"`
-	DisplayName   string             `json:"displayName"`
-	StartedAt     *time.Time         `json:"startedAt"`
-	Status        UnitProgressStatus `json:"status"`
-	StudentId     openapi_types.UUID `json:"studentId"`
-	StudentNumber string             `json:"studentNumber"`
-	TimeSpentMs   int64              `json:"timeSpentMs"`
-}
-
 // StudentCreate defines model for StudentCreate.
 type StudentCreate struct {
-	DisplayName string `json:"displayName"`
+	// CurrentBookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	CurrentBookId *BookId               `json:"currentBookId,omitempty"`
+	DisplayName   string                `json:"displayName"`
+	GroupIds      *[]openapi_types.UUID `json:"groupIds,omitempty"`
 
 	// Password 不填则自动生成。
 	Password *StudentPassword `json:"password,omitempty"`
@@ -1009,7 +1009,7 @@ type StudentCreate struct {
 type StudentCreated struct {
 	Credential Credential `json:"credential"`
 
-	// CredentialBatchId 可用于 `GET /classes/{classId}/students:credentials?batchId=` 打印账号卡片。
+	// CredentialBatchId 可用于 `GET /students:credentials?batchId=` 打印账号卡片。
 	CredentialBatchId openapi_types.UUID `json:"credentialBatchId"`
 	Student           Student            `json:"student"`
 }
@@ -1017,6 +1017,9 @@ type StudentCreated struct {
 // StudentHome defines model for StudentHome.
 type StudentHome struct {
 	Assignments []StudentAssignment `json:"assignments"`
+
+	// CurrentBookId 学生的当前册（老师没有设置时为教材的第一册）。单元地图默认打开这一册。
+	CurrentBookId string `json:"currentBookId"`
 
 	// LearningConfig 前端学习流程使用的参数（SPEC 第 14 节），由服务端下发，前端不得硬编码。
 	LearningConfig LearningConfig `json:"learningConfig"`
@@ -1029,7 +1032,7 @@ type StudentHome struct {
 	// Today 按 APP_TIMEZONE 计算的日期（YYYY-MM-DD）。
 	Today LocalDate `json:"today"`
 
-	// Units 学生已开始（或被布置）的单元进度。
+	// Units 学生教材中每个单元的进度（所有册）。
 	Units []UnitProgress `json:"units"`
 }
 
@@ -1040,6 +1043,12 @@ type StudentImportRequest struct {
 
 	// Csv CSV 文件的 UTF-8 文本内容（允许 BOM）。
 	Csv string `json:"csv"`
+
+	// CurrentBookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	CurrentBookId *BookId               `json:"currentBookId,omitempty"`
+	GroupIds      *[]openapi_types.UUID `json:"groupIds,omitempty"`
 }
 
 // StudentImportResult defines model for StudentImportResult.
@@ -1057,6 +1066,11 @@ type StudentImportResult struct {
 	Credentials *[]Credential `json:"credentials,omitempty"`
 	Rows        []ImportRow   `json:"rows"`
 	Summary     ImportSummary `json:"summary"`
+}
+
+// StudentList defines model for StudentList.
+type StudentList struct {
+	Items []Student `json:"items"`
 }
 
 // StudentLoginRequest defines model for StudentLoginRequest.
@@ -1087,9 +1101,28 @@ type StudentProgressDetail struct {
 	WordStates []WordState `json:"wordStates"`
 }
 
+// StudentSetBook defines model for StudentSetBook.
+type StudentSetBook struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId     BookId               `json:"bookId"`
+	StudentIds []openapi_types.UUID `json:"studentIds"`
+}
+
+// StudentSetBookResult defines model for StudentSetBookResult.
+type StudentSetBookResult struct {
+	Updated int `json:"updated"`
+}
+
 // StudentUpdate defines model for StudentUpdate.
 type StudentUpdate struct {
-	DisplayName string `json:"displayName"`
+	// CurrentBookId 空字符串 = 清除（按教材的第一册处理）。
+	CurrentBookId *string `json:"currentBookId,omitempty"`
+	DisplayName   *string `json:"displayName,omitempty"`
+
+	// GroupIds 完整的分组列表（替换原来的）。
+	GroupIds *[]openapi_types.UUID `json:"groupIds,omitempty"`
 }
 
 // TeacherLoginRequest defines model for TeacherLoginRequest.
@@ -1128,6 +1161,25 @@ type TodayReview struct {
 type UnitCatalog struct {
 	Books    []BookEntry `json:"books"`
 	Textbook TextbookRef `json:"textbook"`
+}
+
+// UnitDashboard defines model for UnitDashboard.
+type UnitDashboard struct {
+	BookId      *string                    `json:"bookId,omitempty"`
+	BookName    *string                    `json:"bookName,omitempty"`
+	Counts      AssignmentCompletionCounts `json:"counts"`
+	GeneratedAt time.Time                  `json:"generatedAt"`
+	GroupId     *openapi_types.UUID        `json:"groupId"`
+
+	// Students 被布置了这个单元或已经开始学的学生（按学号排序）。
+	Students []UnitStudentStatus `json:"students"`
+
+	// UnitId Example: tb1-g3a-u1
+	UnitId    UnitId  `json:"unitId"`
+	UnitTitle *string `json:"unitTitle,omitempty"`
+
+	// WordGrid 学生 × 单词状态方格图。`rows[i].cells[j]` 对应 `words[j]`。
+	WordGrid WordGrid `json:"wordGrid"`
 }
 
 // UnitEntry defines model for UnitEntry.
@@ -1200,14 +1252,30 @@ type UnitProgressUpdate struct {
 	TimeSpentDeltaMs *int64 `json:"timeSpentDeltaMs,omitempty"`
 }
 
+// UnitStudentStatus defines model for UnitStudentStatus.
+type UnitStudentStatus struct {
+	// Assigned 是否被布置了这个单元（false = 学生自己开始学的）。
+	Assigned      bool               `json:"assigned"`
+	AssignedAt    *time.Time         `json:"assignedAt"`
+	CompletedAt   *time.Time         `json:"completedAt"`
+	CurrentBookId *string            `json:"currentBookId"`
+	DisplayName   string             `json:"displayName"`
+	DueAt         *time.Time         `json:"dueAt"`
+	StartedAt     *time.Time         `json:"startedAt"`
+	Status        UnitProgressStatus `json:"status"`
+	StudentId     openapi_types.UUID `json:"studentId"`
+	StudentNumber string             `json:"studentNumber"`
+	TimeSpentMs   int64              `json:"timeSpentMs"`
+}
+
 // UserType defines model for UserType.
 type UserType string
 
 // WordGrid 学生 × 单词状态方格图。`rows[i].cells[j]` 对应 `words[j]`。
 type WordGrid struct {
-	// ClassMasteryRatio 全班所有格子中已掌握（含毕业）的比例。
-	ClassMasteryRatio float64       `json:"classMasteryRatio"`
-	Rows              []WordGridRow `json:"rows"`
+	// OverallMasteryRatio 所有格子中已掌握（含毕业）的比例。
+	OverallMasteryRatio float64       `json:"overallMasteryRatio"`
+	Rows                []WordGridRow `json:"rows"`
 
 	// UnitId Example: tb1-g3a-u1
 	UnitId UnitId           `json:"unitId"`
@@ -1286,8 +1354,8 @@ type WordStatusCounts struct {
 	Total      int `json:"total"`
 }
 
-// ClassIdPath defines model for ClassIdPath.
-type ClassIdPath = openapi_types.UUID
+// GroupIdPath defines model for GroupIdPath.
+type GroupIdPath = openapi_types.UUID
 
 // StudentIdPath defines model for StudentIdPath.
 type StudentIdPath = openapi_types.UUID
@@ -1325,24 +1393,20 @@ type TooManyRequests = Error
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Error
 
-// GetClassDashboardParams defines parameters for GetClassDashboard.
-type GetClassDashboardParams struct {
-	UnitId *UnitId `form:"unitId,omitempty" json:"unitId,omitempty"`
-}
-
-// GetStudentCredentialsParams defines parameters for GetStudentCredentials.
-type GetStudentCredentialsParams struct {
-	BatchId *openapi_types.UUID `form:"batchId,omitempty" json:"batchId,omitempty"`
-}
-
 // ListUnitsParams defines parameters for ListUnits.
 type ListUnitsParams struct {
-	ClassId *openapi_types.UUID `form:"classId,omitempty" json:"classId,omitempty"`
+	TextbookId *string `form:"textbookId,omitempty" json:"textbookId,omitempty"`
 }
 
 // ListMyWordStatesParams defines parameters for ListMyWordStates.
 type ListMyWordStatesParams struct {
 	UnitId UnitId `form:"unitId" json:"unitId"`
+}
+
+// ListStudentsParams defines parameters for ListStudents.
+type ListStudentsParams struct {
+	// GroupId 只返回这个分组的学生。
+	GroupId *openapi_types.UUID `form:"groupId,omitempty" json:"groupId,omitempty"`
 }
 
 // GetStudentProgressParams defines parameters for GetStudentProgress.
@@ -1355,23 +1419,33 @@ type ListStudentRecordingsParams struct {
 	UnitId *UnitId `form:"unitId,omitempty" json:"unitId,omitempty"`
 }
 
+// GetStudentCredentialsParams defines parameters for GetStudentCredentials.
+type GetStudentCredentialsParams struct {
+	BatchId *openapi_types.UUID `form:"batchId,omitempty" json:"batchId,omitempty"`
+}
+
+// GetUnitDashboardParams defines parameters for GetUnitDashboard.
+type GetUnitDashboardParams struct {
+	GroupId *openapi_types.UUID `form:"groupId,omitempty" json:"groupId,omitempty"`
+}
+
+// CreateAssignmentJSONRequestBody defines body for CreateAssignment for application/json ContentType.
+type CreateAssignmentJSONRequestBody = AssignmentCreate
+
 // StudentLoginJSONRequestBody defines body for StudentLogin for application/json ContentType.
 type StudentLoginJSONRequestBody = StudentLoginRequest
 
 // TeacherLoginJSONRequestBody defines body for TeacherLogin for application/json ContentType.
 type TeacherLoginJSONRequestBody = TeacherLoginRequest
 
-// CreateClassJSONRequestBody defines body for CreateClass for application/json ContentType.
-type CreateClassJSONRequestBody = ClassCreate
+// CreateGroupJSONRequestBody defines body for CreateGroup for application/json ContentType.
+type CreateGroupJSONRequestBody = GroupCreate
 
-// CreateAssignmentJSONRequestBody defines body for CreateAssignment for application/json ContentType.
-type CreateAssignmentJSONRequestBody = AssignmentCreate
+// UpdateGroupJSONRequestBody defines body for UpdateGroup for application/json ContentType.
+type UpdateGroupJSONRequestBody = GroupUpdate
 
-// CreateStudentJSONRequestBody defines body for CreateStudent for application/json ContentType.
-type CreateStudentJSONRequestBody = StudentCreate
-
-// ImportStudentsJSONRequestBody defines body for ImportStudents for application/json ContentType.
-type ImportStudentsJSONRequestBody = StudentImportRequest
+// UpdateGroupMembersJSONRequestBody defines body for UpdateGroupMembers for application/json ContentType.
+type UpdateGroupMembersJSONRequestBody = GroupMembersUpdate
 
 // UploadAttemptsBatchJSONRequestBody defines body for UploadAttemptsBatch for application/json ContentType.
 type UploadAttemptsBatchJSONRequestBody = AttemptBatchRequest
@@ -1385,14 +1459,29 @@ type CreateRecordingUploadUrlJSONRequestBody = RecordingUploadUrlRequest
 // SaveUnitProgressJSONRequestBody defines body for SaveUnitProgress for application/json ContentType.
 type SaveUnitProgressJSONRequestBody = UnitProgressUpdate
 
+// CreateStudentJSONRequestBody defines body for CreateStudent for application/json ContentType.
+type CreateStudentJSONRequestBody = StudentCreate
+
 // UpdateStudentJSONRequestBody defines body for UpdateStudent for application/json ContentType.
 type UpdateStudentJSONRequestBody = StudentUpdate
 
 // ResetStudentPasswordJSONRequestBody defines body for ResetStudentPassword for application/json ContentType.
 type ResetStudentPasswordJSONRequestBody = PasswordResetRequest
 
+// ImportStudentsJSONRequestBody defines body for ImportStudents for application/json ContentType.
+type ImportStudentsJSONRequestBody = StudentImportRequest
+
+// SetStudentsBookJSONRequestBody defines body for SetStudentsBook for application/json ContentType.
+type SetStudentsBookJSONRequestBody = StudentSetBook
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAssignments 已布置的单元（按单元汇总当前老师的学生）
+	// (GET /assignments)
+	ListAssignments(w http.ResponseWriter, r *http.Request)
+	// CreateAssignment 把一个单元布置给选中的学生
+	// (POST /assignments)
+	CreateAssignment(w http.ResponseWriter, r *http.Request)
 	// Logout 退出登录（服务端撤销会话并清除 Cookie）
 	// (POST /auth/logout)
 	Logout(w http.ResponseWriter, r *http.Request)
@@ -1405,39 +1494,27 @@ type ServerInterface interface {
 	// TeacherLogin 老师登录（用户名 + 密码）
 	// (POST /auth/teacher/login)
 	TeacherLogin(w http.ResponseWriter, r *http.Request)
-	// ListClasses 当前老师的班级列表
-	// (GET /classes)
-	ListClasses(w http.ResponseWriter, r *http.Request)
-	// CreateClass 创建班级（系统生成 6 位班级码）
-	// (POST /classes)
-	CreateClass(w http.ResponseWriter, r *http.Request)
-	// GetClass 班级详情（含学生列表）
-	// (GET /classes/{classId})
-	GetClass(w http.ResponseWriter, r *http.Request, classId ClassIdPath)
-	// ListAssignments 班级任务列表
-	// (GET /classes/{classId}/assignments)
-	ListAssignments(w http.ResponseWriter, r *http.Request, classId ClassIdPath)
-	// CreateAssignment 布置单元任务
-	// (POST /classes/{classId}/assignments)
-	CreateAssignment(w http.ResponseWriter, r *http.Request, classId ClassIdPath)
-	// GetClassDashboard 班级数据：任务完成情况 + 学生 × 单词状态方格图
-	// (GET /classes/{classId}/dashboard)
-	GetClassDashboard(w http.ResponseWriter, r *http.Request, classId ClassIdPath, params GetClassDashboardParams)
-	// CreateStudent 手动添加学生
-	// (POST /classes/{classId}/students)
-	CreateStudent(w http.ResponseWriter, r *http.Request, classId ClassIdPath)
-	// GetStudentCredentials 导出账号信息表
-	// (GET /classes/{classId}/students:credentials)
-	GetStudentCredentials(w http.ResponseWriter, r *http.Request, classId ClassIdPath, params GetStudentCredentialsParams)
-	// ImportStudents 导入学生 CSV（两步：预览 → 确认）
-	// (POST /classes/{classId}/students:import)
-	ImportStudents(w http.ResponseWriter, r *http.Request, classId ClassIdPath)
 	// ListUnits 教材单元目录
 	// (GET /content/units)
 	ListUnits(w http.ResponseWriter, r *http.Request, params ListUnitsParams)
 	// GetUnitManifest 获取单元内容包的签名 URL（有时效）
 	// (GET /content/units/{unitId}/manifest)
 	GetUnitManifest(w http.ResponseWriter, r *http.Request, unitId UnitIdPath)
+	// ListGroups 当前老师的分组
+	// (GET /groups)
+	ListGroups(w http.ResponseWriter, r *http.Request)
+	// CreateGroup 新建分组
+	// (POST /groups)
+	CreateGroup(w http.ResponseWriter, r *http.Request)
+	// DeleteGroup 删除分组（学生本身不受影响）
+	// (DELETE /groups/{groupId})
+	DeleteGroup(w http.ResponseWriter, r *http.Request, groupId GroupIdPath)
+	// UpdateGroup 重命名分组
+	// (PATCH /groups/{groupId})
+	UpdateGroup(w http.ResponseWriter, r *http.Request, groupId GroupIdPath)
+	// UpdateGroupMembers 把学生加入 / 移出分组
+	// (POST /groups/{groupId}/members)
+	UpdateGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupIdPath)
 	// UploadAttemptsBatch 批量上传作答记录
 	// (POST /me/attempts:batch)
 	UploadAttemptsBatch(w http.ResponseWriter, r *http.Request)
@@ -1462,12 +1539,21 @@ type ServerInterface interface {
 	// ListMyWordStates 某单元每个词的状态
 	// (GET /me/word-states)
 	ListMyWordStates(w http.ResponseWriter, r *http.Request, params ListMyWordStatesParams)
+	// ListStudents 当前老师的学生列表
+	// (GET /students)
+	ListStudents(w http.ResponseWriter, r *http.Request, params ListStudentsParams)
+	// CreateStudent 手动添加学生
+	// (POST /students)
+	CreateStudent(w http.ResponseWriter, r *http.Request)
 	// DeleteStudent 删除学生
 	// (DELETE /students/{studentId})
 	DeleteStudent(w http.ResponseWriter, r *http.Request, studentId StudentIdPath)
-	// UpdateStudent 修改学生信息（显示名）
+	// UpdateStudent 修改学生信息（显示名、当前册、分组）
 	// (PATCH /students/{studentId})
 	UpdateStudent(w http.ResponseWriter, r *http.Request, studentId StudentIdPath)
+	// DeleteStudentAssignment 取消布置给这个学生的单元
+	// (DELETE /students/{studentId}/assignments/{unitId})
+	DeleteStudentAssignment(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, unitId UnitIdPath)
 	// GetStudentProgress 学生详情
 	// (GET /students/{studentId}/progress)
 	GetStudentProgress(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, params GetStudentProgressParams)
@@ -1477,6 +1563,18 @@ type ServerInterface interface {
 	// ResetStudentPassword 重置学生密码（并撤销该学生的全部会话）
 	// (POST /students/{studentId}/reset-password)
 	ResetStudentPassword(w http.ResponseWriter, r *http.Request, studentId StudentIdPath)
+	// GetStudentCredentials 导出账号信息表
+	// (GET /students:credentials)
+	GetStudentCredentials(w http.ResponseWriter, r *http.Request, params GetStudentCredentialsParams)
+	// ImportStudents 导入学生 CSV（两步：预览 → 确认）
+	// (POST /students:import)
+	ImportStudents(w http.ResponseWriter, r *http.Request)
+	// SetStudentsBook 批量设置学生的当前册
+	// (POST /students:setBook)
+	SetStudentsBook(w http.ResponseWriter, r *http.Request)
+	// GetUnitDashboard 单元数据：学生完成情况 + 学生 × 单词状态方格图
+	// (GET /units/{unitId}/dashboard)
+	GetUnitDashboard(w http.ResponseWriter, r *http.Request, unitId UnitIdPath, params GetUnitDashboardParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1487,6 +1585,34 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAssignments operation middleware
+func (siw *ServerInterfaceWrapper) ListAssignments(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAssignments(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAssignment operation middleware
+func (siw *ServerInterfaceWrapper) CreateAssignment(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAssignment(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // Logout operation middleware
 func (siw *ServerInterfaceWrapper) Logout(w http.ResponseWriter, r *http.Request) {
@@ -1544,248 +1670,6 @@ func (siw *ServerInterfaceWrapper) TeacherLogin(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// ListClasses operation middleware
-func (siw *ServerInterfaceWrapper) ListClasses(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListClasses(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateClass operation middleware
-func (siw *ServerInterfaceWrapper) CreateClass(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateClass(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetClass operation middleware
-func (siw *ServerInterfaceWrapper) GetClass(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "classId" -------------
-	var classId ClassIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "classId", r.PathValue("classId"), &classId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetClass(w, r, classId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListAssignments operation middleware
-func (siw *ServerInterfaceWrapper) ListAssignments(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "classId" -------------
-	var classId ClassIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "classId", r.PathValue("classId"), &classId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListAssignments(w, r, classId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateAssignment operation middleware
-func (siw *ServerInterfaceWrapper) CreateAssignment(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "classId" -------------
-	var classId ClassIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "classId", r.PathValue("classId"), &classId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateAssignment(w, r, classId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetClassDashboard operation middleware
-func (siw *ServerInterfaceWrapper) GetClassDashboard(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "classId" -------------
-	var classId ClassIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "classId", r.PathValue("classId"), &classId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetClassDashboardParams
-
-	// ------------- Optional query parameter "unitId" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "unitId", r.URL.Query(), &params.UnitId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unitId"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unitId", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetClassDashboard(w, r, classId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateStudent operation middleware
-func (siw *ServerInterfaceWrapper) CreateStudent(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "classId" -------------
-	var classId ClassIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "classId", r.PathValue("classId"), &classId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateStudent(w, r, classId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetStudentCredentials operation middleware
-func (siw *ServerInterfaceWrapper) GetStudentCredentials(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "classId" -------------
-	var classId ClassIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "classId", r.PathValue("classId"), &classId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetStudentCredentialsParams
-
-	// ------------- Optional query parameter "batchId" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "batchId", r.URL.Query(), &params.BatchId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "batchId"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "batchId", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetStudentCredentials(w, r, classId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ImportStudents operation middleware
-func (siw *ServerInterfaceWrapper) ImportStudents(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "classId" -------------
-	var classId ClassIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "classId", r.PathValue("classId"), &classId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ImportStudents(w, r, classId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ListUnits operation middleware
 func (siw *ServerInterfaceWrapper) ListUnits(w http.ResponseWriter, r *http.Request) {
 
@@ -1795,15 +1679,15 @@ func (siw *ServerInterfaceWrapper) ListUnits(w http.ResponseWriter, r *http.Requ
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListUnitsParams
 
-	// ------------- Optional query parameter "classId" -------------
+	// ------------- Optional query parameter "textbookId" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "classId", r.URL.Query(), &params.ClassId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "textbookId", r.URL.Query(), &params.TextbookId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "classId"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "textbookId"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "classId", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "textbookId", Err: err})
 		}
 		return
 	}
@@ -1836,6 +1720,112 @@ func (siw *ServerInterfaceWrapper) GetUnitManifest(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetUnitManifest(w, r, unitId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreateGroup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateGroup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteGroup operation middleware
+func (siw *ServerInterfaceWrapper) DeleteGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateGroup operation middleware
+func (siw *ServerInterfaceWrapper) UpdateGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateGroupMembers operation middleware
+func (siw *ServerInterfaceWrapper) UpdateGroupMembers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateGroupMembers(w, r, groupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1988,6 +1978,53 @@ func (siw *ServerInterfaceWrapper) ListMyWordStates(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListStudents operation middleware
+func (siw *ServerInterfaceWrapper) ListStudents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListStudentsParams
+
+	// ------------- Optional query parameter "groupId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "groupId", r.URL.Query(), &params.GroupId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "groupId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStudents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateStudent operation middleware
+func (siw *ServerInterfaceWrapper) CreateStudent(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateStudent(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteStudent operation middleware
 func (siw *ServerInterfaceWrapper) DeleteStudent(w http.ResponseWriter, r *http.Request) {
 
@@ -2031,6 +2068,41 @@ func (siw *ServerInterfaceWrapper) UpdateStudent(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateStudent(w, r, studentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteStudentAssignment operation middleware
+func (siw *ServerInterfaceWrapper) DeleteStudentAssignment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "studentId" -------------
+	var studentId StudentIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "studentId", r.PathValue("studentId"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "unitId" -------------
+	var unitId UnitIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unitId", r.PathValue("unitId"), &unitId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unitId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteStudentAssignment(w, r, studentId, unitId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2141,6 +2213,109 @@ func (siw *ServerInterfaceWrapper) ResetStudentPassword(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResetStudentPassword(w, r, studentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStudentCredentials operation middleware
+func (siw *ServerInterfaceWrapper) GetStudentCredentials(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetStudentCredentialsParams
+
+	// ------------- Optional query parameter "batchId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "batchId", r.URL.Query(), &params.BatchId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "batchId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "batchId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStudentCredentials(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportStudents operation middleware
+func (siw *ServerInterfaceWrapper) ImportStudents(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportStudents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetStudentsBook operation middleware
+func (siw *ServerInterfaceWrapper) SetStudentsBook(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetStudentsBook(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUnitDashboard operation middleware
+func (siw *ServerInterfaceWrapper) GetUnitDashboard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "unitId" -------------
+	var unitId UnitIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unitId", r.PathValue("unitId"), &unitId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unitId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUnitDashboardParams
+
+	// ------------- Optional query parameter "groupId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "groupId", r.URL.Query(), &params.GroupId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "groupId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUnitDashboard(w, r, unitId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2284,18 +2459,23 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/word-states", wrapper.ListMyWordStates)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recordings:upload-url", wrapper.CreateRecordingUploadUrl)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recordings", wrapper.CreateRecording)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/classes", wrapper.ListClasses)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/classes", wrapper.CreateClass)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/classes/{classId}", wrapper.GetClass)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/classes/{classId}/students", wrapper.CreateStudent)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/classes/{classId}/students:import", wrapper.ImportStudents)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/classes/{classId}/students:credentials", wrapper.GetStudentCredentials)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students", wrapper.ListStudents)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/students", wrapper.CreateStudent)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/students:import", wrapper.ImportStudents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students:credentials", wrapper.GetStudentCredentials)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/students:setBook", wrapper.SetStudentsBook)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/students/{studentId}/reset-password", wrapper.ResetStudentPassword)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/students/{studentId}", wrapper.DeleteStudent)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/students/{studentId}", wrapper.UpdateStudent)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/classes/{classId}/assignments", wrapper.ListAssignments)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/classes/{classId}/assignments", wrapper.CreateAssignment)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/classes/{classId}/dashboard", wrapper.GetClassDashboard)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/students/{studentId}/assignments/{unitId}", wrapper.DeleteStudentAssignment)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups", wrapper.ListGroups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups", wrapper.CreateGroup)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{groupId}", wrapper.DeleteGroup)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/groups/{groupId}", wrapper.UpdateGroup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/members", wrapper.UpdateGroupMembers)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/assignments", wrapper.ListAssignments)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/assignments", wrapper.CreateAssignment)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/units/{unitId}/dashboard", wrapper.GetUnitDashboard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students/{studentId}/progress", wrapper.GetStudentProgress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students/{studentId}/recordings", wrapper.ListStudentRecordings)
 
@@ -2328,6 +2508,167 @@ type TooManyRequestsJSONResponse struct {
 }
 
 type UnauthorizedJSONResponse Error
+
+type ListAssignmentsRequestObject struct {
+}
+
+type ListAssignmentsResponseObject interface {
+	VisitListAssignmentsResponse(w http.ResponseWriter) error
+}
+
+type ListAssignments200JSONResponse AssignmentList
+
+func (response ListAssignments200JSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssignments401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListAssignments401JSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssignments403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListAssignments403JSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssignmentsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListAssignmentsdefaultJSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAssignmentRequestObject struct {
+	Body *CreateAssignmentJSONRequestBody
+}
+
+type CreateAssignmentResponseObject interface {
+	VisitCreateAssignmentResponse(w http.ResponseWriter) error
+}
+
+type CreateAssignment200JSONResponse AssignmentCreateResult
+
+func (response CreateAssignment200JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAssignment400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateAssignment400JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAssignment401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateAssignment401JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAssignment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateAssignment403JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAssignment404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateAssignment404JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAssignmentdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateAssignmentdefaultJSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type LogoutRequestObject struct {
 }
@@ -2653,871 +2994,6 @@ func (response TeacherLogindefaultJSONResponse) VisitTeacherLoginResponse(w http
 	return err
 }
 
-type ListClassesRequestObject struct {
-}
-
-type ListClassesResponseObject interface {
-	VisitListClassesResponse(w http.ResponseWriter) error
-}
-
-type ListClasses200JSONResponse ClassList
-
-func (response ListClasses200JSONResponse) VisitListClassesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListClasses401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response ListClasses401JSONResponse) VisitListClassesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListClasses403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response ListClasses403JSONResponse) VisitListClassesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListClassesdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListClassesdefaultJSONResponse) VisitListClassesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateClassRequestObject struct {
-	Body *CreateClassJSONRequestBody
-}
-
-type CreateClassResponseObject interface {
-	VisitCreateClassResponse(w http.ResponseWriter) error
-}
-
-type CreateClass201JSONResponse ClassSummary
-
-func (response CreateClass201JSONResponse) VisitCreateClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateClass400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response CreateClass400JSONResponse) VisitCreateClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateClass401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response CreateClass401JSONResponse) VisitCreateClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateClass403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response CreateClass403JSONResponse) VisitCreateClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateClassdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response CreateClassdefaultJSONResponse) VisitCreateClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassRequestObject struct {
-	ClassId ClassIdPath `json:"classId"`
-}
-
-type GetClassResponseObject interface {
-	VisitGetClassResponse(w http.ResponseWriter) error
-}
-
-type GetClass200JSONResponse ClassDetail
-
-func (response GetClass200JSONResponse) VisitGetClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClass401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response GetClass401JSONResponse) VisitGetClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClass403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response GetClass403JSONResponse) VisitGetClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClass404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetClass404JSONResponse) VisitGetClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetClassdefaultJSONResponse) VisitGetClassResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListAssignmentsRequestObject struct {
-	ClassId ClassIdPath `json:"classId"`
-}
-
-type ListAssignmentsResponseObject interface {
-	VisitListAssignmentsResponse(w http.ResponseWriter) error
-}
-
-type ListAssignments200JSONResponse AssignmentList
-
-func (response ListAssignments200JSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListAssignments401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response ListAssignments401JSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListAssignments403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response ListAssignments403JSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListAssignments404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response ListAssignments404JSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListAssignmentsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListAssignmentsdefaultJSONResponse) VisitListAssignmentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateAssignmentRequestObject struct {
-	ClassId ClassIdPath `json:"classId"`
-	Body    *CreateAssignmentJSONRequestBody
-}
-
-type CreateAssignmentResponseObject interface {
-	VisitCreateAssignmentResponse(w http.ResponseWriter) error
-}
-
-type CreateAssignment201JSONResponse Assignment
-
-func (response CreateAssignment201JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateAssignment400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response CreateAssignment400JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateAssignment401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response CreateAssignment401JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateAssignment403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response CreateAssignment403JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateAssignment404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response CreateAssignment404JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateAssignment409JSONResponse struct{ ConflictJSONResponse }
-
-func (response CreateAssignment409JSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateAssignmentdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response CreateAssignmentdefaultJSONResponse) VisitCreateAssignmentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassDashboardRequestObject struct {
-	ClassId ClassIdPath `json:"classId"`
-	Params  GetClassDashboardParams
-}
-
-type GetClassDashboardResponseObject interface {
-	VisitGetClassDashboardResponse(w http.ResponseWriter) error
-}
-
-type GetClassDashboard200JSONResponse ClassDashboard
-
-func (response GetClassDashboard200JSONResponse) VisitGetClassDashboardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassDashboard400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response GetClassDashboard400JSONResponse) VisitGetClassDashboardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassDashboard401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response GetClassDashboard401JSONResponse) VisitGetClassDashboardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassDashboard403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response GetClassDashboard403JSONResponse) VisitGetClassDashboardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassDashboard404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetClassDashboard404JSONResponse) VisitGetClassDashboardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetClassDashboarddefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetClassDashboarddefaultJSONResponse) VisitGetClassDashboardResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateStudentRequestObject struct {
-	ClassId ClassIdPath `json:"classId"`
-	Body    *CreateStudentJSONRequestBody
-}
-
-type CreateStudentResponseObject interface {
-	VisitCreateStudentResponse(w http.ResponseWriter) error
-}
-
-type CreateStudent201JSONResponse StudentCreated
-
-func (response CreateStudent201JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateStudent400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response CreateStudent400JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateStudent401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response CreateStudent401JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateStudent403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response CreateStudent403JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateStudent404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response CreateStudent404JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateStudent409JSONResponse struct{ ConflictJSONResponse }
-
-func (response CreateStudent409JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateStudentdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response CreateStudentdefaultJSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetStudentCredentialsRequestObject struct {
-	ClassId ClassIdPath `json:"classId"`
-	Params  GetStudentCredentialsParams
-}
-
-type GetStudentCredentialsResponseObject interface {
-	VisitGetStudentCredentialsResponse(w http.ResponseWriter) error
-}
-
-type GetStudentCredentials200JSONResponse CredentialSheet
-
-func (response GetStudentCredentials200JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetStudentCredentials200TextcsvResponse struct {
-	Body          io.Reader
-	ContentLength int64
-}
-
-func (response GetStudentCredentials200TextcsvResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", "text/csv")
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	_, err := io.Copy(w, response.Body)
-	return err
-}
-
-type GetStudentCredentials401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response GetStudentCredentials401JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetStudentCredentials403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response GetStudentCredentials403JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetStudentCredentials404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetStudentCredentials404JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetStudentCredentials410JSONResponse struct{ GoneJSONResponse }
-
-func (response GetStudentCredentials410JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.GoneJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetStudentCredentialsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetStudentCredentialsdefaultJSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudentsRequestObject struct {
-	ClassId ClassIdPath `json:"classId"`
-	Body    *ImportStudentsJSONRequestBody
-}
-
-type ImportStudentsResponseObject interface {
-	VisitImportStudentsResponse(w http.ResponseWriter) error
-}
-
-type ImportStudents200JSONResponse StudentImportResult
-
-func (response ImportStudents200JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudents400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response ImportStudents400JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudents401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response ImportStudents401JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudents403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response ImportStudents403JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudents404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response ImportStudents404JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudents413JSONResponse struct{ PayloadTooLargeJSONResponse }
-
-func (response ImportStudents413JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(413)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudents422JSONResponse StudentImportResult
-
-func (response ImportStudents422JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ImportStudentsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ImportStudentsdefaultJSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListUnitsRequestObject struct {
 	Params ListUnitsParams
 }
@@ -3683,6 +3159,434 @@ type GetUnitManifestdefaultJSONResponse struct {
 }
 
 func (response GetUnitManifestdefaultJSONResponse) VisitGetUnitManifestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupsRequestObject struct {
+}
+
+type ListGroupsResponseObject interface {
+	VisitListGroupsResponse(w http.ResponseWriter) error
+}
+
+type ListGroups200JSONResponse GroupList
+
+func (response ListGroups200JSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListGroups401JSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListGroups403JSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListGroupsdefaultJSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroupRequestObject struct {
+	Body *CreateGroupJSONRequestBody
+}
+
+type CreateGroupResponseObject interface {
+	VisitCreateGroupResponse(w http.ResponseWriter) error
+}
+
+type CreateGroup201JSONResponse Group
+
+func (response CreateGroup201JSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateGroup400JSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateGroup401JSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateGroup403JSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateGroupdefaultJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGroupRequestObject struct {
+	GroupId GroupIdPath `json:"groupId"`
+}
+
+type DeleteGroupResponseObject interface {
+	VisitDeleteGroupResponse(w http.ResponseWriter) error
+}
+
+type DeleteGroup204Response struct {
+}
+
+func (response DeleteGroup204Response) VisitDeleteGroupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteGroup400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteGroup400JSONResponse) VisitDeleteGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGroup401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteGroup401JSONResponse) VisitDeleteGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteGroup403JSONResponse) VisitDeleteGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGroup404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteGroup404JSONResponse) VisitDeleteGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteGroupdefaultJSONResponse) VisitDeleteGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupRequestObject struct {
+	GroupId GroupIdPath `json:"groupId"`
+	Body    *UpdateGroupJSONRequestBody
+}
+
+type UpdateGroupResponseObject interface {
+	VisitUpdateGroupResponse(w http.ResponseWriter) error
+}
+
+type UpdateGroup200JSONResponse Group
+
+func (response UpdateGroup200JSONResponse) VisitUpdateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroup400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdateGroup400JSONResponse) VisitUpdateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroup401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateGroup401JSONResponse) VisitUpdateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateGroup403JSONResponse) VisitUpdateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroup404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateGroup404JSONResponse) VisitUpdateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateGroupdefaultJSONResponse) VisitUpdateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupMembersRequestObject struct {
+	GroupId GroupIdPath `json:"groupId"`
+	Body    *UpdateGroupMembersJSONRequestBody
+}
+
+type UpdateGroupMembersResponseObject interface {
+	VisitUpdateGroupMembersResponse(w http.ResponseWriter) error
+}
+
+type UpdateGroupMembers200JSONResponse Group
+
+func (response UpdateGroupMembers200JSONResponse) VisitUpdateGroupMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupMembers400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdateGroupMembers400JSONResponse) VisitUpdateGroupMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupMembers401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateGroupMembers401JSONResponse) VisitUpdateGroupMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupMembers403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateGroupMembers403JSONResponse) VisitUpdateGroupMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupMembers404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateGroupMembers404JSONResponse) VisitUpdateGroupMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGroupMembersdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateGroupMembersdefaultJSONResponse) VisitUpdateGroupMembersResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4368,6 +4272,210 @@ func (response ListMyWordStatesdefaultJSONResponse) VisitListMyWordStatesRespons
 	return err
 }
 
+type ListStudentsRequestObject struct {
+	Params ListStudentsParams
+}
+
+type ListStudentsResponseObject interface {
+	VisitListStudentsResponse(w http.ResponseWriter) error
+}
+
+type ListStudents200JSONResponse StudentList
+
+func (response ListStudents200JSONResponse) VisitListStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListStudents400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListStudents400JSONResponse) VisitListStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListStudents401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListStudents401JSONResponse) VisitListStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListStudents403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListStudents403JSONResponse) VisitListStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListStudents404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListStudents404JSONResponse) VisitListStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListStudentsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListStudentsdefaultJSONResponse) VisitListStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateStudentRequestObject struct {
+	Body *CreateStudentJSONRequestBody
+}
+
+type CreateStudentResponseObject interface {
+	VisitCreateStudentResponse(w http.ResponseWriter) error
+}
+
+type CreateStudent201JSONResponse StudentCreated
+
+func (response CreateStudent201JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateStudent400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateStudent400JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateStudent401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateStudent401JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateStudent403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateStudent403JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateStudent404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateStudent404JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateStudent409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateStudent409JSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateStudentdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateStudentdefaultJSONResponse) VisitCreateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteStudentRequestObject struct {
 	StudentId StudentIdPath `json:"studentId"`
 }
@@ -4528,6 +4636,96 @@ type UpdateStudentdefaultJSONResponse struct {
 }
 
 func (response UpdateStudentdefaultJSONResponse) VisitUpdateStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteStudentAssignmentRequestObject struct {
+	StudentId StudentIdPath `json:"studentId"`
+	UnitId    UnitIdPath    `json:"unitId"`
+}
+
+type DeleteStudentAssignmentResponseObject interface {
+	VisitDeleteStudentAssignmentResponse(w http.ResponseWriter) error
+}
+
+type DeleteStudentAssignment204Response struct {
+}
+
+func (response DeleteStudentAssignment204Response) VisitDeleteStudentAssignmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteStudentAssignment400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteStudentAssignment400JSONResponse) VisitDeleteStudentAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteStudentAssignment401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteStudentAssignment401JSONResponse) VisitDeleteStudentAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteStudentAssignment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteStudentAssignment403JSONResponse) VisitDeleteStudentAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteStudentAssignment404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteStudentAssignment404JSONResponse) VisitDeleteStudentAssignmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteStudentAssignmentdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteStudentAssignmentdefaultJSONResponse) VisitDeleteStudentAssignmentResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4813,8 +5011,457 @@ func (response ResetStudentPassworddefaultJSONResponse) VisitResetStudentPasswor
 	return err
 }
 
+type GetStudentCredentialsRequestObject struct {
+	Params GetStudentCredentialsParams
+}
+
+type GetStudentCredentialsResponseObject interface {
+	VisitGetStudentCredentialsResponse(w http.ResponseWriter) error
+}
+
+type GetStudentCredentials200JSONResponse CredentialSheet
+
+func (response GetStudentCredentials200JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentCredentials200TextcsvResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetStudentCredentials200TextcsvResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/csv")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetStudentCredentials400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetStudentCredentials400JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentCredentials401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetStudentCredentials401JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentCredentials403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetStudentCredentials403JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentCredentials404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetStudentCredentials404JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentCredentials410JSONResponse struct{ GoneJSONResponse }
+
+func (response GetStudentCredentials410JSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.GoneJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentCredentialsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetStudentCredentialsdefaultJSONResponse) VisitGetStudentCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudentsRequestObject struct {
+	Body *ImportStudentsJSONRequestBody
+}
+
+type ImportStudentsResponseObject interface {
+	VisitImportStudentsResponse(w http.ResponseWriter) error
+}
+
+type ImportStudents200JSONResponse StudentImportResult
+
+func (response ImportStudents200JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudents400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ImportStudents400JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudents401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ImportStudents401JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudents403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ImportStudents403JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudents404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ImportStudents404JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudents413JSONResponse struct{ PayloadTooLargeJSONResponse }
+
+func (response ImportStudents413JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudents422JSONResponse StudentImportResult
+
+func (response ImportStudents422JSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportStudentsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ImportStudentsdefaultJSONResponse) VisitImportStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetStudentsBookRequestObject struct {
+	Body *SetStudentsBookJSONRequestBody
+}
+
+type SetStudentsBookResponseObject interface {
+	VisitSetStudentsBookResponse(w http.ResponseWriter) error
+}
+
+type SetStudentsBook200JSONResponse StudentSetBookResult
+
+func (response SetStudentsBook200JSONResponse) VisitSetStudentsBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetStudentsBook400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SetStudentsBook400JSONResponse) VisitSetStudentsBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetStudentsBook401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SetStudentsBook401JSONResponse) VisitSetStudentsBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetStudentsBook403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetStudentsBook403JSONResponse) VisitSetStudentsBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetStudentsBook404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response SetStudentsBook404JSONResponse) VisitSetStudentsBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetStudentsBookdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetStudentsBookdefaultJSONResponse) VisitSetStudentsBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnitDashboardRequestObject struct {
+	UnitId UnitIdPath `json:"unitId"`
+	Params GetUnitDashboardParams
+}
+
+type GetUnitDashboardResponseObject interface {
+	VisitGetUnitDashboardResponse(w http.ResponseWriter) error
+}
+
+type GetUnitDashboard200JSONResponse UnitDashboard
+
+func (response GetUnitDashboard200JSONResponse) VisitGetUnitDashboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnitDashboard400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetUnitDashboard400JSONResponse) VisitGetUnitDashboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnitDashboard401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetUnitDashboard401JSONResponse) VisitGetUnitDashboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnitDashboard403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetUnitDashboard403JSONResponse) VisitGetUnitDashboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnitDashboard404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetUnitDashboard404JSONResponse) VisitGetUnitDashboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnitDashboarddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetUnitDashboarddefaultJSONResponse) VisitGetUnitDashboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListAssignments 已布置的单元（按单元汇总当前老师的学生）
+	// (GET /assignments)
+	ListAssignments(ctx context.Context, request ListAssignmentsRequestObject) (ListAssignmentsResponseObject, error)
+	// CreateAssignment 把一个单元布置给选中的学生
+	// (POST /assignments)
+	CreateAssignment(ctx context.Context, request CreateAssignmentRequestObject) (CreateAssignmentResponseObject, error)
 	// Logout 退出登录（服务端撤销会话并清除 Cookie）
 	// (POST /auth/logout)
 	Logout(ctx context.Context, request LogoutRequestObject) (LogoutResponseObject, error)
@@ -4827,39 +5474,27 @@ type StrictServerInterface interface {
 	// TeacherLogin 老师登录（用户名 + 密码）
 	// (POST /auth/teacher/login)
 	TeacherLogin(ctx context.Context, request TeacherLoginRequestObject) (TeacherLoginResponseObject, error)
-	// ListClasses 当前老师的班级列表
-	// (GET /classes)
-	ListClasses(ctx context.Context, request ListClassesRequestObject) (ListClassesResponseObject, error)
-	// CreateClass 创建班级（系统生成 6 位班级码）
-	// (POST /classes)
-	CreateClass(ctx context.Context, request CreateClassRequestObject) (CreateClassResponseObject, error)
-	// GetClass 班级详情（含学生列表）
-	// (GET /classes/{classId})
-	GetClass(ctx context.Context, request GetClassRequestObject) (GetClassResponseObject, error)
-	// ListAssignments 班级任务列表
-	// (GET /classes/{classId}/assignments)
-	ListAssignments(ctx context.Context, request ListAssignmentsRequestObject) (ListAssignmentsResponseObject, error)
-	// CreateAssignment 布置单元任务
-	// (POST /classes/{classId}/assignments)
-	CreateAssignment(ctx context.Context, request CreateAssignmentRequestObject) (CreateAssignmentResponseObject, error)
-	// GetClassDashboard 班级数据：任务完成情况 + 学生 × 单词状态方格图
-	// (GET /classes/{classId}/dashboard)
-	GetClassDashboard(ctx context.Context, request GetClassDashboardRequestObject) (GetClassDashboardResponseObject, error)
-	// CreateStudent 手动添加学生
-	// (POST /classes/{classId}/students)
-	CreateStudent(ctx context.Context, request CreateStudentRequestObject) (CreateStudentResponseObject, error)
-	// GetStudentCredentials 导出账号信息表
-	// (GET /classes/{classId}/students:credentials)
-	GetStudentCredentials(ctx context.Context, request GetStudentCredentialsRequestObject) (GetStudentCredentialsResponseObject, error)
-	// ImportStudents 导入学生 CSV（两步：预览 → 确认）
-	// (POST /classes/{classId}/students:import)
-	ImportStudents(ctx context.Context, request ImportStudentsRequestObject) (ImportStudentsResponseObject, error)
 	// ListUnits 教材单元目录
 	// (GET /content/units)
 	ListUnits(ctx context.Context, request ListUnitsRequestObject) (ListUnitsResponseObject, error)
 	// GetUnitManifest 获取单元内容包的签名 URL（有时效）
 	// (GET /content/units/{unitId}/manifest)
 	GetUnitManifest(ctx context.Context, request GetUnitManifestRequestObject) (GetUnitManifestResponseObject, error)
+	// ListGroups 当前老师的分组
+	// (GET /groups)
+	ListGroups(ctx context.Context, request ListGroupsRequestObject) (ListGroupsResponseObject, error)
+	// CreateGroup 新建分组
+	// (POST /groups)
+	CreateGroup(ctx context.Context, request CreateGroupRequestObject) (CreateGroupResponseObject, error)
+	// DeleteGroup 删除分组（学生本身不受影响）
+	// (DELETE /groups/{groupId})
+	DeleteGroup(ctx context.Context, request DeleteGroupRequestObject) (DeleteGroupResponseObject, error)
+	// UpdateGroup 重命名分组
+	// (PATCH /groups/{groupId})
+	UpdateGroup(ctx context.Context, request UpdateGroupRequestObject) (UpdateGroupResponseObject, error)
+	// UpdateGroupMembers 把学生加入 / 移出分组
+	// (POST /groups/{groupId}/members)
+	UpdateGroupMembers(ctx context.Context, request UpdateGroupMembersRequestObject) (UpdateGroupMembersResponseObject, error)
 	// UploadAttemptsBatch 批量上传作答记录
 	// (POST /me/attempts:batch)
 	UploadAttemptsBatch(ctx context.Context, request UploadAttemptsBatchRequestObject) (UploadAttemptsBatchResponseObject, error)
@@ -4884,12 +5519,21 @@ type StrictServerInterface interface {
 	// ListMyWordStates 某单元每个词的状态
 	// (GET /me/word-states)
 	ListMyWordStates(ctx context.Context, request ListMyWordStatesRequestObject) (ListMyWordStatesResponseObject, error)
+	// ListStudents 当前老师的学生列表
+	// (GET /students)
+	ListStudents(ctx context.Context, request ListStudentsRequestObject) (ListStudentsResponseObject, error)
+	// CreateStudent 手动添加学生
+	// (POST /students)
+	CreateStudent(ctx context.Context, request CreateStudentRequestObject) (CreateStudentResponseObject, error)
 	// DeleteStudent 删除学生
 	// (DELETE /students/{studentId})
 	DeleteStudent(ctx context.Context, request DeleteStudentRequestObject) (DeleteStudentResponseObject, error)
-	// UpdateStudent 修改学生信息（显示名）
+	// UpdateStudent 修改学生信息（显示名、当前册、分组）
 	// (PATCH /students/{studentId})
 	UpdateStudent(ctx context.Context, request UpdateStudentRequestObject) (UpdateStudentResponseObject, error)
+	// DeleteStudentAssignment 取消布置给这个学生的单元
+	// (DELETE /students/{studentId}/assignments/{unitId})
+	DeleteStudentAssignment(ctx context.Context, request DeleteStudentAssignmentRequestObject) (DeleteStudentAssignmentResponseObject, error)
 	// GetStudentProgress 学生详情
 	// (GET /students/{studentId}/progress)
 	GetStudentProgress(ctx context.Context, request GetStudentProgressRequestObject) (GetStudentProgressResponseObject, error)
@@ -4899,6 +5543,18 @@ type StrictServerInterface interface {
 	// ResetStudentPassword 重置学生密码（并撤销该学生的全部会话）
 	// (POST /students/{studentId}/reset-password)
 	ResetStudentPassword(ctx context.Context, request ResetStudentPasswordRequestObject) (ResetStudentPasswordResponseObject, error)
+	// GetStudentCredentials 导出账号信息表
+	// (GET /students:credentials)
+	GetStudentCredentials(ctx context.Context, request GetStudentCredentialsRequestObject) (GetStudentCredentialsResponseObject, error)
+	// ImportStudents 导入学生 CSV（两步：预览 → 确认）
+	// (POST /students:import)
+	ImportStudents(ctx context.Context, request ImportStudentsRequestObject) (ImportStudentsResponseObject, error)
+	// SetStudentsBook 批量设置学生的当前册
+	// (POST /students:setBook)
+	SetStudentsBook(ctx context.Context, request SetStudentsBookRequestObject) (SetStudentsBookResponseObject, error)
+	// GetUnitDashboard 单元数据：学生完成情况 + 学生 × 单词状态方格图
+	// (GET /units/{unitId}/dashboard)
+	GetUnitDashboard(ctx context.Context, request GetUnitDashboardRequestObject) (GetUnitDashboardResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -4941,6 +5597,61 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListAssignments operation middleware
+func (sh *strictHandler) ListAssignments(w http.ResponseWriter, r *http.Request) {
+	var request ListAssignmentsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAssignments(ctx, request.(ListAssignmentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAssignments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAssignmentsResponseObject); ok {
+		if err := validResponse.VisitListAssignmentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAssignment operation middleware
+func (sh *strictHandler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
+	var request CreateAssignmentRequestObject
+
+	var body CreateAssignmentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateAssignment(ctx, request.(CreateAssignmentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAssignment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAssignmentResponseObject); ok {
+		if err := validResponse.VisitCreateAssignmentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // Logout operation middleware
@@ -5053,266 +5764,6 @@ func (sh *strictHandler) TeacherLogin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ListClasses operation middleware
-func (sh *strictHandler) ListClasses(w http.ResponseWriter, r *http.Request) {
-	var request ListClassesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListClasses(ctx, request.(ListClassesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListClasses")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListClassesResponseObject); ok {
-		if err := validResponse.VisitListClassesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateClass operation middleware
-func (sh *strictHandler) CreateClass(w http.ResponseWriter, r *http.Request) {
-	var request CreateClassRequestObject
-
-	var body CreateClassJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateClass(ctx, request.(CreateClassRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateClass")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateClassResponseObject); ok {
-		if err := validResponse.VisitCreateClassResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetClass operation middleware
-func (sh *strictHandler) GetClass(w http.ResponseWriter, r *http.Request, classId ClassIdPath) {
-	var request GetClassRequestObject
-
-	request.ClassId = classId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetClass(ctx, request.(GetClassRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetClass")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetClassResponseObject); ok {
-		if err := validResponse.VisitGetClassResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListAssignments operation middleware
-func (sh *strictHandler) ListAssignments(w http.ResponseWriter, r *http.Request, classId ClassIdPath) {
-	var request ListAssignmentsRequestObject
-
-	request.ClassId = classId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListAssignments(ctx, request.(ListAssignmentsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListAssignments")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListAssignmentsResponseObject); ok {
-		if err := validResponse.VisitListAssignmentsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateAssignment operation middleware
-func (sh *strictHandler) CreateAssignment(w http.ResponseWriter, r *http.Request, classId ClassIdPath) {
-	var request CreateAssignmentRequestObject
-
-	request.ClassId = classId
-
-	var body CreateAssignmentJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateAssignment(ctx, request.(CreateAssignmentRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateAssignment")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateAssignmentResponseObject); ok {
-		if err := validResponse.VisitCreateAssignmentResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetClassDashboard operation middleware
-func (sh *strictHandler) GetClassDashboard(w http.ResponseWriter, r *http.Request, classId ClassIdPath, params GetClassDashboardParams) {
-	var request GetClassDashboardRequestObject
-
-	request.ClassId = classId
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetClassDashboard(ctx, request.(GetClassDashboardRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetClassDashboard")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetClassDashboardResponseObject); ok {
-		if err := validResponse.VisitGetClassDashboardResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateStudent operation middleware
-func (sh *strictHandler) CreateStudent(w http.ResponseWriter, r *http.Request, classId ClassIdPath) {
-	var request CreateStudentRequestObject
-
-	request.ClassId = classId
-
-	var body CreateStudentJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateStudent(ctx, request.(CreateStudentRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateStudent")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateStudentResponseObject); ok {
-		if err := validResponse.VisitCreateStudentResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetStudentCredentials operation middleware
-func (sh *strictHandler) GetStudentCredentials(w http.ResponseWriter, r *http.Request, classId ClassIdPath, params GetStudentCredentialsParams) {
-	var request GetStudentCredentialsRequestObject
-
-	request.ClassId = classId
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetStudentCredentials(ctx, request.(GetStudentCredentialsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetStudentCredentials")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetStudentCredentialsResponseObject); ok {
-		if err := validResponse.VisitGetStudentCredentialsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ImportStudents operation middleware
-func (sh *strictHandler) ImportStudents(w http.ResponseWriter, r *http.Request, classId ClassIdPath) {
-	var request ImportStudentsRequestObject
-
-	request.ClassId = classId
-
-	var body ImportStudentsJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ImportStudents(ctx, request.(ImportStudentsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ImportStudents")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ImportStudentsResponseObject); ok {
-		if err := validResponse.VisitImportStudentsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // ListUnits operation middleware
 func (sh *strictHandler) ListUnits(w http.ResponseWriter, r *http.Request, params ListUnitsParams) {
 	var request ListUnitsRequestObject
@@ -5358,6 +5809,153 @@ func (sh *strictHandler) GetUnitManifest(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUnitManifestResponseObject); ok {
 		if err := validResponse.VisitGetUnitManifestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGroups operation middleware
+func (sh *strictHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
+	var request ListGroupsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListGroups(ctx, request.(ListGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGroupsResponseObject); ok {
+		if err := validResponse.VisitListGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateGroup operation middleware
+func (sh *strictHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
+	var request CreateGroupRequestObject
+
+	var body CreateGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateGroup(ctx, request.(CreateGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateGroupResponseObject); ok {
+		if err := validResponse.VisitCreateGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteGroup operation middleware
+func (sh *strictHandler) DeleteGroup(w http.ResponseWriter, r *http.Request, groupId GroupIdPath) {
+	var request DeleteGroupRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteGroup(ctx, request.(DeleteGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteGroupResponseObject); ok {
+		if err := validResponse.VisitDeleteGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateGroup operation middleware
+func (sh *strictHandler) UpdateGroup(w http.ResponseWriter, r *http.Request, groupId GroupIdPath) {
+	var request UpdateGroupRequestObject
+
+	request.GroupId = groupId
+
+	var body UpdateGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateGroup(ctx, request.(UpdateGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateGroupResponseObject); ok {
+		if err := validResponse.VisitUpdateGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateGroupMembers operation middleware
+func (sh *strictHandler) UpdateGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupIdPath) {
+	var request UpdateGroupMembersRequestObject
+
+	request.GroupId = groupId
+
+	var body UpdateGroupMembersJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateGroupMembers(ctx, request.(UpdateGroupMembersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateGroupMembers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateGroupMembersResponseObject); ok {
+		if err := validResponse.VisitUpdateGroupMembersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5589,6 +6187,63 @@ func (sh *strictHandler) ListMyWordStates(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListStudents operation middleware
+func (sh *strictHandler) ListStudents(w http.ResponseWriter, r *http.Request, params ListStudentsParams) {
+	var request ListStudentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListStudents(ctx, request.(ListStudentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListStudents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListStudentsResponseObject); ok {
+		if err := validResponse.VisitListStudentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateStudent operation middleware
+func (sh *strictHandler) CreateStudent(w http.ResponseWriter, r *http.Request) {
+	var request CreateStudentRequestObject
+
+	var body CreateStudentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateStudent(ctx, request.(CreateStudentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateStudent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateStudentResponseObject); ok {
+		if err := validResponse.VisitCreateStudentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteStudent operation middleware
 func (sh *strictHandler) DeleteStudent(w http.ResponseWriter, r *http.Request, studentId StudentIdPath) {
 	var request DeleteStudentRequestObject
@@ -5641,6 +6296,33 @@ func (sh *strictHandler) UpdateStudent(w http.ResponseWriter, r *http.Request, s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateStudentResponseObject); ok {
 		if err := validResponse.VisitUpdateStudentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteStudentAssignment operation middleware
+func (sh *strictHandler) DeleteStudentAssignment(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, unitId UnitIdPath) {
+	var request DeleteStudentAssignmentRequestObject
+
+	request.StudentId = studentId
+	request.UnitId = unitId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteStudentAssignment(ctx, request.(DeleteStudentAssignmentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteStudentAssignment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteStudentAssignmentResponseObject); ok {
+		if err := validResponse.VisitDeleteStudentAssignmentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5738,215 +6420,349 @@ func (sh *strictHandler) ResetStudentPassword(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// GetStudentCredentials operation middleware
+func (sh *strictHandler) GetStudentCredentials(w http.ResponseWriter, r *http.Request, params GetStudentCredentialsParams) {
+	var request GetStudentCredentialsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetStudentCredentials(ctx, request.(GetStudentCredentialsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStudentCredentials")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStudentCredentialsResponseObject); ok {
+		if err := validResponse.VisitGetStudentCredentialsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportStudents operation middleware
+func (sh *strictHandler) ImportStudents(w http.ResponseWriter, r *http.Request) {
+	var request ImportStudentsRequestObject
+
+	var body ImportStudentsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ImportStudents(ctx, request.(ImportStudentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportStudents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportStudentsResponseObject); ok {
+		if err := validResponse.VisitImportStudentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetStudentsBook operation middleware
+func (sh *strictHandler) SetStudentsBook(w http.ResponseWriter, r *http.Request) {
+	var request SetStudentsBookRequestObject
+
+	var body SetStudentsBookJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetStudentsBook(ctx, request.(SetStudentsBookRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetStudentsBook")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetStudentsBookResponseObject); ok {
+		if err := validResponse.VisitSetStudentsBookResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUnitDashboard operation middleware
+func (sh *strictHandler) GetUnitDashboard(w http.ResponseWriter, r *http.Request, unitId UnitIdPath, params GetUnitDashboardParams) {
+	var request GetUnitDashboardRequestObject
+
+	request.UnitId = unitId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUnitDashboard(ctx, request.(GetUnitDashboardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUnitDashboard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUnitDashboardResponseObject); ok {
+		if err := validResponse.VisitGetUnitDashboardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
