@@ -9,6 +9,7 @@ export type Step =
   | { k: 'S6' }
   | { k: 'UQ' }
   | { k: 'T1' | 'T2' | 'T3' | 'T4'; t: string }
+  | { k: 'BREAK'; title: string; sub: string }
   | { k: 'DONE' }
 
 export type Part = 'meet' | 'practice' | 'groupQuiz' | 'unit' | 'text' | 'done'
@@ -28,6 +29,7 @@ export function partOf(step: Step): Part {
     case 'UQ':
       return 'unit'
     case 'DONE':
+    case 'BREAK':
       return 'done'
     default:
       return 'text'
@@ -40,7 +42,7 @@ export const PART_LABEL: Record<Part, string> = {
   groupQuiz: '小测验',
   unit: '单元巩固',
   text: '学课文',
-  done: '完成',
+  done: '完成啦',
 }
 
 /**
@@ -91,7 +93,8 @@ export function confusablePairs(pack: Pack): [Word, Word][] {
 
 export function buildPlan(pack: Pack, cfg: LearningConfig): Step[] {
   const steps: Step[] = []
-  groupsOf(pack, cfg).forEach((group, g) => {
+  const groups = groupsOf(pack, cfg)
+  groups.forEach((group, g) => {
     // Part 1: word by word
     for (const w of group) {
       steps.push({ k: 'S1', w: w.id, g })
@@ -104,17 +107,20 @@ export function buildPlan(pack: Pack, cfg: LearningConfig): Step[] {
     for (const w of group) if (!learnedWhole(w)) steps.push({ k: 'S4', w: w.id, g })
     for (const w of group) steps.push({ k: 'S5', w: w.id, g })
     steps.push({ k: 'GQ', g })
+    const nextUp = g + 1 < groups.length ? `休息一下，接下来学第 ${g + 2} 组新词` : '接下来把整个单元的词再练一练'
+    steps.push({ k: 'BREAK', title: `第 ${g + 1} 组完成！`, sub: nextUp })
   })
   // Part 3: whole unit
   if (confusablePairs(pack).length > 0) steps.push({ k: 'S6' })
   steps.push({ k: 'UQ' })
   // Texts
-  for (const t of pack.texts) {
+  pack.texts.forEach((t, ti) => {
+    steps.push({ k: 'BREAK', title: ti === 0 ? '单词都学完啦！' : `第 ${ti} 篇课文学完啦！`, sub: `接下来读课文：${t.title}` })
     steps.push({ k: 'T1', t: t.id })
     if (t.sentences.some((s) => s.isKeySentence && s.keyExplanation)) steps.push({ k: 'T2', t: t.id })
     steps.push({ k: 'T3', t: t.id })
     steps.push({ k: 'T4', t: t.id })
-  }
+  })
   steps.push({ k: 'DONE' })
   return steps
 }

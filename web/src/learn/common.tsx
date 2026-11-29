@@ -29,6 +29,8 @@ export function useRecorder(pack: Pack, context: AttemptContext = 'learn') {
         responseMs: Math.round(performance.now() - started.current),
         ...extra,
       })
+      // the next answer is timed from this one (sequential questions on one screen: flashcards, cloze)
+      started.current = performance.now()
     },
     [record, pack.unit.id, context],
   )

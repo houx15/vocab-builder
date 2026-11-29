@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "packVersion": "2026-11-29T00:25:07Z-7679d706f3",
+  "packVersion": "2026-11-29T03:08:44Z-65ea8196d9",
   "textbook": {
     "id": "tb1",
     "name": "示例教材"
@@ -981,7 +981,7 @@
         ]
       },
       "exampleSentenceId": "t2-s3",
-      "image": "tb1/tb1-g3a-u1/img/w011.6e024176bc.webp",
+      "image": "tb1/tb1-g3a-u1/img/w011.855fc9f88e.svg",
       "audio": "tb1/tb1-g3a-u1/audio/w011.87619afd52.mp3",
       "imageless": false
     },

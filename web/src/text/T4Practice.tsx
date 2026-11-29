@@ -34,6 +34,7 @@ function OrderOne({ s, rec, onDone, last }: { s: Sentence; rec: Rec; onDone: () 
   const [glow, setGlow] = useState<number | null>(null)
   const [done, setDone] = useState(false)
   const firstTry = useRef(true)
+  const firstWrong = useRef<string | null>(null)
   const wrongStreak = useRef(0)
   const used = new Set(placed.filter((p): p is number => p !== null))
   const nextEmpty = placed.findIndex((p) => p === null)
@@ -51,13 +52,14 @@ function OrderOne({ s, rec, onDone, last }: { s: Sentence; rec: Rec; onDone: () 
       setPlaced(next)
       if (next.every((p) => p !== null)) {
         setDone(true)
-        rec('T4_order', null, firstTry.current, { answer: s.id })
+        rec('T4_order', null, firstTry.current, { answer: firstWrong.current ?? s.id })
         sfx('good')
         mascotHappy()
         await sleep(300)
         await play(assetUrl(s.audio))
       }
     } else {
+      if (firstTry.current) firstWrong.current = tile.w // what the child actually chose first
       firstTry.current = false
       wrongStreak.current++
       sfx('soft')
@@ -290,7 +292,8 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
         />
         <StarBurst show={done} />
       </div>
-      <div className="flex flex-wrap justify-center gap-3 min-h-[72px]">
+      {/* word chips stay reachable at the bottom while the child looks at blanks further up */}
+      <div className="sticky bottom-0 z-20 w-full flex flex-wrap justify-center gap-3 min-h-[72px] py-3 bg-bg/90 backdrop-blur-sm border-t-2 border-ink/10">
         {chips.map((w) =>
           usedChips.has(w.id) ? null : (
             <motion.div key={`${w.id}-${shake[w.id] ?? 0}`} animate={shake[w.id] ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }}>
@@ -324,6 +327,7 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
   const [wrong, setWrong] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const firstTry = useRef(true)
+  const firstWrong = useRef<string | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const cur = lines[i] as Sentence | undefined
   const myTurn = !!role && !!cur && speakerOf(text, cur) === role
@@ -372,7 +376,8 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
     if (!cur || busy || wrong.has(s.id)) return
     if (s.id === cur.id) {
       setBusy(true)
-      rec('T4_roleplay', null, firstTry.current, { answer: cur.id })
+      rec('T4_roleplay', null, firstTry.current, { answer: firstWrong.current ?? cur.id })
+      firstWrong.current = null
       sfx('good')
       mascotHappy()
       setShown((sh) => [...sh, cur.id])
@@ -383,6 +388,7 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
       setBusy(false)
       setI((x) => x + 1)
     } else {
+      if (firstTry.current) firstWrong.current = s.id // the line the child actually picked first
       firstTry.current = false
       sfx('soft')
       mascotEncourage()
@@ -393,6 +399,7 @@ function RolePlay({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: Re
   const restart = (r: string) => {
     stopAudio()
     firstTry.current = true
+    firstWrong.current = null
     setWrong(new Set())
     setShown([])
     setI(0)

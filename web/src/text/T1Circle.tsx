@@ -158,7 +158,8 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
 
       <TextView pack={pack} text={text} renderToken={renderToken} onSentenceTap={pass === 1 ? (s) => void play(assetUrl(s.audio)) : undefined} />
 
-      <div className="h-[80px] flex items-center">
+      {/* stays on screen even when the text is longer than the tablet viewport */}
+      <div className="sticky bottom-0 z-20 w-full h-[84px] flex items-center justify-center bg-bg/90 backdrop-blur-sm">
         {pass === 1 && (
           <Button
             tone="grape"

@@ -47,6 +47,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
   const [hint, setHint] = useState(0)
   const [wrong, setWrong] = useState(0)
   const [result, setResult] = useState<null | 'perfect' | 'ok'>(null)
+  const [caseNote, setCaseNote] = useState(false)
   const submitted = useRef(0)
   const firstError = useRef<{ idx: number; g: string; answer: string } | null>(null)
 
@@ -57,6 +58,13 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
 
   const onEnter = useCallback(async () => {
     if (result || typed.length === 0) return
+    if (!spellingMatches(word, typed) && typed.toLowerCase() === word.text.toLowerCase()) {
+      // letters all right, only capitals differ (e.g. "i" for "I"): not a spelling mistake — just say so
+      setCaseNote(true)
+      sfx('soft')
+      setTimeout(() => setTyped(''), 450)
+      return
+    }
     submitted.current++
     if (spellingMatches(word, typed)) {
       const perfect = submitted.current === 1 && hint === 0
@@ -99,6 +107,11 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
           <div className="text-3xl">{word.zh}</div>
           <SpeakerButton url={audio} />
         </div>
+        {caseNote && !result && (
+          <p className="text-xl text-ink">
+            字母都对啦！这个词要用<b>大写</b>：<span className="font-word font-bold text-3xl">{word.text}</span>（按 ⇧ 键打大写）
+          </p>
+        )}
         <div className="min-h-[60px] flex items-center">{hint > 0 && !result && (hint === 3 ? <JoinedWord word={word} size="md" /> : <HintRow word={word} level={hint} />)}</div>
         <Shake trigger={wrong}>
           <div className="min-w-[320px] h-[96px] rounded-3xl border-[3px] border-[var(--line)] bg-white flex items-center justify-center px-6 gap-[2px] font-word text-6xl font-bold">
@@ -124,7 +137,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
         </Shake>
         {result && (
           <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-2xl font-display text-grass">
-            {result === 'perfect' ? '太棒了！你一次就拼对了！' : '拼对啦！下次试试不用提示～'}
+            {result === 'perfect' ? '太棒了！你一次就拼对了！' : wrong > 0 ? '拼对啦！下次争取一次就拼对～' : '拼对啦！下次试试不用提示～'}
           </motion.p>
         )}
         <StarBurst show={result === 'perfect'} count={14} />

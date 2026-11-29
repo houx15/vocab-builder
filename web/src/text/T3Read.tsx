@@ -311,7 +311,8 @@ export function T3Read({ pack, text, onDone }: { pack: Pack; text: Text; onDone:
             <span className="inline-flex items-center gap-1">去跟读<Icon name="mic" size={22} /></span>
           </Button>
         )}
-        {done.size > 0 && (
+        {/* shadow reading is part of the step (spec 5.3); without a mic it becomes "listen, tap to continue" */}
+        {done.has('shadow') && (
           <Button tone="grass" onClick={onDone}>
             继续 →
           </Button>

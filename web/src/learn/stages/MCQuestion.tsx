@@ -17,6 +17,20 @@ export const MC_ACTIVITY: Record<MCType, Activity> = {
   word_meaning: 'MC_word_meaning',
 }
 
+/** Meaning cores: drop notes in brackets, split alternatives (这个；那个). */
+function meaningCores(zh: string): string[] {
+  return zh
+    .replace(/（[^）]*）|\([^)]*\)/g, '')
+    .split(/[；;，,、/]/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+}
+export function sameMeaning(a: string, b: string): boolean {
+  if (a === b) return true
+  const ca = meaningCores(a)
+  return meaningCores(b).some((x) => ca.includes(x))
+}
+
 /** Pick 3 distractor words: preferred ids first (same group/unit), then the pack's meaning distractors, then anything. */
 export function distractorWords(pack: Pack, word: Word, preferIds: string[], seed: number): Word[] {
   const rand = mulberry32(seed)
@@ -26,8 +40,8 @@ export function distractorWords(pack: Pack, word: Word, preferIds: string[], see
     for (const id of shuffle(ids, rand)) {
       if (out.length >= 3 || seen.has(id)) continue
       const w = wordById(pack, id)
-      // avoid two options with identical meaning text
-      if (w && w.zh !== word.zh) {
+      // no two options may mean (nearly) the same: 一 vs 一（个）
+      if (w && !out.concat(word).some((o) => sameMeaning(o.zh, w.zh))) {
         seen.add(id)
         out.push(w)
       }

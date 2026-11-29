@@ -80,7 +80,7 @@ chibi proportions, readable at small sizes, white background, character turnarou
 - **表达概念时**：
   - 复数（cats）→ 画两个或以上；
   - 动作（jumping）→ 画正在做这个动作的孩子，加动作线；
-  - 数字（one）→ 用数量表达（一个苹果），不画数字；
+  - 数字（one、two…）→ **画大大的阿拉伯数字**，旁边配同样数量的小圆点；**不要只画“一个苹果”**——孩子会以为 one 是“苹果”（QA 发现的真实问题）。总原则：图只能有一种理解，且就是这个词的意思；
   - 代词（I）→ 一个孩子指着自己；
   - 职业（farmer）→ 有明显特征的人物（草帽、背带裤）。
 - **人物**：孩子形象要多样（不同发型、肤色、性别），但同一个风格。
@@ -96,7 +96,7 @@ chibi proportions, readable at small sizes, white background, character turnarou
 | `cake.png` | cake | 蛋糕 | 插着蜡烛的生日蛋糕 |
 | `farm.png` | farm | 农场 | 红色谷仓、栅栏和田地 |
 | `jumping.png` | jumping | 正在跳 | 一个孩子跳在半空，双手举起，有动作线 |
-| `one.png` | one | 一 | **只有一个**大苹果，居中 |
+| `one.png` | one | 一 | 大大的数字 **1**，旁边一个小圆点；**不要画苹果等具体东西** |
 | `i.png` | I | 我 | 一个孩子用手指着自己，笑着 |
 | `rabbit.png` | rabbit | 兔子 | 一只可爱的兔子 |
 | `farmer.png` | farmer | 农民 | 戴草帽、穿背带裤的友善农民，可以拿着一根胡萝卜 |

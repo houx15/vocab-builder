@@ -15,6 +15,7 @@ import { S4Assemble } from './stages/S4Assemble'
 import { S5Spell } from './stages/S5Spell'
 import { GroupQuiz, S6Discriminate, UnitQuiz } from './stages/Quizzes'
 import { Icon } from '../components/Icon'
+import { Button } from '../components/ui'
 
 function stepKey(s: Step, i: number) {
   return `${i}-${s.k}`
@@ -25,9 +26,9 @@ function stepLabel(s: Step, pack: Pack): string {
   const t = 't' in s ? pack.texts.find((x) => x.id === s.t)?.title : undefined
   const names: Record<Step['k'], string> = {
     S1: '认识', S2: '拼读', S3: '挖空', S4: '拼接', S5: '拼写', GQ: '小测验', S6: '辨析', UQ: '单元小测',
-    T1: '圈词', T2: '重点句', T3: '一起读', T4: '练习', DONE: '完成',
+    T1: '圈词', T2: '重点句', T3: '一起读', T4: '练习', BREAK: '休息', DONE: '完成',
   }
-  return [names[s.k], w, t, 'round' in s ? `第${s.round}轮` : '', 'g' in s && s.k === 'GQ' ? `第${s.g + 1}组` : ''].filter(Boolean).join(' · ')
+  return [names[s.k], s.k === 'BREAK' ? s.title : '', w, t, 'round' in s ? `第${s.round}轮` : '', 'g' in s && s.k === 'GQ' ? `第${s.g + 1}组` : ''].filter(Boolean).join(' · ')
 }
 
 export function UnitLearnPage() {
@@ -138,6 +139,16 @@ export function UnitLearnPage() {
       <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-2 relative">
         <AnimatePresence mode="wait">
           <motion.div key={stepKey(step, idx)} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -60 }} transition={{ duration: 0.25 }} className="w-full max-w-[1000px] flex flex-col items-center">
+            {step.k === 'BREAK' && (
+              <div className="flex flex-col items-center gap-5 pt-10 text-center">
+                <Mascot size={150} mood="celebrate" />
+                <h2 className="font-display text-5xl">{step.title}</h2>
+                <p className="text-2xl text-ink-soft">{step.sub}</p>
+                <Button tone="grass" size="lg" onClick={next}>
+                  继续 →
+                </Button>
+              </div>
+            )}
             {step.k === 'S1' && word && <S1Meet pack={pack} word={word} onDone={next} />}
             {step.k === 'S2' && word && <S2Phonics pack={pack} word={word} onDone={next} />}
             {step.k === 'S3' && word && <S3Blank pack={pack} word={word} round={step.round} onDone={next} />}
@@ -149,7 +160,7 @@ export function UnitLearnPage() {
             {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep pack={pack} text={text} kind={step.k} onDone={next} />}
           </motion.div>
         </AnimatePresence>
-        {part !== 'text' && (
+        {part !== 'text' && step.k !== 'BREAK' && (
           <div className="fixed bottom-3 left-3 pointer-events-none hidden md:block">
             <Mascot size={96} />
           </div>

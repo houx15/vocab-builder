@@ -16,11 +16,12 @@ import { S2Phonics } from './S2Phonics'
 import { S3Blank } from './S3Blank'
 import { S5Spell } from './S5Spell'
 
-function Counter({ i, n }: { i: number; n: number }) {
+/** Progress dots: answered ones are green (right) or coral (wrong), the current one is yellow. */
+function Counter({ i, n, results = [] }: { i: number; n: number; results?: boolean[] }) {
   return (
     <div className="flex gap-1.5 justify-center mb-4">
       {Array.from({ length: n }).map((_, k) => (
-        <motion.span key={k} animate={{ scale: k === i ? 1.3 : 1 }} className={`w-3 h-3 rounded-full ${k < i ? 'bg-grass' : k === i ? 'bg-sun' : 'bg-ink/15'}`} />
+        <motion.span key={k} animate={{ scale: k === i ? 1.3 : 1 }} className={`w-3 h-3 rounded-full ${k < i ? (results[k] === false ? 'bg-coral' : 'bg-grass') : k === i ? 'bg-sun' : 'bg-ink/15'}`} />
       ))}
     </div>
   )
@@ -42,11 +43,13 @@ export function GroupQuiz({ pack, words, g, onDone }: { pack: Pack; words: Word[
   }, [pack.unit.id, g, words])
   const [queue, setQueue] = useState(initial)
   const [idx, setIdx] = useState(0)
+  const [results, setResults] = useState<boolean[]>([])
   const item = queue[idx]
   const word = words.find((w) => w.id === item?.wordId)
   const ids = words.map((w) => w.id)
 
   const next = (miss: boolean) => {
+    setResults((r) => [...r, !miss])
     let q = queue
     if (miss && !item.repeat) {
       q = [...queue, { ...item, id: item.id + ':r', repeat: true }]
@@ -59,8 +62,8 @@ export function GroupQuiz({ pack, words, g, onDone }: { pack: Pack; words: Word[
   if (!item || !word) return null
   return (
     <div className="w-full flex flex-col items-center">
-      <Prompt>小测验 {item.repeat ? '· 再来一次' : ''}</Prompt>
-      <Counter i={idx} n={queue.length} />
+      <Prompt>{item.repeat ? '刚才错的词，再来一次！' : '这几个词，你记住了吗？'}</Prompt>
+      <Counter i={idx} n={queue.length} results={results} />
       <AnimatePresence mode="wait">
         <motion.div key={item.id} initial={{ x: 80, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -80, opacity: 0 }} className="w-full">
           {item.kind === 'flash' ? (
@@ -107,6 +110,7 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
   }, [pack])
   const [i, setI] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
+  const [results, setResults] = useState<boolean[]>([])
   const round = rounds[i]
 
   useOnce(() => void play(assetUrl(rounds[0].target.audio)), 400)
@@ -116,6 +120,7 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
     setPicked(w.id)
     const ok = w.id === round.target.id
     rec('S6_discriminate', round.target.id, ok, { answer: w.text })
+    setResults((r) => [...r, ok])
     if (ok) {
       sfx('good')
       mascotHappy()
@@ -139,7 +144,7 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
   return (
     <div className="w-full flex flex-col items-center gap-6">
       <Prompt>它们长得很像！听一听，点出你听到的词，注意看拼写哦</Prompt>
-      <Counter i={i} n={rounds.length} />
+      <Counter i={i} n={rounds.length} results={results} />
       <SpeakerButton url={assetUrl(round.target.audio)} size={96} />
       <div className="flex gap-8 flex-wrap justify-center">
         {[round.a, round.b].map((w) => {
@@ -198,6 +203,7 @@ export function UnitQuiz({ pack, onDone }: { pack: Pack; onDone: () => void }) {
   }, [pack])
   const [i, setI] = useState(0)
   const [relearn, setRelearn] = useState<Word | null>(null)
+  const [results, setResults] = useState<boolean[]>([])
   const advance = () => (i + 1 >= items.length ? onDone() : setI(i + 1))
   const item = items[i]
 
@@ -217,7 +223,7 @@ export function UnitQuiz({ pack, onDone }: { pack: Pack; onDone: () => void }) {
   return (
     <div className="w-full flex flex-col items-center">
       <Prompt>单元大挑战：这些词你还记得吗？</Prompt>
-      <Counter i={i} n={items.length} />
+      <Counter i={i} n={items.length} results={results} />
       <AnimatePresence mode="wait">
         <motion.div key={item.w.id} initial={{ x: 80, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -80, opacity: 0 }} className="w-full">
           <MCQuestion
@@ -227,6 +233,7 @@ export function UnitQuiz({ pack, onDone }: { pack: Pack; onDone: () => void }) {
             preferIds={pack.words.map((w) => w.id)}
             onAnswer={(ok, answer, ms) => {
               rec(MC_ACTIVITY[item.mc], item.w.id, ok, { answer, responseMs: ms })
+              setResults((r) => [...r, ok])
               if (ok) advance()
               else setRelearn(item.w)
             }}

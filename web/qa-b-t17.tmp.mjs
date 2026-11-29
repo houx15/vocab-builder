@@ -1,0 +1,10 @@
+setTimeout(() => process.exit(2), 90000)
+import { ctx, OUT } from './qa-b-lib.tmp.mjs'
+const { page, shot, done, text } = await ctx('teacher')
+await page.goto('/teacher/classes/6f01d230-5eae-431f-9431-cbbf073a7ff5/data'); await page.waitForTimeout(1500)
+const cell = page.locator('[aria-label="丁丁 · ship：沉睡"], [aria-label^="丁丁 · ship"]').first()
+console.log(await cell.getAttribute('aria-label'))
+await cell.click(); await page.waitForTimeout(500)
+console.log('TIP:', await page.locator('[role=tooltip]').allInnerTexts())
+await page.locator('[role=tooltip]').screenshot({ path: OUT + '/d-tooltip.png' }).catch(()=>{})
+await done()

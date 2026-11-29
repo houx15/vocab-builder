@@ -94,3 +94,13 @@ describe('chooseBlanks', () => {
     expect(chooseBlanks(word('the'), 2, none, MOCK_CONFIG)).toHaveLength(1)
   })
 })
+
+import { sameMeaning } from './stages/MCQuestion'
+describe('sameMeaning', () => {
+  it('treats bracket notes and alternatives as the same meaning', () => {
+    expect(sameMeaning('一', '一（个）')).toBe(true)
+    expect(sameMeaning('这个；那个', '那个')).toBe(true)
+    expect(sameMeaning('猫（复数）', '猫')).toBe(true)
+    expect(sameMeaning('绵羊', '船')).toBe(false)
+  })
+})

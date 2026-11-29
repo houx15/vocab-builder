@@ -148,6 +148,14 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
       }
       if (b.kind === 'word') setSplit(false)
       await playBeat(b)
+      // after the last sound of a chunk the blocks merge back, so the chunk itself can be read (j-u-m-p → jump)
+      if (b.kind === 'block' && b.block === chunks[b.chunk].blocks.length - 1) {
+        setExpanded((s) => {
+          const n = new Set(s)
+          n.delete(b.chunk)
+          return n
+        })
+      }
       if (next + 1 >= beats.length) {
         rec('S2_tap', word.id, true)
         mascotHappy()
@@ -204,7 +212,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
                     </motion.button>
                   )}
                 </AnimatePresence>
-                <span className="text-sm text-ink-soft h-5">{split && c.atomic ? '一起读' : ''}</span>
+                <span className="text-sm text-ink-soft h-5">{split && c.atomic && c.text.length > 1 ? '一起读' : ''}</span>
               </motion.div>
             )
           })}
