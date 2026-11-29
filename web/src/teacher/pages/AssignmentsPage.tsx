@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useTeacherMock } from '../../mock/teacher'
-import { useAssignments, useClassDetail, useContentIndex, useTeacherBase } from '../data'
+import { createAssignment, useAction, useAssignments, useClassDetail, useContentIndex, useTeacherBase } from '../data'
 import { fmtDate, fmtDateTime, isPast, todayInputValue } from '../format'
-import { Empty, Field, inputCls, Modal, Notice, PageHeader, Panel, Spinner, StackBar, TButton } from '../ui'
+import { Empty, Field, inputCls, LoadError, Modal, Notice, PageHeader, Panel, Spinner, StackBar, TButton } from '../ui'
 
 export function AssignmentsPage() {
   const { classId = '' } = useParams()
   const base = useTeacherBase()
-  const detail = useClassDetail(classId)
-  const list = useAssignments(classId).items
+  const detailQ = useClassDetail(classId)
+  const detail = detailQ.data
+  const listQ = useAssignments(classId)
+  const list = listQ.data?.items ?? []
   const [creating, setCreating] = useState(false)
   const [flash, setFlash] = useState<string | null>(null)
-  if (!detail) return <Empty>找不到这个班级。</Empty>
+  if (!detail) return detailQ.error ? <LoadError message={detailQ.error} /> : <Spinner />
 
   return (
     <>
@@ -31,7 +32,11 @@ export function AssignmentsPage() {
         </Notice>
       )}
       <Panel title="任务列表">
-        {list.length === 0 ? (
+        {listQ.error && !listQ.data ? (
+          <LoadError message={listQ.error} />
+        ) : !listQ.data ? (
+          <Spinner />
+        ) : list.length === 0 ? (
           <Empty>还没有布置任务。</Empty>
         ) : (
           <ul>
@@ -94,8 +99,8 @@ function CreateAssignmentDialog({
   onClose: () => void
   onDone: (unitTitle: string) => void
 }) {
-  const { data: idx, error } = useContentIndex()
-  const createAssignment = useTeacherMock((s) => s.createAssignment)
+  const { data: idx, error } = useContentIndex(classId)
+  const { busy, error: saveError, run } = useAction()
   const [unitId, setUnitId] = useState('')
   const [due, setDue] = useState('')
   const units = idx?.units ?? []
@@ -103,12 +108,12 @@ function CreateAssignmentDialog({
   const books = [...new Map(units.map((u) => [u.book.id, u.book.name])).entries()]
   const minDate = todayInputValue()
 
-  const publish = () => {
-    if (!selected) return
+  const publish = async () => {
+    if (!selected || busy) return
     // Due date = end of the chosen local day.
     const dueAt = due ? new Date(`${due}T23:59:00`).toISOString() : null
-    createAssignment(classId, { unitId: selected.unit.id, dueAt }, selected.unit.title)
-    onDone(selected.unit.title)
+    const r = await run(() => createAssignment(classId, { unitId: selected.unit.id, dueAt }))
+    if (r) onDone(r.unitTitle ?? selected.unit.title)
   }
 
   return (
@@ -119,8 +124,8 @@ function CreateAssignmentDialog({
       footer={
         <>
           <TButton onClick={onClose}>取消</TButton>
-          <TButton variant="primary" disabled={!selected} onClick={publish}>
-            发布
+          <TButton variant="primary" disabled={!selected || busy} onClick={() => void publish()}>
+            {busy ? '发布中…' : '发布'}
           </TButton>
         </>
       }
@@ -160,7 +165,8 @@ function CreateAssignmentDialog({
               </div>
             )}
           </Field>
-          <p className="text-xs text-ink-soft">原型阶段只有一个示例单元（{idx.textbook.name}）。</p>
+          {saveError && <p className="text-sm text-[#c2410c]">{saveError}</p>}
+          <p className="text-xs text-ink-soft">教材：{idx.textbook.name}</p>
         </div>
       )}
     </Modal>

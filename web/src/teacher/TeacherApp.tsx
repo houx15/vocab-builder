@@ -1,16 +1,16 @@
-import { useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { Navigate, NavLink, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { Mascot } from '../components/Mascot'
-import { TEACHER_PASSWORD_MIN_LENGTH } from '../mock/teacher'
+import { setUnauthorizedHandler } from '../lib/api'
 import { useTeacherAuth } from './auth'
-import { TeacherBaseContext, useClassList, useTeacherBase } from './data'
+import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useClassList, useTeacherBase } from './data'
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { ClassesPage } from './pages/ClassesPage'
 import { CredentialSheetPage } from './pages/CredentialSheetPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { StudentDetailPage } from './pages/StudentDetailPage'
 import { StudentsPage } from './pages/StudentsPage'
-import { Field, TButton, TextInput } from './ui'
+import { Field, Spinner, TButton, TextInput } from './ui'
 
 /**
  * Teacher area (spec 8 / 13). Mount at `<Route path="/teacher/*" element={<TeacherApp />} />`.
@@ -21,6 +21,14 @@ export function TeacherApp() {
   const splat = useParams()['*'] ?? ''
   const { pathname } = useLocation()
   const base = (splat && pathname.endsWith(splat) ? pathname.slice(0, -splat.length) : pathname).replace(/\/+$/, '')
+  useEffect(() => {
+    // Any 401 while in the teacher area → drop the session; RequireAuth then shows the login page.
+    const off = setUnauthorizedHandler(() => useTeacherAuth.getState().expire())
+    void useTeacherAuth.getState().restore()
+    return () => {
+      off()
+    }
+  }, [])
   return (
     <TeacherBaseContext.Provider value={base}>
       {/* Teacher side: 44px touch targets are enough (vs 56px for kids); text is selectable. */}
@@ -48,8 +56,10 @@ export function TeacherApp() {
 
 function RequireAuth() {
   const session = useTeacherAuth((s) => s.session)
+  const status = useTeacherAuth((s) => s.status)
   const base = useTeacherBase()
   const loc = useLocation()
+  if (status === 'unknown') return <div className="paper min-h-screen pt-24"><Spinner /></div>
   if (!session) return <Navigate to={`${base}/login`} replace state={{ from: loc.pathname }} />
   return <Outlet />
 }
@@ -65,6 +75,7 @@ function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const from = (loc.state as { from?: string } | null)?.from ?? `${base}/classes`
 
   if (session) return <Navigate to={from} replace />
@@ -72,8 +83,16 @@ function LoginPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!username.trim() || !password) return setError('请输入用户名和密码')
-    await login({ username, password })
-    nav(from, { replace: true })
+    setBusy(true)
+    setError(null)
+    try {
+      await login({ username: username.trim(), password })
+      nav(from, { replace: true })
+    } catch (err) {
+      setError(errMessage(err))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const longEnough = password.length >= TEACHER_PASSWORD_MIN_LENGTH
@@ -99,10 +118,10 @@ function LoginPage() {
           >
             {(id) => <TextInput id={id} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
           </Field>
-          <TButton type="submit" variant="primary" className="mt-1 w-full">
-            登录
+          <TButton type="submit" variant="primary" className="mt-1 w-full" disabled={busy}>
+            {busy ? '登录中…' : '登录'}
           </TButton>
-          <p className="rounded-xl bg-sky/15 px-3 py-2 text-xs leading-relaxed text-ink-soft">原型阶段：任意用户名和密码都可以登录。老师账号由管理员创建，不开放注册。</p>
+          <p className="rounded-xl bg-sky/15 px-3 py-2 text-xs leading-relaxed text-ink-soft">老师账号由管理员创建，不开放注册。</p>
         </div>
       </form>
     </div>
@@ -143,7 +162,7 @@ function TeacherLayout() {
 function ClassSwitcher({ className = '' }: { className?: string }) {
   const base = useTeacherBase()
   const nav = useNavigate()
-  const classes = useClassList().items
+  const classes = useClassList().data?.items ?? []
   const { classId, section } = useCurrentClass()
   const keep = SECTIONS.some((s) => s.key === section) ? section : 'students'
   return (
@@ -187,7 +206,7 @@ function UserBox() {
         <div className="truncate font-display">{session?.user.displayName}</div>
         <div className="truncate text-xs text-ink-soft">{session?.user.username}</div>
       </div>
-      <TButton variant="quiet" onClick={logout}>
+      <TButton variant="quiet" onClick={() => void logout()}>
         退出
       </TButton>
     </div>

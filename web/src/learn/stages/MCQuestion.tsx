@@ -124,7 +124,7 @@ export function MCQuestion({
   const showImageStem = type === 'meaning_word' && word.image
 
   return (
-    <div className="flex flex-col items-center gap-6 w-full">
+    <div className="flex flex-col items-center gap-6 w-full" data-testid="mc" data-word-id={word.id} data-mc={type}>
       <div className="sticker w-full max-w-[720px] px-6 py-6 flex flex-col items-center gap-3 min-h-[200px] justify-center">
         {type === 'listen_spelling' && (
           // meaning is always visible (product feedback: never hear-and-pick without the meaning)
@@ -163,6 +163,7 @@ export function MCQuestion({
             <motion.button
               key={o.key}
               type="button"
+              data-option={o.key}
               initial={{ opacity: 0, y: 20 }}
               animate={
                 state === 'right'

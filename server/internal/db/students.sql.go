@@ -146,9 +146,12 @@ func (q *Queries) GetStudentForTeacher(ctx context.Context, arg GetStudentForTea
 }
 
 const listStudentsInClass = `-- name: ListStudentsInClass :many
-SELECT s.id, s.class_id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at,
-  (SELECT max(se.last_seen_at) FROM sessions se WHERE se.user_type = 'student' AND se.user_id = s.id)::timestamptz AS last_active_at
+SELECT s.id, s.class_id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at, COALESCE(la.last_active_at, 'epoch'::timestamptz)::timestamptz AS last_active_at
 FROM students s
+LEFT JOIN (
+  SELECT user_id, max(last_seen_at) AS last_active_at
+  FROM sessions WHERE user_type = 'student' GROUP BY user_id
+) la ON la.user_id = s.id
 WHERE s.class_id = $1 AND s.deleted_at IS NULL
 ORDER BY s.student_number
 `
@@ -164,6 +167,7 @@ type ListStudentsInClassRow struct {
 	LastActiveAt  time.Time
 }
 
+// last_active_at is the Unix epoch for students who have never logged in (sqlc cannot type a nullable aggregate here).
 func (q *Queries) ListStudentsInClass(ctx context.Context, classID uuid.UUID) ([]ListStudentsInClassRow, error) {
 	rows, err := q.db.Query(ctx, listStudentsInClass, classID)
 	if err != nil {

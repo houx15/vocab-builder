@@ -222,6 +222,13 @@ func TestAccessIsolation(t *testing.T) {
 	}
 	want(t, anon.get("/content/tb1/index.json"), 401, "anon content")
 
+	// class detail works with a student who has never logged in (regression: NULL last_active_at)
+	r0 := w.t1.get("/api/v1/classes/" + w.class1)
+	want(t, r0, 200, "t1 get own class")
+	if st := r0.body["students"].([]any)[0].(map[string]any); st["lastActiveAt"] != nil {
+		t.Fatalf("never-logged-in student should have no lastActiveAt: %v", st)
+	}
+
 	// teacher 2 cannot touch teacher 1's class or student (404, indistinguishable from missing)
 	want(t, w.t2.get("/api/v1/classes/"+w.class1), 404, "t2 get class1")
 	want(t, w.t2.post("/api/v1/classes/"+w.class1+"/students", map[string]string{"studentNumber": "9", "displayName": "x"}), 404, "t2 add to class1")

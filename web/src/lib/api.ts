@@ -14,10 +14,11 @@ function csrfFromCookie(): string | null {
   return m ? decodeURIComponent(m[1]) : null
 }
 
-let onUnauthorized: (() => void) | null = null
-/** Called when any request comes back 401 (session expired / revoked). */
-export function setUnauthorizedHandler(fn: () => void) {
-  onUnauthorized = fn
+const unauthorizedHandlers = new Set<() => void>()
+/** Register a callback for any 401 (session expired / revoked). Returns an unsubscribe function. */
+export function setUnauthorizedHandler(fn: () => void): () => void {
+  unauthorizedHandlers.add(fn)
+  return () => unauthorizedHandlers.delete(fn)
 }
 
 const auth: Middleware = {
@@ -29,7 +30,7 @@ const auth: Middleware = {
     return request
   },
   onResponse({ response, request }) {
-    if (response.status === 401 && !request.url.includes('/auth/')) onUnauthorized?.()
+    if (response.status === 401 && !request.url.includes('/auth/')) unauthorizedHandlers.forEach((fn) => fn())
     return response
   },
 }

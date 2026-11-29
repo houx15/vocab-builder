@@ -1,28 +1,34 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useAssignments, useClassDetail, useContentIndex, useDashboard, usePack, useTeacherBase } from '../data'
+import { useAssignments, useClassDetail, useContentIndex, useDashboard, useTeacherBase } from '../data'
 import { fmtDateTime, fmtDuration } from '../format'
 import type { AssignmentCompletion } from '../types'
-import { Empty, inputCls, PageHeader, Panel, Spinner, StackBar, UnitStatusPill, tdCls, thCls } from '../ui'
+import { Empty, inputCls, LoadError, PageHeader, Panel, Spinner, StackBar, UnitStatusPill, tdCls, thCls } from '../ui'
 import { WordGridView } from './WordGridView'
 
 export function DashboardPage() {
   const { classId = '' } = useParams()
   const base = useTeacherBase()
   const [params, setParams] = useSearchParams()
-  const detail = useClassDetail(classId)
-  const { data: idx } = useContentIndex()
-  const assignments = useAssignments(classId).items
-  const unitId = params.get('unit') ?? assignments[0]?.unitId ?? idx?.units[0]?.unit.id ?? null
-  const { data: pack, error: packError } = usePack(unitId)
-  const dash = useDashboard(classId, unitId, pack)
+  const detailQ = useClassDetail(classId)
+  const detail = detailQ.data
+  const idxQ = useContentIndex(classId)
+  const idx = idxQ.data
+  const assignQ = useAssignments(classId)
+  const assignments = assignQ.data?.items ?? []
+  // Wait for assignments + catalog before picking a default unit, so we don't fetch twice.
+  const ready = !!(assignQ.data || assignQ.error) && !!(idx || idxQ.error)
+  const unitId = params.get('unit') ?? (ready ? (assignments[0]?.unitId ?? idx?.units[0]?.unit.id ?? null) : null)
+  const unitTitle = idx?.units.find((u) => u.unit.id === unitId)?.unit.title
+  const dashQ = useDashboard(classId, unitId)
+  const dash = dashQ.data
 
-  if (!detail) return <Empty>找不到这个班级。</Empty>
+  if (!detail) return detailQ.error ? <LoadError message={detailQ.error} /> : <Spinner />
 
   return (
     <>
       <PageHeader
         title="班级数据"
-        subtitle={`${detail.class.name} · 数据更新于 ${fmtDateTime(dash.generatedAt)}`}
+        subtitle={`${detail.class.name}${dash ? ` · 数据更新于 ${fmtDateTime(dash.generatedAt)}` : ''}`}
         actions={
           <label className="flex items-center gap-2 text-sm">
             <span className="whitespace-nowrap text-ink-soft">单元</span>
@@ -37,6 +43,12 @@ export function DashboardPage() {
         }
       />
 
+      {idxQ.error && <LoadError message={`单元目录加载失败：${idxQ.error}`} />}
+      {dashQ.error && !dash ? (
+        <LoadError message={dashQ.error} />
+      ) : !dash ? (
+        ready && !unitId ? <Empty>这套教材还没有单元。</Empty> : <Spinner />
+      ) : (
       <div className="flex flex-col gap-6">
         <Panel title="任务完成情况">
           {dash.assignments.length === 0 ? (
@@ -51,21 +63,20 @@ export function DashboardPage() {
           )}
         </Panel>
 
-        <Panel title={`单词掌握情况${pack ? ` · ${pack.unit.title}` : ''}`}>
-          {packError ? (
-            <p className="px-5 py-8 text-center text-[#c2410c]">内容包加载失败：{packError}</p>
-          ) : !pack || !dash.wordGrid ? (
-            <Spinner />
+        <Panel title={`单词掌握情况${unitTitle ? ` · ${unitTitle}` : ''}`}>
+          {!dash.wordGrid ? (
+            <Empty>没有这个单元的单词数据。</Empty>
           ) : (
             <>
-              <WordGridView grid={dash.wordGrid} pack={pack} classId={classId} />
+              <WordGridView grid={dash.wordGrid} classId={classId} />
               <p className="border-t-2 border-ink/10 px-5 py-3 text-xs text-ink-soft">
-                掌握比例 = 已掌握（含已毕业）÷ 全部；沉睡的词不计入。鼠标悬停或点按格子可以查看下次复习时间，点学生姓名查看学习详情。
+                掌握比例 = 已掌握（含已毕业）÷ 全部；沉睡的词不计入。鼠标悬停或点按格子查看状态，点学生姓名查看学习详情（含下次复习时间）。
               </p>
             </>
           )}
         </Panel>
       </div>
+      )}
     </>
   )
 }

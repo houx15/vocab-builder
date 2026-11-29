@@ -3,6 +3,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+const API = process.env.VB_API ?? 'http://localhost:8080'
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   // The Go API serves /api, session-protected /content and signed /blob (recordings).
@@ -10,10 +12,10 @@ export default defineConfig({
     host: true,
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:8080',
-      '/content': 'http://localhost:8080',
-      '/blob': 'http://localhost:8080',
+      '/api': API,
+      '/content': API,
+      '/blob': API,
     },
   },
-  test: { environment: 'jsdom' },
+  test: { environment: 'jsdom', exclude: ['e2e/**', 'node_modules/**'] },
 })

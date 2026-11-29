@@ -1,13 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { play } from '../../lib/audio'
 import type { Pack } from '../../lib/content'
-import { useAllPacks, useClassDetail, useRecordings, useStudentProgress, useTeacherBase } from '../data'
+import { invalidate, useAllPacks, useClassDetail, useRecordings, useStudentProgress, useTeacherBase } from '../data'
 import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmtTime, pct } from '../format'
 import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, StudentProgressDetail, WordState } from '../types'
-import { Empty, Notice, PageHeader, Panel, Spinner, StackBar, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
-
-const NO_PACKS: Pack[] = []
+import { Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
 
 const ACTIVITY: Record<AttemptActivity, string> = {
   S1_view: '认识新词',
@@ -33,11 +30,12 @@ const NO_SCORE: ReadonlySet<AttemptActivity> = new Set(['S1_view', 'T2_view', 'T
 export function StudentDetailPage() {
   const { classId = '', studentId } = useParams()
   const base = useTeacherBase()
-  const cls = useClassDetail(classId)
-  const { data: packs, error } = useAllPacks()
-  const detail = useStudentProgress(studentId, packs ?? NO_PACKS)
+  const cls = useClassDetail(classId).data
+  const { data: packs, error } = useAllPacks(classId)
+  const q = useStudentProgress(studentId)
+  const detail = q.data
 
-  if (!detail) return <Empty>找不到这个学生（可能已被删除）。</Empty>
+  if (!detail) return q.error ? <LoadError message={q.errorStatus === 404 ? '找不到这个学生（可能已被删除）。' : q.error} /> : <Spinner />
   const { student } = detail
   const back = `${base}/classes/${classId}/students`
 
@@ -260,30 +258,53 @@ function ReviewPanel({ days }: { days: ReviewDay[] }) {
 }
 
 function RecordingsPanel({ studentId, pack }: { studentId: string; pack: Pack }) {
-  const { items } = useRecordings(studentId, pack)
+  const q = useRecordings(studentId, pack.unit.id)
+  const items = useMemo(() => q.data?.items ?? [], [q.data])
   const [playing, setPlaying] = useState<string | null>(null)
+  const [playError, setPlayError] = useState<string | null>(null)
+  const audioRef = useRef<HTMLAudioElement>(null)
   const bySentence = useMemo(() => {
     const m = new Map<string, Recording[]>()
     for (const r of items) m.set(r.sentenceId, [...(m.get(r.sentenceId) ?? []), r])
     return m
   }, [items])
 
-  const onPlay = async (r: Recording) => {
-    if (!r.playUrl) return
-    setPlaying(r.id)
-    try {
-      await play(r.playUrl)
-    } finally {
-      setPlaying((p) => (p === r.id ? null : p))
+  const onPlay = (r: Recording) => {
+    const el = audioRef.current
+    if (!el || !r.playUrl) return
+    setPlayError(null)
+    if (playing === r.id) {
+      el.pause()
+      setPlaying(null)
+      return
     }
+    // Signed URLs expire; refetch the list first if this one is stale.
+    if (r.playUrlExpiresAt && new Date(r.playUrlExpiresAt).getTime() < Date.now()) {
+      invalidate(`recordings:${studentId}:${pack.unit.id}`)
+      setPlayError('播放地址已过期，已刷新，请再点一次。')
+      return
+    }
+    el.src = r.playUrl
+    setPlaying(r.id)
+    el.play().catch(() => {
+      setPlaying(null)
+      setPlayError('录音播放失败，请稍后再试。')
+    })
   }
 
   return (
     <Panel title={`跟读录音 · ${pack.unit.title}`}>
-      <Notice tone="warn" className="mx-5 mt-4">
-        原型阶段还没有真实的学生录音：播放按钮播放的是<b>课文原音</b>，仅用于演示界面。
-      </Notice>
-      {items.length === 0 ? (
+      <audio ref={audioRef} preload="none" onEnded={() => setPlaying(null)} onError={() => playing && (setPlaying(null), setPlayError('录音播放失败，请稍后再试。'))} hidden />
+      {playError && (
+        <Notice tone="warn" className="mx-5 mt-4">
+          {playError}
+        </Notice>
+      )}
+      {q.error && !q.data ? (
+        <LoadError message={q.error} />
+      ) : !q.data ? (
+        <Spinner />
+      ) : items.length === 0 ? (
         <Empty>还没有跟读录音（学生完成课文「一起读」后会出现在这里）。</Empty>
       ) : (
         <div className="grid gap-4 p-5 lg:grid-cols-2">
@@ -309,8 +330,7 @@ function RecordingsPanel({ studentId, pack }: { studentId: string; pack: Pack })
                             <button
                               key={r.id}
                               type="button"
-                              onClick={() => void onPlay(r)}
-                              title="原型：播放课文原音代替学生录音"
+                              onClick={() => onPlay(r)}
                               className={`inline-flex min-h-11 items-center gap-2 rounded-full border-2 px-3 text-sm ${playing === r.id ? 'border-ink bg-sky' : 'border-ink/20 bg-white hover:border-ink'}`}
                             >
                               <span aria-hidden>{playing === r.id ? '■' : '▶'}</span>

@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getWordStateMatrix } from '../../mock/teacher'
-import type { Pack } from '../../lib/content'
 import { useTeacherBase } from '../data'
-import { fmtDate, isPast, pct, WORD_STATUS, WORD_STATUS_ORDER } from '../format'
-import type { WordGrid, WordState, WordStatus } from '../types'
+import { pct, WORD_STATUS, WORD_STATUS_ORDER } from '../format'
+import type { WordGrid, WordStatus } from '../types'
 
 interface Tip {
   row: number
@@ -18,11 +16,10 @@ interface Tip {
 type SortKey = 'number' | 'mastery'
 
 /** 学生 × 单词 status grid (spec 8.4 P1-2). */
-export function WordGridView({ grid, pack, classId }: { grid: WordGrid; pack: Pack; classId: string }) {
+export function WordGridView({ grid, classId }: { grid: WordGrid; classId: string }) {
   const base = useTeacherBase()
   const [tip, setTip] = useState<Tip | null>(null)
   const [sort, setSort] = useState<SortKey>('number')
-  const details = useMemo(() => getWordStateMatrix(grid.rows.map((r) => r.studentId), pack), [grid, pack])
   const rows = useMemo(() => {
     const r = grid.rows.map((row, i) => ({ row, i }))
     if (sort === 'mastery') r.sort((a, b) => b.row.masteryRatio - a.row.masteryRatio)
@@ -152,7 +149,7 @@ export function WordGridView({ grid, pack, classId }: { grid: WordGrid; pack: Pa
           </tfoot>
         </table>
       </div>
-      {tip && <CellTip tip={tip} grid={grid} details={details} />}
+      {tip && <CellTip tip={tip} grid={grid} />}
     </div>
   )
 }
@@ -176,16 +173,13 @@ function Legend({ counts }: { counts: Map<WordStatus, number> }) {
   )
 }
 
-function CellTip({ tip, grid, details }: { tip: Tip; grid: WordGrid; details: Map<string, Map<string, WordState>> }) {
+function CellTip({ tip, grid }: { tip: Tip; grid: WordGrid }) {
   const row = grid.rows[tip.row]
   const word = grid.words[tip.col]
   if (!row || !word) return null
-  const st = details.get(row.studentId)?.get(word.wordId)
   const status = row.cells[tip.col]
   const m = WORD_STATUS[status]
   const below = tip.top < 150
-  const next = st?.nextReviewAt
-  const overdue = isPast(next)
   return (
     <div
       role="tooltip"
@@ -199,18 +193,10 @@ function CellTip({ tip, grid, details }: { tip: Tip; grid: WordGrid; details: Ma
       <div className="mt-1.5 flex items-center gap-1.5">
         <span className="inline-block h-3 w-3 rounded-sm border border-ink/20" style={{ background: m.bg }} />
         {m.label}
-        {st?.needsRelearn && <span className="text-xs text-ink-soft">· 复习答错，待重新学习</span>}
       </div>
       <div className="mt-1 text-xs text-ink-soft">
-        {status === 'not_started'
-          ? '还没有开始学这个词'
-          : status === 'graduated'
-            ? `已毕业${st?.graduatedAt ? `（${fmtDate(st.graduatedAt)}）` : ''}，不再自动复习`
-            : next
-              ? `下次复习：${fmtDate(next)}${overdue ? '（已逾期）' : ''}`
-              : '下次复习：学完拼写后开始排期'}
+        {status === 'not_started' ? '还没有开始学这个词' : status === 'graduated' ? '已毕业，不再自动复习' : '复习时间见学生详情'}
       </div>
-      {st && st.lapseCount > 0 && <div className="text-xs text-ink-soft">复习答错 {st.lapseCount} 次</div>}
     </div>
   )
 }

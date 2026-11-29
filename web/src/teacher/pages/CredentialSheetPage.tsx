@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useCredentialSheet, useTeacherBase } from '../data'
 import { fmtDateFull, fmtTime } from '../format'
 import type { CredentialSheet } from '../types'
-import { TButton } from '../ui'
+import { Spinner, TButton } from '../ui'
 import { Icon } from '../../components/Icon'
 
 const PRINT_CSS = `
@@ -17,14 +17,19 @@ const PRINT_CSS = `
 export function CredentialSheetPage() {
   const { classId = '', batchId } = useParams()
   const base = useTeacherBase()
-  const sheet = useCredentialSheet(classId, batchId)
+  const q = useCredentialSheet(classId, batchId)
+  const sheet = q.data
   const back = `${base}/classes/${classId}/students`
 
-  if (!sheet || sheet === 'gone') {
+  if (!sheet && q.loading) return <div className="paper min-h-screen pt-24"><Spinner /></div>
+  if (!sheet) {
+    const gone = q.errorStatus === 410
+    const missing = q.errorStatus === 404
     return (
       <div className="paper flex min-h-screen items-center justify-center p-4">
         <div className="sticker max-w-md p-7 text-center">
-          <h1 className="font-display text-xl font-semibold">{sheet === 'gone' ? '账号信息已过期' : '没有可打印的账号信息'}</h1>
+          <h1 className="font-display text-xl font-semibold">{gone ? '账号信息已过期' : missing ? '没有可打印的账号信息' : '账号信息加载失败'}</h1>
+          {!gone && !missing && q.error && <p className="mt-3 text-sm text-[#c2410c]">{q.error}</p>}
           <p className="mt-3 text-sm leading-relaxed text-ink-soft">
             为了安全，系统只临时保存新添加、导入或重置的密码，过期后无法再查看。如果学生忘记了密码，请在学生列表中「重置密码」。
           </p>

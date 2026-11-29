@@ -12,9 +12,13 @@ JOIN classes c ON c.id = s.class_id
 WHERE s.id = $1 AND c.teacher_id = $2 AND s.deleted_at IS NULL;
 
 -- name: ListStudentsInClass :many
-SELECT s.*,
-  (SELECT max(se.last_seen_at) FROM sessions se WHERE se.user_type = 'student' AND se.user_id = s.id)::timestamptz AS last_active_at
+-- last_active_at is the Unix epoch for students who have never logged in (sqlc cannot type a nullable aggregate here).
+SELECT s.*, COALESCE(la.last_active_at, 'epoch'::timestamptz)::timestamptz AS last_active_at
 FROM students s
+LEFT JOIN (
+  SELECT user_id, max(last_seen_at) AS last_active_at
+  FROM sessions WHERE user_type = 'student' GROUP BY user_id
+) la ON la.user_id = s.id
 WHERE s.class_id = $1 AND s.deleted_at IS NULL
 ORDER BY s.student_number;
 

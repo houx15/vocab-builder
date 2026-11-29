@@ -100,7 +100,7 @@ func (s *Server) GetClass(ctx context.Context, req api.GetClassRequestObject) (a
 	}
 	for _, r := range rows {
 		st := studentDTO(db.Student{ID: r.ID, ClassID: r.ClassID, StudentNumber: r.StudentNumber, DisplayName: r.DisplayName, CreatedAt: r.CreatedAt})
-		if !r.LastActiveAt.IsZero() {
+		if r.LastActiveAt.Unix() > 0 { // epoch = never logged in
 			t := r.LastActiveAt
 			st.LastActiveAt = &t
 		}

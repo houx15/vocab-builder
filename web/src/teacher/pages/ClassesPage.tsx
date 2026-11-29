@@ -1,16 +1,15 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { MOCK_TEXTBOOKS, useTeacherMock } from '../../mock/teacher'
-import { useClassList, useContentIndex, useTeacherBase } from '../data'
+import { createClass, TEXTBOOKS, useAction, useClassList, useTeacherBase } from '../data'
 import { fmtDateFull } from '../format'
 import type { ClassSummary } from '../types'
-import { Field, inputCls, Modal, PageHeader, TButton, TextInput } from '../ui'
+import { Field, inputCls, LoadError, Modal, PageHeader, Spinner, TButton, TextInput } from '../ui'
 
 export function ClassesPage() {
   const base = useTeacherBase()
-  const classes = useClassList().items
-  const idx = useContentIndex().data
-  const textbooks = idx ? [idx.textbook] : MOCK_TEXTBOOKS
+  const q = useClassList()
+  const classes = q.data?.items ?? []
+  const textbooks = TEXTBOOKS
   const tbName = (id: string) => textbooks.find((t) => t.id === id)?.name ?? id
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<ClassSummary | null>(null)
@@ -20,13 +19,16 @@ export function ClassesPage() {
     <>
       <PageHeader
         title="班级列表"
-        subtitle={`共 ${classes.length} 个班级`}
+        subtitle={q.data ? `共 ${classes.length} 个班级` : undefined}
         actions={
           <TButton variant="primary" onClick={() => setCreating(true)}>
             ＋ 创建班级
           </TButton>
         }
       />
+      {q.error && <LoadError message={q.error} />}
+      {!q.data && q.loading && <Spinner />}
+      {q.data && classes.length === 0 && <p className="py-10 text-center text-ink-soft">还没有班级，点右上角「创建班级」开始。</p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {classes.map((c) => (
           <Link
@@ -98,16 +100,16 @@ function CreateClassDialog({
   onClose: () => void
   onCreated: (c: ClassSummary) => void
 }) {
-  const createClass = useTeacherMock((s) => s.createClass)
   const [name, setName] = useState('')
   const [textbookId, setTextbookId] = useState(textbooks[0]?.id ?? '')
-  const [error, setError] = useState<string | null>(null)
-  const submit = () => {
+  const { busy, error, setError, run } = useAction()
+  const submit = async () => {
+    if (busy) return
     if (!name.trim()) return setError('请输入班级名称')
     if (name.trim().length > 64) return setError('班级名称不超过 64 个字符')
-    const c = createClass({ name, textbookId: textbookId || textbooks[0]?.id || 'tb1' })
+    const c = await run(() => createClass({ name: name.trim(), textbookId: textbookId || textbooks[0]?.id || 'tb1' }))
+    if (!c) return
     setName('')
-    setError(null)
     onCreated(c)
   }
   return (
@@ -118,8 +120,8 @@ function CreateClassDialog({
       footer={
         <>
           <TButton onClick={onClose}>取消</TButton>
-          <TButton variant="primary" onClick={submit}>
-            创建
+          <TButton variant="primary" disabled={busy} onClick={() => void submit()}>
+            {busy ? '创建中…' : '创建'}
           </TButton>
         </>
       }
@@ -128,7 +130,7 @@ function CreateClassDialog({
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          submit()
+          void submit()
         }}
       >
         <Field label="班级名称" error={error}>

@@ -40,6 +40,8 @@ export function UnitLearnPage() {
   const home = useSession((s) => s.home)
   const [idx, setIdx] = useState<number | null>(null)
   const [jumpOpen, setJumpOpen] = useState(false)
+  // Review/QA aid: jump to any step. Hidden unless enabled (dev build, or localStorage vb.dev = 1).
+  const devJump = import.meta.env.DEV || (() => { try { return localStorage.getItem('vb.dev') === '1' } catch { return false } })()
 
   useEffect(() => {
     let alive = true
@@ -128,9 +130,9 @@ export function UnitLearnPage() {
             <motion.div className="h-full bg-grass" animate={{ width: `${pct}%` }} transition={{ type: 'spring', stiffness: 80 }} />
           </div>
         </div>
-        <button type="button" className="btn bg-white text-base w-[56px] h-[56px] !p-0 opacity-60" onClick={() => setJumpOpen(true)} aria-label="原型：跳转">
+        {devJump && <button type="button" className="btn bg-white text-base w-[56px] h-[56px] !p-0 opacity-60" onClick={() => setJumpOpen(true)} aria-label="原型：跳转">
           <Icon name="skip" size={22} />
-        </button>
+        </button>}
       </header>
 
       <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-2 relative">

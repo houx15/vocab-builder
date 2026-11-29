@@ -1,12 +1,23 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { CREDENTIAL_BATCH_TTL_MINUTES, useTeacherMock } from '../../mock/teacher'
-import { useClassDetail, useLatestBatch, useTeacherBase } from '../data'
+import {
+  CREDENTIAL_BATCH_TTL_MINUTES,
+  createStudent,
+  deleteStudent,
+  errMessage,
+  resetPassword,
+  updateStudent,
+  useAction,
+  useClassDetail,
+  useLatestBatch,
+  useTeacherBase,
+} from '../data'
 import { fmtRelative, fmtTime } from '../format'
 import type { Credential, Student } from '../types'
-import { ConfirmDialog, Empty, Field, Modal, Notice, PageHeader, Panel, TButton, TextInput, tdCls, thCls } from '../ui'
+import { ConfirmDialog, Empty, Field, LoadError, Modal, Notice, PageHeader, Panel, Spinner, TButton, TextInput, tdCls, thCls } from '../ui'
 import { ImportCsvDialog } from './ImportCsvDialog'
 import { Icon } from '../../components/Icon'
+import { ApiFailure } from '../../lib/api'
 
 type PwMode = 'auto' | 'manual'
 
@@ -14,9 +25,9 @@ export function StudentsPage() {
   const { classId = '' } = useParams()
   const base = useTeacherBase()
   const nav = useNavigate()
-  const detail = useClassDetail(classId)
-  const latest = useLatestBatch(classId)
-  const deleteStudent = useTeacherMock((s) => s.deleteStudent)
+  const detailQ = useClassDetail(classId)
+  const detail = detailQ.data
+  const latest = useLatestBatch(classId).data
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [renaming, setRenaming] = useState<Student | null>(null)
@@ -24,7 +35,7 @@ export function StudentsPage() {
   const [deleting, setDeleting] = useState<Student | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
 
-  if (!detail) return <Empty>找不到这个班级。</Empty>
+  if (!detail) return detailQ.error ? <LoadError message={detailQ.error} /> : <Spinner />
   const { class: cls, students } = detail
   const sheetUrl = (batchId: string) => `${base}/classes/${classId}/credentials/${batchId}`
 
@@ -40,9 +51,8 @@ export function StudentsPage() {
         actions={
           <>
             <TButton
-              disabled={!latest}
-              title={latest ? undefined : '只有新添加、导入或重置密码的学生才能打印账号信息'}
-              onClick={() => latest && nav(sheetUrl(latest.batchId))}
+              title="只有新添加、导入或重置密码的学生才能打印账号信息"
+              onClick={() => nav(latest ? sheetUrl(latest.batchId) : `${base}/classes/${classId}/credentials`)}
             >
               <span className="inline-flex items-center gap-1"><Icon name="printer" size={18} />账号信息表</span>
             </TButton>
@@ -64,6 +74,7 @@ export function StudentsPage() {
           </Link>
         </Notice>
       )}
+      {detailQ.error && <Notice tone="warn" className="mb-4">刷新学生列表失败：{detailQ.error}</Notice>}
       {flash && (
         <Notice className="mb-4 flex items-center justify-between gap-2">
           <span>{flash}</span>
@@ -165,11 +176,13 @@ export function StudentsPage() {
         }
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
-          if (deleting) {
-            deleteStudent(deleting.id)
-            setFlash(`已删除 ${deleting.displayName}。`)
-          }
+          const s = deleting
           setDeleting(null)
+          if (!s) return
+          deleteStudent(s).then(
+            () => setFlash(`已删除 ${s.displayName}。`),
+            (e: unknown) => setFlash(`删除失败：${errMessage(e)}`),
+          )
         }}
       />
     </>
@@ -224,8 +237,8 @@ function CredentialResult({ credential, note }: { credential: Credential; note?:
 // ---------------------------------------------------------------- dialogs
 
 function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onClose: () => void; sheetUrl: (id: string) => string }) {
-  const createStudent = useTeacherMock((s) => s.createStudent)
   const nav = useNavigate()
+  const { busy, run } = useAction()
   const [sn, setSn] = useState('')
   const [name, setName] = useState('')
   const [mode, setMode] = useState<PwMode>('auto')
@@ -233,14 +246,22 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
   const [err, setErr] = useState<{ field: 'sn' | 'name' | 'pw'; msg: string } | null>(null)
   const [result, setResult] = useState<{ credential: Credential; batchId: string } | null>(null)
 
-  const submit = () => {
+  const submit = async () => {
+    if (busy) return
     if (!sn.trim()) return setErr({ field: 'sn', msg: '请填写学号' })
     if (!name.trim()) return setErr({ field: 'name', msg: '请填写显示名' })
     if (mode === 'manual' && pw.length < 4) return setErr({ field: 'pw', msg: '密码至少 4 位' })
-    const r = createStudent(classId, { studentNumber: sn, displayName: name, password: mode === 'manual' ? pw : undefined })
-    if ('error' in r) return setErr({ field: r.error.code === 'student_number_taken' || r.error.message.includes('学号') ? 'sn' : 'pw', msg: r.error.message })
     setErr(null)
-    setResult({ credential: r.data.credential, batchId: r.data.credentialBatchId })
+    const r = await run(() =>
+      createStudent(classId, { studentNumber: sn.trim(), displayName: name.trim(), password: mode === 'manual' ? pw : undefined }).catch((e: unknown) => {
+        const body = e instanceof ApiFailure ? e.body : undefined
+        const fields = (body?.fieldErrors ?? []).map((f) => f.field).join(' ')
+        const field = body?.code === 'student_number_taken' || /student_?number/i.test(fields) ? 'sn' : /display_?name/i.test(fields) ? 'name' : 'pw'
+        setErr({ field, msg: errMessage(e) })
+        throw e
+      }),
+    )
+    if (r) setResult({ credential: r.credential, batchId: r.credentialBatchId })
   }
   const again = () => {
     setSn('')
@@ -266,8 +287,8 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
         ) : (
           <>
             <TButton onClick={onClose}>取消</TButton>
-            <TButton variant="primary" onClick={submit}>
-              添加
+            <TButton variant="primary" disabled={busy} onClick={() => void submit()}>
+              {busy ? '添加中…' : '添加'}
             </TButton>
           </>
         )
@@ -280,7 +301,7 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            submit()
+            void submit()
           }}
         >
           <Field label="学号" hint="全校唯一，学生用它登录（字母、数字、- 和 _）" error={err?.field === 'sn' ? err.msg : null}>
@@ -299,13 +320,13 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
 }
 
 function RenameDialog({ student, onClose, onDone }: { student: Student; onClose: () => void; onDone: (name: string) => void }) {
-  const updateStudent = useTeacherMock((s) => s.updateStudent)
   const [name, setName] = useState(student.displayName)
-  const [err, setErr] = useState<string | null>(null)
-  const submit = () => {
-    const r = updateStudent(student.id, name)
-    if ('error' in r) return setErr(r.error.message)
-    onDone(r.data.displayName)
+  const { busy, error: err, setError: setErr, run } = useAction()
+  const submit = async () => {
+    if (busy) return
+    if (!name.trim()) return setErr('请填写显示名')
+    const r = await run(() => updateStudent(student, name.trim()))
+    if (r) onDone(r.displayName)
   }
   return (
     <Modal
@@ -315,7 +336,7 @@ function RenameDialog({ student, onClose, onDone }: { student: Student; onClose:
       footer={
         <>
           <TButton onClick={onClose}>取消</TButton>
-          <TButton variant="primary" onClick={submit}>
+          <TButton variant="primary" disabled={busy} onClick={() => void submit()}>
             保存
           </TButton>
         </>
@@ -324,7 +345,7 @@ function RenameDialog({ student, onClose, onDone }: { student: Student; onClose:
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          submit()
+          void submit()
         }}
       >
         <Field label={`学号 ${student.studentNumber} 的显示名`} error={err}>
@@ -336,17 +357,16 @@ function RenameDialog({ student, onClose, onDone }: { student: Student; onClose:
 }
 
 function ResetPasswordDialog({ student, onClose, sheetUrl }: { student: Student; onClose: () => void; sheetUrl: (id: string) => string }) {
-  const resetPassword = useTeacherMock((s) => s.resetPassword)
   const nav = useNavigate()
   const [mode, setMode] = useState<PwMode>('auto')
   const [pw, setPw] = useState('')
-  const [err, setErr] = useState<string | null>(null)
+  const { busy, error: err, setError: setErr, run } = useAction()
   const [result, setResult] = useState<{ credential: Credential; batchId: string } | null>(null)
-  const submit = () => {
+  const submit = async () => {
+    if (busy) return
     if (mode === 'manual' && pw.length < 4) return setErr('密码至少 4 位')
-    const r = resetPassword(student.id, { password: mode === 'manual' ? pw : undefined })
-    if ('error' in r) return setErr(r.error.message)
-    setResult({ credential: r.data.credential, batchId: r.data.credentialBatchId })
+    const r = await run(() => resetPassword(student, mode === 'manual' ? pw : undefined))
+    if (r) setResult({ credential: r.credential, batchId: r.credentialBatchId })
   }
   return (
     <Modal
@@ -364,7 +384,7 @@ function ResetPasswordDialog({ student, onClose, sheetUrl }: { student: Student;
         ) : (
           <>
             <TButton onClick={onClose}>取消</TButton>
-            <TButton variant="primary" onClick={submit}>
+            <TButton variant="primary" disabled={busy} onClick={() => void submit()}>
               重置密码
             </TButton>
           </>

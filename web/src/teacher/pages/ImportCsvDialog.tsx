@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { csvLines, useTeacherMock } from '../../mock/teacher'
+import { ApiFailure } from '../../lib/api'
+import { errMessage, importStudents } from '../data'
 import type { StudentImportResult } from '../types'
 import { Modal, Notice, TButton, tdCls, thCls } from '../ui'
 
@@ -13,26 +14,49 @@ const SAMPLE = `student_number,display_name,password
 20260212,唐一一,x
 20260213,许诺`
 
+const csvLines = (csv: string) => csv.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)
+
 export function ImportCsvDialog({ classId, onClose, onImported }: { classId: string; onClose: () => void; onImported: (batchId: string) => void }) {
-  const importStudents = useTeacherMock((s) => s.importStudents)
   const [tab, setTab] = useState<'file' | 'paste'>('file')
   const [csv, setCsv] = useState('')
   const [fileName, setFileName] = useState<string | null>(null)
   const [preview, setPreview] = useState<StudentImportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const runPreview = (text: string) => {
-    setError(null)
+  const runPreview = async (text: string, keepError = false) => {
+    if (!keepError) setError(null)
     if (!text.trim()) return setError('CSV 内容为空')
     if (text.length > 262144) return setError('文件太大（上限 256 KB）')
-    setPreview(importStudents(classId, { csv: text, confirm: false }))
+    setBusy(true)
+    try {
+      setPreview(await importStudents(classId, text, false))
+    } catch (e) {
+      setPreview(null)
+      setError(errMessage(e))
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const confirm = (text: string) => {
-    const r = importStudents(classId, { csv: text, confirm: true })
-    if (r.committed && r.credentialBatchId) onImported(r.credentialBatchId)
-    else setPreview(r)
+  const confirm = async (text: string) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await importStudents(classId, text, true)
+      if (r.committed && r.credentialBatchId) return onImported(r.credentialBatchId)
+      setPreview(r)
+    } catch (e) {
+      setError(errMessage(e))
+      // 422: some rows became invalid since the preview (e.g. a number got taken) — show them again.
+      if (e instanceof ApiFailure && e.status === 422) {
+        setBusy(false)
+        return runPreview(text, true)
+      }
+    } finally {
+      setBusy(false)
+    }
   }
 
   /** Drop invalid rows (by row number) and re-preview with only the valid ones. */
@@ -43,7 +67,7 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
       .filter((_, i) => !bad.has(i + 1))
       .join('\n')
     setCsv(next)
-    runPreview(next)
+    void runPreview(next)
   }
 
   const onFile = async (f: File | undefined) => {
@@ -51,7 +75,7 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
     setFileName(f.name)
     const text = await f.text()
     setCsv(text)
-    runPreview(text)
+    void runPreview(text)
   }
 
   const downloadTemplate = () => {
@@ -76,16 +100,16 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
         preview ? (
           <>
             <TButton onClick={() => setPreview(null)}>返回修改</TButton>
-            {s!.invalidRows > 0 && s!.validRows > 0 && <TButton onClick={dropInvalid}>去掉 {s!.invalidRows} 行错误，重新预览</TButton>}
-            <TButton variant="primary" disabled={!canConfirm} onClick={() => confirm(csv)}>
-              确认导入 {s!.validRows} 名学生
+            {s!.invalidRows > 0 && s!.validRows > 0 && <TButton disabled={busy} onClick={dropInvalid}>去掉 {s!.invalidRows} 行错误，重新预览</TButton>}
+            <TButton variant="primary" disabled={!canConfirm || busy} onClick={() => void confirm(csv)}>
+              {busy ? '导入中…' : `确认导入 ${s!.validRows} 名学生`}
             </TButton>
           </>
         ) : (
           <>
             <TButton onClick={onClose}>取消</TButton>
-            <TButton variant="primary" disabled={!csv.trim()} onClick={() => runPreview(csv)}>
-              预览
+            <TButton variant="primary" disabled={!csv.trim() || busy} onClick={() => void runPreview(csv)}>
+              {busy ? '检查中…' : '预览'}
             </TButton>
           </>
         )
@@ -155,6 +179,7 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
             <span className="rounded-full bg-grass/20 px-3 py-1 font-display">可导入 {s!.validRows} 行</span>
             <span className={`rounded-full px-3 py-1 font-display ${s!.invalidRows ? 'bg-coral/20' : 'bg-ink/5 text-ink-soft'}`}>有问题 {s!.invalidRows} 行</span>
           </div>
+          {error && <p className="text-sm text-[#c2410c]">{error}</p>}
           {s!.invalidRows > 0 && <Notice tone="warn">有问题的行需要修改后重新预览；只要还有错误行，就不会导入任何学生。</Notice>}
           <div className="overflow-x-auto rounded-xl border-2 border-ink/10">
             <table className="w-full min-w-[600px] text-sm">

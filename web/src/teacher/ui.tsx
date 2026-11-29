@@ -217,3 +217,17 @@ export function StackBar({ parts, className = '' }: { parts: Array<{ value: numb
 
 export const thCls = 'px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-soft whitespace-nowrap'
 export const tdCls = 'px-4 py-2.5 align-middle'
+
+/** Load error with the server's (Chinese) message. */
+export function LoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="mx-auto my-8 max-w-md rounded-2xl border-2 border-coral/50 bg-coral/10 px-5 py-4 text-center text-sm">
+      <p className="text-[#c2410c]">{message}</p>
+      {onRetry && (
+        <button type="button" className="mt-2 font-display underline underline-offset-4" onClick={onRetry}>
+          重试
+        </button>
+      )}
+    </div>
+  )
+}
