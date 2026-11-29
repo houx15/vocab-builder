@@ -20,6 +20,7 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/httpapi"
 	"github.com/houx15/vocab-builder/server/internal/migrate"
+	"github.com/houx15/vocab-builder/server/internal/webapp"
 )
 
 func main() {
@@ -71,8 +72,18 @@ func run() error {
 		log.Warn("server clock is shifted for testing", "offset", d.String())
 		apiSrv.SetClock(func() time.Time { return time.Now().Add(d) })
 	}
+	var webHandler http.Handler
+	if cfg.WebDir != "" {
+		if webHandler, err = webapp.Handler(cfg.WebDir); err != nil {
+			return err
+		}
+		log.Info("serving web app", "dir", cfg.WebDir)
+	}
 	handler, err := httpapi.Handler(apiSrv, log, func(mux *http.ServeMux) {
 		mux.HandleFunc("GET /healthz", healthz(pool))
+		if webHandler != nil {
+			mux.Handle("/", webHandler)
+		}
 	})
 	if err != nil {
 		return err

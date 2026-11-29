@@ -43,7 +43,7 @@ type env struct {
 }
 
 func (e *env) setNow(t time.Time) { e.mu.Lock(); e.now = t; e.mu.Unlock() }
-func (e *env) clock() time.Time  { e.mu.Lock(); defer e.mu.Unlock(); return e.now }
+func (e *env) clock() time.Time   { e.mu.Lock(); defer e.mu.Unlock(); return e.now }
 
 func setup(t *testing.T) *env {
 	t.Helper()
@@ -151,8 +151,8 @@ func (c *client) do(method, path string, body any, withCSRF bool) resp {
 }
 
 func (c *client) get(path string) resp            { return c.do("GET", path, nil, true) }
-func (c *client) post(path string, body any) resp  { return c.do("POST", path, body, true) }
-func (c *client) put(path string, body any) resp   { return c.do("PUT", path, body, true) }
+func (c *client) post(path string, body any) resp { return c.do("POST", path, body, true) }
+func (c *client) put(path string, body any) resp  { return c.do("PUT", path, body, true) }
 
 func (c *client) loginTeacher(u, p string) {
 	c.e.t.Helper()
@@ -180,11 +180,11 @@ func want(t *testing.T, r resp, status int, ctx string) {
 
 // world: two teachers, each with a class and one student.
 type world struct {
-	t1, t2       *client
+	t1, t2         *client
 	class1, class2 string
-	s1num, s1pw  string
-	s1id         string
-	s2num, s2pw  string
+	s1num, s1pw    string
+	s1id           string
+	s2num, s2pw    string
 }
 
 func makeWorld(e *env) *world {

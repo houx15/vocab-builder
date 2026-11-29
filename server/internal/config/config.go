@@ -32,6 +32,7 @@ type Config struct {
 	ListenAddr    string // LISTEN_ADDR
 	ContentDir    string // CONTENT_DIR: directory holding generated content packs
 	StorageDir    string // STORAGE_DIR: private storage for recordings (local backend)
+	WebDir        string // WEB_DIR: built web app (web/dist) to serve at /; empty = API only
 	SigningKey    []byte // SIGNING_KEY (required, >= 32 bytes): signed URLs, credential batch encryption
 	CookieSecure  bool   // COOKIE_SECURE: set Secure on cookies (disable only for local http dev)
 	LogLevel      string // LOG_LEVEL: debug | info | warn | error
@@ -89,6 +90,7 @@ func LoadFrom(lookup func(string) (string, bool)) (*Config, error) {
 		ListenAddr:    p.str("LISTEN_ADDR", ":8080"),
 		ContentDir:    p.str("CONTENT_DIR", "./content"),
 		StorageDir:    p.str("STORAGE_DIR", "./storage"),
+		WebDir:        p.str("WEB_DIR", ""),
 		SigningKey:    []byte(p.str("SIGNING_KEY", "")),
 		CookieSecure:  p.boolean("COOKIE_SECURE", true),
 		LogLevel:      p.str("LOG_LEVEL", "info"),

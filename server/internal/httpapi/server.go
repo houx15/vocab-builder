@@ -70,11 +70,15 @@ type HTTPError struct {
 
 func (e *HTTPError) Error() string { return fmt.Sprintf("%d %s: %s", e.Status, e.Code, e.Message) }
 
-func errBadRequest(msg string) error { return &HTTPError{Status: 400, Code: "validation_failed", Message: msg} }
+func errBadRequest(msg string) error {
+	return &HTTPError{Status: 400, Code: "validation_failed", Message: msg}
+}
 func errUnauthorized() error {
 	return &HTTPError{Status: 401, Code: "unauthorized", Message: "请先登录。"}
 }
-func errForbidden() error { return &HTTPError{Status: 403, Code: "forbidden", Message: "没有权限访问。"} }
+func errForbidden() error {
+	return &HTTPError{Status: 403, Code: "forbidden", Message: "没有权限访问。"}
+}
 func errNotFound(what string) error {
 	return &HTTPError{Status: 404, Code: "not_found", Message: "找不到" + what + "。"}
 }

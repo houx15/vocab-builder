@@ -295,8 +295,8 @@ func importErr(code api.ImportRowErrorCode, field api.ImportRowErrorField, msg s
 
 // parseImportCSV validates every row (pure; DB check for taken numbers happens after).
 func parseImportCSV(text string, maxRows int) ([]parsedRow, error) {
-	text = strings.TrimPrefix(text, "\uFEFF")         // Excel BOM
-	text = strings.ReplaceAll(text, "，", ",")          // full-width commas from Chinese input methods
+	text = strings.TrimPrefix(text, "\uFEFF") // Excel BOM
+	text = strings.ReplaceAll(text, "，", ",") // full-width commas from Chinese input methods
 	r := csv.NewReader(strings.NewReader(text))
 	r.FieldsPerRecord = -1
 	r.TrimLeadingSpace = true

@@ -187,4 +187,3 @@ func (s *Server) ListStudentRecordings(ctx context.Context, req api.ListStudentR
 	}
 	return api.ListStudentRecordings200JSONResponse(out), nil
 }
-

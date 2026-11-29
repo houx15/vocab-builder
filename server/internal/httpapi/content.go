@@ -138,15 +138,26 @@ func (s *Server) GetUnitManifest(ctx context.Context, req api.GetUnitManifestReq
 
 // SecurityHeaders sets the standard response headers (SPEC 10.9). CSP / HSTS for the
 // HTML app are set by the front proxy that serves it; these cover API + content responses.
+// AppCSP is the policy for the web app itself: everything same-origin; inline style
+// attributes are needed by the animation library; blob: for recorded audio playback.
+const AppCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; " +
+	"worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/"):
+			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 			h.Set("Cache-Control", "no-store")
+		case strings.HasPrefix(r.URL.Path, "/content/"), strings.HasPrefix(r.URL.Path, "/blob/"):
+			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		default: // the web app shell (WEB_DIR)
+			h.Set("Content-Security-Policy", AppCSP)
 		}
 		next.ServeHTTP(w, r)
 	})

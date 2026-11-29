@@ -95,8 +95,8 @@ type indexFile struct {
 }
 
 type packFile struct {
-	PackVersion string `json:"packVersion"`
-	Words       []Word `json:"words"`
+	PackVersion string            `json:"packVersion"`
+	Words       []Word            `json:"words"`
 	Texts       []json.RawMessage `json:"texts"`
 }
 
