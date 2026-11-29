@@ -266,14 +266,14 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
   )
 }
 
-/** T3 一起读 (spec 5.3). Records T3_listen when a mode is completed. */
+/** T3 一起读 (spec 5.3). Records T3_complete when a mode is completed. */
 export function T3Read({ pack, text, onDone }: { pack: Pack; text: Text; onDone: () => void }) {
   const { rec } = useRecorder(pack)
   const [mode, setMode] = useState<Mode>('listen')
   const [done, setDone] = useState<Set<Mode>>(new Set())
 
   const complete = (m: Mode) => {
-    rec('T3_listen', null, true, { answer: m })
+    rec('T3_complete', null, true, { answer: m })
     mascotHappy()
     setDone((d) => new Set(d).add(m))
   }

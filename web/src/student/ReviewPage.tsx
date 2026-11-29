@@ -1,59 +1,96 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { loadPack, packAudioUrls, preloadImages, packImageUrls, type Pack, type Word } from '../lib/content'
+import { loadPack, packAudioUrls, preloadImages, packImageUrls, wordById, type Pack, type Word } from '../lib/content'
 import { preload, sfx, stopAudio } from '../lib/audio'
-import { hashString, mulberry32, shuffle } from '../lib/rng'
+import { api, call } from '../lib/api'
+import { flushAttempts } from '../lib/attempts'
+import { useSession } from '../lib/session'
 import { Mascot } from '../components/Mascot'
 import { Button, StarBurst } from '../components/ui'
 import { JoinedWord } from '../components/Block'
-import { MCQuestion, MC_ACTIVITY, MC_TYPES } from '../learn/stages/MCQuestion'
+import { MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType } from '../learn/stages/MCQuestion'
 import { Relearn } from '../learn/stages/Quizzes'
-import { useRecorder } from '../learn/common'
 import { Icon } from '../components/Icon'
 
 type Phase = 'quiz' | 'basket' | 'relearn' | 'done'
+type Entry = { w: Word; pack: Pack }
+type QuizItem = Entry & { mc: MCType }
 
 /**
- * 每日复习 (spec 7.3–7.5). Prototype: the "today" list is 8 words of the fake unit.
- * Phase B: list comes from GET /me/review/today (server orders + caps it).
+ * 每日复习 (spec 7.3–7.5). The list is generated, ordered and capped by the server
+ * (GET /me/review/today); words still waiting to be relearned (GET /me/relearn) join the
+ * "再学一次" basket after the quiz.
  */
 export function ReviewPage() {
   const nav = useNavigate()
-  const [pack, setPack] = useState<Pack | null>(null)
+  const [data, setData] = useState<{ items: QuizItem[]; carried: Entry[] } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    void loadPack('tb1-g3a-u1').then(async (p) => {
-      await Promise.all([preload(packAudioUrls(p)), preloadImages(packImageUrls(p))])
-      setPack(p)
-    })
-    return () => stopAudio()
+    let alive = true
+    void (async () => {
+      try {
+        await flushAttempts() // so earlier answers are reflected in the list
+        const [today, relearn] = await Promise.all([call(api.GET('/me/review/today')), call(api.GET('/me/relearn'))])
+        const unitIds = [...new Set([...today.items.map((x) => x.unitId), ...relearn.items.map((x) => x.unitId)])]
+        const packs = new Map<string, Pack>()
+        await Promise.all(unitIds.map(async (u) => packs.set(u, await loadPack(u))))
+        await Promise.all([...packs.values()].flatMap((p) => [preload(packAudioUrls(p)), preloadImages(packImageUrls(p))]))
+        const entry = (unitId: string, wordId: string): Entry | null => {
+          const pack = packs.get(unitId)
+          const w = pack && wordById(pack, wordId)
+          return pack && w ? { w, pack } : null
+        }
+        const items = today.items
+          .filter((x) => !x.completed)
+          .map((x, i) => {
+            const e = entry(x.unitId, x.wordId)
+            return e ? { ...e, mc: MC_TYPES[i % 3] } : null
+          })
+          .filter((x): x is QuizItem => x !== null)
+        const carried = relearn.items.map((x) => entry(x.unitId, x.wordId)).filter((x): x is Entry => x !== null)
+        if (alive) setData({ items, carried })
+      } catch (e) {
+        if (alive) setError(e instanceof Error ? e.message : '加载失败')
+      }
+    })()
+    return () => {
+      alive = false
+      stopAudio()
+      void flushAttempts()
+    }
   }, [])
-  if (!pack)
+  if (error)
+    return (
+      <div className="paper h-full flex flex-col items-center justify-center gap-4">
+        <Mascot size={120} mood="encourage" />
+        <p className="text-xl">{error}</p>
+        <Button tone="white" onClick={() => nav('/home')}>回到首页</Button>
+      </div>
+    )
+  if (!data)
     return (
       <div className="paper h-full flex items-center justify-center">
         <Mascot size={140} mood="think" />
       </div>
     )
-  return <ReviewSession pack={pack} onExit={() => nav('/home')} />
+  return <ReviewSession items={data.items} carried={data.carried} onExit={() => nav('/home')} />
 }
 
-function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
-  const { rec } = useRecorder(pack, 'review')
-  const items = useMemo(() => {
-    const rand = mulberry32(hashString(new Date().toDateString()))
-    return shuffle(pack.words, rand)
-      .slice(0, 8)
-      .map((w, i) => ({ w, mc: MC_TYPES[i % 3] }))
-  }, [pack])
+function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried: Entry[]; onExit: () => void }) {
+  const record = useSession((s) => s.record)
+  const [missed, setMissed] = useState(0)
   const [i, setI] = useState(0)
   const [combo, setCombo] = useState(0)
   const [best, setBest] = useState(0)
-  const [basket, setBasket] = useState<Word[]>([])
-  const [phase, setPhase] = useState<Phase>('quiz')
+  const [basket, setBasket] = useState<Entry[]>([])
+  const [phase, setPhase] = useState<Phase>(items.length > 0 ? 'quiz' : carried.length > 0 ? 'basket' : 'done')
   const [ri, setRi] = useState(0)
   const [burst, setBurst] = useState(0)
 
   const item = items[i]
+  // today's misses first, then words still waiting from earlier days (no duplicates)
+  const fullBasket = [...basket, ...carried.filter((c) => !basket.some((b) => b.w.id === c.w.id))]
 
   return (
     <div className="paper min-h-full flex flex-col">
@@ -80,11 +117,11 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
             <motion.div key={item.w.id} initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -60, opacity: 0 }} transition={{ duration: 0.2 }} className="w-full max-w-[900px] relative">
               <StarBurst show={burst > 0 && burst === i} count={8} />
               <MCQuestion
-                pack={pack}
+                pack={item.pack}
                 word={item.w}
                 type={item.mc}
                 onAnswer={(ok, answer, ms) => {
-                  rec(MC_ACTIVITY[item.mc], item.w.id, ok, { answer, responseMs: ms })
+                  record({ unitId: item.pack.unit.id, wordId: item.w.id, context: 'review', activity: MC_ACTIVITY[item.mc], correct: ok, hintsUsed: 0, answer, responseMs: ms })
                   if (ok) {
                     setCombo((c) => {
                       setBest((b) => Math.max(b, c + 1))
@@ -93,12 +130,14 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
                     setBurst(i + 1)
                   } else {
                     setCombo(0)
-                    setBasket((b) => [...b, item.w])
+                    setMissed((m) => m + 1)
+                    setBasket((b) => [...b, { w: item.w, pack: item.pack }])
                   }
                   if (i + 1 >= items.length) {
-                    const missed = basket.length + (ok ? 0 : 1)
-                    setPhase(missed > 0 ? 'basket' : 'done')
-                    if (missed === 0) sfx('win')
+                    void flushAttempts()
+                    const left = basket.length + (ok ? 0 : 1) + carried.length
+                    setPhase(left > 0 ? 'basket' : 'done')
+                    if (left === 0) sfx('win')
                   } else setI(i + 1)
                 }}
               />
@@ -111,7 +150,7 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
             <Mascot size={120} mood="encourage" />
             <h2 className="font-display text-3xl">这几个词，我们再学一次吧！</h2>
             <div className="flex gap-3 flex-wrap justify-center">
-              {basket.map((w, k) => (
+              {fullBasket.map(({ w }, k) => (
                 <motion.div key={w.id} initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.15 * k }} className="rounded-2xl bg-bg-deep px-4 py-2">
                   <JoinedWord word={w} size="sm" />
                 </motion.div>
@@ -124,15 +163,16 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
           </motion.div>
         )}
 
-        {phase === 'relearn' && basket[ri] && (
+        {phase === 'relearn' && fullBasket[ri] && (
           <div className="w-full max-w-[1000px]">
             <Relearn
-              key={basket[ri].id}
-              pack={pack}
-              word={basket[ri]}
+              key={fullBasket[ri].w.id}
+              pack={fullBasket[ri].pack}
+              word={fullBasket[ri].w}
               context="relearn"
               onDone={() => {
-                if (ri + 1 >= basket.length) {
+                void flushAttempts()
+                if (ri + 1 >= fullBasket.length) {
                   setPhase('done')
                   sfx('win')
                 } else setRi(ri + 1)
@@ -149,10 +189,12 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
               <img src="/art/review-done.png" alt="" width="112" height="112" draggable={false} />
             </div>
             <h2 className="font-display text-4xl">今天的复习完成啦！</h2>
-            <p className="text-2xl text-ink-soft">
-              答对 {items.length - basket.length} / {items.length} · 最高连击 {best}
-            </p>
-            <Button tone="grass" size="lg" onClick={onExit}>
+            {items.length > 0 && (
+              <p className="text-2xl text-ink-soft">
+                答对 {items.length - missed} / {items.length} · 最高连击 {best}
+              </p>
+            )}
+            <Button tone="grass" size="lg" onClick={() => void flushAttempts().then(() => useSession.getState().loadHome()).then(onExit)}>
               回到首页
             </Button>
           </motion.div>

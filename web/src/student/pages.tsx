@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { isAudioUnlocked, sfx, unlockAudio } from '../lib/audio'
 import { assetUrl, loadIndex, loadPack, type Pack } from '../lib/content'
@@ -11,13 +11,20 @@ import { ExceptionBuddy, StudyArt } from '../components/StudyArt'
 import { Button, Pill, StarBurst } from '../components/ui'
 import { JoinedWord } from '../components/Block'
 import { buildPlan } from '../learn/plan'
-import { MOCK_ASSIGNMENTS, MOCK_LOCKED_UNITS } from '../mock/student'
+import { api, call, ApiFailure } from '../lib/api'
 
 /* ------------------------------------------------------------------ guards */
 
 export function RequireStudent({ children }: { children: ReactNode }) {
   const student = useSession((s) => s.student)
+  const status = useSession((s) => s.status)
   const loc = useLocation()
+  if (status === 'unknown')
+    return (
+      <div className="paper h-full flex items-center justify-center">
+        <Mascot size={120} mood="think" />
+      </div>
+    )
   if (!student) return <Navigate to="/login" replace />
   if (!isAudioUnlocked() && loc.pathname !== '/start') return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname)}`} replace />
   return <>{children}</>
@@ -31,14 +38,22 @@ export function LoginPage() {
   const [num, setNum] = useState('')
   const [pw, setPw] = useState('')
   const [err, setErr] = useState('')
-  const submit = () => {
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
     if (!num.trim() || !pw.trim()) {
       setErr('请输入学号和密码哦～')
       return
     }
-    // Prototype: any student number / password works.
-    login({ studentNumber: num.trim(), displayName: '小同学' })
-    nav('/start')
+    setBusy(true)
+    setErr('')
+    try {
+      await login(num.trim(), pw)
+      nav('/start')
+    } catch (e) {
+      setErr(e instanceof ApiFailure ? e.message : '登录失败，请再试一次。')
+    } finally {
+      setBusy(false)
+    }
   }
   const field = 'w-full h-[68px] rounded-3xl border-[3px] border-[var(--line)] bg-white px-6 text-3xl font-word outline-none focus:ring-4 focus:ring-sun'
   return (
@@ -55,10 +70,9 @@ export function LoginPage() {
           <input className={field} type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
         </label>
         <AnimatePresence>{err && <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xl text-coral">{err}</motion.p>}</AnimatePresence>
-        <Button tone="grass" size="lg" className="w-full" onClick={submit}>
-          登录
+        <Button tone="grass" size="lg" className="w-full" onClick={() => void submit()} disabled={busy}>
+          {busy ? '登录中…' : '登录'}
         </Button>
-        <p className="text-ink-soft text-base">原型阶段：随便输入学号和密码即可</p>
         <Link to="/teacher" className="text-ink-soft underline text-lg py-2">
           老师入口 →
         </Link>
@@ -102,6 +116,7 @@ export function StartPage() {
 
 function useUnitProgress(index: ContentIndex | null) {
   const cfg = useSession((s) => s.config)
+  const home = useSession((s) => s.home)
   const [packs, setPacks] = useState<Record<string, Pack>>({})
   useEffect(() => {
     if (!index) return
@@ -110,7 +125,7 @@ function useUnitProgress(index: ContentIndex | null) {
   return (unitId: string) => {
     const p = packs[unitId]
     if (!p) return 0
-    const done = collectionStore.load().stickers.includes(unitId)
+    const done = home?.units.find((u) => u.unitId === unitId)?.status === 'completed'
     if (done) return 1
     const saved = progressStore.load(unitId)
     return saved ? saved.stepIndex / (buildPlan(p, cfg).length - 1) : 0
@@ -124,12 +139,16 @@ export function HomePage() {
   const [index, setIndex] = useState<ContentIndex | null>(null)
   useEffect(() => void loadIndex().then(setIndex), [])
   const progressOf = useUnitProgress(index)
-  const assignments = MOCK_ASSIGNMENTS.flatMap((assignment) => {
+  const home = useSession((s) => s.home)
+  useEffect(() => void useSession.getState().loadHome(), [])
+  const assignments = (home?.assignments ?? []).flatMap((assignment) => {
     const unit = index?.units.find((entry) => entry.unit.id === assignment.unitId)
-    return unit ? [{ ...assignment, unit }] : []
+    return unit ? [{ ...assignment, unit, dueLabel: assignment.dueAt ? `截止 ${formatDue(assignment.dueAt)}` : '没有截止时间' }] : []
   })
-  const reviewCount = 8 // mock: GET /me/home → today's review count
-  const minutes = Math.max(1, Math.round((reviewCount * 4) / 60))
+  const review = home?.review
+  const reviewCount = review?.remainingCount ?? 0
+  const minutes = review?.estimatedMinutes ?? 0
+  const relearnCount = home?.relearnCount ?? 0
 
   return (
     <div className="paper min-h-full">
@@ -142,7 +161,7 @@ export function HomePage() {
         <Link to="/collection" className="btn bg-white text-xl px-5 py-3 flex items-center gap-2">
           <Icon name="book" size={24} /> 收集册
         </Link>
-        <button type="button" className="btn bg-white text-lg px-4 py-3" onClick={() => { logout(); nav('/login') }}>
+        <button type="button" className="btn bg-white text-lg px-4 py-3" onClick={() => void logout().then(() => nav('/login'))}>
           退出
         </button>
       </header>
@@ -150,19 +169,35 @@ export function HomePage() {
       <main className="px-6 pb-10 grid gap-6 max-w-[1100px] mx-auto lg:grid-cols-[1fr_1.4fr]">
         <div className="flex flex-col gap-6">
           {/* review card (spec 7.6) */}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.97 }}
-            onClick={() => nav('/review')}
-            className="sticker text-left p-6 bg-[#E9F7FF] flex items-center gap-5"
-          >
-            <div className="w-[72px] h-[72px] rounded-2xl bg-sky/30 flex items-center justify-center text-ink"><Icon name="review" size={44} /></div>
-            <div className="flex-1">
-              <p className="font-display text-2xl">今天要复习 {reviewCount} 个词</p>
-              <p className="text-ink-soft text-lg">大约 {minutes} 分钟</p>
+          {reviewCount > 0 || relearnCount > 0 ? (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              onClick={() => nav('/review')}
+              className="sticker text-left p-6 bg-[#E9F7FF] flex items-center gap-5"
+            >
+              <div className="w-[72px] h-[72px] rounded-2xl bg-sky/30 flex items-center justify-center text-ink"><Icon name="review" size={44} /></div>
+              <div className="flex-1">
+                {reviewCount > 0 ? (
+                  <>
+                    <p className="font-display text-2xl">今天要复习 {reviewCount} 个词</p>
+                    <p className="text-ink-soft text-lg">大约 {Math.max(1, minutes)} 分钟</p>
+                  </>
+                ) : (
+                  <p className="font-display text-2xl">有 {relearnCount} 个词要再学一次</p>
+                )}
+              </div>
+              <span className="btn bg-sky px-5 py-2 text-xl">开始</span>
+            </motion.button>
+          ) : (
+            <div className="sticker p-6 bg-[#E9F7FF] flex items-center gap-5">
+              <img src="/art/review-done.png" alt="" width={84} height={84} draggable={false} />
+              <div>
+                <p className="font-display text-2xl">{review?.allDone ? '今天的复习完成啦！' : '今天没有要复习的词'}</p>
+                <p className="text-ink-soft text-lg">去学习新单元吧</p>
+              </div>
             </div>
-            <span className="btn bg-sky px-5 py-2 text-xl">开始</span>
-          </motion.button>
+          )}
 
           {/* assignments */}
           <div className="sticker p-6">
@@ -179,7 +214,7 @@ export function HomePage() {
                   <button key={a.unitId} type="button" onClick={() => nav(`/unit/${a.unitId}`)} className="w-full text-left rounded-2xl bg-bg-deep p-4 flex items-center gap-4 min-h-[72px]">
                     <div className="flex-1">
                       <p className="font-display text-xl">{a.unit.unit.title}</p>
-                      <p className="text-ink-soft">截止 {a.dueLabel}</p>
+                      <p className="text-ink-soft">{a.dueLabel}</p>
                     </div>
                     <Pill className="bg-white">{pct >= 100 ? <><StarShape size={18} />已完成</> : pct > 0 ? `进行中 ${pct}%` : '未开始'}</Pill>
                   </button>
@@ -190,7 +225,7 @@ export function HomePage() {
 
         {/* unit map */}
         <div className="sticker p-6">
-          <h2 className="font-display text-2xl mb-4 flex items-center gap-2"><Icon name="map" size={26} className="text-teal" />单元地图 · 三年级上册</h2>
+          <h2 className="font-display text-2xl mb-4 flex items-center gap-2"><Icon name="map" size={26} className="text-teal" />单元地图{index?.units[0] ? ` · ${index.units[0].book.name}` : ''}</h2>
           <div className="relative flex flex-col gap-5">
             {index?.units.map((u, i) => {
               const pct = progressOf(u.unit.id)
@@ -213,20 +248,17 @@ export function HomePage() {
                 </motion.button>
               )
             })}
-            {MOCK_LOCKED_UNITS.map((u, i) => (
-              <div key={u.order} className={`flex items-center gap-4 opacity-45 ${(i + 1) % 2 ? 'ml-16' : ''}`}>
-                <UnitBubble pct={0} label={String(u.order)} />
-                <div>
-                  <p className="font-display text-xl">{u.title}</p>
-                  <p className="text-ink-soft">原型：暂无内容</p>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       </main>
     </div>
   )
+}
+
+function formatDue(iso: string): string {
+  const d = new Date(iso)
+  const wk = '日一二三四五六'[d.getDay()]
+  return `${d.getMonth() + 1}月${d.getDate()}日（周${wk}）`
 }
 
 function UnitBubble({ pct, label }: { pct: number; label: string }) {
@@ -292,8 +324,8 @@ export function UnitCompletePage() {
 /* ------------------------------------------------------------------ collection */
 
 function StickerArt({ pack, size }: { pack: Pack; size: number }) {
-  if (pack.unit.id === 'tb1-g3a-u1') {
-    return <img src="/art/farm-sticker.png" alt="" width={size} height={size} className="inline-block" draggable={false} />
+  if (pack.unit.sticker) {
+    return <img src={assetUrl(pack.unit.sticker)} alt="" width={size} height={size} className="inline-block" draggable={false} />
   }
   const w = pack.words.find((x) => x.image)
   return (
@@ -305,10 +337,24 @@ function StickerArt({ pack, size }: { pack: Pack; size: number }) {
 
 export function CollectionPage() {
   const nav = useNavigate()
-  const [pack, setPack] = useState<Pack | null>(null)
-  const collected = useMemo(() => collectionStore.load(), [])
-  useEffect(() => void loadPack('tb1-g3a-u1').then(setPack), [])
-  const exceptionWords = pack?.words.filter((w) => w.isException) ?? []
+  const home = useSession((s) => s.home)
+  const [packs, setPacks] = useState<Pack[]>([])
+  const [mastered, setMastered] = useState<Set<string>>(() => new Set(collectionStore.load().exceptionWords))
+  // every unit of the textbook; special-word characters unlock when the server says the
+  // word was mastered once (spec 9.5)
+  useEffect(() => {
+    void loadIndex().then((idx) => {
+      for (const u of idx.units) {
+        void loadPack(u.unit.id).then((p) => setPacks((ps) => (ps.some((x) => x.unit.id === p.unit.id) ? ps : [...ps, p].sort((x, y) => x.unit.order - y.unit.order))))
+        void call(api.GET('/me/word-states', { params: { query: { unitId: u.unit.id } } }))
+          .then((r) => setMastered((m) => new Set([...m, ...r.items.filter((w) => w.hasMasteredOnce).map((w) => w.wordId)])))
+          .catch(() => undefined)
+      }
+    })
+  }, [])
+  const completedUnits = new Set([...collectionStore.load().stickers, ...(home?.units.filter((u) => u.status === 'completed').map((u) => u.unitId) ?? [])])
+  const collected = { exceptionWords: [...mastered] }
+  const exceptionWords = packs.flatMap((p) => p.words.filter((w) => w.isException))
   return (
     <div className="paper min-h-full">
       <header className="flex items-center gap-4 px-6 py-4">
@@ -321,11 +367,11 @@ export function CollectionPage() {
         <section className="sticker p-6">
           <h2 className="font-display text-2xl mb-4">贴纸（完成单元获得）</h2>
           <div className="flex gap-4 flex-wrap">
-            {pack && (
-              <div className={`w-[120px] h-[120px] rounded-3xl flex items-center justify-center ${collected.stickers.includes(pack.unit.id) ? '' : 'grayscale opacity-30'}`}>
-                <StickerArt pack={pack} size={110} />
+            {packs.map((p) => (
+              <div key={p.unit.id} title={p.unit.title} className={`w-[120px] h-[120px] rounded-3xl flex items-center justify-center ${completedUnits.has(p.unit.id) ? '' : 'grayscale opacity-30'}`}>
+                <StickerArt pack={p} size={110} />
               </div>
-            )}
+            ))}
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="w-[120px] h-[120px] rounded-3xl border-[3px] border-dashed border-ink/20 flex items-center justify-center text-4xl text-ink/20">
                 ?

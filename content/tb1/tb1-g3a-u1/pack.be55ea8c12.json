@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "packVersion": "2026-11-28T23:28:08Z-172b62026b",
+  "packVersion": "2026-11-29T00:25:07Z-7679d706f3",
   "textbook": {
     "id": "tb1",
     "name": "示例教材"
@@ -12,7 +12,8 @@
   "unit": {
     "id": "tb1-g3a-u1",
     "title": "Unit 1 On the Farm",
-    "order": 1
+    "order": 1,
+    "sticker": "tb1/tb1-g3a-u1/sticker.95e3d91eda.webp"
   },
   "words": [
     {

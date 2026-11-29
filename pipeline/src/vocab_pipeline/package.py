@@ -155,6 +155,14 @@ def build(enriched_path: Path) -> Path:
                     subs.append({"word": word, "audio": _write_hashed(audio_dir, f"{s['id']}-sub{i}", "mp3", d)})
                 ke["substitutions"] = subs
 
+    sticker = next((IMAGES / f"sticker-{unit_id}.{e}" for e in ("png", "webp") if (IMAGES / f"sticker-{unit_id}.{e}").exists()), None)
+    if sticker:
+        img = Image.open(sticker).convert("RGBA")
+        img.thumbnail((512, 512))
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", quality=85, method=6)
+        raw["unit"]["sticker"] = _write_hashed(unit_dir, "sticker", "webp", buf.getvalue())
+
     phonemes = {b["phoneme"] for w in raw["words"] for b in w["phonics"]}
     phonemes |= {b["phoneme"] for w in raw["words"] for c in w.get("readingChunks", []) for b in c["blocks"]}
     raw["phonemeAudio"] = phoneme_library(phonemes)

@@ -1,4 +1,5 @@
-import { ContentIndexSchema, ContentPackSchema, type ContentIndex, type ContentPack } from '../gen/content.zod'
+import { ContentPackSchema, type ContentIndex, type ContentPack } from '../gen/content.zod'
+import { api, call } from './api'
 
 export type Pack = ContentPack
 export type Word = Pack['words'][number]
@@ -7,31 +8,52 @@ export type BlockType = Block['type']
 export type Text = Pack['texts'][number]
 export type Sentence = Text['sentences'][number]
 
-// Prototype: content is served from /content. Phase B: base comes from the signed manifest URL.
+// Content files are served by the API server under /content/ to logged-in users only
+// (decisions.md #39). Pack asset paths are relative to this base.
 const CONTENT_BASE = '/content/'
 
 export const assetUrl = (path: string) => CONTENT_BASE + path
 
 const packCache = new Map<string, Pack>()
-let indexCache: ContentIndex | null = null
+const indexCache = new Map<string, Promise<ContentIndex>>()
 
-export async function loadIndex(textbookId = 'tb1'): Promise<ContentIndex> {
-  if (indexCache) return indexCache
-  const res = await fetch(assetUrl(`${textbookId}/index.json`))
-  indexCache = ContentIndexSchema.parse(await res.json())
-  return indexCache
+/**
+ * Unit catalog of the student's textbook (or, for teachers, of `classId`'s textbook),
+ * flattened into the ContentIndex shape the UI already uses.
+ */
+export function loadIndex(classId?: string): Promise<ContentIndex> {
+  const key = classId ?? 'me'
+  let hit = indexCache.get(key)
+  if (!hit) {
+    hit = call(api.GET('/content/units', { params: { query: classId ? { classId } : {} } })).then((cat) => ({
+      schemaVersion: '1.0' as const,
+      textbook: cat.textbook,
+      units: cat.books.flatMap((b) =>
+        b.units.map((u) => ({ unit: { id: u.id, title: u.title, order: u.order, sticker: null }, book: { id: b.id, name: b.name }, wordCount: u.wordCount, pack: '' })),
+      ),
+    }))
+    hit.catch(() => indexCache.delete(key))
+    indexCache.set(key, hit)
+  }
+  return hit
 }
 
+/** Loads (and validates with Zod) a unit's content pack via its manifest. */
 export async function loadPack(unitId: string): Promise<Pack> {
   const hit = packCache.get(unitId)
   if (hit) return hit
-  const idx = await loadIndex()
-  const entry = idx.units.find((u) => u.unit.id === unitId)
-  if (!entry) throw new Error(`unit ${unitId} not found`)
-  const res = await fetch(assetUrl(entry.pack))
+  const manifest = await call(api.GET('/content/units/{unitId}/manifest', { params: { path: { unitId } } }))
+  const res = await fetch(manifest.packUrl, { credentials: 'same-origin' })
+  if (!res.ok) throw new Error(`pack ${unitId}: ${res.status}`)
   const pack = ContentPackSchema.parse(await res.json())
   packCache.set(unitId, pack)
   return pack
+}
+
+/** Forget cached catalogs (e.g. on logout). */
+export function clearContentCache() {
+  indexCache.clear()
+  packCache.clear()
 }
 
 /** All audio URLs of a pack, for background preloading (spec 10.11). */

@@ -61,6 +61,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// DEV_CLOCK_OFFSET (e.g. "25h") shifts the server clock for end-to-end tests of
+	// next-day review (SPEC 10.10.4). Never set in production.
+	if off := os.Getenv("DEV_CLOCK_OFFSET"); off != "" {
+		d, err := time.ParseDuration(off)
+		if err != nil {
+			return err
+		}
+		log.Warn("server clock is shifted for testing", "offset", d.String())
+		apiSrv.SetClock(func() time.Time { return time.Now().Add(d) })
+	}
 	handler, err := httpapi.Handler(apiSrv, log, func(mux *http.ServeMux) {
 		mux.HandleFunc("GET /healthz", healthz(pool))
 	})

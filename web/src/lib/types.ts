@@ -1,3 +1,5 @@
+import type { Schemas } from './api'
+
 /**
  * Front-end shapes of server data. In Phase B these come from the generated
  * OpenAPI client (src/gen/api.ts); the prototype fills them from src/mock.
@@ -25,25 +27,9 @@ export interface ErrorStats {
   byType: Record<string, StatCell>
 }
 
-export type AttemptContext = 'learn' | 'group_quiz' | 'unit_quiz' | 'review' | 'relearn'
-export type Activity =
-  | 'S1_view' | 'S2_tap' | 'S3_blank' | 'S4_assemble' | 'S5_spell' | 'S6_discriminate'
-  | 'FLASHCARD_self' | 'MC_listen_spelling' | 'MC_meaning_word' | 'MC_word_meaning'
-  | 'T1_find' | 'T2_view' | 'T3_listen' | 'T4_order' | 'T4_cloze' | 'T4_roleplay'
+// Attempt shapes come straight from the API contract so the two can never drift.
+export type AttemptContext = Schemas['AttemptContext']
+export type Activity = Schemas['AttemptActivity']
+export type Attempt = Schemas['Attempt']
 
-export interface Attempt {
-  id: string
-  wordId: string | null
-  unitId: string
-  context: AttemptContext
-  activity: Activity
-  correct: boolean
-  hintsUsed: number
-  errorBlockIndex?: number | null
-  errorGrapheme?: string | null
-  answer?: string | null
-  responseMs?: number | null
-  clientTs: string
-}
-
-export type WordStatus = 'not_started' | 'learning' | 'mastered' | 'dormant' | 'graduated'
+export type WordStatus = Schemas['WordStatus']

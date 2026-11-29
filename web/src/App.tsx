@@ -1,5 +1,6 @@
 import { MotionConfig } from 'motion/react'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
+import { useSession } from './lib/session'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { UnitLearnPage } from './learn/UnitLearnPage'
 import { CollectionPage, HomePage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
@@ -9,6 +10,8 @@ import { OfflineNotice } from './components/OfflineNotice'
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
 
 export function App() {
+  // resume a remembered session (students stay logged in for SESSION_TTL_STUDENT, spec 10.9)
+  useEffect(() => void useSession.getState().restore(), [])
   return (
     // reducedMotion="user": honours prefers-reduced-motion (spec 9.4)
     <MotionConfig reducedMotion="user">

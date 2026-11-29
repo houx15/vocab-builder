@@ -1,0 +1,131 @@
+import { openDB, type IDBPDatabase } from 'idb'
+import { api, ApiFailure, call, type Schemas } from './api'
+import type { Attempt } from './types'
+
+/**
+ * Attempt queue (spec 10.11 / 10.12): every attempt is written to IndexedDB first and
+ * uploaded in batches — when ATTEMPTS_FLUSH_COUNT is reached, at the end of each stage,
+ * when the page is hidden, when the network comes back, and periodically.
+ * Each attempt has a client UUID, so re-sending after a crash or timeout is safe.
+ */
+type WordState = Schemas['WordState']
+
+let dbp: Promise<IDBPDatabase> | null = null
+const memoryQueue: Attempt[] = [] // fallback when IndexedDB is unavailable (private mode, tests)
+
+function db(): Promise<IDBPDatabase> | null {
+  if (typeof indexedDB === 'undefined') return null
+  dbp ??= openDB('vocab-builder', 1, {
+    upgrade(d) {
+      d.createObjectStore('attempts', { keyPath: 'id' })
+    },
+  })
+  return dbp
+}
+
+let flushCount = 20
+let batchMax = 200
+const listeners = new Set<(states: WordState[]) => void>()
+
+export function configureAttempts(opts: { flushCount: number; batchMax: number }) {
+  flushCount = opts.flushCount
+  batchMax = opts.batchMax
+}
+
+/** Subscribe to authoritative word states returned by the server after uploads. */
+export function onWordStates(fn: (states: WordState[]) => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+async function readAll(limit: number): Promise<Attempt[]> {
+  const d = db()
+  if (!d) return memoryQueue.slice(0, limit)
+  try {
+    return ((await (await d).getAll('attempts')) as Attempt[]).sort((a, b) => a.clientTs.localeCompare(b.clientTs)).slice(0, limit)
+  } catch {
+    return memoryQueue.slice(0, limit)
+  }
+}
+
+async function remove(ids: string[]) {
+  const set = new Set(ids)
+  for (let i = memoryQueue.length - 1; i >= 0; i--) if (set.has(memoryQueue[i].id)) memoryQueue.splice(i, 1)
+  const d = db()
+  if (!d) return
+  try {
+    const tx = (await d).transaction('attempts', 'readwrite')
+    await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done])
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function pendingCount(): Promise<number> {
+  const d = db()
+  if (!d) return memoryQueue.length
+  try {
+    return await (await d).count('attempts')
+  } catch {
+    return memoryQueue.length
+  }
+}
+
+export async function enqueueAttempt(a: Attempt): Promise<void> {
+  const d = db()
+  let stored = false
+  if (d) {
+    try {
+      await (await d).put('attempts', a)
+      stored = true
+    } catch {
+      /* fall through to memory */
+    }
+  }
+  if (!stored) memoryQueue.push(a)
+  if ((await pendingCount()) >= flushCount) void flushAttempts()
+}
+
+let flushing: Promise<void> | null = null
+
+/** Upload everything queued (in batches). Safe to call any time; concurrent calls coalesce. */
+export function flushAttempts(): Promise<void> {
+  flushing ??= (async () => {
+    try {
+      for (;;) {
+        const batch = await readAll(batchMax)
+        if (batch.length === 0) return
+        let res: Schemas['AttemptBatchResponse']
+        try {
+          res = await call(api.POST('/me/attempts:batch', { body: { attempts: batch } }))
+        } catch (e) {
+          // offline / server down / logged out: keep the queue, try again later
+          if (e instanceof ApiFailure && e.status === 400) {
+            // the whole batch was malformed (should not happen): drop it so the queue can't jam
+            await remove(batch.map((a) => a.id))
+          }
+          return
+        }
+        await remove([...res.acceptedIds, ...res.duplicateIds, ...res.rejected.map((r) => r.id)])
+        if (res.wordStates.length) listeners.forEach((fn) => fn(res.wordStates))
+        if (batch.length < batchMax) return
+      }
+    } finally {
+      flushing = null
+    }
+  })()
+  return flushing
+}
+
+let started = false
+/** Install the background flush triggers once per page load. */
+export function startAttemptSync() {
+  if (started || typeof window === 'undefined') return
+  started = true
+  window.addEventListener('online', () => void flushAttempts())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushAttempts()
+  })
+  setInterval(() => void flushAttempts(), 30_000)
+  void flushAttempts()
+}

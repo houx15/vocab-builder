@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { loadPack, packAudioUrls, packImageUrls, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
+import { flushAttempts } from '../lib/attempts'
 import { progressStore, useSession } from '../lib/session'
 import { Mascot } from '../components/Mascot'
 import { TextStep } from '../text/TextStep'
@@ -36,7 +37,8 @@ export function UnitLearnPage() {
   const [pack, setPack] = useState<Pack | null>(null)
   const [loadPct, setLoadPct] = useState(0)
   const [ready, setReady] = useState(false)
-  const [idx, setIdx] = useState<number>(() => progressStore.load(unitId)?.stepIndex ?? 0)
+  const home = useSession((s) => s.home)
+  const [idx, setIdx] = useState<number | null>(null)
   const [jumpOpen, setJumpOpen] = useState(false)
 
   useEffect(() => {
@@ -56,22 +58,36 @@ export function UnitLearnPage() {
 
   const plan = useMemo(() => (pack ? buildPlan(pack, cfg) : []), [pack, cfg])
   const groups = useMemo(() => (pack ? groupsOf(pack, cfg) : []), [pack, cfg])
-  const step = plan[Math.min(idx, plan.length - 1)]
+
+  // resume position: wait for /me/home (server copy) so another device's progress is honoured
+  useEffect(() => {
+    if (idx !== null || !pack || !home) return
+    setIdx(Math.min(progressStore.load(unitId)?.stepIndex ?? 0, Math.max(0, plan.length - 2)))
+  }, [idx, pack, home, plan.length, unitId])
+
+  const step = idx === null ? undefined : plan[Math.min(idx, plan.length - 1)]
 
   useEffect(() => {
-    if (!pack || !step) return
+    if (!pack || !step || idx === null) return
     if (step.k === 'DONE') {
-      progressStore.clear(unitId)
-      nav(`/unit/${unitId}/complete`, { replace: true })
-    } else progressStore.save(unitId, { stepIndex: idx, seed: 0 })
+      // make sure every attempt (incl. the last S5s) reached the server before claiming completion
+      void (async () => {
+        await flushAttempts()
+        await progressStore.save(unitId, idx, { completed: true })
+        progressStore.clear(unitId)
+        await useSession.getState().loadHome()
+        nav(`/unit/${unitId}/complete`, { replace: true })
+      })()
+    } else void progressStore.save(unitId, idx)
   }, [idx, pack, step, unitId, nav])
 
   const next = () => {
     stopAudio()
-    setIdx((i) => Math.min(i + 1, plan.length - 1))
+    void flushAttempts() // end of a stage (spec 10.11)
+    setIdx((i) => Math.min((i ?? 0) + 1, plan.length - 1))
   }
 
-  if (!pack || !ready) {
+  if (!pack || !ready || idx === null) {
     return (
       <div className="paper h-full flex flex-col items-center justify-center gap-6">
         <Mascot size={140} mood="think" />

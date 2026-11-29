@@ -9,14 +9,15 @@
       "unit": {
         "id": "tb1-g3a-u1",
         "title": "Unit 1 On the Farm",
-        "order": 1
+        "order": 1,
+        "sticker": "tb1/tb1-g3a-u1/sticker.95e3d91eda.webp"
       },
       "book": {
         "id": "tb1-g3a",
         "name": "三年级上册"
       },
       "wordCount": 13,
-      "pack": "tb1/tb1-g3a-u1/pack.e742e6fe98.json"
+      "pack": "tb1/tb1-g3a-u1/pack.be55ea8c12.json"
     }
   ]
 }

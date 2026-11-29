@@ -45,6 +45,8 @@ class UnitRef(_Model):
     id: str
     title: str
     order: int
+    # Sticker awarded when the unit is completed (spec 9.5); path relative to content root.
+    sticker: str | None = None
 
 
 class PhonicsBlock(_Model):

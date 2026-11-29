@@ -60,6 +60,18 @@
         "order": {
           "title": "Order",
           "type": "integer"
+        },
+        "sticker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sticker"
         }
       },
       "required": [
