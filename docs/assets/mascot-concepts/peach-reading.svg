@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="钻进绘本">
+<title>钻进绘本</title>
+
+<defs>
+  <radialGradient id="peach" cx=".32" cy=".20" r=".81">
+    <stop stop-color="#FFE7CD"/><stop offset=".43" stop-color="#FACEAC"/><stop offset=".84" stop-color="#EEA68C"/><stop offset="1" stop-color="#E39982"/>
+  </radialGradient>
+  <linearGradient id="leaf" x1="0" y1="0" x2=".82" y2="1" gradientUnits="objectBoundingBox">
+    <stop stop-color="#B6C68F"/><stop offset="1" stop-color="#798D66"/>
+  </linearGradient>
+  <radialGradient id="blush">
+    <stop stop-color="#DD786E" stop-opacity=".62"/><stop offset="1" stop-color="#ED8482" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="light">
+    <stop stop-color="#FFFDF1" stop-opacity=".9"/><stop offset="1" stop-color="#FFFDF1" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="shade">
+    <stop stop-color="#886D58" stop-opacity=".20"/><stop offset="1" stop-color="#886D58" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="page" x2=".2" y2="1">
+    <stop stop-color="#FFFBEB"/><stop offset="1" stop-color="#F2DCC2"/>
+  </linearGradient>
+</defs>
+
+<ellipse cx="130" cy="227" rx="99" ry="17" fill="url(#shade)"/><path transform="translate(207 85) scale(0.62)" d="M0-12 Q2-2 12 0 Q2 2 0 12 Q-2 2-12 0 Q-2-2 0-12Z" fill="#DDB878"/><path transform="translate(49 109) scale(0.35)" d="M0-12 Q2-2 12 0 Q2 2 0 12 Q-2 2-12 0 Q-2-2 0-12Z" fill="#E9C699"/><g transform="translate(17 17) scale(.87)"><g class="creature"><path d="M124 75 C106 73 95 63 95 51 C110 49 122 56 127 70 C126 54 137 43 152 43 C153 58 142 72 124 75Z" fill="url(#leaf)"/>
+    <path d="M41 151 C40 121 56 96 82 83 C99 74 114 78 127 73 C150 68 173 80 190 99 C207 117 217 146 211 165 C205 191 177 201 130 201 C87 201 55 195 45 177 C41 170 40 160 41 151Z" fill="url(#peach)"/>
+    <ellipse cx="97" cy="109" rx="45" ry="20" fill="url(#light)" opacity=".43" transform="rotate(-23 97 109)"/>
+    <path d="M62 171 C70 190 99 195 129 194 C169 193 191 185 199 173" fill="none" stroke="#FFDFBB" stroke-width="2.2" opacity=".33" stroke-linecap="round"/><ellipse cx="100" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><ellipse cx="158" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><g class="eyes"><ellipse cx="113" cy="151" rx="3.7" ry="4.6" fill="#583E3C"/><circle cx="112.3" cy="149.7" r=".78" fill="#FFF6E6" opacity=".84"/><ellipse cx="145" cy="151" rx="3.7" ry="4.6" fill="#583E3C"/><circle cx="144.3" cy="149.7" r=".78" fill="#FFF6E6" opacity=".84"/><path d="M126.4 159q2.6 2.6 5.2 0" stroke="#583E3C" stroke-width="1.6" stroke-linecap="round" fill="none"/></g></g></g><path d="M71 183 Q100 178 127 190 Q151 174 188 182 L196 203 Q160 208 132 226 Q104 211 64 208Z" fill="#B78278"/>
+  <path d="M75 178 Q105 174 129 190 Q147 174 184 178 L189 200 Q151 204 131 220 Q101 203 69 204Z" fill="url(#page)"/>
+  <path d="M130 190 L131 219 M84 186q22 1 35 9m-38-2q23 2 34 9m31-8q15-9 31-9m-29 16q14-8 30-10" fill="none" stroke="#DABCA5" stroke-width="2" stroke-linecap="round"/>
+</svg>

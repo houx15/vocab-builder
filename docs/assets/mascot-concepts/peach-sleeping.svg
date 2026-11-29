@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="趴在枕头上休息">
+<title>趴在枕头上休息</title>
+
+<defs>
+  <radialGradient id="peach" cx=".32" cy=".20" r=".81">
+    <stop stop-color="#FFE7CD"/><stop offset=".43" stop-color="#FACEAC"/><stop offset=".84" stop-color="#EEA68C"/><stop offset="1" stop-color="#E39982"/>
+  </radialGradient>
+  <linearGradient id="leaf" x1="0" y1="0" x2=".82" y2="1" gradientUnits="objectBoundingBox">
+    <stop stop-color="#B6C68F"/><stop offset="1" stop-color="#798D66"/>
+  </linearGradient>
+  <radialGradient id="blush">
+    <stop stop-color="#DD786E" stop-opacity=".62"/><stop offset="1" stop-color="#ED8482" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="light">
+    <stop stop-color="#FFFDF1" stop-opacity=".9"/><stop offset="1" stop-color="#FFFDF1" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="shade">
+    <stop stop-color="#886D58" stop-opacity=".20"/><stop offset="1" stop-color="#886D58" stop-opacity="0"/>
+  </radialGradient>
+  </defs>
+
+<ellipse cx="124" cy="215" rx="97" ry="16" fill="url(#shade)"/>
+  <path d="M38 182 C22 199 43 213 73 214 L174 216 C207 216 226 209 218 192 C215 185 204 181 186 180Z" fill="#B7B6D4"/>
+  <path d="M46 183 C43 192 61 200 97 201 L177 202 C198 201 212 198 213 191 C209 179 184 172 145 173 L87 175 C68 176 54 178 46 183Z" fill="#DCD8E8"/>
+  <path d="M192 56 C181 76 200 91 219 84 C214 100 193 107 179 95 C164 82 173 61 192 56Z" fill="#E1B981"/><path transform="translate(221 68) scale(0.35)" d="M0-12 Q2-2 12 0 Q2 2 0 12 Q-2 2-12 0 Q-2-2 0-12Z" fill="#C9B2C9"/><g transform="translate(13 22) scale(.89 .86)"><g class="creature"><path d="M124 75 C106 73 95 63 95 51 C110 49 122 56 127 70 C126 54 137 43 152 43 C153 58 142 72 124 75Z" fill="url(#leaf)"/>
+    <path d="M41 151 C40 121 56 96 82 83 C99 74 114 78 127 73 C150 68 173 80 190 99 C207 117 217 146 211 165 C205 191 177 201 130 201 C87 201 55 195 45 177 C41 170 40 160 41 151Z" fill="url(#peach)"/>
+    <ellipse cx="97" cy="109" rx="45" ry="20" fill="url(#light)" opacity=".43" transform="rotate(-23 97 109)"/>
+    <path d="M62 171 C70 190 99 195 129 194 C169 193 191 185 199 173" fill="none" stroke="#FFDFBB" stroke-width="2.2" opacity=".33" stroke-linecap="round"/><ellipse cx="100" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><ellipse cx="158" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><g class="eyes"><path d="M109 152q4 4 8 0m24 0q4 4 8 0" stroke="#583E3C" fill="none" stroke-width="2.5" stroke-linecap="round"/><circle cx="129" cy="160" r="1.8" fill="#583E3C"/></g></g></g>
+</svg>

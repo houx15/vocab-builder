@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="薄荷海玻璃 · 开心">
+<title>薄荷海玻璃 · 开心</title>
+
+<defs>
+  <radialGradient id="dew" cx=".36" cy=".30" r=".75">
+    <stop stop-color="#E5F5ED"/><stop offset=".5" stop-color="#B4DDD6"/><stop offset=".84" stop-color="#83BFBC"/><stop offset="1" stop-color="#77B5B1"/>
+  </radialGradient>
+  <radialGradient id="blush">
+    <stop stop-color="#DD786E" stop-opacity=".62"/><stop offset="1" stop-color="#ED8482" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="shade">
+    <stop stop-color="#886D58" stop-opacity=".20"/><stop offset="1" stop-color="#886D58" stop-opacity="0"/>
+  </radialGradient>
+  </defs>
+
+<ellipse class="shadow" cx="128" cy="204" rx="102" ry="15" fill="url(#shade)"/><g class="creature"><path d="M145 54 C154 76 165 93 187 111 C204 125 211 143 209 160 C206 184 177 200 128 201 C82 201 53 189 48 165 C42 137 65 111 88 94 C111 77 132 69 145 54Z" fill="url(#dew)"/>
+    <path d="M73 147 C76 123 98 112 119 99 C131 92 140 82 145 73 C142 90 131 100 108 115 C92 125 83 135 79 146 C77 152 72 153 73 147Z" fill="#FAFFF1" opacity=".32"/>
+    <path d="M64 170 C78 190 107 194 127 193 C163 192 185 183 198 166 C195 183 166 194 133 195 C104 195 77 191 64 170Z" fill="#EFFFF0" opacity=".39"/>
+    <circle cx="182" cy="141" r="4.2" fill="#F6FFEF" opacity=".58"/><circle cx="192" cy="151" r="2" fill="#F6FFEF" opacity=".51"/><ellipse cx="103" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><ellipse cx="161" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><g class="eyes"><path d="M112 152q4-6 8 0m24 0q4-6 8 0" stroke="#304E50" fill="none" stroke-width="3.35" stroke-linecap="round"/><path d="M128 159q4 2 8 0q-4 8-8 0Z" fill="#304E50"/></g></g>
+</svg>
