@@ -7,7 +7,7 @@ import type { UnitProgressStatus, WordStatus } from './types'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'quiet'
 const VARIANT: Record<Variant, string> = {
-  primary: 'btn bg-sun text-ink',
+  primary: 'btn bg-grass text-white',
   secondary: 'btn bg-white text-ink',
   danger: 'btn bg-coral text-white',
   ghost: 'btn bg-transparent text-ink !shadow-none border-transparent hover:bg-ink/5',
@@ -21,13 +21,13 @@ export function TButton({
   type = 'button',
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' }) {
-  const sz = variant === 'quiet' ? 'text-sm' : size === 'sm' ? 'text-sm px-3 !border-2' : 'text-base px-5'
+  const sz = variant === 'quiet' ? 'text-sm' : size === 'sm' ? 'text-sm px-3' : 'text-base px-5'
   return <button type={type} className={`${VARIANT[variant]} ${sz} inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${className}`} {...rest} />
 }
 
 export function Panel({ children, className = '', title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
   return (
-    <section className={`bg-card rounded-[18px] border-2 border-ink shadow-[0_3px_0_rgba(43,42,76,0.12)] ${className}`}>
+    <section className={`sticker ${className}`}>
       {(title || actions) && (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink/10 px-5 py-3">
           <h2 className="font-display text-lg font-semibold">{title}</h2>
@@ -52,7 +52,7 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 }
 
 export const inputCls =
-  'h-11 w-full rounded-xl border-2 border-ink/25 bg-white px-3 text-base text-ink outline-none transition-colors focus:border-sky placeholder:text-ink-soft/60'
+  'h-11 w-full rounded-xl border border-ink/25 bg-white px-3 text-base text-ink outline-none transition-colors focus:border-[var(--brand)] placeholder:text-ink-soft/60'
 
 export function Field({
   label,
@@ -122,7 +122,7 @@ export function Modal({
             ref={ref}
             role="dialog"
             aria-modal="true"
-            className={`flex max-h-[90vh] w-full flex-col rounded-[20px] border-[3px] border-ink bg-card shadow-[var(--shadow-pop)] ${wide ? 'max-w-4xl' : 'max-w-md'}`}
+            className={`flex max-h-[90vh] w-full flex-col rounded-[20px] border border-[var(--line)] bg-card shadow-[var(--shadow-pop)] ${wide ? 'max-w-4xl' : 'max-w-md'}`}
           >
             <header className="flex items-center justify-between gap-3 border-b-2 border-ink/10 px-5 py-3">
               <h2 className="font-display text-xl font-semibold">{title}</h2>

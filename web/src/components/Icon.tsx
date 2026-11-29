@@ -1,13 +1,13 @@
 import type { ReactElement } from 'react'
 
 /**
- * Hand-drawn-style line icons (round caps, thick strokes) matching the mascot.
+ * Rounded line icons for interface controls.
  * Replaces emoji in the UI — product feedback: no emoji.
  */
 export type IconName =
   | 'home' | 'skip' | 'review' | 'book' | 'pin' | 'map' | 'star' | 'bulb' | 'check' | 'arrow-right'
   | 'basket' | 'fire' | 'ear' | 'search' | 'mic' | 'stop' | 'headphones' | 'chat' | 'printer'
-  | 'sparkle' | 'think' | 'yes' | 'no' | 'play' | 'replay' | 'gift' | 'lock'
+  | 'sparkle' | 'user' | 'logout' | 'think' | 'yes' | 'no' | 'play' | 'replay' | 'gift' | 'lock'
 
 const P: Record<IconName, ReactElement> = {
   home: <><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M10 20v-5h4v5" /></>,
@@ -30,6 +30,8 @@ const P: Record<IconName, ReactElement> = {
   chat: <path d="M4 5.5h16v10H10l-4.5 4v-4H4z" />,
   printer: <><path d="M7 9V3.5h10V9" /><rect x="3.5" y="9" width="17" height="8" rx="2" /><path d="M7 14h10v6.5H7z" /></>,
   sparkle: <path d="M12 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7z" fill="currentColor" />,
+  user: <><circle cx="12" cy="8" r="3.5" /><path d="M5.5 20v-2a6.5 6.5 0 0 1 13 0v2" /></>,
+  logout: <><path d="M11 4H5v16h6m-1-8h10m-4-4 4 4-4 4" /></>,
   think: <><circle cx="12" cy="12" r="8.5" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.6" /><path d="M12 16.5v.2" /></>,
   yes: <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 14a4 4 0 0 0 7 0" /><path d="M9 9.5v.5M15 9.5v.5" /></>,
   no: <><circle cx="12" cy="12" r="8.5" /><path d="M9 15.5c1.8-1.2 4.2-1.2 6 0" /><path d="M9 9.5v.5M15 9.5v.5" /></>,
@@ -39,7 +41,7 @@ const P: Record<IconName, ReactElement> = {
   lock: <><rect x="5" y="10.5" width="14" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></>,
 }
 
-export function Icon({ name, size = 24, className = '', strokeWidth = 2.4 }: { name: IconName; size?: number; className?: string; strokeWidth?: number }) {
+export function Icon({ name, size = 24, className = '', strokeWidth = 1.85 }: { name: IconName; size?: number; className?: string; strokeWidth?: number }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -62,7 +64,7 @@ export function Icon({ name, size = 24, className = '', strokeWidth = 2.4 }: { n
 export function StarShape({ size = 32, color = 'var(--sun)' }: { size?: number; color?: string }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-      <path d="M12 2.5l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17l-5.6 2.9 1.1-6.3L2.9 9.2l6.3-.9z" fill={color} stroke="#2B2A4C" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M12 2.5l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17l-5.6 2.9 1.1-6.3L2.9 9.2l6.3-.9z" fill={color} stroke="#9d702b" strokeWidth="1.15" strokeLinejoin="round" />
     </svg>
   )
 }

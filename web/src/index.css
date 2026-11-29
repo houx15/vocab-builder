@@ -6,19 +6,20 @@
 
 /* ---------- Design tokens (spec 9.3). Product owner may retune values here. ---------- */
 :root {
-  --bg: #fff8ec;
-  --bg-deep: #ffefd2;
-  --card: #ffffff;
-  --ink: #2b2a4c;
-  --ink-soft: #6b6a8a;
-  --line: #2b2a4c;
+  --bg: #faf7ee;
+  --bg-deep: #f2eddf;
+  --card: #fffdf8;
+  --ink: #293a31;
+  --ink-soft: #57655c;
+  --line: #e5dfd0;
+  --brand: #315648;
 
-  --sun: #ffc23d;
-  --coral: #ff6b6b;
-  --grass: #6cc551;
-  --sky: #4cc9f0;
-  --grape: #9b5de5;
-  --teal: #2ec4b6;
+  --sun: #f3d482;
+  --coral: #aa4b44;
+  --grass: #315648;
+  --sky: #d5e9ed;
+  --grape: #6d578a;
+  --teal: #528572;
 
   /* phonics block colors */
   --block-consonant: #4c8dff;
@@ -36,14 +37,14 @@
   --status-dormant: #a5b4d8;
   --status-graduated: #2f9e44;
 
-  --radius: 22px;
-  --shadow-pop: 0 5px 0 rgba(43, 42, 76, 0.18);
+  --radius: 24px;
+  --shadow-pop: 0 3px 0 rgb(49 86 72 / .13), 0 8px 22px rgb(65 53 37 / .055);
   --hit: 56px; /* minimum touch target (spec 9.6) */
 }
 
 @theme {
   --font-word: "Andika", "Fredoka", ui-rounded, system-ui, sans-serif;
-  --font-display: "Fredoka", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-rounded, sans-serif;
+  --font-display: "Fredoka", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --color-bg: var(--bg);
   --color-bg-deep: var(--bg-deep);
@@ -84,39 +85,95 @@ textarea {
 }
 
 @layer components {
-/* soft dotted paper background */
-.paper {
-  background-color: var(--bg);
-  background-image: radial-gradient(rgba(43, 42, 76, 0.07) 1.5px, transparent 1.5px);
-  background-size: 26px 26px;
-}
+/* Shared surfaces for lessons, reviews and the teacher workspace. */
+.paper { background: var(--bg); }
 
-/* chunky "sticker" card with slightly hand-drawn border */
 .sticker {
   background: var(--card);
-  border: 3px solid var(--line);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-pop);
+  box-shadow: 0 7px 24px rgb(65 53 37 / .06);
 }
 
 .btn {
   min-height: var(--hit);
   min-width: var(--hit);
-  border: 3px solid var(--line);
-  border-radius: 999px;
+  border: 1px solid rgb(49 86 72 / .18);
+  border-radius: 15px;
   box-shadow: var(--shadow-pop);
   font-family: var(--font-display);
-  font-weight: 600;
-  transition: transform 80ms ease, box-shadow 80ms ease;
+  font-weight: 650;
+  transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
   cursor: pointer;
 }
-.btn:active {
-  transform: translateY(4px);
-  box-shadow: 0 1px 0 rgba(43, 42, 76, 0.18);
+
+.btn:hover:not(:disabled) { filter: brightness(.97); }
+.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgb(49 86 72 / .18); }
+.btn:disabled { opacity: .52; cursor: default; }
+
+.lesson-top { border-bottom: 1px solid var(--line); background: var(--card); }
+.lesson-toolbar {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 2vw, 18px);
+  width: min(100%, 1060px);
+  margin-inline: auto;
+  padding: 10px clamp(9px, 3vw, 24px);
 }
-.btn:disabled {
-  opacity: 0.45;
-  cursor: default;
+.lesson-toolbar .btn { flex-shrink: 0; }
+.lesson-track { height: 10px; overflow: hidden; border-radius: 999px; background: #e7ecdf; }
+.lesson-track > div { height: 100%; border-radius: inherit; background: var(--brand); }
+.lesson-part { color: var(--brand); background: #e9eee1; padding: 3px 9px; border-radius: 8px; white-space: nowrap; }
+
+/* First encounter with a word */
+.meet-card {
+  display: grid;
+  gap: 24px;
+  width: min(100%, 806px);
+  padding: clamp(16px, 4vw, 30px);
+}
+
+.meet-card[data-illustrated="true"] { grid-template-columns: minmax(0, .96fr) minmax(0, 1.12fr); }
+.meet-art {
+  display: grid;
+  min-height: 305px;
+  place-items: center;
+  border-radius: 17px;
+  background: radial-gradient(ellipse, #f1eedc, #f4f4e9 70%);
+}
+
+.meet-art img { max-width: 85%; max-height: 85%; object-fit: contain; }
+.meet-content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 15px;
+}
+
+.meet-word { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 15px; }
+.meet-meaning { display: flex; align-items: baseline; gap: 8px; font-size: 1.4rem; }
+.meet-meaning > span { color: var(--ink-soft); font-size: 1rem; }
+.meet-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 13px;
+  background: #f4efe4;
+}
+
+.meet-card:not([data-illustrated="true"]) .meet-content { width: 100%; align-items: center; }
+.meet-card:not([data-illustrated="true"]) .meet-example { justify-content: center; }
+
+@media (max-width: 650px) {
+  .meet-card[data-illustrated="true"] { grid-template-columns: minmax(0, 1fr); }
+  .meet-card { gap: 15px; }
+  .meet-art { min-height: auto; height: 142px; }
+  .meet-art img { max-height: 132px; }
 }
 
 .irregular-pattern {
@@ -127,6 +184,38 @@ textarea {
   );
 }
 
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--brand);
+  font: 750 1.25rem/1.2 var(--font-display);
+  white-space: nowrap;
+}
+
+.brand img { flex: none; }
+
+.font-display { font-weight: 650; }
+.meet-word > .font-word { font-size: clamp(2.35rem, 6vw, 4.3rem); overflow-wrap: anywhere; }
+.meet-card[data-illustrated="true"] .meet-example > div { text-align: start; }
+
+@media (max-width: 700px) {
+  .letter-keyboard .keyboard-row { gap: 3px; }
+  .letter-keyboard .letter-key {
+    min-width: 0;
+    min-height: 48px;
+    height: 48px;
+    border-radius: 9px;
+    font-size: 1.125rem;
+  }
+  .spell-answer .font-word { font-size: clamp(1.625rem, 8vw, 3rem); overflow-wrap: anywhere; }
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid #477d6b;
+  outline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {

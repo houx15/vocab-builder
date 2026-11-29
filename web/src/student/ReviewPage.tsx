@@ -83,6 +83,7 @@ export function ReviewPage() {
 
 function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried: Entry[]; onExit: () => void }) {
   const record = useSession((s) => s.record)
+  const allDone = useSession((s) => s.home?.review.allDone)
   const [missed, setMissed] = useState(0)
   const [i, setI] = useState(0)
   const [combo, setCombo] = useState(0)
@@ -92,30 +93,38 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
   const [ri, setRi] = useState(0)
   const [burst, setBurst] = useState(0)
 
+  const didReview = items.length > 0 || carried.length > 0 || allDone === true
   const item = items[i]
   // today's misses first, then words still waiting from earlier days (no duplicates)
   const fullBasket = [...basket, ...carried.filter((c) => !basket.some((b) => b.w.id === c.w.id))]
 
   return (
     <div className="paper min-h-full flex flex-col">
-      <header className="flex items-center gap-4 px-5 py-3">
-        <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={onExit} aria-label="回到首页">
-          <Icon name="home" size={28} />
-        </button>
-        {phase === 'quiz' && <Mascot size={64} />}
-        <div className="flex-1 h-4 rounded-full border-[3px] border-[var(--line)] bg-white overflow-hidden">
-          <motion.div className="h-full bg-sky" animate={{ width: `${(phase === 'quiz' ? i / items.length : 1) * 100}%` }} />
+      <header className="lesson-top">
+        <div className="lesson-toolbar">
+          <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={onExit} aria-label="回到首页">
+            <Icon name="home" size={28} />
+          </button>
+          <div className="min-w-0 flex-1 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 text-sm"><h1 className="font-semibold">今日复习</h1>{phase === 'quiz' && <span className="text-ink-soft">{i + 1} / {items.length}</span>}</div>
+            {(phase !== 'done' || didReview) && (
+              <div className="lesson-track" role="progressbar" aria-label="复习进度" aria-valuemax={items.length || 1} aria-valuenow={phase === 'quiz' ? i : items.length || 1}>
+                <motion.div animate={{ width: `${(phase === 'quiz' ? i / items.length : 1) * 100}%` }} />
+              </div>
+            )}
+          </div>
+          {phase === 'quiz' && <Mascot size={58} />}
+          <AnimatePresence mode="popLayout">
+            {combo >= 2 && phase === 'quiz' && (
+              <motion.div key={combo} initial={{ scale: 1.8, rotate: -10 }} animate={{ scale: 1, rotate: 0 }} className="font-display text-sm sm:text-lg bg-sun rounded-full px-2 sm:px-4 py-1 whitespace-nowrap">
+                <span className="inline-flex items-center gap-1"><Icon name="fire" size={22} className="text-coral" />连击 ×{combo}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-        <AnimatePresence mode="popLayout">
-          {combo >= 2 && phase === 'quiz' && (
-            <motion.div key={combo} initial={{ scale: 1.8, rotate: -10 }} animate={{ scale: 1, rotate: 0 }} className="font-display text-2xl bg-sun rounded-full px-4 py-1 border-[3px] border-[var(--line)]">
-              <span className="inline-flex items-center gap-1"><Icon name="fire" size={22} className="text-coral" />连击 ×{combo}</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </header>
 
-      <main className="flex-1 flex flex-col items-center px-4 pb-6 relative">
+      <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-6 relative">
         {phase === 'quiz' && item && (
           <AnimatePresence mode="wait">
             <motion.div key={item.w.id} initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -60, opacity: 0 }} transition={{ duration: 0.2 }} className="w-full max-w-[900px] relative">
@@ -186,13 +195,10 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
         )}
 
         {phase === 'done' && (
-          <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex flex-col items-center gap-5 mt-10 relative">
-            <StarBurst show count={16} />
-            <div className="flex items-center gap-1">
-              <Mascot size={136} mood="celebrate" />
-              <img src="/art/review-done.png" alt="" width="112" height="112" draggable={false} />
-            </div>
-            <h2 className="font-display text-4xl">今天的复习完成啦！</h2>
+          <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="welcome-card gap-4 mt-4 relative">
+            <StarBurst show={didReview} count={16} />
+            <div className="welcome-art"><Mascot size={178} mood={didReview ? 'celebrate' : 'idle'} /></div>
+            <h2 className="font-display text-3xl">{didReview ? '今天的复习完成啦！' : '今天没有要复习的词'}</h2>
             {items.length > 0 && (
               <p className="text-2xl text-ink-soft">
                 答对 {items.length - missed} / {items.length} · 最高连击 {best}

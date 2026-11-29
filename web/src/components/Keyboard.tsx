@@ -52,11 +52,11 @@ export function LetterKeyboard({
     if (shift) setShift(false)
   }
 
-  const key = 'btn bg-white text-ink font-word text-3xl !rounded-2xl h-[60px] min-w-[56px] flex-1 max-w-[76px] flex items-center justify-center !px-0'
+  const key = 'btn letter-key bg-white text-ink font-word text-3xl h-[60px] min-w-[56px] flex-1 max-w-[76px] flex items-center justify-center !px-0'
   return (
-    <div className={`w-full max-w-[860px] mx-auto flex flex-col gap-2 select-none ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
+    <div role="group" aria-label="拼写键盘" className={`letter-keyboard w-full max-w-[860px] mx-auto flex flex-col gap-2 select-none ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
       {ROWS.map((row, r) => (
-        <div key={r} className="flex justify-center gap-2">
+        <div key={r} className="keyboard-row flex justify-center gap-2">
           {r === 2 && allowShift && (
             <motion.button whileTap={{ scale: 0.9 }} type="button" className={`${key} !max-w-[96px] ${shift ? '!bg-sun' : ''} text-xl font-display`} onClick={() => setShift((s) => !s)} aria-label="大写">
               ⇧
@@ -74,14 +74,14 @@ export function LetterKeyboard({
           )}
         </div>
       ))}
-      <div className="flex justify-center gap-2">
+      <div className="keyboard-row flex justify-center gap-2">
         {allowApostrophe && (
           <button type="button" className={key} onClick={() => press("'")} aria-label="撇号">’</button>
         )}
         {allowSpace && (
-          <button type="button" className="btn bg-white h-[60px] px-6" onClick={() => press(' ')}>空格</button>
+          <button type="button" className="btn bg-white h-[60px] px-4 sm:px-6" onClick={() => press(' ')}>空格</button>
         )}
-        <motion.button whileTap={{ scale: 0.95 }} type="button" className="btn bg-grass text-white text-2xl h-[60px] px-16" onClick={() => !disabled && onEnter()}>
+        <motion.button whileTap={{ scale: 0.95 }} type="button" className="btn bg-grass text-white text-xl sm:text-2xl h-[60px] px-6 sm:px-16" onClick={() => !disabled && onEnter()}>
           写好了 ✓
         </motion.button>
       </div>

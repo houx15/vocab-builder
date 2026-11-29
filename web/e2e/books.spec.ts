@@ -23,26 +23,26 @@ test('student home follows the 当前册; every book stays open', async ({ page,
   const studentNumber = `e2e-book-${info.project.name}-${Date.now() % 100000}`
   const created = await teacher.post('/students', { studentNumber, displayName: '小册子', password: 'pass1', currentBookId: 'pep-test-g4a' })
   expect(created.student.currentBookId).toBe('pep-test-g4a')
-  const tabs = page.getByRole('tablist', { name: '选择册' })
+  const bookOptions = page.getByRole('group', { name: '选择册' })
   const heading = page.getByRole('heading', { name: /单元地图/ })
 
   // opens on the student's book: 四年级上册
   await studentLogin(page, studentNumber, 'pass1')
   await expect(heading).toHaveText(/四年级上册/)
-  await expect(tabs.getByRole('tab')).toHaveCount(12)
-  await expect(tabs.getByRole('tab', { name: '四年级上册' })).toHaveAttribute('aria-selected', 'true')
+  await expect(bookOptions.getByRole('button')).toHaveCount(12)
+  await expect(bookOptions.getByRole('button', { name: '四年级上册' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('Unit 1 Helping at home')).toBeVisible()
 
   // back one book, then jump to 三年级上册 (7 units)
   await page.getByRole('button', { name: '上一册' }).click()
   await expect(heading).toHaveText(/三年级下册/)
-  await tabs.getByRole('tab', { name: '三年级上册' }).click()
+  await bookOptions.getByRole('button', { name: '三年级上册' }).click()
   await expect(heading).toHaveText(/三年级上册/)
   for (const t of ['Unit 1 Making friends', 'Unit 3 Our animal friends', 'Unit 6 Useful numbers', 'Revision Being a good guest'])
     await expect(page.getByText(t)).toBeVisible()
 
   // forward to a later book and open a unit there (learning ahead is allowed)
-  await tabs.getByRole('tab', { name: '六年级下册' }).click()
+  await bookOptions.getByRole('button', { name: '六年级下册' }).click()
   await expect(page.getByRole('button', { name: '下一册' })).toBeDisabled()
   await page.getByText('Unit 1 How tall are you?').click()
   await expect(page).toHaveURL(/\/unit\/pep-test-g6b-u1/)
@@ -51,7 +51,7 @@ test('student home follows the 当前册; every book stays open', async ({ page,
   // and an earlier one (review)
   await page.goto('/home')
   await unlock(page) // a full page load goes through the start (audio unlock) screen
-  await tabs.getByRole('tab', { name: '一年级上册' }).click()
+  await bookOptions.getByRole('button', { name: '一年级上册' }).click()
   await expect(page.getByRole('button', { name: '上一册' })).toBeDisabled()
   await page.getByText('Unit 1 Hello!').click()
   await expect(page).toHaveURL(/\/unit\/pep-test-g1a-u1/)

@@ -3,7 +3,7 @@ import { useSession } from './session'
 
 /**
  * The child's learning companion (the mascot). Three characters, each drawn in the same
- * eight moods at /art/mascots/<id>/<mood>.webp. The choice is per child and kept on this
+ * eight moods. The choice is per child and kept on this
  * device (scoped by student id, since tablets are shared); before a child picks, and on
  * the teacher side, the default is peach.
  */
@@ -12,7 +12,7 @@ export type CompanionId = 'peach' | 'puff' | 'dew'
 export const COMPANIONS: { id: CompanionId; name: string; blurb: string }[] = [
   { id: 'peach', name: '桃桃', blurb: '软软的蜜桃麻薯' },
   { id: 'puff', name: '绒绒', blurb: '毛茸茸的奶油团' },
-  { id: 'dew', name: '露露', blurb: '亮晶晶的小水滴' },
+  { id: 'dew', name: '露露', blurb: '亮晶晶的海玻璃' },
 ]
 export const DEFAULT_COMPANION: CompanionId = 'peach'
 

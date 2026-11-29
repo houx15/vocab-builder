@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { useAudioActivity } from '../lib/audio'
 import { useCompanion, type CompanionId } from '../lib/companion'
+import { MascotArt } from './MascotArt'
 import './mascot.css'
 
 export type Mood = 'idle' | 'happy' | 'encourage' | 'think' | 'wave' | 'celebrate' | 'listen' | 'sleep'
@@ -36,9 +37,7 @@ export function Mascot({ size = 120, mood: forced, companion, className = '' }: 
 
   return (
     <span key={nonce} className={`yaya ${className}`} data-mood={mood} data-companion={who} style={{ width: size, height: size }} aria-hidden="true">
-      {/* One 3D-style render per companion and mood (docs/assets/mascot-concepts/states, shrunk to 384 px WebP).
-          Motion (float, hop, spin, tip) is CSS on the image. */}
-      <img src={`/art/mascots/${who}/${mood}.webp`} alt="" draggable={false} className="yaya-character block h-full w-full object-contain" />
+      <MascotArt companion={who} mood={mood} />
     </span>
   )
 }

@@ -1,4 +1,4 @@
-const INK = '#2B2A4C'
+const INK = '#354c42'
 
 const SHAPE = 'M27 77 C11 57 25 29 45 29 Q64 13 84 29 C105 27 116 55 102 74 Q95 86 66 87 Q37 89 27 77Z'
 
@@ -18,7 +18,7 @@ export function ExceptionBuddy({ word, collected }: { word: string; collected: b
       {collected && design && (
         <path d="M8 37 Q9 21 27 19 Q54 4 83 16 Q111 14 120 42 Q129 69 115 90 Q102 104 75 101 Q50 109 24 98 Q1 85 8 37Z" fill={design.pale} />
       )}
-      <g stroke={INK} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+      <g stroke={INK} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <path d="M27 55 Q15 55 10 48 M101 55 Q113 55 118 46 M45 83 Q35 86 37 94 L50 94 M84 83 Q94 86 92 94 L79 94" fill="none" opacity={collected ? 1 : .3} />
         <path d={design?.shape ?? SHAPE} fill={collected ? design?.color ?? '#B5A0DF' : '#CCC4DA'} stroke={collected ? INK : '#CCC4DA'} />
         {collected && (
@@ -39,7 +39,7 @@ export function StudyArt({ kind, size = 112 }: { kind: 'assignments' | 'offline'
   return (
     <svg viewBox="0 0 140 140" width={size} height={size} aria-hidden="true" className="shrink-0">
       <circle cx="70" cy="70" r="62" fill={kind === 'offline' ? '#E5E1F8' : '#E5F1CD'} />
-      <g stroke={INK} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+      <g stroke={INK} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
         {kind === 'assignments' ? (
           <>
             <path d="M38 85 Q37 75 43 63 L48 47 Q51 40 59 41 L89 42 Q96 42 99 50 L107 86Z" fill="#83BDE2" />

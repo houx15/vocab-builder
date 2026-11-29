@@ -21,8 +21,8 @@ export default defineConfig({
         lang: 'zh-CN',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#FFF8EC',
-        theme_color: '#FFF8EC',
+        background_color: '#FAF7EE',
+        theme_color: '#FAF7EE',
         icons: [
           { src: '/icons/yaya-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icons/yaya-512.png', sizes: '512x512', type: 'image/png' },

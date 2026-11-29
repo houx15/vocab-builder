@@ -21,7 +21,7 @@ export function Button({
   onClick,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone; size?: 'sm' | 'md' | 'lg' }) {
-  const sz = size === 'lg' ? 'text-3xl px-10 py-4' : size === 'sm' ? 'text-lg px-5 py-2' : 'text-2xl px-8 py-3'
+  const sz = size === 'lg' ? 'text-xl sm:text-2xl px-7 py-3' : size === 'sm' ? 'text-base px-4 py-2' : 'text-lg px-6 py-2.5'
   return (
     <button
       type="button"
@@ -61,9 +61,9 @@ export function SpeakerButton({ url, size = 64, auto = false, className = '' }: 
         animate={playing ? { scale: [1, 1.15, 1] } : { scale: 1 }}
         transition={{ duration: 0.5, repeat: playing ? Infinity : 0 }}
       >
-        <path d="M4 9v6h4l5 4V5L8 9H4z" fill="#2B2A4C" />
-        <path d="M16 8.5a5 5 0 0 1 0 7" stroke="#2B2A4C" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-        <path d="M18.5 6a8.5 8.5 0 0 1 0 12" stroke="#2B2A4C" strokeWidth="2.2" fill="none" strokeLinecap="round" opacity={playing ? 1 : 0.5} />
+        <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+        <path d="M16 8.5a5 5 0 0 1 0 7" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+        <path d="M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" opacity={playing ? 1 : 0.5} />
       </motion.svg>
     </motion.button>
   )
@@ -101,14 +101,10 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
   return <div className={`sticker p-6 ${className}`}>{children}</div>
 }
 
-export function Pill({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <span className={`inline-flex items-center gap-1 rounded-full border-2 border-[var(--line)] px-3 py-1 text-base font-display ${className}`}>{children}</span>
-}
-
 /** Instruction line shown at the top of each activity, in Chinese. */
 export function Prompt({ children }: { children: ReactNode }) {
   return (
-    <motion.p initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="text-center text-2xl font-display text-ink-soft mb-4">
+    <motion.p initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="text-center text-xl sm:text-2xl font-display text-ink mb-4">
       {children}
     </motion.p>
   )

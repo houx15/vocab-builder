@@ -25,7 +25,7 @@ function HintRow({ word, level }: { word: Word; level: number }) {
   if (level === 1) word.phonics.forEach((_, i) => i > 0 && hidden.add(i))
   if (level === 2) hidden.add(word.defaultBlankOrder[0] ?? 0)
   return (
-    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex gap-2 items-end font-word text-4xl">
+    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-wrap justify-center gap-2 items-end font-word text-2xl sm:text-4xl">
       {word.phonics.map((b, i) => (
         <span key={i} className="flex gap-[2px] px-2 py-1 rounded-xl bg-bg-deep border-2 border-ink/15">
           {[...b.grapheme].map((ch, j) => (
@@ -101,10 +101,10 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
   return (
     <div className="flex flex-col items-center gap-4 w-full" data-qa-type={result ? undefined : word.text}>
       <Prompt>{hint === 3 ? '照着拼一遍吧' : '听读音，自己拼出整个单词'}</Prompt>
-      <div className="sticker w-full max-w-[760px] px-6 py-5 flex flex-col items-center gap-3 relative">
-        <div className="flex items-center gap-6">
+      <div className="sticker w-full max-w-[760px] px-4 sm:px-6 py-5 flex flex-col items-center gap-3 relative">
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6">
           {!word.imageless && <WordImage word={word} size={110} />}
-          <div className="text-3xl">{word.zh}</div>
+          <div className="text-2xl sm:text-3xl">{word.zh}</div>
           <SpeakerButton url={audio} />
         </div>
         {caseNote && !result && (
@@ -113,8 +113,8 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
           </p>
         )}
         <div className="min-h-[60px] flex items-center">{hint > 0 && !result && (hint === 3 ? <JoinedWord word={word} size="md" /> : <HintRow word={word} level={hint} />)}</div>
-        <Shake trigger={wrong}>
-          <div className="min-w-[320px] h-[96px] rounded-3xl border-[3px] border-[var(--line)] bg-white flex items-center justify-center px-6 gap-[2px] font-word text-6xl font-bold">
+        <Shake trigger={wrong} className="w-full max-w-[540px]">
+          <div className="spell-answer min-h-[86px] rounded-2xl border border-[var(--line)] bg-white flex flex-wrap items-center justify-center px-3 py-1 gap-[2px] font-word text-3xl sm:text-6xl font-bold">
             <AnimatePresence mode="popLayout">
               {result ? (
                 <motion.div key="r" initial={{ scale: 0.6 }} animate={{ scale: [0.6, 1.2, 1] }}>
@@ -132,7 +132,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
                 })
               )}
             </AnimatePresence>
-            {!result && <motion.span animate={{ opacity: [1, 0, 1] }} transition={{ repeat: Infinity, duration: 1 }} className="w-[4px] h-[60px] bg-ink/60 rounded ml-1" />}
+            {!result && <motion.span animate={{ opacity: [1, 0, 1] }} transition={{ repeat: Infinity, duration: 1 }} className="w-[3px] h-[1em] bg-ink/60 rounded ml-1" />}
           </div>
         </Shake>
         {result && (
@@ -142,7 +142,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
         )}
         <StarBurst show={result === 'perfect'} count={14} />
         {!result && hint < 3 && (
-          <button type="button" className="absolute top-4 right-4 btn bg-white text-lg px-4" onClick={() => setHint((h) => Math.min(3, h + 1))}>
+          <button type="button" className="self-end min-[701px]:absolute min-[701px]:top-4 min-[701px]:right-4 btn bg-white text-base px-3" onClick={() => setHint((h) => Math.min(3, h + 1))}>
             <span className="inline-flex items-center gap-1"><Icon name="bulb" size={22} />提示</span>
           </button>
         )}

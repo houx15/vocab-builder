@@ -102,7 +102,7 @@ export function UnitLearnPage() {
     return (
       <div className="paper h-full flex flex-col items-center justify-center gap-6">
         <Mascot size={140} mood="think" />
-        <div className="w-[320px] h-6 rounded-full border-[3px] border-[var(--line)] bg-white overflow-hidden">
+        <div className="lesson-track w-[min(80vw,320px)]">
           <motion.div className="h-full bg-grass" animate={{ width: `${Math.round(loadPct * 100)}%` }} />
         </div>
         <p className="text-xl font-display text-ink-soft">正在准备单元内容… {Math.round(loadPct * 100)}%</p>
@@ -120,31 +120,34 @@ export function UnitLearnPage() {
   return (
     <div className="paper min-h-full flex flex-col">
       {/* top bar */}
-      <header className="flex items-center gap-4 px-5 py-3">
-        <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={() => nav('/home')} aria-label="回到首页">
-          <Icon name="home" size={28} />
-        </button>
-        <div className="flex-1 flex flex-col gap-1">
-          <div className="flex items-center gap-2 font-display text-lg">
-            <span className="rounded-full bg-sun px-3 py-0.5 border-2 border-[var(--line)]">{PART_LABEL[part]}</span>
-            {g !== null && (
-              <span className="text-ink-soft">
-                第 {g + 1} / {groups.length} 组
-              </span>
-            )}
-            {text && <span className="text-ink-soft">{text.title}</span>}
-            <span className="ml-auto text-ink-soft text-base hidden sm:inline">{pack.unit.title}</span>
+      <header className="lesson-top">
+        <div className="lesson-toolbar">
+          <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={() => nav('/home')} aria-label="回到首页">
+            <Icon name="home" size={28} />
+          </button>
+          <div className="min-w-0 flex-1 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="lesson-part font-semibold">{PART_LABEL[part]}</span>
+              {g !== null && (
+                <span className="text-ink-soft">
+                  第 {g + 1} / {groups.length} 组
+                </span>
+              )}
+              {text && <span className="text-ink-soft">{text.title}</span>}
+              <span className="ml-auto max-w-full truncate text-ink-soft hidden md:inline">{pack.unit.title}</span>
+            </div>
+            <div className="lesson-track" role="progressbar" aria-label="单元学习进度" aria-valuenow={pct}>
+              <motion.div className="h-full bg-grass" animate={{ width: `${pct}%` }} transition={{ type: 'spring', stiffness: 80 }} />
+            </div>
           </div>
-          <div className="h-4 rounded-full border-[3px] border-[var(--line)] bg-white overflow-hidden">
-            <motion.div className="h-full bg-grass" animate={{ width: `${pct}%` }} transition={{ type: 'spring', stiffness: 80 }} />
-          </div>
+          {step.k !== 'BREAK' && <Mascot size={58} />}
+          {devJump && <button type="button" className="btn bg-white text-base w-[56px] h-[56px] !p-0 opacity-60" onClick={() => setJumpOpen(true)} aria-label="原型：跳转">
+            <Icon name="skip" size={22} />
+          </button>}
         </div>
-        {devJump && <button type="button" className="btn bg-white text-base w-[56px] h-[56px] !p-0 opacity-60" onClick={() => setJumpOpen(true)} aria-label="原型：跳转">
-          <Icon name="skip" size={22} />
-        </button>}
       </header>
 
-      <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-2 relative">
+      <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-6 relative">
         <AnimatePresence mode="wait">
           <motion.div key={stepKey(step, idx)} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -60 }} transition={{ duration: 0.25 }} className="w-full max-w-[1000px] flex flex-col items-center" data-stage={step.k} data-word-id={'w' in step ? step.w : undefined} data-text-id={'t' in step ? step.t : undefined}>
             {step.k === 'BREAK' && (
@@ -168,11 +171,6 @@ export function UnitLearnPage() {
             {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep pack={pack} text={text} kind={step.k} onDone={next} />}
           </motion.div>
         </AnimatePresence>
-        {part !== 'text' && step.k !== 'BREAK' && (
-          <div className="fixed bottom-3 left-3 pointer-events-none hidden md:block">
-            <Mascot size={96} />
-          </div>
-        )}
       </main>
 
       {/* Prototype-only jump menu so the product owner can review any screen quickly. */}

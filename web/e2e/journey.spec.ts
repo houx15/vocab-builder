@@ -72,8 +72,8 @@ test('learn the unit, review the next day, teacher sees it', async ({ page, requ
   await startApi('25h')
   await page.goto('/home')
   await unlock(page)
-  await expect(page.getByText(`今天要复习 ${words.length} 个词`)).toBeVisible()
-  await page.getByText(`今天要复习 ${words.length} 个词`).click()
+  await expect(page.getByText(`${words.length} 个词待复习`)).toBeVisible()
+  await page.getByRole('link', { name: '开始复习' }).click()
   const textOf = new Map(words.map((w) => [w.id, w.text]))
   for (let i = 0; i < words.length; i++) {
     const mc = page.getByTestId('mc')

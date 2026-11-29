@@ -81,7 +81,7 @@ export function ExampleSentence({ pack, word, strong = false }: { pack: Pack; wo
   if (!s) return null
   const parts = tokensFor(pack, { ...s, targetWordIds: [word.id] })
   return (
-    <div className={`text-center ${strong ? 'text-4xl text-ink' : 'text-2xl text-ink-soft/80'} font-word`}>
+    <div className={`text-center ${strong ? 'text-3xl sm:text-4xl text-ink' : 'text-2xl text-ink-soft'} font-word`}>
       <p>
         {parts.map((p, i) => (
           <span key={p.i}>
@@ -92,7 +92,7 @@ export function ExampleSentence({ pack, word, strong = false }: { pack: Pack; wo
           </span>
         ))}
       </p>
-      <p className={`font-sans mt-1 ${strong ? 'text-xl text-ink-soft' : 'text-base text-ink-soft/70'}`}>{s.zh}</p>
+      <p className={`font-sans mt-1 ${strong ? 'text-xl text-ink-soft' : 'text-base text-ink-soft'}`}>{s.zh}</p>
     </div>
   )
 }

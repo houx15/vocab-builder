@@ -16,12 +16,18 @@
 | 素材 | 路径与用法 |
 |---|---|
 | Unit 1 单词插图 | `pipeline/fixtures/images/*.png`。十张独立的 1024 × 1024 透明 PNG，从约 512 px 的原始画幅放大。运行 `make content` 生成 512 px WebP 并更新内容包。 |
-| 芽芽静态素材 | `web/public/art/yaya/`。八种状态各一张 1024 × 1024 透明 PNG。**第二轮反馈后要整体重画**（见第 2 节）。 |
-| 芽芽网页动画 | `web/src/components/Mascot.tsx` 和 `mascot.css`。作答反应优先于播放读音的聆听状态，支持系统的减少动态效果设置。 |
-| 贴纸、特别词与空状态 | 农场贴纸和复习完成图在 `web/public/art/`。特别词角色、无任务和离线插画的矢量源在 `web/src/components/StudyArt.tsx`。 |
+| 伙伴与动效 | `web/src/components/MascotArt.tsx` 绘制桃桃、绒绒和露露的八种状态。`Mascot.tsx` 和 `mascot.css` 负责切换表情、作答反馈和系统减少动态效果设置。 |
+| 首页与登录插画 | `web/public/art/reading-garden.webp`，三个伙伴围着一本书的绘本插画。 |
+| 贴纸与特别词 | 农场贴纸随内容包发布，特别词角色和离线插画的矢量源在 `web/src/components/StudyArt.tsx`。 |
 | 应用图标 | `web/public/favicon.svg`，另有 `web/public/icons/` 的 32、192 和 512 px PNG。 |
 
-Rive 交接使用第 6 节的画板、状态机与输入。当前网页由 SVG 和 CSS 渲染，`mascot.riv` 尚待在 Rive 中制作及导出。贴纸和答题的星星反馈使用应用现有动效。
+第 2–6 节保留早期概念、素材规格和 Rive 设计说明，便于后续扩展角色。当前网页使用平面 SVG 和 CSS 动画。
+
+### 首页插画生成提示词
+
+使用内置 ImageGen 生成横版画面。应用中使用裁切后的 WebP。
+
+> Use case: illustration-story. Asset type: a single wide welcome illustration on the right side of a Chinese children's English vocabulary learning web app, a warm modern picture book. A small reading garden on a floating patch of butter-green grass, three ORIGINAL cute tiny armless friends sitting around a big open cream book on the ground: left peach-colored squishy round mochi with two sage sprout leaves, center a pale cream fluffy round tuft with a tiny lavender tuft on its head, right a broad low jade sea-glass pebble with a tiny floating round bubble. Each has two simple dark olive dot eyes, subtle blush and a tiny smile. Book pages have just abstract little ink strokes. A mint leafy sprig, small white daisies, a distant sage hill, sparse yellow four-point star details. Contemporary gouache picture book illustration with soft matte color blocks, delicate fine paper grain, gentle color-on-color edges, NO dark outlines, NO 3D render, no photo, no lettering or typography, no frame. Color palette warm light sage #EDF2E2, forest #30564A, buttery yellow #F4D372, peach #F1AA92, pale mauve. Landscape around 3:2, show all details with ample breathing room toward edges; scene sits in lower center. Flat uniform very pale sage background #edf2e2, vegetation is light, soft, and sparse at the edges. Polished and carefully art directed for a premium early learning product.
 
 ---
 

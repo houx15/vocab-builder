@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Mascot } from '../components/Mascot'
+import { Brand } from '../components/Brand'
 import { setUnauthorizedHandler } from '../lib/api'
 import { useTeacherAuth } from './auth'
 import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useTeacherBase } from './data'
@@ -99,7 +99,7 @@ function LoginPage() {
     <div className="paper flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="sticker w-full max-w-sm p-7">
         <div className="mb-5 flex flex-col items-center text-center">
-          <Mascot size={88} mood="wave" />
+          <Brand />
           <h1 className="mt-2 font-display text-2xl font-semibold">教师登录</h1>
           <p className="mt-1 text-sm text-ink-soft">管理学生、布置任务、查看学习数据</p>
         </div>
@@ -164,19 +164,7 @@ function SectionNav({ className = '' }: { className?: string }) {
 }
 
 const navCls = ({ isActive }: { isActive: boolean }) =>
-  `flex min-h-11 items-center rounded-xl px-3 font-display text-base transition-colors ${isActive ? 'bg-sun text-ink border-2 border-ink' : 'text-ink-soft hover:bg-ink/5 hover:text-ink border-2 border-transparent'}`
-
-function Brand() {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-ink bg-sky font-word text-lg font-bold text-ink">Aa</span>
-      <div className="leading-tight">
-        <div className="font-display text-base font-semibold">芽芽单词</div>
-        <div className="text-xs text-ink-soft">教师端</div>
-      </div>
-    </div>
-  )
-}
+  `flex min-h-11 items-center rounded-xl px-3 font-display text-base transition-colors ${isActive ? 'bg-[#e6eddf] text-[var(--brand)] border-2 border-transparent' : 'text-ink-soft hover:bg-ink/5 hover:text-ink border-2 border-transparent'}`
 
 function UserBox() {
   const session = useTeacherAuth((s) => s.session)
@@ -196,8 +184,8 @@ function UserBox() {
 
 function Sidebar() {
   return (
-    <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col gap-5 border-r-2 border-ink/10 bg-card/85 p-4 lg:flex print:hidden">
-      <Brand />
+    <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col gap-7 border-r border-[var(--line)] bg-card p-4 lg:flex print:hidden">
+      <Brand label="芽芽单词 · 教师端" />
       <SectionNav className="flex flex-col gap-1" />
       <div className="mt-auto border-t-2 border-ink/10 pt-3">
         <UserBox />
