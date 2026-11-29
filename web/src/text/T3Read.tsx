@@ -156,7 +156,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
       sfx('pop')
       await sleep(200)
       await playRecording(url)
-    })
+    }, { unitId: pack.unit.id, textId: text.id, activity: 'T3_readalong' })
     if (ok) setStep('recording')
     else setStep('ready')
   }

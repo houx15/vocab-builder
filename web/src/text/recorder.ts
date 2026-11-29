@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { stopAudio } from '../lib/audio'
+import { uploadRecording, type RecordingMeta } from '../lib/recordings'
 
 export type MicStatus = 'idle' | 'recording' | 'denied' | 'unsupported'
 
@@ -17,9 +18,8 @@ export function micSupported(): boolean {
 }
 
 /**
- * Kid's read-aloud recordings, kept in memory as object URLs for the prototype.
- * TODO(Phase B): upload via /me/recordings:upload-url (presigned PUT), then POST the
- * recording metadata so teachers can replay it in 学生详情 (spec 8.4). Revoke the URL after upload.
+ * Kid's read-aloud recordings: object URLs for instant playback here, and uploaded to the
+ * server (signed URL) so teachers can replay them in 学生详情 (spec 8.4).
  */
 const recordings = new Map<string, string>()
 export const recordingFor = (sentenceId: string) => recordings.get(sentenceId) ?? null
@@ -69,7 +69,7 @@ export function useMicRecorder(maxMs = 10000) {
 
   /** Starts recording; `onRecorded` fires with the object URL when stopped (manually or after maxMs). */
   const start = useCallback(
-    async (sentenceId: string, onRecorded: (url: string) => void): Promise<boolean> => {
+    async (sentenceId: string, onRecorded: (url: string) => void, meta?: Omit<RecordingMeta, 'sentenceId' | 'durationMs'>): Promise<boolean> => {
       if (!micSupported()) {
         setStatus('unsupported')
         return false
@@ -104,10 +104,13 @@ export function useMicRecorder(maxMs = 10000) {
         const old = recordings.get(sentenceId)
         if (old) URL.revokeObjectURL(old)
         recordings.set(sentenceId, url)
+        // keep the teacher's copy (spec 8.4); local playback uses the object URL right away
+        if (meta && blob.size > 0) uploadRecording(blob, { ...meta, sentenceId, durationMs: Math.round(performance.now() - startedAt) })
         setStatus('idle')
         onRecorded(url)
       }
       mrRef.current = mr
+      const startedAt = performance.now()
       mr.start()
       setStatus('recording')
       timer.current = setTimeout(() => {
