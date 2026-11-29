@@ -9,6 +9,7 @@ import (
 
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/auth"
+	"github.com/houx15/vocab-builder/server/internal/db"
 )
 
 const (
@@ -115,6 +116,9 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request) (*Principal,
 	// keep last_seen_at roughly current without writing on every request
 	if s.now().Sub(sess.LastSeenAt) > time.Minute {
 		_ = s.q.TouchSession(ctx, hash)
+		if sess.UserType == "student" {
+			_ = s.q.TouchStudentActive(ctx, db.TouchStudentActiveParams{ID: sess.UserID, At: s.now()})
+		}
 	}
 	return &Principal{Type: sess.UserType, ID: sess.UserID, SessionHash: hash, ExpiresAt: sess.ExpiresAt}, nil
 }

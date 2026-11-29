@@ -10,7 +10,8 @@ ON CONFLICT DO NOTHING;
 UPDATE daily_reviews SET completed_at = $4
 WHERE student_id = $1 AND review_date = $2 AND word_id = $3 AND completed_at IS NULL;
 
--- name: ReviewHistory :many
-SELECT review_date, count(*)::int AS planned, count(completed_at)::int AS completed
-FROM daily_reviews WHERE student_id = $1
-GROUP BY review_date ORDER BY review_date DESC LIMIT $2;
+
+-- name: ListDailyReviewItemsSince :many
+SELECT review_date, due_at, completed_at FROM daily_reviews
+WHERE student_id = $1 AND review_date >= $2
+ORDER BY review_date;

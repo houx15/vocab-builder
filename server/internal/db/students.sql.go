@@ -15,7 +15,7 @@ import (
 const createStudent = `-- name: CreateStudent :one
 INSERT INTO students (id, class_id, student_number, display_name, password_hash)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, class_id, student_number, display_name, password_hash, created_at, deleted_at
+RETURNING id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at
 `
 
 type CreateStudentParams struct {
@@ -43,6 +43,7 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (S
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }
@@ -80,7 +81,7 @@ func (q *Queries) FindTakenStudentNumbers(ctx context.Context, numbers []string)
 }
 
 const getActiveStudentByID = `-- name: GetActiveStudentByID :one
-SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at FROM students WHERE id = $1 AND deleted_at IS NULL
+SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at FROM students WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetActiveStudentByID(ctx context.Context, id uuid.UUID) (Student, error) {
@@ -94,12 +95,13 @@ func (q *Queries) GetActiveStudentByID(ctx context.Context, id uuid.UUID) (Stude
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }
 
 const getActiveStudentByNumber = `-- name: GetActiveStudentByNumber :one
-SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at FROM students WHERE student_number = $1 AND deleted_at IS NULL
+SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at FROM students WHERE student_number = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetActiveStudentByNumber(ctx context.Context, studentNumber string) (Student, error) {
@@ -113,12 +115,13 @@ func (q *Queries) GetActiveStudentByNumber(ctx context.Context, studentNumber st
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }
 
 const getStudentForTeacher = `-- name: GetStudentForTeacher :one
-SELECT s.id, s.class_id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at
+SELECT s.id, s.class_id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at, s.last_active_at
 FROM students s
 JOIN classes c ON c.id = s.class_id
 WHERE s.id = $1 AND c.teacher_id = $2 AND s.deleted_at IS NULL
@@ -141,42 +144,26 @@ func (q *Queries) GetStudentForTeacher(ctx context.Context, arg GetStudentForTea
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }
 
 const listStudentsInClass = `-- name: ListStudentsInClass :many
-SELECT s.id, s.class_id, s.student_number, s.display_name, s.password_hash, s.created_at, s.deleted_at, COALESCE(la.last_active_at, 'epoch'::timestamptz)::timestamptz AS last_active_at
-FROM students s
-LEFT JOIN (
-  SELECT user_id, max(last_seen_at) AS last_active_at
-  FROM sessions WHERE user_type = 'student' GROUP BY user_id
-) la ON la.user_id = s.id
-WHERE s.class_id = $1 AND s.deleted_at IS NULL
-ORDER BY s.student_number
+SELECT id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at FROM students
+WHERE class_id = $1 AND deleted_at IS NULL
+ORDER BY student_number
 `
 
-type ListStudentsInClassRow struct {
-	ID            uuid.UUID
-	ClassID       uuid.UUID
-	StudentNumber string
-	DisplayName   string
-	PasswordHash  string
-	CreatedAt     time.Time
-	DeletedAt     *time.Time
-	LastActiveAt  time.Time
-}
-
-// last_active_at is the Unix epoch for students who have never logged in (sqlc cannot type a nullable aggregate here).
-func (q *Queries) ListStudentsInClass(ctx context.Context, classID uuid.UUID) ([]ListStudentsInClassRow, error) {
+func (q *Queries) ListStudentsInClass(ctx context.Context, classID uuid.UUID) ([]Student, error) {
 	rows, err := q.db.Query(ctx, listStudentsInClass, classID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListStudentsInClassRow{}
+	items := []Student{}
 	for rows.Next() {
-		var i ListStudentsInClassRow
+		var i Student
 		if err := rows.Scan(
 			&i.ID,
 			&i.ClassID,
@@ -209,8 +196,24 @@ func (q *Queries) SoftDeleteStudent(ctx context.Context, id uuid.UUID) (int64, e
 	return result.RowsAffected(), nil
 }
 
+const touchStudentActive = `-- name: TouchStudentActive :exec
+UPDATE students SET last_active_at = $1::timestamptz
+WHERE id = $2 AND (last_active_at IS NULL OR last_active_at < $1::timestamptz)
+`
+
+type TouchStudentActiveParams struct {
+	At time.Time
+	ID uuid.UUID
+}
+
+// Called (throttled) on authenticated student requests and on attempt uploads.
+func (q *Queries) TouchStudentActive(ctx context.Context, arg TouchStudentActiveParams) error {
+	_, err := q.db.Exec(ctx, touchStudentActive, arg.At, arg.ID)
+	return err
+}
+
 const updateStudentName = `-- name: UpdateStudentName :one
-UPDATE students SET display_name = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING id, class_id, student_number, display_name, password_hash, created_at, deleted_at
+UPDATE students SET display_name = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING id, class_id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at
 `
 
 type UpdateStudentNameParams struct {
@@ -229,6 +232,7 @@ func (q *Queries) UpdateStudentName(ctx context.Context, arg UpdateStudentNamePa
 		&i.PasswordHash,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }

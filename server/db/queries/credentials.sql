@@ -11,3 +11,6 @@ SELECT * FROM credential_batches WHERE class_id = $1 ORDER BY created_at DESC LI
 
 -- name: DeleteExpiredCredentialBatches :execrows
 DELETE FROM credential_batches WHERE expires_at <= now();
+
+-- name: DeleteCredentialBatch :exec
+DELETE FROM credential_batches WHERE id = $1;

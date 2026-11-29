@@ -5,8 +5,11 @@ import (
 	"math"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/db"
+	"github.com/houx15/vocab-builder/server/internal/mastery"
 )
 
 func ratio(n, total int) float64 {
@@ -137,7 +140,7 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
-	hist, err := s.q.ReviewHistory(ctx, db.ReviewHistoryParams{StudentID: st.ID, Limit: 30})
+	cal, err := s.reviewCalendar(ctx, st.ID, states, now)
 	if err != nil {
 		return nil, err
 	}
@@ -164,12 +167,45 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 		}
 		out.RecentAttempts = append(out.RecentAttempts, rec)
 	}
-	for _, h := range hist {
-		out.ReviewHistory = append(out.ReviewHistory, api.ReviewDay{Date: apiDateFromTime(h.ReviewDate.Time), PlannedCount: int(h.Planned), CompletedCount: int(h.Completed)})
+	for _, d := range cal {
+		out.ReviewHistory = append(out.ReviewHistory, api.ReviewDay{Date: apiDate(d.Date), PlannedCount: d.Planned, CompletedCount: d.Completed, Status: api.ReviewDayStatus(d.Status)})
 	}
 	return api.GetStudentProgress200JSONResponse(out), nil
 }
 
 func apiDateFromTime(t time.Time) api.LocalDate {
 	return api.LocalDate{Time: time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)}
+}
+
+// reviewCalendar reconstructs the last 30 calendar days of review work, including days the
+// child never opened the app (see mastery.ReviewCalendar).
+func (s *Server) reviewCalendar(ctx context.Context, studentID uuid.UUID, states []db.WordState, now time.Time) ([]mastery.ReviewDay, error) {
+	const days = 30
+	loc := s.mp.Location
+	today := mastery.LocalDate(now, loc)
+	// lists from before the window still tell us when a gap inside the window started
+	rows, err := s.q.ListDailyReviewItemsSince(ctx, db.ListDailyReviewItemsSinceParams{StudentID: studentID, ReviewDate: pgDate(today.AddDays(-2 * days))})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]mastery.ReviewListItem, 0, len(rows))
+	onToday := map[time.Time]bool{}
+	for _, r := range rows {
+		t := r.ReviewDate.Time
+		d := mastery.Date{Year: t.Year(), Month: t.Month(), Day: t.Day()}
+		items = append(items, mastery.ReviewListItem{Date: d, DueAt: r.DueAt, Completed: r.CompletedAt != nil})
+		if d == today {
+			onToday[r.DueAt] = true
+		}
+	}
+	// words due now that are not on a list yet (today's list not generated)
+	var pending []time.Time
+	if len(onToday) == 0 {
+		for i := range states {
+			if mastery.IsDueToday(toMastery(states[i]), now, s.mp) {
+				pending = append(pending, *states[i].NextReviewAt)
+			}
+		}
+	}
+	return mastery.ReviewCalendar(items, pending, today, days, loc), nil
 }

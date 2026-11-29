@@ -107,6 +107,7 @@ type Student struct {
 	PasswordHash  string
 	CreatedAt     time.Time
 	DeletedAt     *time.Time
+	LastActiveAt  *time.Time
 }
 
 type Teacher struct {

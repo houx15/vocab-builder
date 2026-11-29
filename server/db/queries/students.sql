@@ -12,15 +12,14 @@ JOIN classes c ON c.id = s.class_id
 WHERE s.id = $1 AND c.teacher_id = $2 AND s.deleted_at IS NULL;
 
 -- name: ListStudentsInClass :many
--- last_active_at is the Unix epoch for students who have never logged in (sqlc cannot type a nullable aggregate here).
-SELECT s.*, COALESCE(la.last_active_at, 'epoch'::timestamptz)::timestamptz AS last_active_at
-FROM students s
-LEFT JOIN (
-  SELECT user_id, max(last_seen_at) AS last_active_at
-  FROM sessions WHERE user_type = 'student' GROUP BY user_id
-) la ON la.user_id = s.id
-WHERE s.class_id = $1 AND s.deleted_at IS NULL
-ORDER BY s.student_number;
+SELECT * FROM students
+WHERE class_id = $1 AND deleted_at IS NULL
+ORDER BY student_number;
+
+-- name: TouchStudentActive :exec
+-- Called (throttled) on authenticated student requests and on attempt uploads.
+UPDATE students SET last_active_at = @at::timestamptz
+WHERE id = @id AND (last_active_at IS NULL OR last_active_at < @at::timestamptz);
 
 -- name: CreateStudent :one
 INSERT INTO students (id, class_id, student_number, display_name, password_hash)

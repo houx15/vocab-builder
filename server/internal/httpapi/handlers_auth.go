@@ -96,6 +96,9 @@ func (s *Server) startSession(ctx context.Context, userType string, userID uuid.
 	if err := s.q.CreateSession(ctx, db.CreateSessionParams{IDHash: hash, UserType: userType, UserID: userID, ExpiresAt: exp}); err != nil {
 		return "", time.Time{}, err
 	}
+	if userType == "student" {
+		_ = s.q.TouchStudentActive(ctx, db.TouchStudentActiveParams{ID: userID, At: s.now()})
+	}
 	csrf := auth.CSRFToken(s.cfg.SigningKey, hash)
 	for _, c := range s.sessionCookies(token, csrf, exp) {
 		addCookie(ctx, c)

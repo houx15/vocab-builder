@@ -24,7 +24,29 @@ func (s *Server) credentialKey() []byte {
 	return m.Sum(nil)
 }
 
+// saveCredentialBatch stores new credentials for the class's sheet. While the previous batch is
+// still valid, its entries are carried over (newer passwords replace older ones for the same
+// student), so a teacher who adds students one by one or resets several passwords can still print
+// one sheet with everyone (QA finding: only the very last student used to be printable).
 func (s *Server) saveCredentialBatch(ctx context.Context, q *db.Queries, classID uuid.UUID, items []api.Credential) (uuid.UUID, error) {
+	if prev, err := q.GetLatestCredentialBatch(ctx, classID); err == nil && prev.ExpiresAt.After(s.now()) {
+		if old, err := s.openCredentialBatch(prev); err == nil {
+			fresh := map[uuid.UUID]bool{}
+			for _, c := range items {
+				fresh[c.StudentId] = true
+			}
+			merged := make([]api.Credential, 0, len(old)+len(items))
+			for _, c := range old {
+				if !fresh[c.StudentId] {
+					merged = append(merged, c)
+				}
+			}
+			items = append(merged, items...)
+			if err := q.DeleteCredentialBatch(ctx, prev.ID); err != nil {
+				return uuid.Nil, err
+			}
+		}
+	}
 	plain, err := json.Marshal(items)
 	if err != nil {
 		return uuid.Nil, err

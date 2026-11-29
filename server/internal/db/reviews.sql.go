@@ -106,33 +106,33 @@ func (q *Queries) ListDailyReview(ctx context.Context, arg ListDailyReviewParams
 	return items, nil
 }
 
-const reviewHistory = `-- name: ReviewHistory :many
-SELECT review_date, count(*)::int AS planned, count(completed_at)::int AS completed
-FROM daily_reviews WHERE student_id = $1
-GROUP BY review_date ORDER BY review_date DESC LIMIT $2
+const listDailyReviewItemsSince = `-- name: ListDailyReviewItemsSince :many
+SELECT review_date, due_at, completed_at FROM daily_reviews
+WHERE student_id = $1 AND review_date >= $2
+ORDER BY review_date
 `
 
-type ReviewHistoryParams struct {
-	StudentID uuid.UUID
-	Limit     int32
-}
-
-type ReviewHistoryRow struct {
+type ListDailyReviewItemsSinceParams struct {
+	StudentID  uuid.UUID
 	ReviewDate pgtype.Date
-	Planned    int32
-	Completed  int32
 }
 
-func (q *Queries) ReviewHistory(ctx context.Context, arg ReviewHistoryParams) ([]ReviewHistoryRow, error) {
-	rows, err := q.db.Query(ctx, reviewHistory, arg.StudentID, arg.Limit)
+type ListDailyReviewItemsSinceRow struct {
+	ReviewDate  pgtype.Date
+	DueAt       time.Time
+	CompletedAt *time.Time
+}
+
+func (q *Queries) ListDailyReviewItemsSince(ctx context.Context, arg ListDailyReviewItemsSinceParams) ([]ListDailyReviewItemsSinceRow, error) {
+	rows, err := q.db.Query(ctx, listDailyReviewItemsSince, arg.StudentID, arg.ReviewDate)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ReviewHistoryRow{}
+	items := []ListDailyReviewItemsSinceRow{}
 	for rows.Next() {
-		var i ReviewHistoryRow
-		if err := rows.Scan(&i.ReviewDate, &i.Planned, &i.Completed); err != nil {
+		var i ListDailyReviewItemsSinceRow
+		if err := rows.Scan(&i.ReviewDate, &i.DueAt, &i.CompletedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

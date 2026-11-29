@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"encoding/csv"
 	"errors"
 	"io"
@@ -38,7 +39,7 @@ func classSummary(c db.Class, count int32) api.ClassSummary {
 }
 
 func studentDTO(st db.Student) api.Student {
-	return api.Student{Id: st.ID, ClassId: st.ClassID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, CreatedAt: st.CreatedAt}
+	return api.Student{Id: st.ID, ClassId: st.ClassID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, CreatedAt: st.CreatedAt, LastActiveAt: st.LastActiveAt}
 }
 
 func isUniqueViolation(err error) bool {
@@ -99,12 +100,7 @@ func (s *Server) GetClass(ctx context.Context, req api.GetClassRequestObject) (a
 		Students: []api.Student{},
 	}
 	for _, r := range rows {
-		st := studentDTO(db.Student{ID: r.ID, ClassID: r.ClassID, StudentNumber: r.StudentNumber, DisplayName: r.DisplayName, CreatedAt: r.CreatedAt})
-		if r.LastActiveAt.Unix() > 0 { // epoch = never logged in
-			t := r.LastActiveAt
-			st.LastActiveAt = &t
-		}
-		out.Students = append(out.Students, st)
+		out.Students = append(out.Students, studentDTO(r))
 	}
 	return api.GetClass200JSONResponse(out), nil
 }
@@ -302,7 +298,7 @@ func parseImportCSV(text string, maxRows int) ([]parsedRow, error) {
 	r.TrimLeadingSpace = true
 	var rows []parsedRow
 	seen := map[string]int{}
-	n := 0
+	n, dataRows := 0, 0
 	for {
 		rec, err := r.Read()
 		if err == io.EOF {
@@ -311,11 +307,11 @@ func parseImportCSV(text string, maxRows int) ([]parsedRow, error) {
 		if err != nil {
 			return nil, errBadRequest("CSV 格式不正确：" + err.Error())
 		}
+		// row numbers are physical line numbers, so they match the spreadsheet and the
+		// client's "remove bad rows" (blank lines are skipped by the reader but still counted)
+		line, _ := r.FieldPos(0)
 		n++
-		if n > maxRows+1 {
-			return nil, errBadRequest("一次最多导入 500 名学生。")
-		}
-		pr := parsedRow{row: api.ImportRow{RowNumber: n, Errors: []api.ImportRowError{}}}
+		pr := parsedRow{row: api.ImportRow{RowNumber: line, Errors: []api.ImportRowError{}}}
 		for i := range rec {
 			rec[i] = strings.TrimSpace(rec[i])
 		}
@@ -326,6 +322,10 @@ func parseImportCSV(text string, maxRows int) ([]parsedRow, error) {
 			pr.row.Status = api.SkippedHeader
 			rows = append(rows, pr)
 			continue
+		}
+		dataRows++
+		if dataRows > maxRows {
+			return nil, errBadRequest(fmt.Sprintf("一次最多导入 %d 名学生，请分几次导入。", maxRows))
 		}
 		if len(rec) < 2 || len(rec) > 3 {
 			pr.row.Errors = append(pr.row.Errors, api.ImportRowError{Code: api.WrongColumnCount, Message: "每行应该是：学号, 姓名, 密码（密码可以不填）。"})
@@ -346,7 +346,7 @@ func parseImportCSV(text string, maxRows int) ([]parsedRow, error) {
 				if first, dup := seen[pr.number]; dup {
 					pr.row.Errors = append(pr.row.Errors, importErr(api.DuplicateInFile, api.ImportRowErrorFieldStudentNumber, "和第 "+itoa(first)+" 行的学号重复。"))
 				} else {
-					seen[pr.number] = n
+					seen[pr.number] = line
 				}
 			}
 			if pr.name == "" {
@@ -509,6 +509,15 @@ func (s *Server) CreateAssignment(ctx context.Context, req api.CreateAssignmentR
 	u, ok := s.content.Unit(req.Body.UnitId)
 	if !ok || u.TextbookID != c.TextbookID {
 		return nil, errBadRequest("这个单元不属于本班的教材。")
+	}
+	existing, err := s.q.ListAssignmentsForClass(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range existing {
+		if e.UnitID == u.ID {
+			return nil, errConflict("already_assigned", "这个单元已经布置给本班了。")
+		}
 	}
 	a, err := s.q.CreateAssignment(ctx, db.CreateAssignmentParams{ID: uuid.New(), ClassID: c.ID, UnitID: u.ID, DueAt: req.Body.DueAt})
 	if err != nil {

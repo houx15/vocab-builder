@@ -627,6 +627,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/DefaultError' }
 
   # ---------------------------------------------------------------- teacher: data
@@ -1916,13 +1917,22 @@ components:
           items: { $ref: '#/components/schemas/AttemptRecord' }
         reviewHistory:
           type: array
-          description: 最近 30 天每天的复习完成情况（只包含生成过复习列表的日期）。
+          description: |
+            最近 30 个自然日中有复习任务的每一天（从早到晚）。没打开 App 的日子也算在内：
+            根据单词到期日推算当天有词要复习却没复习（status = missed）。没有到期词的日子不出现。
           items: { $ref: '#/components/schemas/ReviewDay' }
 
     ReviewDay:
       type: object
-      required: [date, plannedCount, completedCount]
+      required: [date, plannedCount, completedCount, status]
       properties:
         date: { $ref: '#/components/schemas/LocalDate' }
-        plannedCount: { type: integer, minimum: 0 }
+        plannedCount:
+          type: integer
+          minimum: 0
+          description: 当天要复习的词数（missed 日为当天已到期的词数）。
         completedCount: { type: integer, minimum: 0 }
+        status:
+          type: string
+          enum: [done, partial, missed, today]
+          description: done 完成；partial 打开了但没做完；missed 有词到期但没有复习；today 今天还没做完。

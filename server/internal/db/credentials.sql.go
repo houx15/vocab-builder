@@ -12,6 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteCredentialBatch = `-- name: DeleteCredentialBatch :exec
+DELETE FROM credential_batches WHERE id = $1
+`
+
+func (q *Queries) DeleteCredentialBatch(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteCredentialBatch, id)
+	return err
+}
+
 const deleteExpiredCredentialBatches = `-- name: DeleteExpiredCredentialBatches :execrows
 DELETE FROM credential_batches WHERE expires_at <= now()
 `

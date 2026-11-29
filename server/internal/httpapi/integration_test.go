@@ -510,3 +510,59 @@ func TestRequestValidation(t *testing.T) {
 	want(t, w.t1.get("/api/v1/classes/not-a-uuid"), 400, "bad uuid")
 	want(t, w.t1.post("/api/v1/classes", map[string]string{"name": "x", "textbookId": "nope"}), 400, "unknown textbook")
 }
+
+// QA regressions: last activity survives logout and password reset; a unit cannot be
+// assigned twice; skipped review days count as missed; credential sheet keeps earlier students.
+func TestTeacherDataRegressions(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	s1 := e.client()
+	want(t, s1.loginStudent(w.s1num, w.s1pw), 200, "login")
+	want(t, s1.post("/api/v1/auth/logout", nil), 204, "logout")
+	r := w.t1.post("/api/v1/students/"+w.s1id+"/reset-password", map[string]any{})
+	want(t, r, 200, "reset")
+	newPw := r.body["credential"].(map[string]any)["password"].(string)
+	r = w.t1.get("/api/v1/classes/" + w.class1)
+	if st := r.body["students"].([]any)[0].(map[string]any); st["lastActiveAt"] == nil {
+		t.Fatalf("lastActiveAt lost after logout + reset: %v", st)
+	}
+	r = w.t1.get("/api/v1/students/" + w.s1id + "/progress")
+	if r.body["student"].(map[string]any)["lastActiveAt"] == nil {
+		t.Fatalf("student detail lastActiveAt missing: %s", r.raw)
+	}
+
+	// credential sheet: adding a second student keeps the first one on the sheet
+	r = w.t1.post("/api/v1/classes/"+w.class1+"/students", map[string]string{"studentNumber": "1002", "displayName": "张小红"})
+	want(t, r, 201, "add 2nd")
+	r = w.t1.get("/api/v1/classes/" + w.class1 + "/students:credentials")
+	want(t, r, 200, "credentials")
+	if n := len(r.body["items"].([]any)); n != 2 {
+		t.Fatalf("credential sheet should list both students, got %d: %s", n, r.raw)
+	}
+
+	// duplicate assignment
+	want(t, w.t1.post("/api/v1/classes/"+w.class1+"/assignments", map[string]any{"unitId": unitID}), 201, "assign")
+	want(t, w.t1.post("/api/v1/classes/"+w.class1+"/assignments", map[string]any{"unitId": unitID}), 409, "assign twice")
+
+	// learn every word today, then stay away for 3 days: the due day and the following days are missed
+	want(t, s1.loginStudent("1001", newPw), 200, "relogin")
+	r = s1.get("/api/v1/me/word-states?unitId=" + unitID)
+	var atts []any
+	for _, it := range r.body["items"].([]any) {
+		wd := it.(map[string]any)["wordId"].(string)
+		atts = append(atts, attempt(wd, "learn", "S5_spell", true, 0, e.clock()))
+	}
+	want(t, s1.post("/api/v1/me/attempts:batch", map[string]any{"attempts": atts}), 200, "learn")
+	e.setNow(e.clock().Add(72 * time.Hour))
+	r = w.t1.get("/api/v1/students/" + w.s1id + "/progress")
+	days := r.body["reviewHistory"].([]any)
+	missed := 0
+	for _, d := range days {
+		if d.(map[string]any)["status"] == "missed" {
+			missed++
+		}
+	}
+	if missed != 2 || days[len(days)-1].(map[string]any)["status"] != "today" {
+		t.Fatalf("want 2 missed days then today, got %s", r.raw)
+	}
+}
