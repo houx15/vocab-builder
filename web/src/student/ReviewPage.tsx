@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { loadPack, packAudioUrls, preloadImages, packImageUrls, wordById, type Pack, type Word } from '../lib/content'
+import { loadPack, packAudioUrls, preloadImages, packImageUrls, withOfflineCache, wordById, type Pack, type Word } from '../lib/content'
 import { preload, sfx, stopAudio } from '../lib/audio'
 import { api, call } from '../lib/api'
 import { flushAttempts } from '../lib/attempts'
@@ -31,7 +31,11 @@ export function ReviewPage() {
     void (async () => {
       try {
         await flushAttempts() // so earlier answers are reflected in the list
-        const [today, relearn] = await Promise.all([call(api.GET('/me/review/today')), call(api.GET('/me/relearn'))])
+        // today's list is cached so review works offline once fetched (spec 10.12)
+        const [today, relearn] = await Promise.all([
+          withOfflineCache('review.today', () => call(api.GET('/me/review/today'))),
+          withOfflineCache('relearn', () => call(api.GET('/me/relearn'))),
+        ])
         const unitIds = [...new Set([...today.items.map((x) => x.unitId), ...relearn.items.map((x) => x.unitId)])]
         const packs = new Map<string, Pack>()
         await Promise.all(unitIds.map(async (u) => packs.set(u, await loadPack(u))))

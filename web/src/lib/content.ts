@@ -1,5 +1,28 @@
 import { ContentPackSchema, type ContentIndex, type ContentPack } from '../gen/content.zod'
-import { api, call } from './api'
+import { api, ApiFailure, call } from './api'
+
+/** Last good API response, for offline use (spec 10.12). */
+export async function withOfflineCache<T>(key: string, load: () => Promise<T>): Promise<T> {
+  try {
+    const v = await load()
+    try {
+      localStorage.setItem('vb.cache.' + key, JSON.stringify(v))
+    } catch {
+      /* storage full / unavailable */
+    }
+    return v
+  } catch (e) {
+    if (e instanceof ApiFailure && e.status === 0) {
+      try {
+        const hit = localStorage.getItem('vb.cache.' + key)
+        if (hit) return JSON.parse(hit) as T
+      } catch {
+        /* ignore */
+      }
+    }
+    throw e
+  }
+}
 
 export type Pack = ContentPack
 export type Word = Pack['words'][number]
@@ -25,7 +48,7 @@ export function loadIndex(classId?: string): Promise<ContentIndex> {
   const key = classId ?? 'me'
   let hit = indexCache.get(key)
   if (!hit) {
-    hit = call(api.GET('/content/units', { params: { query: classId ? { classId } : {} } })).then((cat) => ({
+    hit = withOfflineCache('units.' + key, () => call(api.GET('/content/units', { params: { query: classId ? { classId } : {} } }))).then((cat) => ({
       schemaVersion: '1.0' as const,
       textbook: cat.textbook,
       units: cat.books.flatMap((b) =>
@@ -42,7 +65,7 @@ export function loadIndex(classId?: string): Promise<ContentIndex> {
 export async function loadPack(unitId: string): Promise<Pack> {
   const hit = packCache.get(unitId)
   if (hit) return hit
-  const manifest = await call(api.GET('/content/units/{unitId}/manifest', { params: { path: { unitId } } }))
+  const manifest = await withOfflineCache('manifest.' + unitId, () => call(api.GET('/content/units/{unitId}/manifest', { params: { path: { unitId } } })))
   const res = await fetch(manifest.packUrl, { credentials: 'same-origin' })
   if (!res.ok) throw new Error(`pack ${unitId}: ${res.status}`)
   const pack = ContentPackSchema.parse(await res.json())

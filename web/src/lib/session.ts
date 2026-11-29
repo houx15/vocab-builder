@@ -93,6 +93,7 @@ export const useSession = create<SessionState>((set, get) => ({
       if (e instanceof ApiFailure && e.status === 0 && cached) {
         set({ status: 'student', student: cached })
         startAttemptSync()
+        void get().loadHome() // falls back to the cached home
       } else set({ status: 'anon', student: null })
     }
   },
