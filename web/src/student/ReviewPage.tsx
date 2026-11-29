@@ -61,6 +61,7 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
         <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={onExit} aria-label="回到首页">
           <Icon name="home" size={28} />
         </button>
+        {phase === 'quiz' && <Mascot size={64} />}
         <div className="flex-1 h-4 rounded-full border-[3px] border-[var(--line)] bg-white overflow-hidden">
           <motion.div className="h-full bg-sky" animate={{ width: `${(phase === 'quiz' ? i / items.length : 1) * 100}%` }} />
         </div>
@@ -143,7 +144,10 @@ function ReviewSession({ pack, onExit }: { pack: Pack; onExit: () => void }) {
         {phase === 'done' && (
           <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex flex-col items-center gap-5 mt-10 relative">
             <StarBurst show count={16} />
-            <Mascot size={180} mood="celebrate" />
+            <div className="flex items-center gap-1">
+              <Mascot size={136} mood="celebrate" />
+              <img src="/art/review-done.png" alt="" width="112" height="112" draggable={false} />
+            </div>
             <h2 className="font-display text-4xl">今天的复习完成啦！</h2>
             <p className="text-2xl text-ink-soft">
               答对 {items.length - basket.length} / {items.length} · 最高连击 {best}

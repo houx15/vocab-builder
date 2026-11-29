@@ -7,6 +7,7 @@ import { Icon, StarShape } from '../components/Icon'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
 import { Mascot } from '../components/Mascot'
+import { ExceptionBuddy, StudyArt } from '../components/StudyArt'
 import { Button, Pill, StarBurst } from '../components/ui'
 import { JoinedWord } from '../components/Block'
 import { buildPlan } from '../learn/plan'
@@ -123,6 +124,10 @@ export function HomePage() {
   const [index, setIndex] = useState<ContentIndex | null>(null)
   useEffect(() => void loadIndex().then(setIndex), [])
   const progressOf = useUnitProgress(index)
+  const assignments = MOCK_ASSIGNMENTS.flatMap((assignment) => {
+    const unit = index?.units.find((entry) => entry.unit.id === assignment.unitId)
+    return unit ? [{ ...assignment, unit }] : []
+  })
   const reviewCount = 8 // mock: GET /me/home → today's review count
   const minutes = Math.max(1, Math.round((reviewCount * 4) / 60))
 
@@ -162,15 +167,18 @@ export function HomePage() {
           {/* assignments */}
           <div className="sticker p-6">
             <h2 className="font-display text-2xl mb-3 flex items-center gap-2"><Icon name="pin" size={26} className="text-coral" />老师布置的</h2>
-            {index &&
-              MOCK_ASSIGNMENTS.map((a) => {
-                const u = index.units.find((x) => x.unit.id === a.unitId)
-                if (!u) return null
+            {index && assignments.length === 0 && (
+              <div className="flex items-center gap-3 text-ink-soft">
+                <StudyArt kind="assignments" size={76} />
+                <p>老师还没有布置任务</p>
+              </div>
+            )}
+            {assignments.map((a) => {
                 const pct = Math.round(progressOf(a.unitId) * 100)
                 return (
                   <button key={a.unitId} type="button" onClick={() => nav(`/unit/${a.unitId}`)} className="w-full text-left rounded-2xl bg-bg-deep p-4 flex items-center gap-4 min-h-[72px]">
                     <div className="flex-1">
-                      <p className="font-display text-xl">{u.unit.title}</p>
+                      <p className="font-display text-xl">{a.unit.unit.title}</p>
                       <p className="text-ink-soft">截止 {a.dueLabel}</p>
                     </div>
                     <Pill className="bg-white">{pct >= 100 ? <><StarShape size={18} />已完成</> : pct > 0 ? `进行中 ${pct}%` : '未开始'}</Pill>
@@ -283,28 +291,10 @@ export function UnitCompletePage() {
 
 /* ------------------------------------------------------------------ collection */
 
-/** Placeholder "special word" character: a little blob buddy (final designs: see brief). */
-function ExceptionBuddy({ got }: { got: boolean }) {
-  return (
-    <svg viewBox="0 0 80 80" width="80" height="80" aria-hidden className={got ? '' : 'opacity-25'}>
-      <path d="M40 10c18 0 30 12 30 30S58 72 40 72 10 60 10 40 22 10 40 10z" fill={got ? '#FFD23F' : '#B8B8C8'} stroke="#2B2A4C" strokeWidth="3" />
-      {got ? (
-        <>
-          <circle cx="31" cy="38" r="4" fill="#2B2A4C" />
-          <circle cx="49" cy="38" r="4" fill="#2B2A4C" />
-          <path d="M33 50 Q40 56 47 50" stroke="#2B2A4C" strokeWidth="3" fill="none" strokeLinecap="round" />
-          <ellipse cx="25" cy="47" rx="4" ry="2.5" fill="#FF9AA2" />
-          <ellipse cx="55" cy="47" rx="4" ry="2.5" fill="#FF9AA2" />
-        </>
-      ) : (
-        <path d="M34 34a6 6 0 1 1 8 5.6c-1.4.6-2 1.4-2 3M40 50v.5" stroke="#2B2A4C" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-      )}
-    </svg>
-  )
-}
-
-/** Placeholder sticker art: the unit's first illustrated word in a die-cut sticker frame (final art: see brief). */
 function StickerArt({ pack, size }: { pack: Pack; size: number }) {
+  if (pack.unit.id === 'tb1-g3a-u1') {
+    return <img src="/art/farm-sticker.png" alt="" width={size} height={size} className="inline-block" draggable={false} />
+  }
   const w = pack.words.find((x) => x.image)
   return (
     <div className="rounded-full bg-white border-[3px] border-[var(--line)] shadow-[var(--shadow-pop)] p-2 inline-flex" style={{ width: size, height: size }}>
@@ -351,14 +341,14 @@ export function CollectionPage() {
               const got = collected.exceptionWords.includes(w.id)
               return (
                 <motion.div key={w.id} whileHover={{ rotate: got ? -3 : 0 }} className={`rounded-3xl border-[3px] border-[var(--line)] p-5 flex flex-col items-center gap-2 ${got ? 'bg-[#FFF3C4]' : 'bg-white/60'}`}>
-                  <ExceptionBuddy got={got} />
-                  {got ? <JoinedWord word={w} size="sm" /> : <span className="font-word text-3xl text-ink/30">???</span>}
+                  <ExceptionBuddy word={w.text} collected={got} />
+                  {got ? <JoinedWord word={w} size="sm" /> : null}
                   <span className="text-ink-soft">{got ? w.zh : '还没收集'}</span>
                 </motion.div>
               )
             })}
           </div>
-          <p className="text-sm text-ink-soft mt-4">原型：角色形象待设计（见 docs/mascot-and-animation-brief.md）。在拼写环节一次拼对特别词即可收集。</p>
+          <p className="text-sm text-ink-soft mt-4">在拼写环节一次拼对特别词即可收集。</p>
         </section>
       </main>
     </div>

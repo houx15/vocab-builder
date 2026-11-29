@@ -1,9 +1,11 @@
 import { Howl, Howler } from 'howler'
+import { create } from 'zustand'
 
 /** Audio helper: one cached Howl per URL, promise-based playback, iOS/Chrome unlock. */
 const cache = new Map<string, Howl>()
-let current: Howl | null = null
+let current: { sound: Howl; id: number } | null = null
 let unlocked = false
+export const useAudioActivity = create(() => ({ playing: false }))
 
 function get(url: string): Howl {
   let h = cache.get(url)
@@ -56,26 +58,37 @@ export function preload(urls: string[], onProgress?: (p: number) => void): Promi
 }
 
 export function stopAudio(): void {
-  current?.stop()
+  const playback = current
   current = null
+  if (playback) {
+    useAudioActivity.setState({ playing: false })
+    playback.sound.stop(playback.id)
+  }
 }
 
 /** Play a URL; resolves when playback ends (or is stopped / fails). */
 export function play(url: string, opts: { rate?: number } = {}): Promise<void> {
   stopAudio()
   const h = get(url)
-  current = h
   return new Promise((resolve) => {
     const id = h.play()
+    const playback = { sound: h, id }
+    current = playback
+    useAudioActivity.setState({ playing: true })
     if (opts.rate) h.rate(opts.rate, id)
     const finish = () => {
       h.off('end', finish, id)
       h.off('stop', finish, id)
+      h.off('playerror', finish, id)
+      if (current === playback) {
+        current = null
+        useAudioActivity.setState({ playing: false })
+      }
       resolve()
     }
     h.once('end', finish, id)
     h.once('stop', finish, id)
-    h.once('playerror', () => resolve(), id)
+    h.once('playerror', finish, id)
   })
 }
 

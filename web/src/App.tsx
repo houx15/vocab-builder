@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { UnitLearnPage } from './learn/UnitLearnPage'
 import { CollectionPage, HomePage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
 import { ReviewPage } from './student/ReviewPage'
+import { OfflineNotice } from './components/OfflineNotice'
 // Teacher area is code-split so students never download it.
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
 
@@ -11,6 +12,7 @@ export function App() {
   return (
     // reducedMotion="user": honours prefers-reduced-motion (spec 9.4)
     <MotionConfig reducedMotion="user">
+      <OfflineNotice />
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />

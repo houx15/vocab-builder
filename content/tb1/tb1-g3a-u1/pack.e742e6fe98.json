@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "packVersion": "2026-11-28T22:30:03Z-b1876c71a9",
+  "packVersion": "2026-11-28T23:28:08Z-172b62026b",
   "textbook": {
     "id": "tb1",
     "name": "示例教材"
@@ -103,7 +103,7 @@
         ]
       },
       "exampleSentenceId": "t1-s2",
-      "image": "tb1/tb1-g3a-u1/img/w001.e76d42f3c5.svg",
+      "image": "tb1/tb1-g3a-u1/img/w001.afef655833.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w001.e3f657f5a5.mp3",
       "imageless": false
     },
@@ -195,7 +195,7 @@
         ]
       },
       "exampleSentenceId": "t2-s6",
-      "image": "tb1/tb1-g3a-u1/img/w002.07933ba197.svg",
+      "image": "tb1/tb1-g3a-u1/img/w002.eb43a658ae.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w002.9212227e65.mp3",
       "imageless": false
     },
@@ -316,7 +316,7 @@
         ]
       },
       "exampleSentenceId": "t1-s3",
-      "image": "tb1/tb1-g3a-u1/img/w003.ba7cd144a3.svg",
+      "image": "tb1/tb1-g3a-u1/img/w003.4ebe82a71a.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w003.b556476c55.mp3",
       "imageless": false
     },
@@ -398,7 +398,7 @@
         ]
       },
       "exampleSentenceId": "t1-s1",
-      "image": "tb1/tb1-g3a-u1/img/w005.9c6390b964.svg",
+      "image": "tb1/tb1-g3a-u1/img/w005.9c96656b93.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w005.11085c27a2.mp3",
       "imageless": false
     },
@@ -696,7 +696,7 @@
         ]
       },
       "exampleSentenceId": "t1-s3",
-      "image": "tb1/tb1-g3a-u1/img/w008.6ab617162f.svg",
+      "image": "tb1/tb1-g3a-u1/img/w008.969a64c5bc.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w008.91128a5138.mp3",
       "imageless": false
     },
@@ -799,7 +799,7 @@
         ]
       },
       "exampleSentenceId": "t2-s4",
-      "image": "tb1/tb1-g3a-u1/img/w009.86fcba1148.svg",
+      "image": "tb1/tb1-g3a-u1/img/w009.010ab59d33.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w009.06d39818f1.mp3",
       "imageless": false
     },
@@ -889,7 +889,7 @@
         ]
       },
       "exampleSentenceId": "t1-s1",
-      "image": "tb1/tb1-g3a-u1/img/w010.ce67e15b71.svg",
+      "image": "tb1/tb1-g3a-u1/img/w010.7a440477d8.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w010.0e52353bd9.mp3",
       "imageless": false
     },
@@ -980,7 +980,7 @@
         ]
       },
       "exampleSentenceId": "t2-s3",
-      "image": "tb1/tb1-g3a-u1/img/w011.5ac5c57825.svg",
+      "image": "tb1/tb1-g3a-u1/img/w011.6e024176bc.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w011.87619afd52.mp3",
       "imageless": false
     },
@@ -1110,7 +1110,7 @@
         ]
       },
       "exampleSentenceId": "t2-s5",
-      "image": "tb1/tb1-g3a-u1/img/w012.024d8ad9bb.svg",
+      "image": "tb1/tb1-g3a-u1/img/w012.ddf69edb7a.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w012.cd7594c73d.mp3",
       "imageless": false
     },
@@ -1231,7 +1231,7 @@
         ]
       },
       "exampleSentenceId": "t2-s1",
-      "image": "tb1/tb1-g3a-u1/img/w013.d54f75fb67.svg",
+      "image": "tb1/tb1-g3a-u1/img/w013.99287db02b.webp",
       "audio": "tb1/tb1-g3a-u1/audio/w013.de1deefdcd.mp3",
       "imageless": false
     }
