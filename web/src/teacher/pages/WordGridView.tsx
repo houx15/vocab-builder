@@ -16,7 +16,7 @@ interface Tip {
 type SortKey = 'number' | 'mastery'
 
 /** 学生 × 单词 status grid (spec 8.4 P1-2). */
-export function WordGridView({ grid, classId }: { grid: WordGrid; classId: string }) {
+export function WordGridView({ grid }: { grid: WordGrid }) {
   const base = useTeacherBase()
   const [tip, setTip] = useState<Tip | null>(null)
   const [sort, setSort] = useState<SortKey>('number')
@@ -42,7 +42,7 @@ export function WordGridView({ grid, classId }: { grid: WordGrid; classId: strin
     setTip({ row, col, x: r.left + r.width / 2, top: r.top, bottom: r.bottom, pinned })
   }
 
-  if (grid.rows.length === 0) return <p className="px-5 py-8 text-center text-ink-soft">班级里还没有学生。</p>
+  if (grid.rows.length === 0) return <p className="px-5 py-8 text-center text-ink-soft">还没有学生被布置或开始学这个单元。</p>
 
   const counts = new Map<WordStatus, number>()
   for (const r of grid.rows) for (const c of r.cells) counts.set(c, (counts.get(c) ?? 0) + 1)
@@ -95,7 +95,7 @@ export function WordGridView({ grid, classId }: { grid: WordGrid; classId: strin
             {rows.map(({ row, i }) => (
               <tr key={row.studentId}>
                 <th scope="row" className={`sticky left-0 z-10 rounded-lg bg-card pr-2 text-left font-normal ${tip?.row === i ? '!bg-sun/30' : ''}`}>
-                  <Link to={`${base}/classes/${classId}/students/${row.studentId}`} className="block max-w-28 truncate font-display text-[15px] hover:underline">
+                  <Link to={`${base}/students/${row.studentId}`} className="block max-w-28 truncate font-display text-[15px] hover:underline">
                     {row.displayName}
                   </Link>
                 </th>
@@ -131,7 +131,7 @@ export function WordGridView({ grid, classId }: { grid: WordGrid; classId: strin
           <tfoot>
             <tr>
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap bg-card pr-2 pt-2 text-left text-xs font-semibold text-ink-soft">
-                全班掌握
+                整体掌握
               </th>
               {grid.words.map((w) => (
                 <td key={w.wordId} className="pt-2 text-center" title={`${w.masteredCount}/${grid.rows.length} 人已掌握`}>
@@ -142,7 +142,7 @@ export function WordGridView({ grid, classId }: { grid: WordGrid; classId: strin
                 </td>
               ))}
               <td className="whitespace-nowrap pl-2 pt-2">
-                <span className="font-display text-base">{pct(grid.classMasteryRatio)}</span>
+                <span className="font-display text-base">{pct(grid.overallMasteryRatio)}</span>
                 <span className="ml-1 text-xs text-ink-soft">总体</span>
               </td>
             </tr>

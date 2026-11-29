@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { ApiFailure } from '../../lib/api'
-import { errMessage, importStudents } from '../data'
+import { errMessage, importStudents, useContentIndex, useGroups } from '../data'
+import { BookSelect, GroupChips } from '../pickers'
 import type { StudentImportResult } from '../types'
-import { Modal, Notice, TButton, tdCls, thCls } from '../ui'
+import { Field, Modal, Notice, TButton, tdCls, thCls } from '../ui'
 
 const TEMPLATE = 'student_number,display_name,password\n20260209,林小雨,\n20260210,何子墨,abcd23\n'
 const SAMPLE = `student_number,display_name,password
@@ -30,7 +31,22 @@ async function readCsvFile(f: File): Promise<string> {
 // line numbers here are physical lines, matching the server's rowNumber
 const csvLines = (csv: string) => csv.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)
 
-export function ImportCsvDialog({ classId, onClose, onImported }: { classId: string; onClose: () => void; onImported: (batchId: string) => void }) {
+export function ImportCsvDialog({
+  defaultGroupIds = [],
+  defaultBookId = '',
+  onClose,
+  onImported,
+}: {
+  defaultGroupIds?: string[]
+  defaultBookId?: string
+  onClose: () => void
+  onImported: (batchId: string) => void
+}) {
+  const idx = useContentIndex().data
+  const groups = useGroups().data?.items ?? []
+  const [bookId, setBookId] = useState(defaultBookId)
+  const [groupIds, setGroupIds] = useState<string[]>(defaultGroupIds)
+  const opts = () => ({ currentBookId: bookId || undefined, groupIds })
   const [tab, setTab] = useState<'file' | 'paste'>('file')
   const [csv, setCsv] = useState('')
   const [fileName, setFileName] = useState<string | null>(null)
@@ -45,7 +61,7 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
     if (text.length > 262144) return setError('文件太大（上限 256 KB）')
     setBusy(true)
     try {
-      setPreview(await importStudents(classId, text, false))
+      setPreview(await importStudents(text, false, opts()))
     } catch (e) {
       setPreview(null)
       setError(errMessage(e))
@@ -58,7 +74,7 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
     setBusy(true)
     setError(null)
     try {
-      const r = await importStudents(classId, text, true)
+      const r = await importStudents(text, true, opts())
       if (r.committed && r.credentialBatchId) return onImported(r.credentialBatchId)
       setPreview(r)
     } catch (e) {
@@ -132,11 +148,20 @@ export function ImportCsvDialog({ classId, onClose, onImported }: { classId: str
       {!preview ? (
         <div className="flex flex-col gap-4">
           <Notice>
-            列顺序：<code className="font-word">student_number, display_name, password</code>。第一行可以是表头；password 可留空，留空则自动生成 4–6 位易读密码。学号全校唯一，已存在（包括其他班级）的学号不能导入。
+            列顺序：<code className="font-word">student_number, display_name, password</code>。第一行可以是表头；password 可留空，留空则自动生成 4–6 位易读密码。学号在整个系统里唯一，已经被使用的学号不能导入。
             <button type="button" className="ml-2 font-display font-semibold underline underline-offset-4" onClick={downloadTemplate}>
               下载模板
             </button>
           </Notice>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="当前册" hint="导入的学生都设为这一册，之后可以逐个修改">
+              {(id) => <BookSelect id={id} idx={idx} value={bookId} onChange={setBookId} allowDefault />}
+            </Field>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold">加入分组（可选）</span>
+              <GroupChips groups={groups} value={groupIds} onChange={setGroupIds} />
+            </div>
+          </div>
           <div className="flex gap-2" role="tablist">
             {(
               [

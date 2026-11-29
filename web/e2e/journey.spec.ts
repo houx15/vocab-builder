@@ -29,9 +29,11 @@ test.afterAll(async () => {
 test('learn the unit, review the next day, teacher sees it', async ({ page, request }, info) => {
   const studentNumber = `e2e-${info.project.name}-${Date.now() % 100000}`
   const teacher = await teacherApi(request)
-  const cls = await teacher.post('/classes', { name: `E2E ${info.project.name}`, textbookId: 'tb1' })
-  await teacher.post(`/classes/${cls.id}/students`, { studentNumber, displayName: '小测试', password: 'pass1' })
-  await teacher.post(`/classes/${cls.id}/assignments`, { unitId: UNIT })
+  // both viewport projects share the teacher; a group per project keeps their data apart
+  const group = await teacher.post('/groups', { name: `E2E ${info.project.name}` })
+  const created = await teacher.post('/students', { studentNumber, displayName: '小测试', password: 'pass1', groupIds: [group.id] })
+  const assigned = await teacher.post('/assignments', { unitId: UNIT, studentIds: [created.student.id] })
+  expect(assigned).toEqual({ created: 1, skipped: 0 })
 
   // ---- day 0: student logs in and learns the unit
   await page.addInitScript(() => localStorage.setItem('vb.dev', '1'))
@@ -60,9 +62,11 @@ test('learn the unit, review the next day, teacher sees it', async ({ page, requ
   await jumpTo(page, /完成$/)
   await expect(page.getByText('单元完成！')).toBeVisible({ timeout: 20_000 })
 
-  const students = (await teacher.get(`/classes/${cls.id}/dashboard?unitId=${UNIT}`)).wordGrid.rows
+  const dash = await teacher.get(`/units/${UNIT}/dashboard?groupId=${group.id}`)
+  const students = dash.wordGrid.rows
+  expect(students).toHaveLength(1)
   expect(students[0].masteredCount).toBe(words.length)
-  expect((await teacher.get(`/classes/${cls.id}/dashboard`)).assignments[0].students[0].status).toBe('completed')
+  expect(dash.students[0].status).toBe('completed')
 
   // ---- day 1: the server clock moves forward; every word is due
   await startApi('25h')
@@ -97,8 +101,15 @@ test('learn the unit, review the next day, teacher sees it', async ({ page, requ
   await tpage.locator('input[type=password]').fill('e2e-teacher-pass')
   await tpage.getByRole('button', { name: '登录' }).click()
   await expect(tpage.getByRole('heading', { name: '教师登录' })).toHaveCount(0)
-  await tpage.goto(`/teacher/classes/${cls.id}/data`)
+  await tpage.goto(`/teacher/data?unit=${UNIT}&group=${group.id}`)
   await expect(tpage.getByText('小测试').first()).toBeVisible()
   await expect(tpage.getByText('100%').first()).toBeVisible()
+  // the student list (filtered by the project's group) and the content preview
+  await tpage.goto(`/teacher/students?group=${group.id}`)
+  await expect(tpage.getByRole('link', { name: '小测试' })).toBeVisible()
+  await expect(tpage.getByText('三年级上册').first()).toBeVisible()
+  await tpage.goto('/teacher/content')
+  await expect(tpage.getByText(words[0].text, { exact: true }).first()).toBeVisible()
+  await expect(tpage.getByRole('button', { name: '布置给学生…' })).toBeVisible()
   await tpage.close()
 })

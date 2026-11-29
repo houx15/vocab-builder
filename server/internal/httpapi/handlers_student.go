@@ -381,24 +381,9 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	if err != nil {
 		return nil, err
 	}
-	statusOf := map[string]api.UnitProgressStatus{}
-	for _, u := range units {
-		statusOf[u.UnitId] = u.Status
-	}
-	asg, err := s.q.ListAssignmentsForStudent(ctx, st.ID)
+	assignments, err := s.studentAssignments(ctx, st.ID, units)
 	if err != nil {
 		return nil, err
-	}
-	assignments := []api.StudentAssignment{}
-	for _, a := range asg {
-		sa := api.StudentAssignment{Id: a.ID, UnitId: a.UnitID, DueAt: a.DueAt, CreatedAt: a.CreatedAt, ProgressStatus: api.UnitProgressStatusNotStarted}
-		if ps, ok := statusOf[a.UnitID]; ok {
-			sa.ProgressStatus = ps
-		}
-		if u, ok := s.content.Unit(a.UnitID); ok {
-			sa.UnitTitle = &u.Title
-		}
-		assignments = append(assignments, sa)
 	}
 	relearn := 0
 	for _, w := range states {
@@ -419,6 +404,30 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 			Timezone: s.mp.Location.String(), ErrorStats: stats,
 		},
 	}), nil
+}
+
+// studentAssignments lists the student's assignments with their progress status.
+func (s *Server) studentAssignments(ctx context.Context, studentID uuid.UUID, units []api.UnitProgress) ([]api.StudentAssignment, error) {
+	statusOf := map[string]api.UnitProgressStatus{}
+	for _, u := range units {
+		statusOf[u.UnitId] = u.Status
+	}
+	asg, err := s.q.ListAssignmentsForStudent(ctx, studentID)
+	if err != nil {
+		return nil, err
+	}
+	out := []api.StudentAssignment{}
+	for _, a := range asg {
+		sa := api.StudentAssignment{Id: a.ID, UnitId: a.UnitID, DueAt: a.DueAt, CreatedAt: a.CreatedAt, ProgressStatus: api.UnitProgressStatusNotStarted}
+		if ps, ok := statusOf[a.UnitID]; ok {
+			sa.ProgressStatus = ps
+		}
+		if u, ok := s.content.Unit(a.UnitID); ok {
+			sa.UnitTitle = &u.Title
+		}
+		out = append(out, sa)
+	}
+	return out, nil
 }
 
 // unitProgressList builds per-unit progress + word status counts for a textbook.

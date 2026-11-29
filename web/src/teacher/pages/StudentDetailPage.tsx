@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Pack } from '../../lib/content'
-import { invalidate, useAllPacks, useClassDetail, useRecordings, useStudentProgress, useTeacherBase } from '../data'
+import { deleteStudentAssignment, errMessage, invalidate, updateStudent, useAction, useAllPacks, useContentIndex, useGroups, useRecordings, useStudentProgress, useTeacherBase } from '../data'
+import { BookSelect, GroupChips } from '../pickers'
 import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmtTime, zhLabel } from '../format'
-import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, StudentProgressDetail, WordState } from '../types'
-import { Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
+import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, Student, StudentAssignment, StudentProgressDetail, WordState } from '../types'
+import { ConfirmDialog, Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, TButton, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
+import { AssignDialog } from './AssignDialog'
 
 const ACTIVITY: Record<AttemptActivity, string> = {
   S1_view: '认识新词',
@@ -43,21 +45,20 @@ function activityLabel(a: AttemptRecord): string {
 const NO_SCORE: ReadonlySet<AttemptActivity> = new Set(['S1_view', 'T2_view', 'T3_complete'])
 
 export function StudentDetailPage() {
-  const { classId = '', studentId } = useParams()
+  const { studentId } = useParams()
   const base = useTeacherBase()
-  const cls = useClassDetail(classId).data
-  const { data: packs, error } = useAllPacks(classId)
+  const { data: packs, error } = useAllPacks()
   const q = useStudentProgress(studentId)
   const detail = q.data
 
   if (!detail) return q.error ? <LoadError message={q.errorStatus === 404 ? '找不到这个学生（可能已被删除）。' : q.error} /> : <Spinner />
   const { student } = detail
-  const back = `${base}/classes/${classId}/students`
+  const back = `${base}/students`
 
   return (
     <>
       <Link to={back} className="mb-2 inline-flex min-h-11 items-center font-display text-ink-soft hover:text-ink">
-        ← {cls?.class.name ?? '学生列表'}
+        ← 学生列表
       </Link>
       <PageHeader
         title={student.displayName}
@@ -83,6 +84,10 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
 
   return (
     <div className="flex flex-col gap-6">
+      <div className="grid gap-6 xl:grid-cols-2">
+        <SettingsPanel student={detail.student} />
+        <AssignmentsPanel student={detail.student} assignments={detail.assignments} />
+      </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="累计学习用时" value={fmtDuration(detail.totalTimeSpentMs)} />
         <Stat label="已掌握单词" value={`${masteredN} / ${words.length}`} />
@@ -96,11 +101,11 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Panel title="单元进度">
-          {detail.units.length === 0 ? (
+          {detail.units.filter((u) => u.status !== 'not_started').length === 0 ? (
             <Empty>还没有开始任何单元。</Empty>
           ) : (
             <ul>
-              {detail.units.map((u) => {
+              {detail.units.filter((u) => u.status !== 'not_started').map((u) => {
                 const c = u.wordCounts
                 return (
                   <li key={u.unitId} className="border-b border-ink/5 px-5 py-4 last:border-0">
@@ -144,6 +149,107 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
         <RecordingsPanel key={p.unit.id} studentId={detail.student.id} pack={p} />
       ))}
     </div>
+  )
+}
+
+/** 当前册 + groups, saved as soon as they change. */
+function SettingsPanel({ student }: { student: Student }) {
+  const idx = useContentIndex().data
+  const groups = useGroups().data?.items ?? []
+  const { busy, error, run } = useAction()
+  const [saved, setSaved] = useState<string | null>(null)
+  const save = async (body: Parameters<typeof updateStudent>[1], msg: string) => {
+    setSaved(null)
+    if (await run(() => updateStudent(student, body))) setSaved(msg)
+  }
+  return (
+    <Panel title="设置">
+      <div className="flex flex-col gap-4 px-5 py-4">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">当前册</span>
+          <BookSelect
+            idx={idx}
+            value={student.currentBookId ?? ''}
+            allowDefault
+            className="max-w-xs"
+            onChange={(v) => void save({ currentBookId: v }, '当前册已保存')}
+          />
+          <span className="text-xs text-ink-soft">学生首页的单元地图默认打开这一册；学生也可以切换到其他册学习。</span>
+        </label>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold">分组</span>
+          <GroupChips groups={groups} value={student.groupIds} onChange={(ids) => void save({ groupIds: ids }, '分组已保存')} />
+        </div>
+        <p className="min-h-5 text-sm" aria-live="polite">
+          {busy ? <span className="text-ink-soft">保存中…</span> : error ? <span className="text-[#c2410c]">{error}</span> : saved ? <span className="text-[var(--status-graduated)]">✓ {saved}</span> : null}
+        </p>
+      </div>
+    </Panel>
+  )
+}
+
+function AssignmentsPanel({ student, assignments }: { student: Student; assignments: StudentAssignment[] }) {
+  const [assigning, setAssigning] = useState(false)
+  const [removing, setRemoving] = useState<StudentAssignment | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  return (
+    <Panel
+      title="布置的单元"
+      actions={
+        <TButton size="sm" onClick={() => setAssigning(true)}>
+          ＋ 布置单元
+        </TButton>
+      }
+    >
+      {msg && <Notice className="mx-5 mt-4">{msg}</Notice>}
+      {assignments.length === 0 ? (
+        <Empty>还没有给这个学生布置单元。</Empty>
+      ) : (
+        <ul>
+          {assignments.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-3 border-b border-ink/5 px-5 py-3 last:border-0">
+              <div className="min-w-40 flex-1">
+                <div className="font-display text-base">{a.unitTitle ?? a.unitId}</div>
+                <div className="text-xs text-ink-soft">
+                  布置于 {fmtDate(a.createdAt)} · {a.dueAt ? <span className={isPast(a.dueAt) && a.progressStatus !== 'completed' ? 'text-[#c2410c]' : ''}>截止 {fmtDateTime(a.dueAt)}</span> : '不设截止时间'}
+                </div>
+              </div>
+              <UnitStatusPill status={a.progressStatus} />
+              <TButton variant="quiet" className="hover:!text-[#c2410c]" onClick={() => setRemoving(a)}>
+                取消布置
+              </TButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      {assigning && (
+        <AssignDialog
+          initialStudentIds={[student.id]}
+          onClose={() => setAssigning(false)}
+          onDone={(m) => {
+            setAssigning(false)
+            setMsg(m)
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!removing}
+        danger
+        title="取消布置"
+        confirmLabel="取消布置"
+        message={removing && <>不再把「{removing.unitTitle ?? removing.unitId}」布置给 {student.displayName}？学习进度和作答记录不受影响。</>}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          const a = removing
+          setRemoving(null)
+          if (!a) return
+          deleteStudentAssignment(student.id, a.unitId).then(
+            () => setMsg(`已取消「${a.unitTitle ?? a.unitId}」。`),
+            (e: unknown) => setMsg(`取消失败：${errMessage(e)}`),
+          )
+        }}
+      />
+    </Panel>
   )
 }
 

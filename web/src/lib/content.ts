@@ -41,14 +41,14 @@ const packCache = new Map<string, Pack>()
 const indexCache = new Map<string, Promise<ContentIndex>>()
 
 /**
- * Unit catalog of the student's textbook (or, for teachers, of `classId`'s textbook),
- * flattened into the ContentIndex shape the UI already uses.
+ * Unit catalog of the student's textbook (for teachers: `textbookId`, or the default textbook),
+ * flattened into the ContentIndex shape the UI already uses. Units are in book order.
  */
-export function loadIndex(classId?: string): Promise<ContentIndex> {
-  const key = classId ?? 'me'
+export function loadIndex(textbookId?: string): Promise<ContentIndex> {
+  const key = textbookId ?? 'me'
   let hit = indexCache.get(key)
   if (!hit) {
-    hit = withOfflineCache('units.' + key, () => call(api.GET('/content/units', { params: { query: classId ? { classId } : {} } }))).then((cat) => ({
+    hit = withOfflineCache('units.' + key, () => call(api.GET('/content/units', { params: { query: textbookId ? { textbookId } : {} } }))).then((cat) => ({
       schemaVersion: '1.0' as const,
       textbook: cat.textbook,
       units: cat.books.flatMap((b) =>

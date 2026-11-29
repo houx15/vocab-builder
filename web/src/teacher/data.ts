@@ -10,28 +10,27 @@ import { loadIndex, loadPack, type Pack } from '../lib/content'
 import type { ContentIndex } from '../gen/content.zod'
 import type {
   AssignmentCreate,
+  AssignmentCreateResult,
   AssignmentList,
-  ClassCreate,
-  ClassDashboard,
-  ClassDetail,
-  ClassList,
-  ClassSummary,
   CredentialSheet,
+  Group,
+  GroupList,
   PasswordResetResult,
   RecordingList,
   Student,
   StudentCreate,
   StudentCreated,
   StudentImportResult,
+  StudentList,
   StudentProgressDetail,
+  StudentUpdate,
+  UnitDashboard,
 } from './types'
 
 /** Absolute path where TeacherApp is mounted (e.g. "/teacher"), so pages can build links. */
 export const TeacherBaseContext = createContext('/teacher')
 export const useTeacherBase = () => useContext(TeacherBaseContext)
 
-/** Textbooks a class can use. There is no list endpoint; the server validates the id. */
-export const TEXTBOOKS = [{ id: 'tb1', name: '示例教材' }]
 /** Mirrors server CREDENTIAL_BATCH_TTL_MINUTES default (display only; the sheet carries expiresAt). */
 export const CREDENTIAL_BATCH_TTL_MINUTES = 60
 export const TEACHER_PASSWORD_MIN_LENGTH = 10
@@ -123,47 +122,48 @@ function useQuery<T>(key: string | null, fetcher: () => Promise<T>): Query<T> {
 
 // ---------------------------------------------------------------- reads
 
-export function useClassList() {
-  return useQuery<ClassList>('classes', () => call(api.GET('/classes')))
+/** The teacher's students, optionally one group's (null = everyone). */
+export function useStudents(groupId: string | null = null) {
+  return useQuery<StudentList>(`students:${groupId ?? 'all'}`, () => call(api.GET('/students', { params: { query: groupId ? { groupId } : {} } })))
 }
 
-export function useClassDetail(classId: string | undefined) {
-  return useQuery<ClassDetail>(classId ? `class:${classId}` : null, () => call(api.GET('/classes/{classId}', { params: { path: { classId: classId! } } })))
+export function useGroups() {
+  return useQuery<GroupList>('groups', () => call(api.GET('/groups')))
 }
 
-export function useAssignments(classId: string) {
-  return useQuery<AssignmentList>(`assignments:${classId}`, () => call(api.GET('/classes/{classId}/assignments', { params: { path: { classId } } })))
+export function useAssignments() {
+  return useQuery<AssignmentList>('assignments', () => call(api.GET('/assignments')))
 }
 
-export function useDashboard(classId: string, unitId: string | null) {
-  return useQuery<ClassDashboard>(unitId ? `dashboard:${classId}:${unitId}` : null, () =>
-    call(api.GET('/classes/{classId}/dashboard', { params: { path: { classId }, query: { unitId: unitId! } } })),
+export function useUnitDashboard(unitId: string | null, groupId: string | null = null) {
+  return useQuery<UnitDashboard>(unitId ? `dashboard:${unitId}:${groupId ?? ''}` : null, () =>
+    call(api.GET('/units/{unitId}/dashboard', { params: { path: { unitId: unitId! }, query: groupId ? { groupId } : {} } })),
   )
 }
 
-function getSheet(classId: string, batchId?: string): Promise<CredentialSheet> {
+function getSheet(batchId?: string): Promise<CredentialSheet> {
   // JSON (default Accept); the spec also allows text/csv, hence the union in the generated type.
-  return call(api.GET('/classes/{classId}/students:credentials', { params: { path: { classId }, query: batchId ? { batchId } : {} } })) as Promise<CredentialSheet>
+  return call(api.GET('/students:credentials', { params: { query: batchId ? { batchId } : {} } })) as Promise<CredentialSheet>
 }
 
 /** One credential batch. `errorStatus` 410 = expired, 404 = unknown batch. */
-export function useCredentialSheet(classId: string, batchId: string | undefined) {
-  return useQuery<CredentialSheet>(`sheet:${classId}:${batchId ?? 'latest'}`, () => getSheet(classId, batchId))
+export function useCredentialSheet(batchId: string | undefined) {
+  return useQuery<CredentialSheet>(`sheet:${batchId ?? 'latest'}`, () => getSheet(batchId))
 }
 
-// Batches created in this browser session, per class. We don't probe the server for "latest"
+// The credential batch created in this browser session. We don't probe the server for "latest"
 // on every page view because "no batch" is a 404 (noisy in the console).
 const knownBatch = new Map<string, string>()
-function rememberBatch(classId: string, batchId: string) {
-  knownBatch.set(classId, batchId)
+function rememberBatch(batchId: string) {
+  knownBatch.set('latest', batchId)
   emit()
 }
 
-/** The class's most recent credential batch created in this session (null if none / expired). */
-export function useLatestBatch(classId: string) {
-  const batchId = useSyncExternalStore(subscribe, () => knownBatch.get(classId))
-  return useQuery<CredentialSheet | null>(batchId ? `latestBatch:${classId}:${batchId}` : null, () =>
-    getSheet(classId, batchId).catch((e: unknown) => {
+/** The most recent credential batch created in this session (null if none / expired). */
+export function useLatestBatch() {
+  const batchId = useSyncExternalStore(subscribe, () => knownBatch.get('latest'))
+  return useQuery<CredentialSheet | null>(batchId ? `latestBatch:${batchId}` : null, () =>
+    getSheet(batchId).catch((e: unknown) => {
       if (e instanceof ApiFailure && (e.status === 404 || e.status === 410)) return null
       throw e
     }),
@@ -182,68 +182,115 @@ export function useRecordings(studentId: string | undefined, unitId: string | nu
   )
 }
 
-/** Unit catalog of the class's textbook (teachers must pass a classId). */
-export function useContentIndex(classId: string | undefined) {
-  return useQuery<ContentIndex>(classId ? `index:${classId}` : null, () => loadIndex(classId))
+/** Unit catalog (the default textbook; there is one for now). Units are in book order. */
+export function useContentIndex() {
+  return useQuery<ContentIndex>('index', () => loadIndex())
+}
+
+export interface BookInfo {
+  id: string
+  name: string
+}
+
+/** Books of a catalog, in order. */
+export function booksOf(idx: ContentIndex | null | undefined): BookInfo[] {
+  const out: BookInfo[] = []
+  for (const u of idx?.units ?? []) if (!out.some((b) => b.id === u.book.id)) out.push({ id: u.book.id, name: u.book.name })
+  return out
+}
+
+/** Name of a student's current book (null = the textbook's first book). */
+export function bookName(idx: ContentIndex | null | undefined, bookId: string | null | undefined): string {
+  const books = booksOf(idx)
+  if (!bookId) return books[0]?.name ?? '—'
+  return books.find((b) => b.id === bookId)?.name ?? bookId
 }
 
 export function usePack(unitId: string | null) {
   return useQuery<Pack>(unitId ? `pack:${unitId}` : null, () => loadPack(unitId!))
 }
 
-/** Packs of every unit in the class's textbook (student detail lists all of them). */
-export function useAllPacks(classId: string | undefined) {
-  return useQuery<Pack[]>(classId ? `packs:${classId}` : null, () => loadIndex(classId).then((idx) => Promise.all(idx.units.map((u) => loadPack(u.unit.id)))))
+/** Packs of every unit in the textbook (student detail lists all of them). */
+export function useAllPacks() {
+  return useQuery<Pack[]>('packs', () => loadIndex().then((idx) => Promise.all(idx.units.map((u) => loadPack(u.unit.id)))))
 }
 
 // ---------------------------------------------------------------- mutations
 // Each throws ApiFailure (Chinese `.message`) on failure and refreshes affected queries on success.
 
-const classKeys = (classId: string) => [`class:${classId}`, `assignments:${classId}`, `dashboard:${classId}:`, 'classes']
+const studentKeys = ['students:', 'groups', 'dashboard:', 'assignments']
 
-export async function createClass(body: ClassCreate): Promise<ClassSummary> {
-  const r = await call(api.POST('/classes', { body }))
-  invalidate('classes')
+export async function createStudent(body: StudentCreate): Promise<StudentCreated> {
+  const r = await call(api.POST('/students', { body }))
+  rememberBatch(r.credentialBatchId)
+  invalidate(...studentKeys)
   return r
 }
 
-export async function createStudent(classId: string, body: StudentCreate): Promise<StudentCreated> {
-  const r = await call(api.POST('/classes/{classId}/students', { params: { path: { classId } }, body }))
-  rememberBatch(classId, r.credentialBatchId)
-  invalidate(...classKeys(classId))
-  return r
-}
-
-export async function importStudents(classId: string, csv: string, confirm: boolean): Promise<StudentImportResult> {
-  const r = await call(api.POST('/classes/{classId}/students:import', { params: { path: { classId } }, body: { csv, confirm } }))
+export async function importStudents(csv: string, confirm: boolean, opts: { currentBookId?: string; groupIds?: string[] } = {}): Promise<StudentImportResult> {
+  const r = await call(api.POST('/students:import', { body: { csv, confirm, ...opts } }))
   if (r.committed) {
-    if (r.credentialBatchId) rememberBatch(classId, r.credentialBatchId)
-    invalidate(...classKeys(classId))
+    if (r.credentialBatchId) rememberBatch(r.credentialBatchId)
+    invalidate(...studentKeys)
   }
   return r
 }
 
 export async function resetPassword(student: Student, password?: string): Promise<PasswordResetResult> {
   const r = await call(api.POST('/students/{studentId}/reset-password', { params: { path: { studentId: student.id } }, body: password ? { password } : {} }))
-  rememberBatch(student.classId, r.credentialBatchId)
+  rememberBatch(r.credentialBatchId)
   return r
 }
 
-export async function updateStudent(student: Student, displayName: string): Promise<Student> {
-  const r = await call(api.PATCH('/students/{studentId}', { params: { path: { studentId: student.id } }, body: { displayName } }))
-  invalidate(...classKeys(student.classId), `progress:${student.id}`)
+export async function updateStudent(student: Pick<Student, 'id'>, body: StudentUpdate): Promise<Student> {
+  const r = await call(api.PATCH('/students/{studentId}', { params: { path: { studentId: student.id } }, body }))
+  invalidate(...studentKeys, `progress:${student.id}`)
   return r
+}
+
+export async function setStudentsBook(studentIds: string[], bookId: string): Promise<number> {
+  const r = await call(api.POST('/students:setBook', { body: { studentIds, bookId } }))
+  invalidate(...studentKeys, 'progress:')
+  return r.updated
 }
 
 export async function deleteStudent(student: Student): Promise<void> {
   await call(api.DELETE('/students/{studentId}', { params: { path: { studentId: student.id } } }))
-  invalidate(...classKeys(student.classId))
+  invalidate(...studentKeys)
 }
 
-export async function createAssignment(classId: string, body: AssignmentCreate) {
-  const r = await call(api.POST('/classes/{classId}/assignments', { params: { path: { classId } }, body }))
-  invalidate(`assignments:${classId}`, `dashboard:${classId}:`)
+export async function createGroup(name: string): Promise<Group> {
+  const r = await call(api.POST('/groups', { body: { name } }))
+  invalidate('groups')
   return r
+}
+
+export async function renameGroup(groupId: string, name: string): Promise<Group> {
+  const r = await call(api.PATCH('/groups/{groupId}', { params: { path: { groupId } }, body: { name } }))
+  invalidate('groups')
+  return r
+}
+
+export async function deleteGroup(groupId: string): Promise<void> {
+  await call(api.DELETE('/groups/{groupId}', { params: { path: { groupId } } }))
+  invalidate(...studentKeys, 'progress:')
+}
+
+export async function updateGroupMembers(groupId: string, change: { add?: string[]; remove?: string[] }): Promise<Group> {
+  const r = await call(api.POST('/groups/{groupId}/members', { params: { path: { groupId } }, body: change }))
+  invalidate(...studentKeys, 'progress:')
+  return r
+}
+
+export async function createAssignment(body: AssignmentCreate): Promise<AssignmentCreateResult> {
+  const r = await call(api.POST('/assignments', { body }))
+  invalidate('assignments', 'dashboard:', 'progress:')
+  return r
+}
+
+export async function deleteStudentAssignment(studentId: string, unitId: string): Promise<void> {
+  await call(api.DELETE('/students/{studentId}/assignments/{unitId}', { params: { path: { studentId, unitId } } }))
+  invalidate('assignments', 'dashboard:', `progress:${studentId}`)
 }
 
 /** Async action state for buttons/dialogs. */

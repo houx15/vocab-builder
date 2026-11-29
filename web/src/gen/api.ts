@@ -1267,6 +1267,8 @@ export interface components {
         };
         StudentProgressDetail: {
             student: components["schemas"]["Student"];
+            /** @description 布置给这个学生的单元（最近布置的在前）。 */
+            assignments: components["schemas"]["StudentAssignment"][];
             /** Format: int64 */
             totalTimeSpentMs: number;
             units: components["schemas"]["UnitProgress"][];

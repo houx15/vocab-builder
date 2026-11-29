@@ -15,11 +15,11 @@ const PRINT_CSS = `
 
 /** Print-friendly account card sheet (spec 8.2). Only fresh passwords from one add/import/reset batch. */
 export function CredentialSheetPage() {
-  const { classId = '', batchId } = useParams()
+  const { batchId } = useParams()
   const base = useTeacherBase()
-  const q = useCredentialSheet(classId, batchId)
+  const q = useCredentialSheet(batchId)
   const sheet = q.data
-  const back = `${base}/classes/${classId}/students`
+  const back = `${base}/students`
 
   if (!sheet && q.loading) return <div className="paper min-h-screen pt-24"><Spinner /></div>
   if (!sheet) {
@@ -50,7 +50,7 @@ export function CredentialSheetPage() {
             ← 返回学生列表
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-xl font-semibold">账号信息表 · {sheet.className}</h1>
+            <h1 className="font-display text-xl font-semibold">账号信息表</h1>
             <p className="text-xs text-ink-soft">
               共 {sheet.items.length} 人 · {fmtTime(sheet.createdAt)} 生成 · <b>{fmtTime(sheet.expiresAt)} 后将无法再查看</b>（之后只能重置密码）
             </p>
@@ -68,7 +68,7 @@ export function CredentialSheetPage() {
           {sheet.items.map((c) => (
             <div key={c.studentId} className="vb-cred-card rounded-2xl border-2 border-dashed border-ink/50 p-4 print:rounded-lg print:p-3">
               <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
-                <span className="truncate">{sheet.className}</span>
+                <span className="truncate">芽芽单词 · {sheet.teacherName}</span>
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 border-ink bg-sky font-word text-[10px] font-bold text-ink print:bg-white">Aa</span>
               </div>
               <div className="mt-1 font-display text-xl font-semibold">{c.displayName}</div>
@@ -97,7 +97,7 @@ function downloadCsv(sheet: CredentialSheet) {
   const url = URL.createObjectURL(new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url
-  a.download = `${sheet.className}-账号信息.csv`
+  a.download = `账号信息-${sheet.createdAt.slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(url)
 }

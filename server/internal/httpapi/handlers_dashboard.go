@@ -142,6 +142,10 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
+	assignments, err := s.studentAssignments(ctx, st.ID, units)
+	if err != nil {
+		return nil, err
+	}
 	limit := 50
 	if req.Params.RecentAttemptsLimit != nil {
 		limit = max(1, min(500, *req.Params.RecentAttemptsLimit))
@@ -158,7 +162,7 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
-	out := api.StudentProgressDetail{Student: dto, Units: units, WordStates: []api.WordState{}, RecentAttempts: []api.AttemptRecord{}, ReviewHistory: []api.ReviewDay{}}
+	out := api.StudentProgressDetail{Student: dto, Units: units, Assignments: assignments, WordStates: []api.WordState{}, RecentAttempts: []api.AttemptRecord{}, ReviewHistory: []api.ReviewDay{}}
 	for i := range states {
 		out.WordStates = append(out.WordStates, s.wordStateDTO(&states[i], states[i].WordID, states[i].UnitID, now))
 	}

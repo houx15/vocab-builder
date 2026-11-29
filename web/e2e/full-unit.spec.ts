@@ -109,12 +109,12 @@ test('a child plays the whole unit, step by step, to the end', async ({ page, re
     problems.push(`console.error: ${m.text()} @ ${m.location().url}`)
   })
 
-  // ---- teacher: class, student, assignment
+  // ---- teacher: group (one per viewport project), student, assignment
   const studentNumber = `e2e-full-${info.project.name}-${Date.now() % 100000}`
   const teacher = await teacherApi(request)
-  const cls = await teacher.post('/classes', { name: `E2E full ${info.project.name}`, textbookId: 'tb1' })
-  await teacher.post(`/classes/${cls.id}/students`, { studentNumber, displayName: '小玩家', password: 'pass1' })
-  await teacher.post(`/classes/${cls.id}/assignments`, { unitId: UNIT })
+  const group = await teacher.post('/groups', { name: `E2E full ${info.project.name}` })
+  const created = await teacher.post('/students', { studentNumber, displayName: '小玩家', password: 'pass1', groupIds: [group.id] })
+  await teacher.post('/assignments', { unitId: UNIT, studentIds: [created.student.id] })
 
   // ---- student logs in and opens the unit
   await studentLogin(page, studentNumber, 'pass1')
@@ -210,9 +210,9 @@ test('a child plays the whole unit, step by step, to the end', async ({ page, re
   expect(mistakes, 'every deliberate mistake was made').toEqual({ gqMC: true, uqMC: true, s5: true, s4: true })
 
   // ---- teacher sees the unit completed
-  const dash = await teacher.get(`/classes/${cls.id}/dashboard`)
-  expect(dash.assignments[0].students[0].status).toBe('completed')
-  const grid = (await teacher.get(`/classes/${cls.id}/dashboard?unitId=${UNIT}`)).wordGrid.rows
+  const dash = await teacher.get(`/units/${UNIT}/dashboard?groupId=${group.id}`)
+  expect(dash.students[0].status).toBe('completed')
+  const grid = dash.wordGrid.rows
   expect(grid).toHaveLength(1)
   expect(grid[0].masteredCount).toBeGreaterThan(0)
 

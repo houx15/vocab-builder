@@ -1,60 +1,93 @@
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  CREDENTIAL_BATCH_TTL_MINUTES,
+  bookName,
+  booksOf,
+  createGroup,
   createStudent,
+  CREDENTIAL_BATCH_TTL_MINUTES,
+  deleteGroup,
   deleteStudent,
   errMessage,
+  renameGroup,
   resetPassword,
+  setStudentsBook,
+  updateGroupMembers,
   updateStudent,
   useAction,
-  useClassDetail,
+  useContentIndex,
+  useGroups,
   useLatestBatch,
+  useStudents,
   useTeacherBase,
 } from '../data'
 import { fmtRelative, fmtTime } from '../format'
-import type { Credential, Student } from '../types'
-import { ConfirmDialog, Empty, Field, LoadError, Modal, Notice, PageHeader, Panel, Spinner, TButton, TextInput, tdCls, thCls } from '../ui'
+import { BookSelect, GroupChips, GroupTags } from '../pickers'
+import type { Credential, Group, Student } from '../types'
+import { ConfirmDialog, Empty, Field, inputCls, LoadError, Modal, Notice, PageHeader, Panel, Spinner, TButton, TextInput, tdCls, thCls } from '../ui'
+import { AssignDialog } from './AssignDialog'
 import { ImportCsvDialog } from './ImportCsvDialog'
 import { Icon } from '../../components/Icon'
 import { ApiFailure } from '../../lib/api'
 
 type PwMode = 'auto' | 'manual'
 
+/**
+ * 学生 (spec 8.2, decisions.md #66): the teacher's own students, optional groups as filter chips,
+ * checkboxes with bulk actions (设为某册, 加入组 / 移出组, 布置单元).
+ */
 export function StudentsPage() {
-  const { classId = '' } = useParams()
   const base = useTeacherBase()
   const nav = useNavigate()
-  const detailQ = useClassDetail(classId)
-  const detail = detailQ.data
-  const latest = useLatestBatch(classId).data
+  const [params, setParams] = useSearchParams()
+  const groupId = params.get('group') || null
+  const groupsQ = useGroups()
+  const groups = useMemo(() => groupsQ.data?.items ?? [], [groupsQ.data])
+  const group = groups.find((g) => g.id === groupId) ?? null
+  const allQ = useStudents()
+  const listQ = useStudents(groupId)
+  const idx = useContentIndex().data
+  const latest = useLatestBatch().data
+  const students = listQ.data?.items
+  const [sel, setSel] = useState<Set<string>>(new Set())
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [renaming, setRenaming] = useState<Student | null>(null)
   const [resetting, setResetting] = useState<Student | null>(null)
   const [deleting, setDeleting] = useState<Student | null>(null)
+  const [groupDialog, setGroupDialog] = useState<{ group: Group | null } | null>(null)
+  const [deletingGroup, setDeletingGroup] = useState<Group | null>(null)
+  const [assigning, setAssigning] = useState(false)
   const [flash, setFlash] = useState<string | null>(null)
+  const sheetUrl = (batchId: string) => `${base}/credentials/${batchId}`
 
-  if (!detail) return detailQ.error ? <LoadError message={detailQ.error} /> : <Spinner />
-  const { class: cls, students } = detail
-  const sheetUrl = (batchId: string) => `${base}/classes/${classId}/credentials/${batchId}`
+  // selection only ever contains visible students
+  const visible = new Set((students ?? []).map((s) => s.id))
+  const selected = [...sel].filter((id) => visible.has(id))
+  const allChecked = !!students?.length && selected.length === students.length
+  const toggle = (id: string) => setSel((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])))
+  const pickGroup = (id: string | null) => {
+    setSel(new Set())
+    setParams(id ? { group: id } : {}, { replace: true })
+  }
+  const bulk = (label: string, fn: () => Promise<unknown>) =>
+    fn().then(
+      () => setFlash(label),
+      (e: unknown) => setFlash(`操作失败：${errMessage(e)}`),
+    )
 
   return (
     <>
       <PageHeader
-        title={cls.name}
-        subtitle={
-          <>
-            班级码 <span className="font-word tracking-widest text-ink">{cls.classCode}</span> · {students.length} 名学生 · 学生用「学号 + 密码」登录
-          </>
-        }
+        title="学生"
+        subtitle={<>{allQ.data ? `共 ${allQ.data.items.length} 名学生 · ` : ''}学生用「学号 + 密码」登录</>}
         actions={
           <>
-            <TButton
-              title="只有新添加、导入或重置密码的学生才能打印账号信息"
-              onClick={() => nav(latest ? sheetUrl(latest.batchId) : `${base}/classes/${classId}/credentials`)}
-            >
-              <span className="inline-flex items-center gap-1"><Icon name="printer" size={18} />账号信息表</span>
+            <TButton title="只有新添加、导入或重置密码的学生才能打印账号信息" onClick={() => nav(latest ? sheetUrl(latest.batchId) : `${base}/credentials`)}>
+              <span className="inline-flex items-center gap-1">
+                <Icon name="printer" size={18} />
+                账号信息表
+              </span>
             </TButton>
             <TButton onClick={() => setImporting(true)}>导入 CSV</TButton>
             <TButton variant="primary" onClick={() => setAdding(true)}>
@@ -74,7 +107,7 @@ export function StudentsPage() {
           </Link>
         </Notice>
       )}
-      {detailQ.error && <Notice tone="warn" className="mb-4">刷新学生列表失败：{detailQ.error}</Notice>}
+      {listQ.error && listQ.data && <Notice tone="warn" className="mb-4">刷新学生列表失败：{listQ.error}</Notice>}
       {flash && (
         <Notice className="mb-4 flex items-center justify-between gap-2">
           <span>{flash}</span>
@@ -84,38 +117,100 @@ export function StudentsPage() {
         </Notice>
       )}
 
-      <Panel title="学生列表">
-        {students.length === 0 ? (
-          <Empty>
-            还没有学生。可以 <button className="font-display text-ink underline" onClick={() => setAdding(true)}>手动添加</button> 或{' '}
-            <button className="font-display text-ink underline" onClick={() => setImporting(true)}>导入 CSV</button>。
-          </Empty>
+      {/* group filter chips */}
+      <div className="mb-4 flex flex-wrap items-center gap-2" role="toolbar" aria-label="分组">
+        <GroupChip active={!groupId} onClick={() => pickGroup(null)} label="全部" count={allQ.data?.items.length} />
+        {groups.map((g) => (
+          <GroupChip key={g.id} active={groupId === g.id} onClick={() => pickGroup(g.id)} label={g.name} count={g.memberCount} />
+        ))}
+        <TButton variant="quiet" onClick={() => setGroupDialog({ group: null })}>
+          ＋ 新建分组
+        </TButton>
+        {group && (
+          <>
+            <span className="mx-1 h-6 w-px bg-ink/15" />
+            <TButton variant="quiet" onClick={() => setGroupDialog({ group })}>
+              重命名分组
+            </TButton>
+            <TButton variant="quiet" className="hover:!text-[#c2410c]" onClick={() => setDeletingGroup(group)}>
+              删除分组
+            </TButton>
+          </>
+        )}
+      </div>
+
+      {selected.length > 0 && (
+        <BulkBar
+          count={selected.length}
+          groups={groups}
+          currentGroup={group}
+          books={booksOf(idx)}
+          onClear={() => setSel(new Set())}
+          onSetBook={(bookId) => bulk(`已把 ${selected.length} 名学生的当前册设为${bookName(idx, bookId)}。`, () => setStudentsBook(selected, bookId))}
+          onAddToGroup={(g) => bulk(`已把 ${selected.length} 名学生加入「${g.name}」。`, () => updateGroupMembers(g.id, { add: selected }))}
+          onRemoveFromGroup={(g) =>
+            bulk(`已把 ${selected.length} 名学生移出「${g.name}」。`, () => updateGroupMembers(g.id, { remove: selected }).then(() => setSel(new Set())))
+          }
+          onAssign={() => setAssigning(true)}
+        />
+      )}
+
+      <Panel title={group ? `分组：${group.name}` : '学生列表'}>
+        {!students ? (
+          listQ.error ? <LoadError message={listQ.error} /> : <Spinner />
+        ) : students.length === 0 ? (
+          group ? (
+            <Empty>这个分组还没有学生。在「全部」里勾选学生，再点「加入组」。</Empty>
+          ) : (
+            <Empty>
+              还没有学生。可以 <button className="font-display text-ink underline" onClick={() => setAdding(true)}>手动添加</button> 或{' '}
+              <button className="font-display text-ink underline" onClick={() => setImporting(true)}>导入 CSV</button>。
+            </Empty>
+          )
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[820px] text-sm">
               <thead className="border-b-2 border-ink/10">
                 <tr>
+                  <th className={`${thCls} w-10`}>
+                    <input
+                      type="checkbox"
+                      aria-label="全选"
+                      className="h-5 w-5 accent-[var(--ink)]"
+                      checked={allChecked}
+                      onChange={() => setSel(allChecked ? new Set() : new Set(students.map((s) => s.id)))}
+                    />
+                  </th>
+                  <th className={thCls}>姓名</th>
                   <th className={thCls}>学号</th>
-                  <th className={thCls}>显示名</th>
+                  <th className={thCls}>当前册</th>
+                  <th className={thCls}>分组</th>
                   <th className={thCls}>最近活跃</th>
                   <th className={`${thCls} text-right`}>操作</th>
                 </tr>
               </thead>
               <tbody>
                 {students.map((s) => (
-                  <tr key={s.id} className="border-b border-ink/5 last:border-0 hover:bg-bg/60">
-                    <td className={`${tdCls} font-word`}>{s.studentNumber}</td>
+                  <tr key={s.id} className={`border-b border-ink/5 last:border-0 ${sel.has(s.id) ? 'bg-sun/15' : 'hover:bg-bg/60'}`}>
                     <td className={tdCls}>
-                      <Link to={`${base}/classes/${classId}/students/${s.id}`} className="font-display text-base hover:underline">
+                      <input type="checkbox" aria-label={`选择 ${s.displayName}`} className="h-5 w-5 accent-[var(--ink)]" checked={sel.has(s.id)} onChange={() => toggle(s.id)} />
+                    </td>
+                    <td className={tdCls}>
+                      <Link to={`${base}/students/${s.id}`} className="font-display text-base hover:underline">
                         {s.displayName}
                       </Link>
+                    </td>
+                    <td className={`${tdCls} font-word`}>{s.studentNumber}</td>
+                    <td className={tdCls}>
+                      {bookName(idx, s.currentBookId)}
+                      {!s.currentBookId && <span className="ml-1 text-xs text-ink-soft">（默认）</span>}
+                    </td>
+                    <td className={tdCls}>
+                      <GroupTags groups={groups} ids={s.groupIds} />
                     </td>
                     <td className={`${tdCls} text-ink-soft`}>{fmtRelative(s.lastActiveAt)}</td>
                     <td className={`${tdCls} text-right`}>
                       <div className="flex justify-end gap-0.5">
-                        <TButton variant="quiet" onClick={() => nav(`${base}/classes/${classId}/students/${s.id}`)}>
-                          学习详情
-                        </TButton>
                         <TButton variant="quiet" onClick={() => setRenaming(s)}>
                           改名
                         </TButton>
@@ -135,14 +230,35 @@ export function StudentsPage() {
         )}
       </Panel>
 
-      {adding && <AddStudentDialog classId={classId} onClose={() => setAdding(false)} sheetUrl={sheetUrl} />}
+      {adding && <AddStudentDialog defaultGroupIds={groupId ? [groupId] : []} onClose={() => setAdding(false)} sheetUrl={sheetUrl} />}
       {importing && (
         <ImportCsvDialog
-          classId={classId}
+          defaultGroupIds={groupId ? [groupId] : []}
           onClose={() => setImporting(false)}
           onImported={(batchId) => {
             setImporting(false)
             nav(sheetUrl(batchId))
+          }}
+        />
+      )}
+      {assigning && (
+        <AssignDialog
+          initialStudentIds={selected}
+          onClose={() => setAssigning(false)}
+          onDone={(msg) => {
+            setAssigning(false)
+            setFlash(msg)
+          }}
+        />
+      )}
+      {groupDialog && (
+        <GroupNameDialog
+          group={groupDialog.group}
+          onClose={() => setGroupDialog(null)}
+          onDone={(g, created) => {
+            setGroupDialog(null)
+            if (created) pickGroup(g.id)
+            setFlash(created ? `已新建分组「${g.name}」。在「全部」里勾选学生，再点「加入组」。` : `分组已改名为「${g.name}」。`)
           }}
         />
       )}
@@ -158,6 +274,21 @@ export function StudentsPage() {
       )}
       {resetting && <ResetPasswordDialog student={resetting} onClose={() => setResetting(null)} sheetUrl={sheetUrl} />}
       <ConfirmDialog
+        open={!!deletingGroup}
+        danger
+        title="删除分组"
+        confirmLabel="删除分组"
+        message={deletingGroup && <>删除分组「{deletingGroup.name}」？组里的 {deletingGroup.memberCount} 名学生不会被删除，只是不再属于这个分组。</>}
+        onCancel={() => setDeletingGroup(null)}
+        onConfirm={() => {
+          const g = deletingGroup
+          setDeletingGroup(null)
+          if (!g) return
+          pickGroup(null)
+          bulk(`已删除分组「${g.name}」。`, () => deleteGroup(g.id))
+        }}
+      />
+      <ConfirmDialog
         open={!!deleting}
         danger
         title="删除学生"
@@ -167,7 +298,7 @@ export function StudentsPage() {
             <>
               确定删除 <b>{deleting.displayName}</b>（学号 {deleting.studentNumber}）吗？
               <ul className="mt-2 list-disc pl-5 text-sm text-ink-soft">
-                <li>该学生将无法登录，并从班级列表和数据看板中消失；</li>
+                <li>该学生将无法登录，并从学生列表和数据页中消失；</li>
                 <li>作答记录和录音按规定保留；</li>
                 <li>删除后，这个学号可以重新分配给其他学生。</li>
               </ul>
@@ -186,6 +317,142 @@ export function StudentsPage() {
         }}
       />
     </>
+  )
+}
+
+function GroupChip({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count?: number }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`min-h-11 rounded-full border-2 px-4 font-display ${active ? 'border-ink bg-sun' : 'border-ink/20 bg-white text-ink-soft hover:border-ink/40'}`}
+    >
+      {label}
+      {count !== undefined && <span className="ml-1.5 text-xs opacity-70">{count}</span>}
+    </button>
+  )
+}
+
+function BulkBar({
+  count,
+  groups,
+  currentGroup,
+  books,
+  onClear,
+  onSetBook,
+  onAddToGroup,
+  onRemoveFromGroup,
+  onAssign,
+}: {
+  count: number
+  groups: Group[]
+  currentGroup: Group | null
+  books: { id: string; name: string }[]
+  onClear: () => void
+  onSetBook: (bookId: string) => void
+  onAddToGroup: (g: Group) => void
+  onRemoveFromGroup: (g: Group) => void
+  onAssign: () => void
+}) {
+  const sm = `${inputCls} !h-10 !w-auto text-sm`
+  return (
+    <div className="sticky top-2 z-20 mb-4 flex flex-wrap items-center gap-2 rounded-2xl border-2 border-ink bg-card px-4 py-2 shadow-[var(--shadow-pop)]" role="toolbar" aria-label="批量操作">
+      <span className="font-display">已选 {count} 人</span>
+      <select aria-label="设为某册" className={sm} value="" onChange={(e) => e.target.value && onSetBook(e.target.value)}>
+        <option value="">设为…册</option>
+        {books.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </select>
+      {groups.length > 0 && (
+        <select
+          aria-label="加入组"
+          className={sm}
+          value=""
+          onChange={(e) => {
+            const g = groups.find((x) => x.id === e.target.value)
+            if (g) onAddToGroup(g)
+          }}
+        >
+          <option value="">加入组…</option>
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {currentGroup ? (
+        <TButton size="sm" onClick={() => onRemoveFromGroup(currentGroup)}>
+          移出本组
+        </TButton>
+      ) : (
+        groups.length > 0 && (
+          <select
+            aria-label="移出组"
+            className={sm}
+            value=""
+            onChange={(e) => {
+              const g = groups.find((x) => x.id === e.target.value)
+              if (g) onRemoveFromGroup(g)
+            }}
+          >
+            <option value="">移出组…</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        )
+      )}
+      <TButton size="sm" variant="primary" onClick={onAssign}>
+        布置单元…
+      </TButton>
+      <TButton variant="quiet" className="ml-auto" onClick={onClear}>
+        取消选择
+      </TButton>
+    </div>
+  )
+}
+
+function GroupNameDialog({ group, onClose, onDone }: { group: Group | null; onClose: () => void; onDone: (g: Group, created: boolean) => void }) {
+  const [name, setName] = useState(group?.name ?? '')
+  const { busy, error, setError, run } = useAction()
+  const submit = async () => {
+    if (busy) return
+    if (!name.trim()) return setError('请填写分组名称')
+    const r = await run(() => (group ? renameGroup(group.id, name.trim()) : createGroup(name.trim())))
+    if (r) onDone(r, !group)
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={group ? '重命名分组' : '新建分组'}
+      footer={
+        <>
+          <TButton onClick={onClose}>取消</TButton>
+          <TButton variant="primary" disabled={busy} onClick={() => void submit()}>
+            {group ? '保存' : '新建'}
+          </TButton>
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <Field label="分组名称" hint="例如：周六小组、三年级、冲刺班。一个学生可以同时在几个分组里。" error={error}>
+          {(id) => <TextInput id={id} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="例如 周六小组" />}
+        </Field>
+      </form>
+    </Modal>
   )
 }
 
@@ -239,7 +506,22 @@ function CredentialResult({ credential, note }: { credential: Credential; note?:
 
 // ---------------------------------------------------------------- dialogs
 
-function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onClose: () => void; sheetUrl: (id: string) => string }) {
+/** The 册 chosen for the previous added student (teachers often add several of the same grade). */
+let lastBook = ''
+
+function AddStudentDialog({
+  defaultGroupIds,
+  onClose,
+  sheetUrl,
+}: {
+  defaultGroupIds: string[]
+  onClose: () => void
+  sheetUrl: (id: string) => string
+}) {
+  const idx = useContentIndex().data
+  const groups = useGroups().data?.items ?? []
+  const [bookId, setBookId] = useState(lastBook)
+  const [groupIds, setGroupIds] = useState<string[]>(defaultGroupIds)
   const nav = useNavigate()
   const { busy, run } = useAction()
   const [sn, setSn] = useState('')
@@ -257,7 +539,7 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
     if (mode === 'manual' && pw.length < 4) return setErr({ field: 'pw', msg: '密码至少 4 位' })
     setErr(null)
     const r = await run(() =>
-      createStudent(classId, { studentNumber: sn.trim(), displayName: name.trim(), password: mode === 'manual' ? pw : undefined }).catch((e: unknown) => {
+      createStudent({ studentNumber: sn.trim(), displayName: name.trim(), password: mode === 'manual' ? pw : undefined, currentBookId: bookId || undefined, groupIds }).catch((e: unknown) => {
         const body = e instanceof ApiFailure ? e.body : undefined
         const fields = (body?.fieldErrors ?? []).map((f) => f.field).join(' ')
         const field = body?.code === 'student_number_taken' || /student_?number/i.test(fields) ? 'sn' : /display_?name/i.test(fields) ? 'name' : 'pw'
@@ -265,7 +547,10 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
         throw e
       }),
     )
-    if (r) setResult({ credential: r.credential, batchId: r.credentialBatchId })
+    if (r) {
+      lastBook = bookId
+      setResult({ credential: r.credential, batchId: r.credentialBatchId })
+    }
   }
   const again = () => {
     setSn('')
@@ -308,12 +593,19 @@ function AddStudentDialog({ classId, onClose, sheetUrl }: { classId: string; onC
             void submit()
           }}
         >
-          <Field label="学号" hint="全校唯一，学生用它登录（字母、数字、- 和 _）" error={err?.field === 'sn' ? err.msg : null}>
+          <Field label="学号" hint="在整个系统里唯一，学生用它登录（字母、数字、- 和 _）" error={err?.field === 'sn' ? err.msg : null}>
             {(id) => <TextInput id={id} value={sn} onChange={(e) => setSn(e.target.value)} placeholder="例如 20260209" className="font-word" />}
           </Field>
           <Field label="显示名" error={err?.field === 'name' ? err.msg : null}>
             {(id) => <TextInput id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 王小明" />}
           </Field>
+          <Field label="当前册" hint="学生首页的单元地图默认打开这一册；学生也可以学其他册">
+            {(id) => <BookSelect id={id} idx={idx} value={bookId} onChange={setBookId} allowDefault />}
+          </Field>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-semibold">分组（可选）</span>
+            <GroupChips groups={groups} value={groupIds} onChange={setGroupIds} />
+          </div>
           <PasswordChoice mode={mode} setMode={setMode} value={pw} setValue={setPw} />
           {err?.field === 'pw' && <p className="text-sm text-[#c2410c]">{err.msg}</p>}
           <button type="submit" hidden />
@@ -329,7 +621,7 @@ function RenameDialog({ student, onClose, onDone }: { student: Student; onClose:
   const submit = async () => {
     if (busy) return
     if (!name.trim()) return setErr('请填写显示名')
-    const r = await run(() => updateStudent(student, name.trim()))
+    const r = await run(() => updateStudent(student, { displayName: name.trim() }))
     if (r) onDone(r.displayName)
   }
   return (

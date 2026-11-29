@@ -190,14 +190,15 @@ function Stars({ n }: { n: number }) {
   )
 }
 
-function useUnitProgress(index: ContentIndex | null) {
+/** Progress (0..1) per unit; loads the packs of `unitIds` (the visible book + assigned units). */
+function useUnitProgress(unitIds: string[]) {
   const cfg = useSession((s) => s.config)
   const home = useSession((s) => s.home)
   const [packs, setPacks] = useState<Record<string, Pack>>({})
+  const key = unitIds.join(',')
   useEffect(() => {
-    if (!index) return
-    for (const u of index.units) void loadPack(u.unit.id).then((p) => setPacks((x) => ({ ...x, [u.unit.id]: p })))
-  }, [index])
+    for (const id of key ? key.split(',') : []) void loadPack(id).then((p) => setPacks((x) => (x[id] ? x : { ...x, [id]: p })))
+  }, [key])
   return (unitId: string) => {
     const p = packs[unitId]
     if (!p) return 0
@@ -214,9 +215,16 @@ export function HomePage() {
   const logout = useSession((s) => s.logout)
   const [index, setIndex] = useState<ContentIndex | null>(null)
   useEffect(() => void loadIndex().then(setIndex), [])
-  const progressOf = useUnitProgress(index)
   const home = useSession((s) => s.home)
   useEffect(() => void useSession.getState().loadHome(), [])
+  // 单元地图 opens on the student's current book (set by the teacher); every book stays reachable
+  const books = booksOf(index)
+  const [bookPick, setBookPick] = useState<string | null>(null)
+  const bookId = (bookPick && books.some((b) => b.id === bookPick) ? bookPick : null) ?? (books.some((b) => b.id === home?.currentBookId) ? home!.currentBookId : books[0]?.id)
+  const bookIdx = books.findIndex((b) => b.id === bookId)
+  const book = books[bookIdx]
+  const bookUnits = index?.units.filter((u) => u.book.id === bookId) ?? []
+  const progressOf = useUnitProgress([...new Set([...bookUnits.map((u) => u.unit.id), ...(home?.assignments ?? []).map((a) => a.unitId)])])
   const assignments = (home?.assignments ?? []).flatMap((assignment) => {
     const unit = index?.units.find((entry) => entry.unit.id === assignment.unitId)
     // server time, so a wrong tablet clock can't hide (or invent) an overdue task
@@ -309,9 +317,33 @@ export function HomePage() {
 
         {/* unit map */}
         <div className="sticker p-6">
-          <h2 className="font-display text-2xl mb-4 flex items-center gap-2"><Icon name="map" size={26} className="text-teal" />单元地图{index?.units[0] ? ` · ${index.units[0].book.name}` : ''}</h2>
+          <h2 className="font-display text-2xl mb-4 flex items-center gap-2"><Icon name="map" size={26} className="text-teal" />单元地图{book ? ` · ${book.name}` : ''}</h2>
+          {books.length > 1 && (
+            <div className="flex items-center gap-2 mb-5" role="tablist" aria-label="选择册">
+              <button type="button" aria-label="上一册" disabled={bookIdx <= 0} onClick={() => setBookPick(books[bookIdx - 1].id)} className="btn bg-white text-xl w-[56px] h-[56px] !p-0 shrink-0 disabled:opacity-30">
+                ‹
+              </button>
+              <div className="flex-1 flex gap-2 overflow-x-auto">
+                {books.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={b.id === bookId}
+                    onClick={() => setBookPick(b.id)}
+                    className={`shrink-0 rounded-2xl border-[3px] px-4 min-h-[56px] font-display text-lg ${b.id === bookId ? 'border-[var(--line)] bg-sun' : 'border-transparent bg-bg-deep text-ink-soft'}`}
+                  >
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+              <button type="button" aria-label="下一册" disabled={bookIdx < 0 || bookIdx >= books.length - 1} onClick={() => setBookPick(books[bookIdx + 1].id)} className="btn bg-white text-xl w-[56px] h-[56px] !p-0 shrink-0 disabled:opacity-30">
+                ›
+              </button>
+            </div>
+          )}
           <div className="relative flex flex-col gap-5">
-            {index?.units.map((u, i) => {
+            {bookUnits.map((u, i) => {
               const pct = progressOf(u.unit.id)
               return (
                 <motion.button
@@ -337,6 +369,13 @@ export function HomePage() {
       </main>
     </div>
   )
+}
+
+/** Books of the catalog in order (units are already sorted by book). */
+function booksOf(index: ContentIndex | null): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = []
+  for (const u of index?.units ?? []) if (!out.some((b) => b.id === u.book.id)) out.push({ id: u.book.id, name: u.book.name })
+  return out
 }
 
 function formatDue(iso: string): string {

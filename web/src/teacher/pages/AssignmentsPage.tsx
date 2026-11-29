@@ -1,53 +1,62 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { createAssignment, useAction, useAssignments, useClassDetail, useContentIndex, useTeacherBase } from '../data'
-import { fmtDate, fmtDateTime, isPast, todayInputValue } from '../format'
-import { Empty, Field, inputCls, LoadError, Modal, Notice, PageHeader, Panel, Spinner, StackBar, TButton } from '../ui'
+import { Link } from 'react-router-dom'
+import { useAssignments, useTeacherBase } from '../data'
+import { fmtDate, fmtDateTime, isPast } from '../format'
+import { Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, TButton } from '../ui'
+import { AssignDialog } from './AssignDialog'
 
+/** 布置任务: units assigned to the teacher's students, summarised per unit (spec 8.3). */
 export function AssignmentsPage() {
-  const { classId = '' } = useParams()
   const base = useTeacherBase()
-  const detailQ = useClassDetail(classId)
-  const detail = detailQ.data
-  const listQ = useAssignments(classId)
+  const listQ = useAssignments()
   const list = listQ.data?.items ?? []
-  const [creating, setCreating] = useState(false)
+  const [assigning, setAssigning] = useState<{ unitId?: string } | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
-  if (!detail) return detailQ.error ? <LoadError message={detailQ.error} /> : <Spinner />
 
   return (
     <>
       <PageHeader
-        title="任务"
-        subtitle={`${detail.class.name} · 布置的单元会显示在学生首页；学生也可以自己选择其他单元学习`}
+        title="布置任务"
+        subtitle="选一个单元，勾选要布置的学生。布置的单元会显示在学生首页最上方；学生也可以自己学习其他单元。"
         actions={
-          <TButton variant="primary" onClick={() => setCreating(true)}>
-            ＋ 布置任务
+          <TButton variant="primary" onClick={() => setAssigning({})}>
+            ＋ 布置单元
           </TButton>
         }
       />
       {flash && (
-        <Notice tone="success" className="mb-4">
-          {flash}
+        <Notice tone="success" className="mb-4 flex items-center justify-between gap-2">
+          <span>{flash}</span>
+          <TButton variant="quiet" onClick={() => setFlash(null)}>
+            知道了
+          </TButton>
         </Notice>
       )}
-      <Panel title="任务列表">
+      <Panel title="已布置的单元">
         {listQ.error && !listQ.data ? (
           <LoadError message={listQ.error} />
         ) : !listQ.data ? (
           <Spinner />
         ) : list.length === 0 ? (
-          <Empty>还没有布置任务。</Empty>
+          <Empty>还没有布置任务。也可以在「教材内容」里先看看单元内容再布置。</Empty>
         ) : (
           <ul>
             {list.map((a) => {
-              const overdue = isPast(a.dueAt)
+              const futureDue = a.dueDates.filter((d) => !isPast(d))
+              const dueText =
+                a.dueDates.length === 0
+                  ? '不设截止时间'
+                  : a.dueDates.length === 1
+                    ? `截止 ${fmtDateTime(a.dueDates[0])}${isPast(a.dueDates[0]) ? '（已过期）' : ''}`
+                    : `${a.dueDates.length} 个截止时间，${futureDue.length ? `最近 ${fmtDateTime(futureDue[0])}` : '都已过期'}`
               return (
-                <li key={a.id} className="flex flex-wrap items-center gap-4 border-b border-ink/5 px-5 py-4 last:border-0">
+                <li key={a.unitId} className="flex flex-wrap items-center gap-4 border-b border-ink/5 px-5 py-4 last:border-0">
                   <div className="min-w-48 flex-1">
                     <div className="font-display text-lg">{a.unitTitle ?? a.unitId}</div>
                     <div className="mt-0.5 text-sm text-ink-soft">
-                      布置于 {fmtDate(a.createdAt)} · {a.dueAt ? <span className={overdue ? 'text-[#c2410c]' : ''}>截止 {fmtDateTime(a.dueAt)}{overdue ? '（已过期）' : ''}</span> : '不设截止时间'}
+                      {a.bookName ? `${a.bookName} · ` : ''}
+                      {a.counts.total} 名学生 · 布置于 {fmtDate(a.firstAssignedAt)}
+                      {fmtDate(a.lastAssignedAt) !== fmtDate(a.firstAssignedAt) ? `–${fmtDate(a.lastAssignedAt)}` : ''} · {dueText}
                     </div>
                   </div>
                   <div className="w-full sm:w-64">
@@ -64,111 +73,30 @@ export function AssignmentsPage() {
                       <span>未开始 {a.counts.notStarted}</span>
                     </div>
                   </div>
-                  <Link to={`${base}/classes/${classId}/data?unit=${encodeURIComponent(a.unitId)}`} className="btn inline-flex items-center bg-white px-4 text-sm">
-                    查看数据
-                  </Link>
+                  <div className="flex gap-2">
+                    <TButton size="sm" onClick={() => setAssigning({ unitId: a.unitId })}>
+                      再布置给…
+                    </TButton>
+                    <Link to={`${base}/data?unit=${encodeURIComponent(a.unitId)}`} className="btn inline-flex items-center bg-white px-3 text-sm !border-2">
+                      查看数据
+                    </Link>
+                  </div>
                 </li>
               )
             })}
           </ul>
         )}
       </Panel>
-      {creating && (
-        <CreateAssignmentDialog
-          classId={classId}
-          assignedUnitIds={new Set(list.map((a) => a.unitId))}
-          onClose={() => setCreating(false)}
-          onDone={(title) => {
-            setCreating(false)
-            setFlash(`已布置「${title}」。学生下次打开首页时就能看到。`)
+      {assigning && (
+        <AssignDialog
+          initialUnitId={assigning.unitId}
+          onClose={() => setAssigning(null)}
+          onDone={(msg) => {
+            setAssigning(null)
+            setFlash(msg)
           }}
         />
       )}
     </>
-  )
-}
-
-function CreateAssignmentDialog({
-  classId,
-  assignedUnitIds,
-  onClose,
-  onDone,
-}: {
-  classId: string
-  assignedUnitIds: ReadonlySet<string>
-  onClose: () => void
-  onDone: (unitTitle: string) => void
-}) {
-  const { data: idx, error } = useContentIndex(classId)
-  const { busy, error: saveError, run } = useAction()
-  const [unitId, setUnitId] = useState('')
-  const [due, setDue] = useState('')
-  const units = idx?.units ?? []
-  const selected = units.find((u) => u.unit.id === unitId) ?? units.find((u) => !assignedUnitIds.has(u.unit.id))
-  const books = [...new Map(units.map((u) => [u.book.id, u.book.name])).entries()]
-  const minDate = todayInputValue()
-
-  const publish = async () => {
-    if (!selected || busy) return
-    // Due date = end of the chosen local day.
-    const dueAt = due ? new Date(`${due}T23:59:00`).toISOString() : null
-    const r = await run(() => createAssignment(classId, { unitId: selected.unit.id, dueAt }))
-    if (r) onDone(r.unitTitle ?? selected.unit.title)
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="布置单元任务"
-      footer={
-        <>
-          <TButton onClick={onClose}>取消</TButton>
-          <TButton variant="primary" disabled={!selected || busy} onClick={() => void publish()}>
-            {busy ? '发布中…' : '发布'}
-          </TButton>
-        </>
-      }
-    >
-      {!idx ? (
-        error ? <p className="text-[#c2410c]">单元目录加载失败：{error}</p> : <Spinner />
-      ) : (
-        <div className="flex flex-col gap-4">
-          <Field label="单元">
-            {(id) => (
-              <select id={id} className={inputCls} value={selected?.unit.id ?? ''} onChange={(e) => setUnitId(e.target.value)}>
-                {books.map(([bookId, bookName]) => (
-                  <optgroup key={bookId} label={bookName}>
-                    {units
-                      .filter((u) => u.book.id === bookId)
-                      .sort((a, b) => a.unit.order - b.unit.order)
-                      .map((u) => (
-                        <option key={u.unit.id} value={u.unit.id} disabled={assignedUnitIds.has(u.unit.id)}>
-                          {u.unit.title}（{u.wordCount} 词）{assignedUnitIds.has(u.unit.id) ? ' · 已布置' : ''}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            )}
-          </Field>
-          {!selected && <Notice tone="warn">本教材的单元都已经布置给这个班了。</Notice>}
-          <Field label="截止日期（可选）" hint="截止时间为当天 23:59；不填则不设截止时间">
-            {(id) => (
-              <div className="flex gap-2">
-                <input id={id} type="date" min={minDate} className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} />
-                {due && (
-                  <TButton variant="quiet" onClick={() => setDue('')}>
-                    清除
-                  </TButton>
-                )}
-              </div>
-            )}
-          </Field>
-          {saveError && <p className="text-sm text-[#c2410c]">{saveError}</p>}
-          <p className="text-xs text-ink-soft">教材：{idx.textbook.name}</p>
-        </div>
-      )}
-    </Modal>
   )
 }

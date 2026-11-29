@@ -37,12 +37,12 @@ export type RecordingActivity = S['RecordingActivity']
 export type Recording = S['Recording']
 export type RecordingList = S['RecordingList']
 
-// classes & students
-export type ClassCreate = S['ClassCreate']
-export type ClassSummary = S['ClassSummary']
-export type ClassList = S['ClassList']
-export type ClassDetail = S['ClassDetail']
+// students & groups
 export type Student = S['Student']
+export type StudentList = S['StudentList']
+export type StudentSetBook = S['StudentSetBook']
+export type Group = S['Group']
+export type GroupList = S['GroupList']
 export type StudentCreate = S['StudentCreate']
 export type Credential = S['Credential']
 export type StudentCreated = S['StudentCreated']
@@ -60,17 +60,18 @@ export type StudentImportResult = S['StudentImportResult']
 
 // assignments
 export type AssignmentCreate = S['AssignmentCreate']
+export type AssignmentCreateResult = S['AssignmentCreateResult']
+export type StudentAssignment = S['StudentAssignment']
 export type AssignmentCompletionCounts = S['AssignmentCompletionCounts']
 export type Assignment = S['Assignment']
 export type AssignmentList = S['AssignmentList']
 
 // dashboard
-export type StudentAssignmentStatus = S['StudentAssignmentStatus']
-export type AssignmentCompletion = S['AssignmentCompletion']
+export type UnitStudentStatus = S['UnitStudentStatus']
 export type WordGridColumn = S['WordGridColumn']
 export type WordGridRow = S['WordGridRow']
 export type WordGrid = S['WordGrid']
-export type ClassDashboard = S['ClassDashboard']
+export type UnitDashboard = S['UnitDashboard']
 
 // student detail
 export type ReviewDay = S['ReviewDay']

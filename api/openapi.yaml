@@ -2116,9 +2116,13 @@ components:
     # ------------------------------------------------------------ student detail
     StudentProgressDetail:
       type: object
-      required: [student, totalTimeSpentMs, units, wordStates, recentAttempts, reviewHistory]
+      required: [student, totalTimeSpentMs, units, assignments, wordStates, recentAttempts, reviewHistory]
       properties:
         student: { $ref: '#/components/schemas/Student' }
+        assignments:
+          type: array
+          description: 布置给这个学生的单元（最近布置的在前）。
+          items: { $ref: '#/components/schemas/StudentAssignment' }
         totalTimeSpentMs:
           type: integer
           format: int64
