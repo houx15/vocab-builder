@@ -111,3 +111,5 @@ Spec 没有覆盖、或需要取舍的地方都记在这里（spec 第 0 节第 
 | 62 | 音素读音优先使用老师录音（`pipeline/fixtures/phonemes/<名字>`，清单见 `docs/phonics-recording-list.md`），自动裁静音、统一响度；没有录音的音素继续用合成音 | 免费合成语音读单个音素很生硬 |
 | 63 | 端到端测试 `full-unit.spec.ts` 像孩子一样不跳步地走完整个单元：界面上用 `data-qa-next` / `data-qa-type` 标出“懂答案的孩子下一步点哪里”；任何一步 20 秒内无事可做即失败并截图 | S2 的死胡同曾因测试跳过 S2 而上线；这些属性对孩子不可见，生产环境保留无害 |
 | 64 | 步骤切换时，正在退出动画中的旧页面再被点击不会让流程多前进一步 | QA：S6 最后一轮的迟到点击曾跳过整个单元小测 |
+
+65. **Mascot = three selectable companions (2026-11-29).** 桃桃 (peach mochi), 绒绒 (cream puff), 露露 (sea-glass drop), each in the same 8 moods, using GPT's 3D-style renders (sources in docs/assets/mascot-concepts/states, shipped as 384 px WebP in web/public/art/mascots/<id>/<mood>.webp, ~15 KB each). A child picks on first start (StartPage) and can change via the start page link or by tapping the mascot on home. The choice is stored on the device per student id (shared tablets); default peach (also on the teacher side). Not synced to the server yet.

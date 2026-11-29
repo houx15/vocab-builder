@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { useAudioActivity } from '../lib/audio'
+import { useCompanion, type CompanionId } from '../lib/companion'
 import './mascot.css'
 
 export type Mood = 'idle' | 'happy' | 'encourage' | 'think' | 'wave' | 'celebrate' | 'listen' | 'sleep'
@@ -25,17 +26,19 @@ export const mascotHappy = () => useMascot.getState().react('happy')
 export const mascotEncourage = () => useMascot.getState().react('encourage')
 
 
-export function Mascot({ size = 120, mood: forced, className = '' }: { size?: number; mood?: Mood; className?: string }) {
+export function Mascot({ size = 120, mood: forced, companion, className = '' }: { size?: number; mood?: Mood; companion?: CompanionId; className?: string }) {
   const reaction = useMascot((s) => forced ?? s.mood)
   const nonce = useMascot((s) => forced ? 0 : s.nonce)
   const listening = useAudioActivity((s) => !forced && s.playing)
+  const mine = useCompanion()
+  const who = companion ?? mine
   const mood = reaction === 'idle' && listening ? 'listen' : reaction
 
   return (
-    <span key={nonce} className={`yaya ${className}`} data-mood={mood} style={{ width: size, height: size }} aria-hidden="true">
-      {/* Art is one PNG per mood in /art/yaya (drop-in replaceable by the designer; see the brief §2).
-          Motion (float, hop, spin, tip) is CSS on the wrapper. */}
-      <img src={`/art/yaya/${mood}.png`} alt="" draggable={false} className="yaya-character block h-full w-full object-contain" />
+    <span key={nonce} className={`yaya ${className}`} data-mood={mood} data-companion={who} style={{ width: size, height: size }} aria-hidden="true">
+      {/* One 3D-style render per companion and mood (docs/assets/mascot-concepts/states, shrunk to 384 px WebP).
+          Motion (float, hop, spin, tip) is CSS on the image. */}
+      <img src={`/art/mascots/${who}/${mood}.webp`} alt="" draggable={false} className="yaya-character block h-full w-full object-contain" />
     </span>
   )
 }

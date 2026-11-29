@@ -35,6 +35,10 @@ img.yaya-character {
   animation: yaya-wave .9s ease-in-out;
 }
 
+.yaya[data-mood="wave"] img.yaya-character {
+  animation: yaya-rock .9s ease-in-out;
+}
+
 .yaya[data-mood="happy"] .yaya-character {
   animation: yaya-hop .72s ease-in-out;
 }
@@ -49,7 +53,6 @@ img.yaya-character {
 
 .yaya[data-mood="encourage"] .yaya-character {
   animation: yaya-tip .75s ease-in-out;
-  transform: rotate(5deg);
 }
 
 @keyframes yaya-float {
@@ -68,6 +71,11 @@ img.yaya-character {
 @keyframes yaya-wave {
   20%, 62% { transform: rotate(20deg); }
   41%, 81% { transform: rotate(-11deg); }
+}
+
+@keyframes yaya-rock {
+  25%, 65% { transform: rotate(-6deg); }
+  45%, 85% { transform: rotate(4deg); }
 }
 
 @keyframes yaya-hop {
@@ -89,8 +97,7 @@ img.yaya-character {
 }
 
 @keyframes yaya-tip {
-  0% { transform: rotate(0); }
-  55% { transform: rotate(9deg); }
+  45% { transform: translateY(-4%) scale(1.03); }
 }
 
 @media (prefers-reduced-motion: reduce) {

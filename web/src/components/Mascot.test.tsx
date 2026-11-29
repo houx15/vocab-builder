@@ -29,3 +29,18 @@ it('switches between listening, feedback and idle and keeps the timer alive acro
   act(() => useAudioActivity.setState({ playing: false }))
   expect(mood()).toBe('idle')
 })
+
+it('draws the child’s own companion, scoped per student on a shared tablet', async () => {
+  const { useSession } = await import('../lib/session')
+  const { chooseCompanion } = await import('../lib/companion')
+  const who = (c: HTMLElement) => c.querySelector('[data-companion]')?.getAttribute('data-companion')
+  const img = (c: HTMLElement) => c.querySelector('img')?.getAttribute('src')
+  const { container } = render(<Mascot mood="wave" />)
+  expect(who(container)).toBe('peach')
+  act(() => useSession.setState({ student: { id: 's1' } as never }))
+  act(() => chooseCompanion('s1', 'dew'))
+  expect(img(container)).toBe('/art/mascots/dew/wave.webp')
+  act(() => useSession.setState({ student: { id: 's2' } as never }))
+  expect(who(container)).toBe('peach')
+  act(() => useSession.setState({ student: null as never }))
+})

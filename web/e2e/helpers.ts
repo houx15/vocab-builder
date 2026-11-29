@@ -72,6 +72,13 @@ export async function teacherApi(request: APIRequestContext) {
 /** The start page (audio unlock, spec 9.6) appears after login and after every full reload. */
 export async function unlock(page: Page) {
   const start = page.getByRole('button', { name: /开始 ▶/ })
+  const picker = page.getByRole('radiogroup', { name: '选择伙伴' })
+  await start.or(picker).first().waitFor({ timeout: 10_000 })
+  // first visit for this child: pick a companion, then the normal start button appears
+  if (await picker.isVisible()) {
+    await picker.getByRole('radio', { name: /绒绒/ }).click()
+    await page.getByRole('button', { name: /就选/ }).click()
+  }
   await start.waitFor({ timeout: 10_000 })
   await start.click({ force: true })
 }

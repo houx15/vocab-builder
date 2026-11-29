@@ -7,6 +7,7 @@ import { Icon, StarShape } from '../components/Icon'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
 import { Mascot } from '../components/Mascot'
+import { chooseCompanion, chosenCompanion, companionName, COMPANIONS, useCompanion, type CompanionId } from '../lib/companion'
 import { ExceptionBuddy, StudyArt } from '../components/StudyArt'
 import { Button, Pill, StarBurst } from '../components/ui'
 import { JoinedWord } from '../components/Block'
@@ -87,8 +88,22 @@ export function StartPage() {
   const nav = useNavigate()
   const loc = useLocation()
   const student = useSession((s) => s.student)
-  const next = new URLSearchParams(loc.search).get('next') || '/home'
+  const params = new URLSearchParams(loc.search)
+  const next = params.get('next') || '/home'
+  const [picking, setPicking] = useState(() => params.get('pick') === '1' || !chosenCompanion(student?.id))
+  const companion = useCompanion()
   if (!student) return <Navigate to="/login" replace />
+  if (picking)
+    return (
+      <CompanionPicker
+        initial={chosenCompanion(student.id)}
+        onDone={(id) => {
+          chooseCompanion(student.id, id)
+          sfx('win')
+          setPicking(false)
+        }}
+      />
+    )
   return (
     <div className="paper min-h-full flex flex-col items-center justify-center gap-8 p-4">
       <Mascot size={200} mood="wave" />
@@ -108,6 +123,48 @@ export function StartPage() {
           开始 ▶
         </button>
       </motion.div>
+      <button type="button" className="text-ink-soft text-lg underline underline-offset-4" onClick={() => setPicking(true)}>
+        换一个伙伴（现在是{companionName(companion)}）
+      </button>
+    </div>
+  )
+}
+
+/** First visit (or 换伙伴): the child picks which companion learns with them. */
+function CompanionPicker({ initial, onDone }: { initial: CompanionId | null; onDone: (id: CompanionId) => void }) {
+  const [sel, setSel] = useState<CompanionId | null>(initial)
+  return (
+    <div className="paper min-h-full flex flex-col items-center justify-center gap-6 sm:gap-8 p-4">
+      <h1 className="font-display text-4xl sm:text-5xl text-center">选一个伙伴，陪你一起学！</h1>
+      <div className="grid grid-cols-3 gap-3 sm:gap-6 w-full max-w-[860px]" role="radiogroup" aria-label="选择伙伴">
+        {COMPANIONS.map((c) => {
+          const on = sel === c.id
+          return (
+            <motion.button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-companion={c.id}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => {
+                sfx('tap')
+                setSel(c.id)
+              }}
+              className={`sticker flex flex-col items-center gap-1 sm:gap-2 px-2 py-4 sm:p-6 transition-colors ${on ? 'bg-[#FFF3D6] ring-4 ring-sun' : 'bg-white'}`}
+            >
+              <span className="w-full aspect-square flex items-center justify-center">
+                <Mascot companion={c.id} mood={on ? 'happy' : 'idle'} size={180} className="max-w-full max-h-full" />
+              </span>
+              <span className="font-display text-2xl sm:text-3xl">{c.name}</span>
+              <span className="text-ink-soft text-sm sm:text-base">{c.blurb}</span>
+            </motion.button>
+          )
+        })}
+      </div>
+      <Button size="lg" className="px-14" disabled={!sel} onClick={() => sel && onDone(sel)}>
+        {sel ? `就选${companionName(sel)}！` : '点一个伙伴'}
+      </Button>
     </div>
   )
 }
@@ -176,7 +233,9 @@ export function HomePage() {
   return (
     <div className="paper min-h-full">
       <header className="flex items-center gap-4 px-6 py-4">
-        <Mascot size={72} />
+        <button type="button" aria-label="换一个伙伴" title="换一个伙伴" onClick={() => nav('/start?pick=1&next=/home')}>
+          <Mascot size={72} />
+        </button>
         <div className="flex-1">
           <h1 className="font-display text-3xl">{student.displayName}，今天也加油！</h1>
           <p className="text-ink-soft">学号 {student.studentNumber}</p>

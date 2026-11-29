@@ -97,7 +97,7 @@ Not resembling any existing character (not a slime, not Kirby, not Molang, not P
 ### 交付格式
 
 - 每个状态一张 **1024×1024 透明 PNG**，角色居中、大小一致（身体约占画面 70%），同一个视角，方便在状态之间切换时不跳动。
-- 文件名就是状态 ID：`idle.png`、`wave.png`、`happy.png`、`celebrate.png`、`encourage.png`、`think.png`、`listen.png`、`sleep.png`，放进 `web/public/art/yaya/`（替换现有文件），或者直接发给 Claude。
+- 文件名就是状态 ID：`idle.png`、`wave.png`、`happy.png`、`celebrate.png`、`encourage.png`、`think.png`、`listen.png`、`sleep.png`，放进 `web/public/art/mascots/<角色ID>/`（现在用 3D 渲染，见 2.0），或者直接发给 Claude。
 - 另外一张 **App 图标**：只有头部/身体正面，512×512，背景用 #FFF8EC。
 - 动画先由网页代码做（整体轻轻上下浮动、跳一下、眨眼用状态图切换），不需要额外的动画文件。
 

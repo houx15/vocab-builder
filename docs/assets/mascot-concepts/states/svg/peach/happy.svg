@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Peach Mochi · happy">
+<title>Peach Mochi · happy</title>
+
+<defs>
+  <radialGradient id="peach" cx=".32" cy=".20" r=".81">
+    <stop stop-color="#FFE7CD"/><stop offset=".43" stop-color="#FACEAC"/><stop offset=".84" stop-color="#EEA68C"/><stop offset="1" stop-color="#E39982"/>
+  </radialGradient>
+  <linearGradient id="leaf" x1="0" y1="0" x2=".82" y2="1" gradientUnits="objectBoundingBox">
+    <stop stop-color="#B6C68F"/><stop offset="1" stop-color="#798D66"/>
+  </linearGradient>
+  <radialGradient id="blush">
+    <stop stop-color="#DD786E" stop-opacity=".62"/><stop offset="1" stop-color="#ED8482" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="light">
+    <stop stop-color="#FFFDF1" stop-opacity=".9"/><stop offset="1" stop-color="#FFFDF1" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="shade">
+    <stop stop-color="#886D58" stop-opacity=".20"/><stop offset="1" stop-color="#886D58" stop-opacity="0"/>
+  </radialGradient>
+  </defs>
+
+<g opacity=".72" transform="translate(12 0) scale(.9 1)"><ellipse class="shadow" cx="128" cy="204" rx="102" ry="15" fill="url(#shade)"/></g><g transform="translate(1 -11)"><g class="creature"><path d="M124 75 C106 73 95 63 95 51 C110 49 122 56 127 70 C126 54 137 43 152 43 C153 58 142 72 124 75Z" fill="url(#leaf)"/>
+    <path d="M41 151 C40 121 56 96 82 83 C99 74 114 78 127 73 C150 68 173 80 190 99 C207 117 217 146 211 165 C205 191 177 201 130 201 C87 201 55 195 45 177 C41 170 40 160 41 151Z" fill="url(#peach)"/>
+    <ellipse cx="97" cy="109" rx="45" ry="20" fill="url(#light)" opacity=".43" transform="rotate(-23 97 109)"/>
+    <path d="M62 171 C70 190 99 195 129 194 C169 193 191 185 199 173" fill="none" stroke="#FFDFBB" stroke-width="2.2" opacity=".33" stroke-linecap="round"/><ellipse cx="100" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><ellipse cx="158" cy="162" rx="15" ry="8" fill="url(#blush)" opacity=".63"/><g class="eyes"><path d="M109 152q4-6 8 0m24 0q4-6 8 0" stroke="#583E3C" fill="none" stroke-width="3.35" stroke-linecap="round"/><path d="M125 159q4 2 8 0q-4 8-8 0Z" fill="#583E3C"/></g></g></g>
+</svg>
