@@ -36,10 +36,17 @@ func TestSingleBucketOSSSettings(t *testing.T) {
 		t.Fatalf("recordings store %#v", recordings)
 	}
 
+	if got := c.StorageOrigins(); len(got) != 1 || got[0] != "https://vocab-builder.oss-cn-beijing.aliyuncs.com" {
+		t.Fatalf("origins without CDN = %v", got)
+	}
+
 	m["OSS_CDN_AUTH_KEY"] = "k"
 	c, err = LoadFrom(env(m))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := c.StorageOrigins(); len(got) != 2 || got[0] != "https://cdn.example.com" {
+		t.Fatalf("origins with CDN = %v", got)
 	}
 	content, _ = c.Stores()
 	s, err := content.SignURL(t.Context(), http.MethodGet, "pep/u1/a.mp3", time.Hour, "")
@@ -49,7 +56,7 @@ func TestSingleBucketOSSSettings(t *testing.T) {
 
 	// local stays the default without a bucket
 	c, err = LoadFrom(env(required))
-	if err != nil || c.StorageBackend != "local" {
+	if err != nil || c.StorageBackend != "local" || c.StorageOrigins() != nil {
 		t.Fatalf("default backend %q, %v", c.StorageBackend, err)
 	}
 	// oss without keys is rejected

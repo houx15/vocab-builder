@@ -79,7 +79,7 @@ func Handler(srv *Server, log *slog.Logger, extra func(mux *http.ServeMux)) (htt
 		return nil, err
 	}
 	h = middleware.Recoverer(h)
-	h = SecurityHeaders(h)
+	h = SecurityHeaders(h, srv.cfg.StorageOrigins())
 	h = WithClientIP(h)
 	h = RequestID(h)
 	return h, nil

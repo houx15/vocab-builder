@@ -50,6 +50,37 @@ func (c *Config) normalizeOSS() {
 	}
 }
 
+// StorageOrigins are the https origins the browser loads content and recordings from
+// (for the app's Content-Security-Policy): the CDN domain when it is used, and the buckets.
+func (c *Config) StorageOrigins() []string {
+	if c.StorageBackend != "oss" {
+		return nil
+	}
+	var out []string
+	add := func(o string) {
+		for _, x := range out {
+			if x == o {
+				return
+			}
+		}
+		out = append(out, o)
+	}
+	if c.OSSCDNDomain != "" && c.OSSCDNAuthKey != "" {
+		host := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(c.OSSCDNDomain, "https://"), "http://"), "/")
+		add("https://" + host)
+	}
+	ep := c.OSSEndpoint
+	if ep == "" && c.OSSRegion != "" {
+		ep = "oss-" + c.OSSRegion + ".aliyuncs.com"
+	}
+	for _, b := range []string{c.OSSContentBucket, c.OSSRecordingsBucket} {
+		if b != "" && ep != "" {
+			add("https://" + b + "." + ep)
+		}
+	}
+	return out
+}
+
 // Stores opens the content and recordings storage selected by STORAGE_BACKEND.
 // With the local backend the recordings store serves its own signed URLs under /blob/.
 func (c *Config) Stores() (content, recordings blob.Store) {

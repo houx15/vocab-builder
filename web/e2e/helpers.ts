@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { resolve } from 'node:path'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
@@ -9,8 +9,32 @@ export const DATABASE_URL = 'postgres:///vocab_e2e?sslmode=disable'
 const SIGNING_KEY = 'e2e-signing-key-0123456789abcdefghijklmn'
 let api: ChildProcess | null = null
 
+/**
+ * Online mode (scripts/e2e-online.sh): E2E_REMOTE is the ssh host of a deployed server and
+ * E2E_BASE its URL. The API is not started here, the teacher comes from E2E_TEACHER_USER /
+ * E2E_TEACHER_PASS (created and removed by the script), and SQL checks run over ssh.
+ */
+export const REMOTE = process.env.E2E_REMOTE ?? ''
+export const TEACHER_USER = process.env.E2E_TEACHER_USER ?? 'e2e-teacher'
+export const TEACHER_PASS = process.env.E2E_TEACHER_PASS ?? 'e2e-teacher-pass'
+
+/** Runs a query on the test database (local, or the deployed one over ssh); rows of columns. */
+export function psql(sql: string): string[][] {
+  const out = REMOTE
+    ? execFileSync('ssh', [REMOTE, 'docker exec -i vocab-db-1 psql -U vocab -d vocab -X -A -t -F "\t"'], { input: sql, encoding: 'utf8' })
+    : execFileSync('psql', ['postgres:///vocab_e2e', '-X', '-A', '-t', '-F', '\t', '-c', sql], { encoding: 'utf8' })
+  return out
+    .split('\n')
+    .filter((l) => l.length > 0)
+    .map((l) => l.split('\t'))
+}
+
 /** (Re)starts the API; `clockOffset` shifts the server clock (e.g. '25h' = "the next day"). */
 export async function startApi(clockOffset = '') {
+  if (REMOTE) {
+    if (clockOffset) throw new Error('cannot shift the clock of a deployed server')
+    return
+  }
   await stopApi()
   api = spawn(resolve(ROOT, 'server/bin/e2e-server'), [], {
     env: {
@@ -48,6 +72,7 @@ export async function stopApi() {
 }
 
 export async function ensureTeacher() {
+  if (REMOTE) return
   await new Promise<void>((done) => {
     const p = spawn(resolve(ROOT, 'server/bin/e2e-vbadmin'), ['create-teacher', '-username', 'e2e-teacher', '-display-name', '测试老师'], {
       env: { ...process.env, DATABASE_URL, SIGNING_KEY, VBADMIN_PASSWORD: 'e2e-teacher-pass' },
@@ -58,7 +83,7 @@ export async function ensureTeacher() {
 }
 
 export async function teacherApi(request: APIRequestContext) {
-  const login = await request.post('/api/v1/auth/teacher/login', { data: { username: 'e2e-teacher', password: 'e2e-teacher-pass' } })
+  const login = await request.post('/api/v1/auth/teacher/login', { data: { username: TEACHER_USER, password: TEACHER_PASS } })
   expect(login.ok()).toBeTruthy()
   const csrf = (await login.json()).csrfToken as string
   const post = async (path: string, data: unknown) => {

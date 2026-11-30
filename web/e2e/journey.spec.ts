@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock } from './helpers'
+import { REMOTE, ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock, TEACHER_PASS, TEACHER_USER } from './helpers'
 
 /**
  * SPEC 10.10.4: a student logs in → learns the fake unit → the next day (simulated server
@@ -17,6 +17,8 @@ async function jumpTo(page: Page, label: RegExp) {
   await item.click()
   await expect(page.locator('ol')).toHaveCount(0)
 }
+
+test.skip(!!REMOTE, 'shifts the server clock and needs the tb1 fake unit: local only')
 
 test.beforeAll(async () => {
   await startApi()
@@ -97,8 +99,8 @@ test('learn the unit, review the next day, teacher sees it', async ({ page, requ
   // teacher UI shows the student as fully mastered in the grid
   const tpage = await page.context().browser()!.newPage({ viewport: page.viewportSize()! })
   await tpage.goto('/teacher')
-  await tpage.locator('input').first().fill('e2e-teacher')
-  await tpage.locator('input[type=password]').fill('e2e-teacher-pass')
+  await tpage.locator('input').first().fill(TEACHER_USER)
+  await tpage.locator('input[type=password]').fill(TEACHER_PASS)
   await tpage.getByRole('button', { name: '登录' }).click()
   await expect(tpage.getByRole('heading', { name: '教师登录' })).toHaveCount(0)
   await tpage.goto(`/teacher/data?unit=${UNIT}&group=${group.id}`)

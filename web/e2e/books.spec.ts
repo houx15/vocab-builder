@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock } from './helpers'
+import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock, TEACHER_PASS, TEACHER_USER } from './helpers'
 
 /**
  * Grade / semester (当前册): the teacher sets a student's book, the student's home opens on it,
@@ -61,8 +61,8 @@ test('student home follows the 当前册; every book stays open', async ({ page,
   const tctx = await browser.newContext()
   const tpage = await tctx.newPage()
   await tpage.goto('/teacher')
-  await tpage.locator('input').first().fill('e2e-teacher')
-  await tpage.locator('input[type=password]').fill('e2e-teacher-pass')
+  await tpage.locator('input').first().fill(TEACHER_USER)
+  await tpage.locator('input[type=password]').fill(TEACHER_PASS)
   await tpage.getByRole('button', { name: '登录' }).click()
   await expect(tpage.getByRole('heading', { name: '教师登录' })).toHaveCount(0)
   await tpage.goto(`/teacher/students/${created.student.id}`)

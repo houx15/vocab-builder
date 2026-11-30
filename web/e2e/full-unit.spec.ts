@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process'
 import { expect, test, type ElementHandle, type Page, type TestInfo } from '@playwright/test'
-import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock } from './helpers'
+import { ensureTeacher, psql, startApi, stopApi, studentLogin, teacherApi, unlock } from './helpers'
 
 /**
  * Plays the WHOLE unit like a child — every step from login to the unit-complete page,
@@ -32,14 +31,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stopApi()
 })
-
-function psql(sql: string): string[][] {
-  const out = execFileSync('psql', ['postgres:///vocab_e2e', '-X', '-A', '-t', '-F', '\t', '-c', sql], { encoding: 'utf8' })
-  return out
-    .split('\n')
-    .filter((l) => l.length > 0)
-    .map((l) => l.split('\t'))
-}
 
 interface Snapshot {
   stages: string[]

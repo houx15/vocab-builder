@@ -131,15 +131,24 @@ func (s *Server) GetUnitManifest(ctx context.Context, req api.GetUnitManifestReq
 
 // ---------------------------------------------------------------- transport middleware
 
-// SecurityHeaders sets the standard response headers (SPEC 10.9). CSP / HSTS for the
-// HTML app are set by the front proxy that serves it; these cover API + content responses.
-// AppCSP is the policy for the web app itself: everything same-origin; inline style
-// attributes are needed by the animation library; blob: for recorded audio playback.
-const AppCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; " +
-	"worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+// SecurityHeaders sets the standard response headers (SPEC 10.9), including the app's CSP; HSTS for the
+// HTML app is set by the front proxy.
+// AppCSP is the policy for the web app itself: same-origin plus the object storage origins
+// (content and recordings are fetched, shown and played from OSS / the CDN after the /content
+// and recording-URL redirects, decisions.md #67); inline style attributes are needed by the
+// animation library; blob: for recorded audio playback.
+func AppCSP(storageOrigins []string) string {
+	extra := ""
+	for _, o := range storageOrigins {
+		extra += " " + o
+	}
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data: blob:" + extra + "; media-src 'self' blob:" + extra + "; connect-src 'self'" + extra + "; " +
+		"font-src 'self' data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+}
 
-func SecurityHeaders(next http.Handler) http.Handler {
+func SecurityHeaders(next http.Handler, storageOrigins []string) http.Handler {
+	appCSP := AppCSP(storageOrigins)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -152,7 +161,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/content/"), strings.HasPrefix(r.URL.Path, "/blob/"):
 			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		default: // the web app shell (WEB_DIR)
-			h.Set("Content-Security-Policy", AppCSP)
+			h.Set("Content-Security-Policy", appCSP)
 		}
 		next.ServeHTTP(w, r)
 	})
