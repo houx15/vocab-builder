@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .checks import _tokens, target_spans
-from .package import ROOT, build
+from .package import ROOT, build, synthesize_missing
 from .tts_say import ipa_to_espeak
 
 SOURCE = ROOT / "pipeline/input/pep"
@@ -186,6 +186,8 @@ def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     cli.add_argument("--unit", help="build one unit, e.g. g3a-u1")
+    cli.add_argument("--tts", choices=["espeak", "volcano"], default="espeak",
+                     help="voice for words and sentences (phoneme sounds stay espeak / recordings)")
     args = cli.parse_args()
     assets = args.output.parent / "enriched"
     assets.mkdir(parents=True, exist_ok=True)
@@ -205,6 +207,7 @@ def main() -> None:
         raise ValueError("Fixture texts, vocabulary selections and key sentences must cover the same units")
     if args.unit and args.unit not in {f"{b}-{u}" for b, u in unit_keys}:
         cli.error(f"unknown fixture unit {args.unit!r}")
+    paths: list[Path] = []
     for bid, uid, selection in units:
         if args.unit and args.unit != f"{bid}-{uid}":
             continue
@@ -232,7 +235,13 @@ def main() -> None:
         }
         path = assets / f"{unit_id}.json"
         path.write_text(json.dumps(enriched, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        build(path, content_root=args.output, images=art, use_espeak_text=True)
+        paths.append(path)
+    if args.tts == "volcano":
+        for path in paths:
+            build(path, content_root=args.output, images=art, tts="volcano", collect=True)
+        synthesize_missing()
+    for path in paths:
+        build(path, content_root=args.output, images=art, tts=args.tts)
 
 
 if __name__ == "__main__":
