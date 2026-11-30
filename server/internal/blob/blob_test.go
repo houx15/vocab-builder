@@ -2,6 +2,8 @@ package blob
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -82,5 +84,16 @@ func TestLocalSignedPutGetAndLimits(t *testing.T) {
 	}
 	if dirs, _ := l.ListDirs(ctx, ""); len(dirs) != 1 || dirs[0] != "recordings" {
 		t.Fatalf("ListDirs: %v", dirs)
+	}
+}
+
+func TestCDNTypeA(t *testing.T) {
+	got := CDNTypeA("domain.example.com", "/video/standard/1K.html", "aliyuncdnexp1234", time.Unix(1444435200, 0))
+	if !strings.HasPrefix(got, "https://domain.example.com/video/standard/1K.html?auth_key=1444435200-0-0-") {
+		t.Fatalf("got %s", got)
+	}
+	sum := md5.Sum([]byte("/video/standard/1K.html-1444435200-0-0-aliyuncdnexp1234"))
+	if !strings.HasSuffix(got, hex.EncodeToString(sum[:])) {
+		t.Fatalf("hash mismatch: %s", got)
 	}
 }

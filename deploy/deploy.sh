@@ -5,6 +5,8 @@
 # exists — the PEP practice units, built locally and not in git — else content/).
 # Storage (decisions.md #67): STORAGE_BACKEND and OSS_* go in the server's ~/apps/vocab-builder/.env
 # (OSS keys never leave the server); without them content and recordings stay on its disk.
+# One bucket is enough: OSS_BUCKET (+ OSS_ENDPOINT, keys) keeps content/ and recordings/ in it.
+# OSS_CDN_DOMAIN is used for content once OSS_CDN_AUTH_KEY (CDN URL auth type A) is set too.
 # Needs on the server: docker group membership (PostgreSQL container), systemd user lingering.
 set -euo pipefail
 HOST="${1:-kookat}"
@@ -43,29 +45,35 @@ if [ ! -f .env ]; then
 fi
 set -a; . ./.env; set +a
 docker compose up -d --wait db
-cat > api.env <<ENV
+cat > api.env.new <<ENV
 DATABASE_URL=postgres://vocab:${DB_PASSWORD}@127.0.0.1:5433/vocab?sslmode=disable
 SIGNING_KEY=${SIGNING_KEY}
 LISTEN_ADDR=127.0.0.1:${PORT}
 WEB_DIR=%h/${APP}/current/web
 CONTENT_DIR=%h/${APP}/storage/content
 STORAGE_DIR=%h/${APP}/storage
-STORAGE_BACKEND=${STORAGE_BACKEND:-local}
+STORAGE_BACKEND=${STORAGE_BACKEND:-}
 OSS_REGION=${OSS_REGION:-}
 OSS_ENDPOINT=${OSS_ENDPOINT:-}
 OSS_ACCESS_KEY_ID=${OSS_ACCESS_KEY_ID:-}
 OSS_ACCESS_KEY_SECRET=${OSS_ACCESS_KEY_SECRET:-}
 OSS_CONTENT_BUCKET=${OSS_CONTENT_BUCKET:-}
 OSS_RECORDINGS_BUCKET=${OSS_RECORDINGS_BUCKET:-}
+OSS_BUCKET=${OSS_BUCKET:-}
+OSS_CDN_DOMAIN=${OSS_CDN_DOMAIN:-}
+OSS_CDN_AUTH_KEY=${OSS_CDN_AUTH_KEY:-}
+OSS_CDN_AUTH_TTL=${OSS_CDN_AUTH_TTL:-30m}
 AUTO_MIGRATE=true
 COOKIE_SECURE=${COOKIE_SECURE:-false}
 ENV
-chmod 600 api.env
+chmod 600 api.env.new
 # systemd expands %h only in unit files, not EnvironmentFile: substitute here
-sed -i "s|%h|$HOME|g" api.env
+sed -i "s|%h|$HOME|g" api.env.new
 # publish content with the new release's vbadmin before the API restarts and loads it
 mkdir -p storage/content
-( set -a; . ./api.env; set +a; "./releases/$REL/vbadmin" publish-content content-staging | head -1 )
+# (with the new settings; they replace api.env only once publishing worked)
+( set -a; . ./api.env.new; set +a; "./releases/$REL/vbadmin" publish-content content-staging | head -1 )
+mv api.env.new api.env
 ln -sfn "releases/$REL" current
 ls -1dt releases/* | tail -n +4 | xargs -r rm -rf   # keep 3 releases
 cat > ~/.config/systemd/user/vocab-api.service <<UNIT

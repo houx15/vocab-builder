@@ -41,6 +41,15 @@ type Config struct {
 	OSSAccessKeySecret  string // OSS_ACCESS_KEY_SECRET
 	OSSContentBucket    string // OSS_CONTENT_BUCKET
 	OSSRecordingsBucket string // OSS_RECORDINGS_BUCKET
+	// OSS_BUCKET: one bucket for both, content under content/ and recordings under recordings/
+	// (used when OSS_CONTENT_BUCKET / OSS_RECORDINGS_BUCKET are not set).
+	OSSBucket string
+	// OSS_CDN_DOMAIN + OSS_CDN_AUTH_KEY: content downloads go through this CDN domain with
+	// URL authentication type A (the CDN's origin is the private bucket). Without the auth key
+	// the CDN is not used. OSS_CDN_AUTH_TTL must match the CDN console's auth validity.
+	OSSCDNDomain  string
+	OSSCDNAuthKey string
+	OSSCDNAuthTTL time.Duration
 	ContentURLTTL       time.Duration // CONTENT_URL_TTL: signed content URLs (OSS backend)
 	RecordingRetention  time.Duration // RECORDING_RETENTION_DAYS: recordings are deleted after this
 	WebDir        string // WEB_DIR: built web app (web/dist) to serve at /; empty = API only
@@ -102,13 +111,17 @@ func LoadFrom(lookup func(string) (string, bool)) (*Config, error) {
 		ContentDir:    p.str("CONTENT_DIR", "./content"),
 		StorageDir:    p.str("STORAGE_DIR", "./storage"),
 
-		StorageBackend:      p.str("STORAGE_BACKEND", "local"),
+		StorageBackend:      p.str("STORAGE_BACKEND", ""),
 		OSSRegion:           p.str("OSS_REGION", ""),
 		OSSEndpoint:         p.str("OSS_ENDPOINT", ""),
 		OSSAccessKeyID:      p.str("OSS_ACCESS_KEY_ID", ""),
 		OSSAccessKeySecret:  p.str("OSS_ACCESS_KEY_SECRET", ""),
 		OSSContentBucket:    p.str("OSS_CONTENT_BUCKET", ""),
 		OSSRecordingsBucket: p.str("OSS_RECORDINGS_BUCKET", ""),
+		OSSBucket:           p.str("OSS_BUCKET", ""),
+		OSSCDNDomain:        p.str("OSS_CDN_DOMAIN", ""),
+		OSSCDNAuthKey:       p.str("OSS_CDN_AUTH_KEY", ""),
+		OSSCDNAuthTTL:       p.duration("OSS_CDN_AUTH_TTL", 30*time.Minute),
 		ContentURLTTL:       p.duration("CONTENT_URL_TTL", time.Hour),
 		RecordingRetention:  p.days("RECORDING_RETENTION_DAYS", 90),
 		WebDir:        p.str("WEB_DIR", ""),
@@ -164,10 +177,11 @@ func (c *Config) validate() error {
 	if len(c.SigningKey) < 32 {
 		bad("SIGNING_KEY is required and must be at least 32 bytes")
 	}
+	c.normalizeOSS()
 	switch c.StorageBackend {
 	case "local":
 	case "oss":
-		for name, v := range map[string]string{"OSS_REGION": c.OSSRegion, "OSS_ACCESS_KEY_ID": c.OSSAccessKeyID, "OSS_ACCESS_KEY_SECRET": c.OSSAccessKeySecret, "OSS_CONTENT_BUCKET": c.OSSContentBucket, "OSS_RECORDINGS_BUCKET": c.OSSRecordingsBucket} {
+		for name, v := range map[string]string{"OSS_REGION (or OSS_ENDPOINT)": c.OSSRegion, "OSS_ACCESS_KEY_ID": c.OSSAccessKeyID, "OSS_ACCESS_KEY_SECRET": c.OSSAccessKeySecret, "OSS_BUCKET (or OSS_CONTENT_BUCKET)": c.OSSContentBucket, "OSS_BUCKET (or OSS_RECORDINGS_BUCKET)": c.OSSRecordingsBucket} {
 			if v == "" {
 				bad("%s is required when STORAGE_BACKEND=oss", name)
 			}
