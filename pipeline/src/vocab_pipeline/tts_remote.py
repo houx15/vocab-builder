@@ -19,8 +19,8 @@ from . import tts_say
 HOST = os.environ.get("VOICE_HOST", "kookat")
 REMOTE = "apps/vocab-builder/tts"
 # American English voice and rates (speech_rate: -50..100, 0 = normal). Overridable for trials.
-SPEAKER = os.environ.get("VOICE_SPEAKER", "en_female_lauren_moon_bigtts")
-RESOURCE = os.environ.get("VOICE_RESOURCE", "seed-tts-1.0")
+SPEAKER = os.environ.get("VOICE_SPEAKER", "multi_female_dacey_v3_uranus_bigtts")
+RESOURCE = os.environ.get("VOICE_RESOURCE", "seed-tts-3.0")
 WORD_RATE = int(os.environ.get("VOICE_WORD_RATE", "-20"))
 SENTENCE_RATE = int(os.environ.get("VOICE_SENTENCE_RATE", "-10"))
 

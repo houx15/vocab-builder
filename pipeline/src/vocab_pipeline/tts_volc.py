@@ -58,7 +58,7 @@ def synth(text: str, speaker: str, resource: str = "seed-tts-1.0", rate: int = 0
     """-> (mp3 bytes, [[token, start_ms, end_ms], ...])"""
     audio = {"format": "mp3", "sample_rate": 24000, "speech_rate": rate}
     if timestamps:
-        audio["enable_subtitle" if "2.0" in resource else "enable_timestamp"] = True
+        audio["enable_timestamp" if resource.startswith(("seed-tts-1.0", "volc.")) else "enable_subtitle"] = True
     body = {
         "user": {"uid": "vocab-pipeline"},
         "req_params": {"text": text, "speaker": speaker, "audio_params": audio,
