@@ -60,7 +60,7 @@ URL_3 = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice}/strea
 def _synth3(text: str, speaker: str, rate: int, timestamps: bool, debug: bool) -> tuple[bytes, list[list]]:
     """Doubao Seed TTS 3.0: its own endpoint, X-Api-Key auth, JSONL events."""
     body = {
-        "text": text, "model_id": "doubao-seed-tts-3.0", "language_code": "en-US",
+        "text": text, "model_id": "doubao-seed-tts-3.0", "language_code": "en",
         "output_format": {"format": "mp3", "sample_rate": 24000},
         "voice_settings": {"speed": round(1 + rate / 100, 2)},
         "enable_subtitle": timestamps,
