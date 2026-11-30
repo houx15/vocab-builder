@@ -10,8 +10,13 @@ export const useAudioActivity = create(() => ({ playing: false }))
 function get(url: string): Howl {
   let h = cache.get(url)
   if (!h) {
-    h = new Howl({ src: [url], preload: true, html5: false })
-    cache.set(url, h)
+    const howl = new Howl({ src: [url], preload: true, html5: false })
+    // a failed load is not cached: the next play (or the speaker button) tries again
+    howl.once('loaderror', () => {
+      if (cache.get(url) === howl) cache.delete(url)
+    })
+    cache.set(url, howl)
+    h = howl
   }
   return h
 }
@@ -66,7 +71,10 @@ export function stopAudio(): void {
   }
 }
 
-/** Play a URL; resolves when playback ends (or is stopped / fails). */
+/** Give up on a sound that has not loaded by then (slow network, CDN miss), so a stage never waits forever. */
+const LOAD_WAIT_MS = 8000
+
+/** Play a URL; resolves when playback ends (or is stopped / fails / never loads). */
 export function play(url: string, opts: { rate?: number } = {}): Promise<void> {
   stopAudio()
   const h = get(url)
@@ -76,19 +84,35 @@ export function play(url: string, opts: { rate?: number } = {}): Promise<void> {
     current = playback
     useAudioActivity.setState({ playing: true })
     if (opts.rate) h.rate(opts.rate, id)
+    let watchdog: ReturnType<typeof setTimeout> | undefined
     const finish = () => {
+      clearTimeout(watchdog)
       h.off('end', finish, id)
       h.off('stop', finish, id)
       h.off('playerror', finish, id)
+      h.off('loaderror', finish)
+      h.off('load', arm)
       if (current === playback) {
         current = null
         useAudioActivity.setState({ playing: false })
+        h.stop(id)
       }
       resolve()
+    }
+    // a safety net in case 'end' never comes: the sound's length plus a margin once loaded
+    const arm = () => {
+      clearTimeout(watchdog)
+      watchdog = setTimeout(finish, (h.duration() * 1000) / (opts.rate || 1) + 2000)
     }
     h.once('end', finish, id)
     h.once('stop', finish, id)
     h.once('playerror', finish, id)
+    h.once('loaderror', finish)
+    if (h.state() === 'loaded') arm()
+    else {
+      h.once('load', arm)
+      watchdog = setTimeout(finish, LOAD_WAIT_MS)
+    }
   })
 }
 
