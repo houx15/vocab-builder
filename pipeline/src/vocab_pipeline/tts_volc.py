@@ -20,6 +20,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -53,9 +54,49 @@ def _objects(raw: str):
         yield obj
 
 
+URL_3 = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice}/streaming"
+
+
+def _synth3(text: str, speaker: str, rate: int, timestamps: bool, debug: bool) -> tuple[bytes, list[list]]:
+    """Doubao Seed TTS 3.0: its own endpoint, X-Api-Key auth, JSONL events."""
+    body = {
+        "text": text, "model_id": "doubao-seed-tts-3.0", "language_code": "en-US",
+        "output_format": {"format": "mp3", "sample_rate": 24000},
+        "voice_settings": {"speed": round(1 + rate / 100, 2)},
+        "enable_subtitle": timestamps,
+    }
+    key = os.environ.get("VOICE_API_KEY") or os.environ["VOICE_ACCESS_KEY"]
+    req = urllib.request.Request(URL_3.format(voice=urllib.parse.quote(speaker, safe="")), data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "X-Api-Key": key,
+                                          "X-Request-Id": str(uuid.uuid4())}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as res:
+            raw = res.read().decode()
+    except urllib.error.HTTPError as e:
+        raise TTSError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}") from None
+    chunks, words = [], []
+    for o in _objects(raw):
+        ev = o.get("event")
+        if ev == "error":
+            raise TTSError(json.dumps(o.get("error"), ensure_ascii=False))
+        if ev == "audio":
+            chunks.append(base64.b64decode(o["audio"]))
+            continue
+        if debug:
+            print("   ", json.dumps(o, ensure_ascii=False)[:400])
+        if ev == "alignment":
+            for w in o.get("words") or []:
+                words.append([w["word"].strip(), round(w["startTime"] * 1000), round(w["endTime"] * 1000)])
+    if not chunks:
+        raise TTSError("no audio in response")
+    return b"".join(chunks), words
+
+
 def synth(text: str, speaker: str, resource: str = "seed-tts-1.0", rate: int = 0,
           timestamps: bool = True, debug: bool = False) -> tuple[bytes, list[list]]:
     """-> (mp3 bytes, [[token, start_ms, end_ms], ...])"""
+    if resource == "seed-tts-3.0":
+        return _synth3(text, speaker, rate, timestamps, debug)
     audio = {"format": "mp3", "sample_rate": 24000, "speech_rate": rate}
     if timestamps:
         audio["enable_timestamp" if resource.startswith(("seed-tts-1.0", "volc.")) else "enable_subtitle"] = True
@@ -90,7 +131,7 @@ def synth(text: str, speaker: str, resource: str = "seed-tts-1.0", rate: int = 0
 
 def _speaker_resource(spec: str) -> tuple[str, str]:
     sp, _, res = spec.partition("@")
-    return sp, res or ("seed-tts-2.0" if "uranus" in sp else "seed-tts-1.0")
+    return sp, res or ("seed-tts-3.0" if "_v3_" in sp else "seed-tts-2.0" if "uranus" in sp else "seed-tts-1.0")
 
 
 def probe(out: Path, specs: list[str]) -> None:
