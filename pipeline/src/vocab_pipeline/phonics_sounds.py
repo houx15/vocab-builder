@@ -67,6 +67,24 @@ SOUNDS: list[tuple[str, str, str, str]] = [
 ]
 
 BY_IPA = {ipa: name for ipa, name, _, _ in SOUNDS}
+
+# The licensed phoneme set (decisions.md #70): final files the product owner put in OSS at
+# content/shared/phonemes/, used as they are (not downloaded, processed or kept in git).
+# British-style symbols, as PEP teaches them; our content's IPA maps onto them. 47–50 are the
+# two-part sounds, joined from the set's own clips (k+s, k+w, j+uː, w+ʌ) and uploaded there.
+SET_PREFIX = "shared/phonemes/"
+SET_FILES = {
+    "iː": "01-iː", "ɪ": "02-ɪ", "ɛ": "03-ɛ", "ɛr": "04-ɛː", "æ": "05-a", "uː": "06-uː",
+    "ə": "07-ə", "ər": "07-ə", "ɜːr": "08-əː", "ʌ": "09-ʌ", "ɑː": "10-ɑː", "ɑːr": "10-ɑː",
+    "ʊ": "11-ʊ", "ɔː": "12-ɔː", "ɔːr": "12-ɔː", "ɑ": "13-ɒ", "ɪr": "14-ɪə", "eɪ": "15-eɪ",
+    "aʊ": "16-aʊ", "oʊ": "17-əʊ", "aɪ": "18-ʌɪ", "ɔɪ": "19-ɔɪ",
+    "f": "21-f", "v": "22-v", "θ": "23-θ", "ð": "24-ð", "s": "25-s", "z": "26-z", "ʃ": "27-ʃ",
+    "ʒ": "28-ʒ", "h": "29-h", "p": "30-p", "b": "31-b", "t": "32-t", "d": "33-d", "k": "34-k",
+    "g": "35-g", "tʃ": "36-tʃ", "dʒ": "37-dʒ", "w": "38-w", "r": "39-r", "j": "40-j", "l": "41-l",
+    "m": "42-m", "n": "43-n", "ŋ": "44-ŋ", "əl": "46-ɫ",
+    "ks": "47-ks", "kw": "48-kw", "juː": "49-juː", "wʌ": "50-wʌ",
+}
+
 REC_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "phonemes"
 REC_EXTS = ("wav", "m4a", "mp3", "aac", "webm", "ogg")
 

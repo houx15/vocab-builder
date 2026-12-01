@@ -101,6 +101,10 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
     if (/\/auth\/me/.test(m.location().url) && /401/.test(m.text())) return
     problems.push(`console.error: ${m.text()} @ ${m.location().url}`)
   })
+  // a picture or sound that fails to load never blocks the child, so check every response
+  page.on('response', (r) => {
+    if (r.status() >= 400 && /\/content\/|auth_key=|\.(mp3|webp|svg|png)(\?|$)/.test(r.url())) problems.push(`HTTP ${r.status()}: ${r.url()}`)
+  })
 
   // ---- teacher: group (one per viewport project), student, assignment
   const studentNumber = `e2e-full-${info.project.name}-${UNIT.replace(/[^a-z0-9]/gi, '').slice(-8)}-${Date.now() % 100000}`
@@ -208,6 +212,7 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
   const secs = Math.round((Date.now() - t0) / 1000)
   console.log(`[${info.project.name}] unit complete after ${trail.length} actions in ${secs}s`, JSON.stringify(counts))
   expect(handShot, 'the 拼读 pointing hand was shown').not.toBe('')
+  expect(problems.filter((p) => p.startsWith('HTTP')), 'every picture and sound loaded').toEqual([])
   expect(mistakes, 'every deliberate mistake was made').toEqual({ gqMC: true, uqMC: true, s5: true, s4: true })
 
   // ---- teacher sees the unit completed

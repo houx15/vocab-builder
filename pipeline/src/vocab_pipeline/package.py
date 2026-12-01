@@ -136,6 +136,9 @@ def phoneme_library(phonemes: set[str], content_root: Path = CONTENT) -> dict[st
     for ph in sorted(phonemes):
         if not ph:
             continue
+        if ph in phonics_sounds.SET_FILES:  # the licensed set in OSS, referenced as it is
+            result[ph] = phonics_sounds.SET_PREFIX + phonics_sounds.SET_FILES[ph] + ".mp3"
+            continue
         rec = phonics_sounds.recording_for(ph)
         if rec is not None:
             data = _normalise_recording(rec)  # a teacher's recording beats the synthetic sound
