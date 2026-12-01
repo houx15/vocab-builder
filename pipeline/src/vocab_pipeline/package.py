@@ -18,7 +18,7 @@ from pathlib import Path
 import jsonschema
 from PIL import Image
 
-from . import phonics_sounds, tts_remote, tts_say
+from . import phonics_sounds, tts_kokoro, tts_remote, tts_say
 from .checks import check_pack
 from .models import ContentIndex, ContentPack, UnitIndexEntry
 
@@ -70,7 +70,7 @@ def _cached_synth(key: str, fn) -> tuple[bytes, list]:
     if not mp3.exists():
         try:
             s = fn()
-        except tts_remote.Missing as m:
+        except (tts_remote.Missing, tts_kokoro.Missing) as m:
             PENDING[k] = {**m.item, "key": k}
             return b"", []
         mp3.write_bytes(s.mp3)
@@ -146,6 +146,11 @@ def phoneme_library(phonemes: set[str], content_root: Path = CONTENT) -> dict[st
     return result
 
 
+def _kokoro(text: str, rate: int = 0):
+    """Kokoro audio comes only from the cache; a miss is collected for tts_kokoro.fetch."""
+    raise tts_kokoro.Missing(tts_kokoro.request(text))
+
+
 def _volcano(text: str, rate: int = 150):
     """Volcano audio comes only from the cache; a miss is collected for tts_remote.fetch."""
     raise tts_remote.Missing(tts_remote.request(text, "word" if rate < 150 else "sentence"))
@@ -164,9 +169,11 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
     tts = tts or ("espeak" if use_espeak_text else "say")
     synth_text = {"espeak": tts_say.synth_espeak_text, "say": tts_say.synth_text, "volcano": _volcano}[tts]
     text_cache = {"espeak": "ESPEAK-TEXT:", "say": "", "volcano": tts_remote.cache_prefix()}[tts]
+    # volcano mode: Volcano for sentences, Kokoro for single words (decisions.md #69)
+    synth_word, word_cache = (_kokoro, tts_kokoro.cache_prefix()) if tts == "volcano" else (synth_text, text_cache)
     if collect:
         for w in raw["words"]:
-            _cached_synth(text_cache + "WORD:" + w["text"], lambda: synth_text(w["text"], rate=120))
+            _cached_synth(word_cache + "WORD:" + w["text"], lambda: synth_word(w["text"], rate=120))
         for t in raw["texts"]:
             for s in t["sentences"]:
                 _cached_synth(text_cache + "SENT:v2:" + s["text"], lambda: synth_text(s["text"]))
@@ -180,7 +187,7 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
     for w in raw["words"]:
         short = w["id"].rsplit("-", 1)[-1]
         image_stem = w.pop("_imageStem", w["text"])
-        data, _ = _cached_synth(text_cache + "WORD:" + w["text"], lambda: synth_text(w["text"], rate=120))
+        data, _ = _cached_synth(word_cache + "WORD:" + w["text"], lambda: synth_word(w["text"], rate=120))
         w["audio"] = _write_hashed(audio_dir, short, "mp3", data, content_root)
         if not w.get("imageless"):
             img, ext = _image_for(image_stem, images)
@@ -210,7 +217,7 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
                 ke["substitutions"] = subs
 
     if PENDING:
-        sys.exit(f"{len(PENDING)} Volcano recordings are not cached; run with collect first")
+        sys.exit(f"{len(PENDING)} Volcano/Kokoro recordings are not cached; run with collect first")
 
     sticker = next((images / f"sticker-{unit_id}.{e}" for e in ("png", "webp") if (images / f"sticker-{unit_id}.{e}").exists()), None)
     if sticker:
@@ -251,8 +258,10 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
 
 
 def synthesize_missing() -> None:
-    """Fetch the Volcano audio collected by build(..., collect=True) into the cache."""
-    tts_remote.fetch(list(PENDING.values()), CACHE)
+    """Render the Volcano sentences and Kokoro words collected by build(..., collect=True) into the cache."""
+    items = list(PENDING.values())
+    tts_kokoro.fetch([i for i in items if i.get("engine") == "kokoro"], CACHE)
+    tts_remote.fetch([i for i in items if i.get("engine") != "kokoro"], CACHE)
     PENDING.clear()
 
 
