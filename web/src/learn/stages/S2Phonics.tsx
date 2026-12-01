@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { assetUrl, phonemeUrl, type Block, type Word } from '../../lib/content'
 import { play, sfx, sleep } from '../../lib/audio'
 import { BLOCK_COLOR, MorphemeBar, PhonicsBlock } from '../../components/Block'
@@ -35,6 +35,25 @@ function beatsOf(chunks: Chunk[]): Beat[] {
   return beats
 }
 
+/** A bouncing hand under the next thing to tap ("your turn" is otherwise easy to miss). */
+function TapHand({ show }: { show: boolean }) {
+  if (!show) return null
+  return (
+    <motion.span
+      aria-hidden
+      data-qa-hand
+      className="pointer-events-none absolute left-1/2 top-full -translate-x-1/2 text-5xl select-none z-10"
+      animate={{ y: [4, -6, 4] }}
+      transition={{ repeat: Infinity, duration: 0.9 }}
+    >
+      👆
+    </motion.span>
+  )
+}
+
+/** With nothing tapped for this long, the next beat flashes and plays as a hint (and again after each wait). */
+const IDLE_HINT_MS = 5000
+
 function ColoredText({ blocks, className = '' }: { blocks: Pick<Block, 'grapheme' | 'type'>[]; className?: string }) {
   return (
     <span className={`font-word font-bold ${className}`}>
@@ -65,6 +84,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
   const [next, setNext] = useState(0) // next expected beat in "your turn"
   const cancelled = useRef(false)
   const advancing = useRef(false) // the expected beat is playing: a second tap must not count twice
+  const busy = useRef(false) // a beat (demo, tapped or hinted) is playing
   const multi = chunks.length > 1
 
   const chunkAudio = (ci: number) => {
@@ -73,6 +93,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
   }
 
   const playBeat = async (b: Beat) => {
+    busy.current = true
     setLit(b.id)
     if (b.kind === 'block') {
       const blk = chunks[b.chunk].blocks[b.block!]
@@ -85,6 +106,7 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
       else await sleep(450)
     } else await play(wordAudio)
     setLit(null)
+    busy.current = false
   }
 
   const startTurn = () => {
@@ -170,13 +192,24 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
   }
 
   const expected = phase === 'yourTurn' ? beats[next]?.id : null
+  useEffect(() => {
+    if (phase !== 'yourTurn') return
+    const b = beats[next]
+    if (!b) return
+    const t = setInterval(() => {
+      if (!busy.current && !advancing.current) void playBeat(b)
+    }, IDLE_HINT_MS)
+    return () => clearInterval(t)
+    // playBeat only reads stable data for this word
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, next, beats])
   // e2e hook: the expected beat, once the previous beat's sound has finished
   const qa = (id: string) => (expected === id && lit === null) || undefined
   const pulse = (id: string) => (expected === id ? { scale: [1, 1.1, 1] } : {})
 
   return (
     <div className="flex flex-col items-center gap-5 w-full" data-qa-phase={phase}>
-      <Prompt>{phase === 'demo' ? '听一听，这个词是怎么拼读出来的' : phase === 'yourTurn' ? '轮到你了！按顺序点一点，自己读一遍' : '读得真好！'}</Prompt>
+      <Prompt>{phase === 'demo' ? '听一听，这个词是怎么拼读出来的' : phase === 'yourTurn' ? '轮到你了！点一点跳动的字母，跟着读' : '读得真好！'}</Prompt>
       <div className="sticker w-full max-w-[820px] px-6 py-8 flex flex-col items-center gap-6 relative">
         <div className="flex items-center gap-5">
           {!word.imageless && <WordImage word={word} size={110} />}
@@ -194,9 +227,10 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
                   {showBlocks ? (
                     <motion.div key="blocks" className="flex gap-2" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }}>
                       {c.blocks.map((b, bi) => (
-                        <motion.div key={bi} className="flex flex-col items-center gap-1" animate={pulse(`c${ci}b${bi}`)} transition={{ repeat: expected === `c${ci}b${bi}` ? Infinity : 0, duration: 1 }}>
+                        <motion.div key={bi} className="relative flex flex-col items-center gap-1" animate={pulse(`c${ci}b${bi}`)} transition={{ repeat: expected === `c${ci}b${bi}` ? Infinity : 0, duration: 1 }}>
                           <PhonicsBlock block={b} size="lg" highlight={lit === `c${ci}b${bi}`} qaNext={qa(`c${ci}b${bi}`)} onClick={phase === 'demo' ? undefined : () => tap(`c${ci}b${bi}`)} />
                           <span className="text-base text-ink-soft font-word h-6">{b.phoneme ? `/${b.phoneme}/` : '不发音'}</span>
+                          <TapHand show={expected === `c${ci}b${bi}`} />
                         </motion.div>
                       ))}
                     </motion.div>
@@ -211,11 +245,12 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
                       animate={{ opacity: 1, scale: lit === `c${ci}` || lit === 'w' ? 1.12 : 1, ...pulse(split || chunks.length === 1 ? `c${ci}` : 'w') }}
                       exit={{ opacity: 0, scale: 0.8 }}
                       transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                      className={`h-[92px] px-5 flex items-center justify-center text-6xl ${
+                      className={`relative h-[92px] px-5 flex items-center justify-center text-6xl ${
                         split ? `rounded-[22px] bg-white border-[3px] border-[var(--line)] shadow-[var(--shadow-pop)] ${c.atomic ? 'border-dashed' : ''}` : ''
                       }`}
                     >
                       <ColoredText blocks={c.blocks} />
+                      <TapHand show={expected === (split || chunks.length === 1 ? `c${ci}` : 'w')} />
                     </motion.button>
                   )}
                 </AnimatePresence>
@@ -236,8 +271,9 @@ export function S2Phonics({ pack, word, onDone, context = 'learn' }: StageProps)
             onClick={() => tap('w')}
             animate={{ scale: lit === 'w' ? 1.1 : 1, ...pulse('w') }}
             transition={{ repeat: expected === 'w' ? Infinity : 0, duration: 1 }}
-            className="btn bg-sun px-8 py-2 text-4xl font-word flex items-center gap-3"
+            className="relative btn bg-sun px-8 py-2 text-4xl font-word flex items-center gap-3"
           >
+            <TapHand show={expected === 'w'} />
             <Icon name="arrow-right" size={28} /> {word.text}
           </motion.button>
         )}

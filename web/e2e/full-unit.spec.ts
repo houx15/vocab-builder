@@ -125,6 +125,7 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
   let lastTarget: ElementHandle | null = null
   let sameTarget = 0
   let idleSince = Date.now()
+  let handShot = ''
   const nextLoc = page.locator('[data-qa-next]:visible')
   const typeLoc = page.locator('[data-qa-type]:visible')
 
@@ -132,6 +133,12 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
     const typeEl = (await typeLoc.count()) > 0 ? await typeLoc.first().elementHandle({ timeout: 1000 }).catch(() => null) : null
     const nextEl = !typeEl && (await nextLoc.count()) > 0 ? await nextLoc.first().elementHandle({ timeout: 1000 }).catch(() => null) : null
     const el = typeEl ?? nextEl
+    // "your turn" in 拼读 shows a pointing hand on the next tile (keep a picture of the first one)
+    if (!handShot && (await page.locator('[data-qa-hand]:visible').count()) > 0) {
+      handShot = info.outputPath('s2-hand.png')
+      await page.screenshot({ path: handShot })
+      await info.attach('s2-hand', { path: handShot, contentType: 'image/png' })
+    }
 
     if (!el) {
       const busy = (await page.locator('[data-qa-busy]').count()) > 0
@@ -200,6 +207,7 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
   await expect(page.getByText('单元完成！')).toBeVisible({ timeout: 20_000 })
   const secs = Math.round((Date.now() - t0) / 1000)
   console.log(`[${info.project.name}] unit complete after ${trail.length} actions in ${secs}s`, JSON.stringify(counts))
+  expect(handShot, 'the 拼读 pointing hand was shown').not.toBe('')
   expect(mistakes, 'every deliberate mistake was made').toEqual({ gqMC: true, uqMC: true, s5: true, s4: true })
 
   // ---- teacher sees the unit completed
