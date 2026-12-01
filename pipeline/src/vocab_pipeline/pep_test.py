@@ -58,13 +58,17 @@ def read_rows(name: str):
         yield from csv.reader((line for line in source if line.strip() and not line.startswith("#")), delimiter="\t")
 
 
+# r-controlled vowels, incl. the trigraphs taught as one sound (sh|are, air, ear, h|ere)
+R_CONTROLLED = {"ar", "er", "ir", "or", "ur", "are", "air", "ear", "ere", "eer", "ore"}
+
+
 def make_block(piece: str) -> dict:
     grapheme, ipa = piece.split(":", 1)
     if ipa in {"-", "~"}:
         kind, ipa = ("magic_e" if ipa == "~" else "silent"), ""
     elif ipa.startswith("!"):
         kind, ipa = "irregular", ipa[1:]
-    elif grapheme.lower() in {"ar", "er", "ir", "or", "ur"} and ipa.endswith("r"):
+    elif grapheme.lower() in R_CONTROLLED and ipa.endswith("r"):
         kind = "r_controlled"
     elif grapheme[0].lower() in "aeiouy" and ipa not in {"j", "ŋ"}:
         if len(grapheme) > 1:
