@@ -37,6 +37,33 @@ def request(text: str) -> dict:
     return {"engine": "kokoro", "text": text, "voice": VOICE, "speed": SPEED}
 
 
+def request_ipa(ipa: str) -> dict:
+    """Read a reading chunk (grand, fa, ther) from its IPA, so it is said as a syllable, not spelled."""
+    return {"engine": "kokoro", "text": ipa, "phonemes": to_misaki(ipa), "voice": VOICE, "speed": SPEED}
+
+
+# our content IPA -> Kokoro's (misaki, American) phoneme symbols, longest first
+_MISAKI = [("ɜːr", "ɜɹ"), ("ɑːr", "ɑɹ"), ("ɔːr", "ɔɹ"), ("ɛr", "ɛɹ"), ("ɪr", "ɪɹ"), ("ər", "əɹ"), ("juː", "ju"),
+           ("eɪ", "A"), ("aɪ", "I"), ("oʊ", "O"), ("aʊ", "W"), ("ɔɪ", "Y"), ("dʒ", "ʤ"), ("tʃ", "ʧ"),
+           ("ː", ""), ("r", "ɹ"), ("g", "ɡ")]
+_VOWELS = "AIOWYiuɑɔɛɪʊʌæəɜ"
+
+
+def to_misaki(ipa: str) -> str:
+    """A chunk said on its own is stressed: mark its first vowel, and a lone schwa becomes ʌ / ɜ
+    (a child reads 'da' as 'duh', 'ther' as 'thur')."""
+    out = ipa
+    for a, b in _MISAKI:
+        out = out.replace(a, b)
+    vowels = [i for i, c in enumerate(out) if c in _VOWELS]
+    if not vowels:
+        return out
+    i = vowels[0]
+    if len(vowels) == 1 and out[i] == "ə":
+        out = out[:i] + ("ɜ" if out[i + 1:i + 2] == "ɹ" else "ʌ") + out[i + 1:]
+    return out[:i] + "ˈ" + out[i:]
+
+
 def fetch(items: list[dict], cache: Path) -> None:
     """Render `items` (each with a cache `key`) and store <key>.mp3 + empty timings in `cache`."""
     if not items:

@@ -130,7 +130,8 @@ def _normalise_recording(src: Path) -> bytes:
         return out.read_bytes()
 
 
-def phoneme_library(phonemes: set[str], content_root: Path = CONTENT) -> dict[str, str]:
+def phoneme_library(phonemes: set[str], content_root: Path = CONTENT, strict: bool = False) -> dict[str, str]:
+    """strict: every sound must come from the licensed set or a recording (no espeak)."""
     out_dir = content_root / "shared" / "ph"
     result = {}
     for ph in sorted(phonemes):
@@ -142,6 +143,8 @@ def phoneme_library(phonemes: set[str], content_root: Path = CONTENT) -> dict[st
         rec = phonics_sounds.recording_for(ph)
         if rec is not None:
             data = _normalise_recording(rec)  # a teacher's recording beats the synthetic sound
+        elif strict:
+            sys.exit(f"phonics sound /{ph}/ is not in the phoneme set (phonics_sounds.SET_FILES); no robotic fallback")
         else:
             data, _ = _cached_synth("ESPK:" + ph, lambda: tts_say.synth_ipa(ph))
         stem = PHONEME_FILE_NAMES.get(ph) or "".join(c if c.isascii() and c.isalnum() else f"u{ord(c):x}" for c in ph)
@@ -152,6 +155,10 @@ def phoneme_library(phonemes: set[str], content_root: Path = CONTENT) -> dict[st
 def _kokoro(text: str, rate: int = 0):
     """Kokoro audio comes only from the cache; a miss is collected for tts_kokoro.fetch."""
     raise tts_kokoro.Missing(tts_kokoro.request(text))
+
+
+def _kokoro_ipa(ipa: str):
+    raise tts_kokoro.Missing(tts_kokoro.request_ipa(ipa))
 
 
 def _volcano(text: str, rate: int = 150):
@@ -177,6 +184,10 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
     if collect:
         for w in raw["words"]:
             _cached_synth(word_cache + "WORD:" + w["text"], lambda: synth_word(w["text"], rate=120))
+            chunks = w.get("readingChunks") or []
+            for ch in chunks if tts == "volcano" and len(chunks) > 1 else []:
+                if ch["ipa"] not in phonics_sounds.SET_FILES:
+                    _cached_synth(tts_kokoro.cache_prefix() + "CHUNK:" + ch["ipa"], lambda: _kokoro_ipa(ch["ipa"]))
         for t in raw["texts"]:
             for s in t["sentences"]:
                 _cached_synth(text_cache + "SENT:v2:" + s["text"], lambda: synth_text(s["text"]))
@@ -200,7 +211,13 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
         chunks = w.get("readingChunks") or []
         if len(chunks) > 1:
             for ci, ch in enumerate(chunks):
-                d, _ = _cached_synth("ESPK:" + ch["ipa"], lambda: tts_say.synth_ipa(ch["ipa"]))
+                if tts == "volcano" and ch["ipa"] in phonics_sounds.SET_FILES:  # a one-sound chunk (y, i): the set's clip
+                    ch["audio"] = phonics_sounds.SET_PREFIX + phonics_sounds.SET_FILES[ch["ipa"]] + ".mp3"
+                    continue
+                if tts == "volcano":  # Kokoro reads the chunk from its IPA (decisions.md #71)
+                    d, _ = _cached_synth(tts_kokoro.cache_prefix() + "CHUNK:" + ch["ipa"], lambda: _kokoro_ipa(ch["ipa"]))
+                else:
+                    d, _ = _cached_synth("ESPK:" + ch["ipa"], lambda: tts_say.synth_ipa(ch["ipa"]))
                 ch["audio"] = _write_hashed(audio_dir, f"{short}-c{ci}", "mp3", d, content_root)
 
     for t in raw["texts"]:
@@ -232,7 +249,7 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
 
     phonemes = {b["phoneme"] for w in raw["words"] for b in w["phonics"]}
     phonemes |= {b["phoneme"] for w in raw["words"] for c in w.get("readingChunks", []) for b in c["blocks"]}
-    raw["phonemeAudio"] = phoneme_library(phonemes, content_root)
+    raw["phonemeAudio"] = phoneme_library(phonemes, content_root, strict=tts == "volcano")
     raw["packVersion"] = "pending"
 
     pack = ContentPack.model_validate(raw)
