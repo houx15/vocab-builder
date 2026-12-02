@@ -59,6 +59,8 @@ class PhonicsBlock(_Model):
 class Morpheme(_Model):
     text: str = Field(min_length=1)
     role: Literal["root", "prefix", "suffix"]
+    # the whole word this part comes from when its spelling changed (wider: text "wid", base "wide")
+    base: str | None = None
 
 
 class ReadingChunk(_Model):
@@ -82,6 +84,8 @@ class ChoiceOption(_Model):
     """A quiz option that need not be a word of this unit: an English word and its gloss."""
     text: str = Field(min_length=1)
     zh: str = Field(min_length=1)
+    # word class (n. / v. / adj. ...), shown on the quiz option like the unit's own words
+    pos: str | None = None
 
 
 class ReviewDistractors(_Model):
@@ -116,6 +120,9 @@ class Word(_Model):
     confusable_word_ids: list[str] = []
     review_distractors: ReviewDistractors
     example_sentence_id: str | None = None
+    # A sentence of its own for a word the unit's texts do not use (or use badly): written for
+    # the word, read by the sentence voice. Wins over example_sentence_id.
+    example: Sentence | None = None
     image: str | None = None
     audio: str
     imageless: bool = False
@@ -174,6 +181,8 @@ class ContentPack(_Model):
     texts: list[Text] = []
     # IPA phoneme -> audio path (shared phoneme library, relative to content root)
     phoneme_audio: dict[str, str] = {}
+    # letter (a-z) -> audio of its name, for spelling a block out after a corrected mistake
+    letter_audio: dict[str, str] = {}
 
 
 class UnitIndexEntry(_Model):
@@ -187,3 +196,6 @@ class ContentIndex(_Model):
     schema_version: Literal["1.0"] = SCHEMA_VERSION
     textbook: Ref
     units: list[UnitIndexEntry]
+
+
+Word.model_rebuild()  # Word.example refers to Sentence, defined after it

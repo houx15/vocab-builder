@@ -71,6 +71,8 @@ function wordAssets(pack: Pack, ids: Set<string>): string[] {
     if (ids.has(w.id)) {
       out.push(assetUrl(w.audio))
       if (w.image) out.push(assetUrl(w.image))
+      for (const c of w.readingChunks) if (c.audio) out.push(assetUrl(c.audio))
+      if (w.example) out.push(assetUrl(w.example.audio))
     }
   return out
 }
@@ -91,7 +93,7 @@ function textAssets(pack: Pack, textId?: string): string[] {
  * resumes in, plus the phoneme sounds); `rest` is loaded in the background, words before texts.
  */
 export function assetTiers(pack: Pack, groups: { id: string }[][], step: StepLike | undefined): [string[], string[]] {
-  const phonemes = Object.values(pack.phonemeAudio).map(assetUrl)
+  const phonemes = [...Object.values(pack.phonemeAudio), ...Object.values(pack.letterAudio)].map(assetUrl)
   let first: string[]
   if (step?.t) first = textAssets(pack, step.t)
   else {

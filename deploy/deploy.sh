@@ -27,7 +27,7 @@ STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 
 echo "== upload release $REL"
 ssh "$HOST" "mkdir -p ~/$APP/releases/$REL ~/$APP/storage ~/.config/systemd/user"
-rsync -az "$STAGE/server" "$STAGE/vbadmin" "$HOST:$APP/releases/$REL/"
+rsync -az "$STAGE/server" "$STAGE/vbadmin" "$ROOT/deploy/cdn_warm.py" "$HOST:$APP/releases/$REL/"
 rsync -az --delete "$ROOT/web/dist/" "$HOST:$APP/releases/$REL/web/"
 # content is not part of the release: it is staged, then published to the content storage
 # (OSS, or storage/content on disk while STORAGE_BACKEND=local) by vbadmin (decisions.md #67)
@@ -72,7 +72,9 @@ sed -i "s|%h|$HOME|g" api.env.new
 # publish content with the new release's vbadmin before the API restarts and loads it
 mkdir -p storage/content
 # (with the new settings; they replace api.env only once publishing worked)
-( set -a; . ./api.env.new; set +a; "./releases/$REL/vbadmin" publish-content content-staging | head -1 )
+( set -a; . ./api.env.new; set +a; "./releases/$REL/vbadmin" publish-content content-staging published-keys.txt | head -1 )
+# shared content: have the CDN fetch the new files now, not when the first child asks (.env holds the CDN API key)
+python3 "./releases/$REL/cdn_warm.py" published-keys.txt
 mv api.env.new api.env
 ln -sfn "releases/$REL" current
 ls -1dt releases/* | tail -n +4 | xargs -r rm -rf   # keep 3 releases

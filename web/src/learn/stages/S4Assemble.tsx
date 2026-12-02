@@ -9,6 +9,7 @@ import { DndArea, DragTile, DropSlot } from '../../components/Dnd'
 import { Button, Prompt, SpeakerButton, StarBurst } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
 import { WordImage, useOnce, useRecorder, type StageProps } from '../common'
+import { SlotHint, helpAfter, sayBlock, spellBlock } from '../blockHints'
 
 /** S4 拼接 (spec 4.5): put the shuffled blocks (+ distractors) back in order. */
 export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps) {
@@ -31,6 +32,10 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
   const [filled, setFilled] = useState<(number | undefined)[]>(() => word.phonics.map(() => undefined))
   const [shake, setShake] = useState<Record<number, number>>({})
   const [alive, setAlive] = useState(false)
+  const [misses, setMisses] = useState<Record<number, number>>({}) // slot -> wrong tries
+  const [spelling, setSpelling] = useState<{ slot: number; step: number } | null>(null)
+  const busy = useRef(false) // a hint or a spelling-out is playing
+  const [hinting, setHinting] = useState(false) // the sound hint is playing (e2e: nothing to tap yet)
   const errors = useRef<{ slot: number; placed: string }[]>([])
 
   useOnce(() => void play(audio), 400)
@@ -38,16 +43,28 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
   const used = new Set(filled.filter((x) => x !== undefined))
   const nextEmpty = filled.findIndex((x) => x === undefined)
   // e2e hook: one unused tile for the next empty slot
-  const qaKey = nextEmpty < 0 ? null : (pool.find((p) => !used.has(p.k) && p.g === word.phonics[nextEmpty].grapheme)?.k ?? null)
+  const qaKey = nextEmpty < 0 || spelling || hinting ? null : (pool.find((p) => !used.has(p.k) && p.g === word.phonics[nextEmpty].grapheme)?.k ?? null)
+
+  // 2nd miss on a slot: its right tile shines (decisions.md #72)
+  const shineSlot = filled.findIndex((x, i) => x === undefined && helpAfter(misses[i] ?? 0) === 'shine')
+  const glowKey = shineSlot < 0 ? null : (pool.find((p) => !used.has(p.k) && p.g === word.phonics[shineSlot].grapheme)?.k ?? null)
 
   const attempt = async (poolKey: number, slot: number) => {
-    if (slot < 0 || filled[slot] !== undefined || alive) return
+    if (slot < 0 || filled[slot] !== undefined || alive || busy.current) return
     const item = pool.find((p) => p.k === poolKey)!
     if (item.g === word.phonics[slot].grapheme) {
       sfx('pop')
       const next = filled.slice()
       next[slot] = poolKey
       setFilled(next)
+      if (misses[slot]) {
+        // after a mistake: say its letters, then its sound
+        busy.current = true
+        await sleep(250)
+        await spellBlock(pack, word.phonics[slot], (step) => setSpelling({ slot, step }))
+        setSpelling(null)
+        busy.current = false
+      }
       if (next.every((x) => x !== undefined)) {
         const e = errors.current
         rec('S4_assemble', word.id, e.length === 0, {
@@ -66,6 +83,13 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
       sfx('soft')
       mascotEncourage()
       setShake((s) => ({ ...s, [poolKey]: Date.now() }))
+      setMisses((m) => ({ ...m, [slot]: (m[slot] ?? 0) + 1 }))
+      busy.current = true
+      setHinting(true)
+      await sleep(350)
+      await sayBlock(pack, word.phonics[slot])
+      setHinting(false)
+      busy.current = false
     }
   }
 
@@ -87,13 +111,22 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
             ) : (
               <motion.div key="slots" exit={{ scale: 0.6, opacity: 0 }} className="flex gap-3 flex-wrap justify-center">
                 {word.phonics.map((b, i) => (
-                  <DropSlot key={i} id={String(i)} active={i === nextEmpty} className="min-w-[80px] h-[100px] rounded-[24px] border-[3px] border-dashed border-ink/35 bg-bg-deep flex items-center justify-center">
-                    {filled[i] !== undefined && (
-                      <motion.div initial={{ scale: 1.3 }} animate={{ scale: 1 }}>
-                        <PhonicsBlock block={b} size="lg" />
-                      </motion.div>
-                    )}
-                  </DropSlot>
+                  <div key={i} className="flex flex-col items-center gap-1">
+                    <DropSlot
+                      id={String(i)}
+                      active={i === nextEmpty}
+                      className={`min-w-[80px] h-[100px] rounded-[24px] border-[3px] border-dashed bg-bg-deep flex items-center justify-center ${
+                        shineSlot === i ? 'border-sun shadow-[0_0_18px_#ffd23f]' : 'border-ink/35'
+                      }`}
+                    >
+                      {filled[i] !== undefined && (
+                        <motion.div initial={{ scale: 1.3 }} animate={{ scale: 1 }}>
+                          <PhonicsBlock block={b} size="lg" highlight={spelling?.slot === i} />
+                        </motion.div>
+                      )}
+                    </DropSlot>
+                    <SlotHint block={b} help={filled[i] === undefined ? helpAfter(misses[i] ?? 0) : null} step={spelling?.slot === i ? spelling.step : null} />
+                  </div>
                 ))}
               </motion.div>
             )}
@@ -107,7 +140,7 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
                 <div key={p.k} className="min-w-[76px] h-[92px]" />
               ) : (
                 <motion.div key={`${p.k}-${shake[p.k] ?? 0}`} initial={{ y: -20, opacity: 0 }} animate={shake[p.k] ? { x: [0, -10, 10, -6, 6, 0], y: 0, opacity: 1 } : { y: 0, opacity: 1 }} transition={{ duration: 0.4, delay: shake[p.k] ? 0 : p.k * 0.05 }}>
-                  <DragTile qaNext={qaKey === p.k} onDrop={(slot) => attempt(p.k, slot === null ? -1 : Number(slot))} onTap={() => attempt(p.k, nextEmpty)}>
+                  <DragTile glow={glowKey === p.k} qaNext={qaKey === p.k} onDrop={(slot) => attempt(p.k, slot === null ? -1 : Number(slot))} onTap={() => attempt(p.k, nextEmpty)}>
                     <PhonicsBlock block={{ grapheme: p.g, type: 'consonant' }} size="lg" className="!bg-white !text-ink pointer-events-none" />
                   </DragTile>
                 </motion.div>

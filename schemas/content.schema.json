@@ -29,6 +29,18 @@
           "minLength": 1,
           "title": "Zh",
           "type": "string"
+        },
+        "pos": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pos"
         }
       },
       "required": [
@@ -109,6 +121,18 @@
           ],
           "title": "Role",
           "type": "string"
+        },
+        "base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base"
         }
       },
       "required": [
@@ -538,6 +562,17 @@
           "default": null,
           "title": "Examplesentenceid"
         },
+        "example": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sentence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "image": {
           "anyOf": [
             {
@@ -642,6 +677,14 @@
       },
       "default": {},
       "title": "Phonemeaudio",
+      "type": "object"
+    },
+    "letterAudio": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "title": "Letteraudio",
       "type": "object"
     }
   },

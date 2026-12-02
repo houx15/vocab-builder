@@ -11,7 +11,7 @@ import { mascotEncourage, mascotHappy } from '../../components/Mascot'
 import { useOnce, useRecorder } from '../common'
 import { confusablePairs, learnedWhole } from '../plan'
 import { FlashCard } from './FlashCard'
-import { MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType } from './MCQuestion'
+import { MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType, PosTag } from './MCQuestion'
 import { S2Phonics } from './S2Phonics'
 import { S3Blank } from './S3Blank'
 import { S5Spell } from './S5Spell'
@@ -162,7 +162,7 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
             >
               {w.image && <img src={assetUrl(w.image)} alt="" className="w-[110px] h-[110px]" draggable={false} />}
               <JoinedWord word={w} size="lg" />
-              <span className="text-2xl text-ink-soft">{w.zh}</span>
+              <span className="text-2xl text-ink-soft flex items-baseline gap-2"><PosTag pos={w.pos} />{w.zh}</span>
             </motion.button>
           )
         })}

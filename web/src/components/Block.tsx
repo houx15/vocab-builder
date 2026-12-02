@@ -99,20 +99,38 @@ export function JoinedWord({ word, size = 'lg', colored = true }: { word: Word; 
   )
 }
 
-/** Morpheme layer under the blocks, e.g. `cat | s` (spec 4.3). */
+/** What changed when a base word became part of this one: wide → wid is "去掉 e". */
+export function spellingChange(m: Word['morphemes'][number]): string | null {
+  if (!m.base || m.base === m.text) return null
+  if (m.base.startsWith(m.text)) return `去掉 ${m.base.slice(m.text.length)}`
+  if (m.text.startsWith(m.base)) return `双写 ${m.text.slice(m.base.length)}` // big → bigg(er)
+  return `${m.base} → ${m.text}`
+}
+
+/** Morpheme layer under the blocks, e.g. `cat | s`, or `wide + er` with 去掉 e (spec 4.3). */
 export function MorphemeBar({ word }: { word: Word }) {
   if (word.morphemes.length === 0) return null
+  const changes = word.morphemes.map(spellingChange)
+  const join = changes.some(Boolean) ? '+' : '|'
   return (
-    <div className="flex items-center gap-2 mt-3 text-ink-soft font-word text-2xl">
-      {word.morphemes.map((m, i) => (
-        <span key={i} className="flex items-center gap-2">
-          {i > 0 && <span className="text-ink/30">|</span>}
-          <span className={`px-3 py-1 rounded-full ${m.role === 'root' ? 'bg-sky/20' : 'bg-sun/30'}`}>
-            {m.text}
-            <span className="ml-1 text-sm font-sans">{m.role === 'root' ? '词根' : m.role === 'suffix' ? '后缀' : '前缀'}</span>
+    <div className="flex flex-col items-center gap-1 mt-3">
+      <div className="flex items-center gap-2 text-ink-soft font-word text-2xl" data-qa-morphemes>
+        {word.morphemes.map((m, i) => (
+          <span key={i} className="flex items-center gap-2">
+            {i > 0 && <span className="text-ink/30">{join}</span>}
+            <span className={`px-3 py-1 rounded-full ${m.role === 'root' ? 'bg-sky/20' : 'bg-sun/30'}`}>
+              {m.base ?? m.text}
+              <span className="ml-1 text-sm font-sans">{m.role === 'root' ? '词根' : m.role === 'suffix' ? '后缀' : '前缀'}</span>
+            </span>
           </span>
-        </span>
-      ))}
+        ))}
+      </div>
+      {changes.some(Boolean) && (
+        <div className="text-base text-ink-soft">
+          {word.morphemes.map((m, i) => (changes[i] ? `${m.base} ${changes[i]}` : null)).filter(Boolean).join('，')}，再加{' '}
+          {word.morphemes.filter((m) => m.role === 'suffix').map((m) => m.text).join(' ')}
+        </div>
+      )}
     </div>
   )
 }

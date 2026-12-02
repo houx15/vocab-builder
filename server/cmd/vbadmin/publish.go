@@ -23,9 +23,12 @@ import (
 //     an index that points at files not uploaded yet.
 //
 // Old files are kept: they are the content backup and serve devices still on an old index.
+//
+// With a second argument, the keys of the uploaded files are written there (one per line), so
+// the deploy can ask the CDN to prefetch them before children ask for them (cdn_warm.py).
 func publishContent(args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: vbadmin publish-content <content-dir>")
+	if len(args) != 1 && len(args) != 2 {
+		return errors.New("usage: vbadmin publish-content <content-dir> [uploaded-keys-file]")
 	}
 	dir := args[0]
 	cfg, err := config.Load()
@@ -66,6 +69,7 @@ func publishContent(args []string) error {
 	sort.Strings(rest)
 	target, _ := cfg.Stores()
 	uploaded, skipped := 0, 0
+	var uploadedKeys []string
 	put := func(key string) error {
 		f, err := os.Open(filepath.Join(dir, filepath.FromSlash(key)))
 		if err != nil {
@@ -80,6 +84,7 @@ func publishContent(args []string) error {
 			return fmt.Errorf("upload %s: %w", key, err)
 		}
 		uploaded++
+		uploadedKeys = append(uploadedKeys, key)
 		return nil
 	}
 	for _, key := range hashed {
@@ -95,6 +100,15 @@ func publishContent(args []string) error {
 	}
 	for _, key := range rest {
 		if err := put(key); err != nil {
+			return err
+		}
+	}
+	if len(args) == 2 {
+		list := strings.Join(uploadedKeys, "\n")
+		if list != "" {
+			list += "\n"
+		}
+		if err := os.WriteFile(args[1], []byte(list), 0o644); err != nil {
 			return err
 		}
 	}

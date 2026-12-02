@@ -135,6 +135,11 @@ def check_pack(pack: ContentPack) -> list[str]:
                 issues.append(f"{p}: confusable with itself")
         if w.example_sentence_id and w.example_sentence_id not in sentence_ids:
             issues.append(f"{p}: example sentence {w.example_sentence_id} not found")
+        if w.example is not None:
+            if not target_spans(_tokens(w.example.text), w.text):
+                issues.append(f"{p}: own example sentence does not use the word")
+            if w.example.word_timings and _tokens(" ".join(x.token for x in w.example.word_timings)) != _tokens(w.example.text):
+                issues.append(f"{p}: own example sentence wordTimings do not match text")
         if not w.imageless and not w.image:
             issues.append(f"{p}: no image and not imageless")
 

@@ -129,7 +129,12 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
   let lastTarget: ElementHandle | null = null
   let sameTarget = 0
   let idleSince = Date.now()
-  let handShot = ''
+  const shots = { hint: '', spelling: '' } // S4 after the deliberate mistake: the sound hint, then the letters spelled out
+  const shoot = async (k: keyof typeof shots) => {
+    shots[k] = info.outputPath(`s4-${k}.png`)
+    await page.screenshot({ path: shots[k] })
+    await info.attach(`s4-${k}`, { path: shots[k], contentType: 'image/png' })
+  }
   const nextLoc = page.locator('[data-qa-next]:visible')
   const typeLoc = page.locator('[data-qa-type]:visible')
 
@@ -137,12 +142,7 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
     const typeEl = (await typeLoc.count()) > 0 ? await typeLoc.first().elementHandle({ timeout: 1000 }).catch(() => null) : null
     const nextEl = !typeEl && (await nextLoc.count()) > 0 ? await nextLoc.first().elementHandle({ timeout: 1000 }).catch(() => null) : null
     const el = typeEl ?? nextEl
-    // "your turn" in 拼读 shows a pointing hand on the next tile (keep a picture of the first one)
-    if (!handShot && (await page.locator('[data-qa-hand]:visible').count()) > 0) {
-      handShot = info.outputPath('s2-hand.png')
-      await page.screenshot({ path: handShot })
-      await info.attach('s2-hand', { path: handShot, contentType: 'image/png' })
-    }
+    if (!shots.spelling && (await page.locator('[data-qa-spelling]:visible').count()) > 0) await shoot('spelling')
 
     if (!el) {
       const busy = (await page.locator('[data-qa-busy]').count()) > 0
@@ -192,6 +192,10 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
         expect(wrongEl, `${stage}: a wrong option to pick`).not.toBeNull()
         trail.push(`${stage}: tapped "${(await wrongEl!.innerText()).trim()}" (deliberately wrong)`)
         await tap(wrongEl!)
+        if (!mc) {
+          // S4: the missed slot shows its sound (decisions.md #72)
+          await page.locator('[data-qa-hint=sound]').first().waitFor({ timeout: 3000 }).then(() => shoot('hint'), () => trail.push(`${stage}: no sound hint after the mistake`))
+        }
         if (mc) {
           // first choice is final: the question moves on (GQ: it comes back at the end; UQ: a short relearn starts)
           await settled(page, el, 'data-qa-next', 5000)
@@ -211,7 +215,7 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
   await expect(page.getByText('单元完成！')).toBeVisible({ timeout: 20_000 })
   const secs = Math.round((Date.now() - t0) / 1000)
   console.log(`[${info.project.name}] unit complete after ${trail.length} actions in ${secs}s`, JSON.stringify(counts))
-  expect(handShot, 'the 拼读 pointing hand was shown').not.toBe('')
+  expect(Object.values(shots).every(Boolean), 'S4: the missed block’s sound was shown, then its letters were spelled out').toBe(true)
   expect(problems.filter((p) => p.startsWith('HTTP')), 'every picture and sound loaded').toEqual([])
   expect(mistakes, 'every deliberate mistake was made').toEqual({ gqMC: true, uqMC: true, s5: true, s4: true })
 

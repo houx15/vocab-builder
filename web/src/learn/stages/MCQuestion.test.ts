@@ -36,3 +36,17 @@ it('uses the word’s own options: glosses for word→meaning, English words for
   expect(mw.map((c) => c.value).sort()).toEqual(['big', 'long', 'tall', 'tell'])
   expect(mw.find((c) => c.correct)!.value).toBe('tall')
 })
+
+it('carries the word class on every option, and prefers distractors of the same class', () => {
+  const noun = pack.words.find((w) => w.pos === 'n.')!
+  const cs = mcChoices(pack, { ...noun, reviewDistractors: { ...noun.reviewDistractors, meaningOptions: [], wordOptions: [] } }, 'meaning_word')
+  expect(cs.every((c) => c.pos === pack.words.find((w) => w.id === c.key)!.pos)).toBe(true)
+  const nouns = pack.words.filter((w) => w.pos === 'n.').length
+  expect(cs.filter((c) => c.pos === 'n.')).toHaveLength(Math.min(4, nouns))
+
+  const own = mcChoices(pack, {
+    ...noun,
+    reviewDistractors: { ...noun.reviewDistractors, wordOptions: [{ text: 'tell', zh: '告诉', pos: 'v.' }, { text: 'big', zh: '大的', pos: 'adj.' }, { text: 'ball', zh: '球' }] },
+  }, 'meaning_word')
+  expect(Object.fromEntries(own.map((c) => [c.value, c.pos]))).toEqual({ [noun.text]: 'n.', tell: 'v.', big: 'adj.', ball: undefined })
+})

@@ -27,3 +27,4 @@ web/*.tmp.mjs
 /pipeline/input/
 /pipeline/fixtures/pep-test-texts.json
 /pipeline/fixtures/pep-test-lexicon.json
+/pipeline/fixtures/pep-test-examples.json

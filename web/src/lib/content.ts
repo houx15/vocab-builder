@@ -119,6 +119,17 @@ export function sentenceById(pack: Pack, id: string | null | undefined): Sentenc
   return undefined
 }
 
+/** The word's example sentence: its own (written for the word) first, else the unit text's. */
+export function exampleOf(pack: Pack, word: Word): Sentence | undefined {
+  return word.example ?? sentenceById(pack, word.exampleSentenceId)
+}
+
+/** Audio of a letter's name (a → "ay"), for spelling a block out; null in older packs. */
+export function letterUrl(pack: Pack, letter: string): string | null {
+  const p = pack.letterAudio[letter.toLowerCase()]
+  return p ? assetUrl(p) : null
+}
+
 export function phonemeUrl(pack: Pack, phoneme: string): string | null {
   const p = pack.phonemeAudio[phoneme]
   return p ? assetUrl(p) : null

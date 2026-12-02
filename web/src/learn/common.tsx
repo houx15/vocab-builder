@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { useCallback, useEffect, useRef } from 'react'
-import { assetUrl, sentenceById, type Pack, type Word } from '../lib/content'
+import { assetUrl, exampleOf, type Pack, type Word } from '../lib/content'
 import { useSession } from '../lib/session'
 import type { Activity, Attempt, AttemptContext } from '../lib/types'
 import { tokensFor } from '../text/tokens'
@@ -77,7 +77,7 @@ export function WordImage({ word, size = 220 }: { word: Word; size?: number }) {
 
 /** Example sentence with the target word highlighted. */
 export function ExampleSentence({ pack, word, strong = false }: { pack: Pack; word: Word; strong?: boolean }) {
-  const s = sentenceById(pack, word.exampleSentenceId)
+  const s = exampleOf(pack, word)
   if (!s) return null
   const parts = tokensFor(pack, { ...s, targetWordIds: [word.id] })
   return (

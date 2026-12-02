@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { assetUrl, sentenceById } from '../../lib/content'
+import { assetUrl, exampleOf } from '../../lib/content'
 import { play, sleep } from '../../lib/audio'
 import { Button, SpeakerButton } from '../../components/ui'
 import { ExampleSentence, useOnce, useRecorder, WordImage, type StageProps } from '../common'
@@ -10,7 +10,7 @@ import { Icon } from '../../components/Icon'
 export function S1Meet({ pack, word, onDone }: StageProps) {
   const { rec } = useRecorder(pack)
   const audio = assetUrl(word.audio)
-  const sentence = sentenceById(pack, word.exampleSentenceId)
+  const sentence = exampleOf(pack, word)
 
   useOnce(() => {
     let cancelled = false
@@ -46,7 +46,7 @@ export function S1Meet({ pack, word, onDone }: StageProps) {
         {sentence && (
           <div className="meet-example">
             <ExampleSentence pack={pack} word={word} strong={word.imageless} />
-            {word.imageless && <SpeakerButton url={assetUrl(sentence.audio)} size={56} />}
+            <SpeakerButton url={assetUrl(sentence.audio)} size={word.imageless ? 56 : 44} />
           </div>
         )}
         <Button

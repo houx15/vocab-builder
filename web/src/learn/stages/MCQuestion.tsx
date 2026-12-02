@@ -36,8 +36,11 @@ export function distractorWords(pack: Pack, word: Word, preferIds: string[], see
   const rand = mulberry32(seed)
   const seen = new Set([word.id])
   const out: Word[] = []
+  // same word class first: with the class shown on every option, a lone noun among verbs gives the answer away
   const tryAdd = (ids: string[]) => {
-    for (const id of shuffle(ids, rand)) {
+    const order = shuffle(ids, rand)
+    order.sort((a, b) => Number(wordById(pack, a)?.pos !== word.pos) - Number(wordById(pack, b)?.pos !== word.pos))
+    for (const id of order) {
       if (out.length >= 3 || seen.has(id)) continue
       const w = wordById(pack, id)
       // no two options may mean (nearly) the same: 一 vs 一（个）
@@ -59,6 +62,8 @@ export interface ChoiceSpec {
   correct: boolean
   kind: 'word' | 'zh' | 'image'
   value: string
+  /** word class (n. / v. ...), shown on the option; missing for older packs' own options */
+  pos?: string
 }
 
 /**
@@ -75,22 +80,28 @@ export function mcChoices(pack: Pack, word: Word, type: Exclude<MCType, 'listen_
     const kind = type === 'word_meaning' ? 'zh' : 'word'
     return shuffle(
       [
-        { key: word.id, correct: true, kind, value: answer },
-        ...own.map((o) => ({ key: `opt:${o.text}`, correct: false, kind, value: kind === 'zh' ? o.zh : o.text })),
+        { key: word.id, correct: true, kind, value: answer, pos: word.pos },
+        ...own.map((o) => ({ key: `opt:${o.text}`, correct: false, kind, value: kind === 'zh' ? o.zh : o.text, pos: o.pos ?? undefined })),
       ] as ChoiceSpec[],
       rand,
     )
   }
   const all = [word, ...distractorWords(pack, word, preferIds, seed)]
   if (type === 'meaning_word') {
-    return shuffle(all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: 'word' as const, value: w.text })), rand)
+    return shuffle(all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: 'word' as const, value: w.text, pos: w.pos })), rand)
   }
   // word_meaning: picture if every option has one, otherwise Chinese
   const pictures = all.every((w) => w.image)
   return shuffle(
-    all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: pictures ? ('image' as const) : ('zh' as const), value: pictures ? w.image! : w.zh })),
+    all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: pictures ? ('image' as const) : ('zh' as const), value: pictures ? w.image! : w.zh, pos: w.pos })),
     rand,
   )
+}
+
+/** Word class tag (n. / v. / adj. ...) next to a word or gloss: part of what the child learns. */
+export function PosTag({ pos, className = '' }: { pos?: string | null; className?: string }) {
+  if (!pos) return null
+  return <span className={`font-word text-lg text-ink-soft italic ${className}`}>{pos}</span>
 }
 
 /** Long glosses (叔叔；伯伯；舅舅；姑父；姨父) get smaller type so they fit a half-width button. */
@@ -138,14 +149,18 @@ export function MCQuestion({
     return mcChoices(pack, word, type, preferIds).map((c) => ({
       key: c.key,
       correct: c.correct,
-      label:
-        c.kind === 'image' ? (
-          <img src={assetUrl(c.value)} alt="" className="w-[110px] h-[110px]" draggable={false} />
-        ) : c.kind === 'zh' ? (
-          <span className={`${zhSize(c.value)} leading-snug`}>{c.value}</span>
-        ) : (
-          <span className="font-word text-5xl font-bold">{c.value}</span>
-        ),
+      label: (
+        <span className={`flex items-baseline justify-center gap-2 ${c.kind === 'image' ? 'flex-col !items-center' : ''}`}>
+          {c.kind === 'image' ? (
+            <img src={assetUrl(c.value)} alt="" className="w-[110px] h-[110px]" draggable={false} />
+          ) : c.kind === 'zh' ? (
+            <span className={`${zhSize(c.value)} leading-snug`}>{c.value}</span>
+          ) : (
+            <span className="font-word text-5xl font-bold">{c.value}</span>
+          )}
+          <PosTag pos={c.pos} />
+        </span>
+      ),
     }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [word.id, type])
@@ -184,7 +199,7 @@ export function MCQuestion({
               {word.image && <WordImage word={word} size={120} />}
               <div className="flex flex-col items-center gap-2">
                 <SpeakerButton url={audio} size={84} />
-                <span className="text-2xl">{word.zh}</span>
+                <span className="text-2xl flex items-baseline gap-2"><PosTag pos={word.pos} />{word.zh}</span>
               </div>
             </div>
           </>

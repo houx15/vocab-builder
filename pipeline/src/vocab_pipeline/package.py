@@ -152,6 +152,27 @@ def phoneme_library(phonemes: set[str], content_root: Path = CONTENT, strict: bo
     return result
 
 
+# letter names (American), for spelling a block out letter by letter (S3 / S4 after a mistake)
+LETTER_IPA = {
+    "a": "eɪ", "b": "biː", "c": "siː", "d": "diː", "e": "iː", "f": "ɛf", "g": "dʒiː", "h": "eɪtʃ",
+    "i": "aɪ", "j": "dʒeɪ", "k": "keɪ", "l": "ɛl", "m": "ɛm", "n": "ɛn", "o": "oʊ", "p": "piː",
+    "q": "kjuː", "r": "ɑːr", "s": "ɛs", "t": "tiː", "u": "juː", "v": "viː", "w": "dʌbəljuː",
+    "x": "ɛks", "y": "waɪ", "z": "ziː",
+}
+
+
+def _letter(letter: str, tts: str) -> tuple[bytes, list]:
+    ipa = LETTER_IPA[letter]
+    if tts == "volcano":  # Kokoro from IPA, like the reading chunks (decisions.md #71)
+        return _cached_synth(tts_kokoro.cache_prefix() + "LETTER:" + ipa, lambda: _kokoro_ipa(ipa))
+    return _cached_synth("ESPK:" + ipa, lambda: tts_say.synth_ipa(ipa))
+
+
+def letter_library(content_root: Path, tts: str) -> dict[str, str]:
+    out_dir = content_root / "shared" / "letters"
+    return {c: _write_hashed(out_dir, c, "mp3", _letter(c, tts)[0], content_root) for c in LETTER_IPA}
+
+
 def _kokoro(text: str, rate: int = 0):
     """Kokoro audio comes only from the cache; a miss is collected for tts_kokoro.fetch."""
     raise tts_kokoro.Missing(tts_kokoro.request(text))
@@ -188,6 +209,11 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
             for ch in chunks if tts == "volcano" and len(chunks) > 1 else []:
                 if ch["ipa"] not in phonics_sounds.SET_FILES:
                     _cached_synth(tts_kokoro.cache_prefix() + "CHUNK:" + ch["ipa"], lambda: _kokoro_ipa(ch["ipa"]))
+        for w in raw["words"]:
+            if w.get("example"):
+                _cached_synth(text_cache + "SENT:v2:" + w["example"]["text"], lambda: synth_text(w["example"]["text"]))
+        for c in LETTER_IPA if tts == "volcano" else ():
+            _letter(c, tts)
         for t in raw["texts"]:
             for s in t["sentences"]:
                 _cached_synth(text_cache + "SENT:v2:" + s["text"], lambda: synth_text(s["text"]))
@@ -219,6 +245,15 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
                 else:
                     d, _ = _cached_synth("ESPK:" + ch["ipa"], lambda: tts_say.synth_ipa(ch["ipa"]))
                 ch["audio"] = _write_hashed(audio_dir, f"{short}-c{ci}", "mp3", d, content_root)
+        ex = w.get("example")
+        if ex:
+            data, timings = _cached_synth(text_cache + "SENT:v2:" + ex["text"], lambda: synth_text(ex["text"]))
+            if tts == "volcano":
+                timings = tts_remote.align(ex["text"], data, timings)
+            ex.setdefault("id", f"{w['id']}-ex")
+            ex["audio"] = _write_hashed(audio_dir, f"{short}-ex", "mp3", data, content_root)
+            ex["wordTimings"] = [{"token": a, "startMs": b, "endMs": c} for a, b, c in timings]
+            ex["targetWordIds"] = [w["id"]]
 
     for t in raw["texts"]:
         for s in t["sentences"]:
@@ -250,6 +285,7 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
     phonemes = {b["phoneme"] for w in raw["words"] for b in w["phonics"]}
     phonemes |= {b["phoneme"] for w in raw["words"] for c in w.get("readingChunks", []) for b in c["blocks"]}
     raw["phonemeAudio"] = phoneme_library(phonemes, content_root, strict=tts == "volcano")
+    raw["letterAudio"] = letter_library(content_root, tts)
     raw["packVersion"] = "pending"
 
     pack = ContentPack.model_validate(raw)

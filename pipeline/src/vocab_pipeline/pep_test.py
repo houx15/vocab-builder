@@ -19,13 +19,15 @@ TEXTS = ROOT / "pipeline/fixtures/pep-test-texts.json"
 # quiz options: meaningOptions (look/sound-alike words) and wordOptions (close meaning or sound).
 # Keyed by word text, or "text (pos)" where one spelling has two senses (orange).
 LEXICON = ROOT / "pipeline/fixtures/pep-test-lexicon.json"
+# Own example sentences (Word.example) for words the practice texts do not use; same keys as LEXICON.
+EXAMPLES = ROOT / "pipeline/fixtures/pep-test-examples.json"
 DEFAULT_OUTPUT = ROOT / "data/pep-test/content"
 SIGHT_WORDS = {"can", "me", "us", "them"}
 MORPHEMES = {
     "grandma": ("grand", "ma"), "grandpa": ("grand", "pa"),
     "grandmother": ("grand", "mother"), "grandfather": ("grand", "father"),
     "windy": ("wind", "y"), "taller": ("tall", "er"),
-    "shorter": ("short", "er"),
+    "shorter": ("short", "er"), "wider": (("wid", "wide"), "er"),
 }
 CONFUSABLES = [
     ("ear", "eye"), ("say", "share"), ("hand", "arm"), ("mum", "dad"),
@@ -103,6 +105,12 @@ def reading_groups(spec: str) -> list[dict]:
     return chunks
 
 
+def morpheme(part: str | tuple[str, str], role: str) -> dict:
+    """A part as written in the word; (text, base) when the base word's spelling changed (wid, wide)."""
+    text, base = (part, None) if isinstance(part, str) else part
+    return {"text": text, "role": role, **({"base": base} if base else {})}
+
+
 def word_data(entry: dict, unit_id: str, pron: dict[str, list[str]], art: Path) -> dict:
     word = entry["word"]
     spelling, *reading = pron[word]
@@ -121,7 +129,7 @@ def word_data(entry: dict, unit_id: str, pron: dict[str, list[str]], art: Path) 
         "irregularBlockIndexes": irregular, "isProperNoun": word == "Miss",
         "defaultBlankOrder": sorted(range(len(blocks)), key=lambda i: VOWEL_ORDER.index(blocks[i]["type"])),
         "blockAlternatives": {str(i): alternatives(b) for i, b in enumerate(blocks)},
-        "morphemes": [{"text": p, "role": "suffix" if word in {"windy", "taller", "shorter"} and i else "root"}
+        "morphemes": [morpheme(p, "suffix" if word in {"windy", "taller", "shorter", "wider"} and i else "root")
                       for i, p in enumerate(MORPHEMES.get(word, ()))],
         "_imageStem": image_stem,
         "imageless": not any((art / f"{image_stem}.{ext}").is_file() for ext in ("png", "webp", "jpg", "svg")),
@@ -200,6 +208,7 @@ def main() -> None:
     fixture = {(b["bookId"], u["unitId"]): u["texts"] for b in json.loads(TEXTS.read_text())["books"] for u in b["units"]}
     pron = {word: spec for word, *spec in read_rows("phonics.tsv")}
     lexicon = json.loads(LEXICON.read_text(encoding="utf-8")) if LEXICON.is_file() else {}
+    examples = json.loads(EXAMPLES.read_text(encoding="utf-8")) if EXAMPLES.is_file() else {}
     key_rows = {(b, u): extra for b, u, *extra in read_rows("key-sentences.tsv")}
     source_words = defaultdict(list)
     with (SOURCE / "g3a-vocabulary.csv").open(encoding="utf-8", newline="") as handle:
@@ -231,6 +240,12 @@ def main() -> None:
         texts = fixture[(bid, uid)]
         for text in texts:
             annotate_text(text, words, key_rows[(bid, uid)])
+        for word, entry in zip(words, entries, strict=True):
+            own = lexicon_entry(examples, {**entry, "pos": word["pos"]})
+            if own:
+                word["example"] = {"text": own["text"], "zh": own["zh"]}
+            elif not word.get("exampleSentenceId") and not word.get("isSightWord"):
+                print(f"  no example sentence: {unit_id} {word['text']}")
         enriched = {
             "textbook": {"id": "pep-test", "name": "PEP 练习素材（测试）"},
             "book": {"id": f"pep-test-{bid}", "name": book["name"]},

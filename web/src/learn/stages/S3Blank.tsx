@@ -10,6 +10,7 @@ import { Button, Prompt, SpeakerButton, StarBurst } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
 import { WordImage, useOnce, useRecorder, type StageProps } from '../common'
 import { candidatesFor, chooseBlanks } from '../blanks'
+import { SlotHint, helpAfter, sayBlock, spellBlock } from '../blockHints'
 
 /** S3 局部挖空 (spec 4.4). Round r blanks r blocks. */
 export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageProps & { round: number }) {
@@ -33,9 +34,11 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
 
   const [filled, setFilled] = useState<Record<number, number>>({}) // block index -> pool key
   const [shakeKey, setShakeKey] = useState<Record<number, number>>({})
-  const [glowKey, setGlowKey] = useState<number | null>(null)
+  const [misses, setMisses] = useState<Record<number, number>>({}) // block index -> wrong tries
+  const [spelling, setSpelling] = useState<{ slot: number; step: number } | null>(null)
   const [done, setDone] = useState(false)
-  const wrongStreak = useRef(0)
+  const busy = useRef(false) // a hint or a spelling-out is playing
+  const [hinting, setHinting] = useState(false) // the sound hint is playing (e2e: nothing to tap yet)
   const firstTried = useRef<Set<number>>(new Set())
 
   useOnce(() => void play(audio), 400)
@@ -45,22 +48,32 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
   // tapping (no drag): the block goes to the empty blank it fits; a wrong block counts against the first empty one
   // e2e hook: one unused pool tile whose grapheme fits an empty blank
   const emptyGraphemes = new Set(blanks.filter((i) => filled[i] === undefined).map((i) => word.phonics[i].grapheme))
-  const qaKey = done ? null : (pool.find((p) => !used.has(p.k) && emptyGraphemes.has(p.g))?.k ?? null)
+  const qaKey = done || spelling || hinting ? null : (pool.find((p) => !used.has(p.k) && emptyGraphemes.has(p.g))?.k ?? null)
   const tapTarget = (g: string) => blanks.find((i) => filled[i] === undefined && word.phonics[i].grapheme === g) ?? nextEmpty
 
+  // 2nd miss on a blank: its right tile shines
+  const shineSlot = blanks.find((i) => filled[i] === undefined && helpAfter(misses[i] ?? 0) === 'shine')
+  const glowKey = shineSlot === undefined ? null : (pool.find((p) => p.g === word.phonics[shineSlot].grapheme && !used.has(p.k))?.k ?? null)
+
   const attempt = async (poolKey: number, slot: number | undefined) => {
-    if (slot === undefined || filled[slot] !== undefined || done) return
+    if (slot === undefined || filled[slot] !== undefined || done || busy.current) return
     const item = pool.find((p) => p.k === poolKey)!
     const answer = word.phonics[slot].grapheme
     const first = !firstTried.current.has(slot)
     firstTried.current.add(slot)
     if (item.g === answer) {
       if (first) rec('S3_blank', word.id, true, { errorBlockIndex: null, answer: item.g })
-      wrongStreak.current = 0
-      setGlowKey(null)
       sfx('pop')
       const next = { ...filled, [slot]: poolKey }
       setFilled(next)
+      if (misses[slot]) {
+        // after a mistake: say its letters, then its sound (e, e → /iː/)
+        busy.current = true
+        await sleep(250)
+        await spellBlock(pack, word.phonics[slot], (step) => setSpelling({ slot, step }))
+        setSpelling(null)
+        busy.current = false
+      }
       if (blanks.every((i) => next[i] !== undefined)) {
         setDone(true)
         mascotHappy()
@@ -73,8 +86,14 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
       sfx('soft')
       mascotEncourage()
       setShakeKey((s) => ({ ...s, [poolKey]: Date.now() }))
-      wrongStreak.current++
-      if (wrongStreak.current >= 2) setGlowKey(pool.find((p) => p.g === answer && !used.has(p.k))?.k ?? null)
+      // 1st miss: the blank shows and plays its sound; 2nd: its tile also shines (no answer given away at once)
+      setMisses((m) => ({ ...m, [slot]: (m[slot] ?? 0) + 1 }))
+      busy.current = true
+      setHinting(true)
+      await sleep(350)
+      await sayBlock(pack, word.phonics[slot])
+      setHinting(false)
+      busy.current = false
     }
   }
 
@@ -91,14 +110,16 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
           <motion.div className="flex items-end gap-3 flex-wrap justify-center" animate={done ? { scale: [1, 1.1, 1] } : {}}>
             {word.phonics.map((b, i) =>
               blanks.includes(i) ? (
+                <div key={i} className="flex flex-col items-center gap-1">
                 <DropSlot
-                  key={i}
                   id={String(i)}
-                  className="min-w-[96px] h-[120px] rounded-[28px] border-[3px] border-dashed border-ink/40 bg-bg-deep flex items-center justify-center"
+                  className={`min-w-[96px] h-[120px] rounded-[28px] border-[3px] border-dashed bg-bg-deep flex items-center justify-center ${
+                    shineSlot === i ? 'border-sun shadow-[0_0_18px_#ffd23f]' : 'border-ink/40'
+                  }`}
                 >
                   {filled[i] !== undefined ? (
                     <motion.div initial={{ scale: 1.4 }} animate={{ scale: 1 }}>
-                      <PhonicsBlock block={b} size="xl" highlight={done} />
+                      <PhonicsBlock block={b} size="xl" highlight={done || spelling?.slot === i} />
                     </motion.div>
                   ) : (
                     <motion.span animate={{ opacity: [0.3, 0.8, 0.3] }} transition={{ repeat: Infinity, duration: 1.6 }} className="text-5xl text-ink/30">
@@ -106,8 +127,13 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
                     </motion.span>
                   )}
                 </DropSlot>
+                <SlotHint block={b} help={filled[i] === undefined ? helpAfter(misses[i] ?? 0) : null} step={spelling?.slot === i ? spelling.step : null} />
+                </div>
               ) : (
-                <PhonicsBlock key={i} block={b} size="xl" highlight={done} />
+                <div key={i} className="flex flex-col items-center gap-1">
+                  <PhonicsBlock block={b} size="xl" highlight={done} />
+                  <div className="h-8" />
+                </div>
               ),
             )}
           </motion.div>
