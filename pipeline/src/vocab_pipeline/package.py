@@ -205,6 +205,8 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
     if collect:
         for w in raw["words"]:
             _cached_synth(word_cache + "WORD:" + w["text"], lambda: synth_word(w["text"], rate=120))
+            for part in w.get("wordParts") or []:
+                _cached_synth(word_cache + "WORD:" + part["text"], lambda: synth_word(part["text"], rate=120))
             chunks = w.get("readingChunks") or []
             for ch in chunks if tts == "volcano" and len(chunks) > 1 else []:
                 if ch["ipa"] not in phonics_sounds.SET_FILES:
@@ -245,6 +247,16 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
                 else:
                     d, _ = _cached_synth("ESPK:" + ch["ipa"], lambda: tts_say.synth_ipa(ch["ipa"]))
                 ch["audio"] = _write_hashed(audio_dir, f"{short}-c{ci}", "mp3", d, content_root)
+        for pi, part in enumerate(w.get("wordParts") or []):
+            # a word inside this one (father in grandfather): that word's own recording and picture
+            d, _ = _cached_synth(word_cache + "WORD:" + part["text"], lambda: synth_word(part["text"], rate=120))
+            part["audio"] = _write_hashed(audio_dir, f"{short}-p{pi}", "mp3", d, content_root)
+            stem = part.pop("_imageStem", None)
+            if stem:
+                img, ext = _image_for(stem, images)
+                for old in img_dir.glob(f"{short}-p{pi}.*"):
+                    old.unlink()
+                part["image"] = _write_hashed(img_dir, f"{short}-p{pi}", ext, img, content_root)
         ex = w.get("example")
         if ex:
             data, timings = _cached_synth(text_cache + "SENT:v2:" + ex["text"], lambda: synth_text(ex["text"]))

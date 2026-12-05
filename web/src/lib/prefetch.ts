@@ -72,6 +72,10 @@ function wordAssets(pack: Pack, ids: Set<string>): string[] {
       out.push(assetUrl(w.audio))
       if (w.image) out.push(assetUrl(w.image))
       for (const c of w.readingChunks) if (c.audio) out.push(assetUrl(c.audio))
+      for (const p of w.wordParts) {
+        out.push(assetUrl(p.audio))
+        if (p.image) out.push(assetUrl(p.image))
+      }
       if (w.example) out.push(assetUrl(w.example.audio))
     }
   return out

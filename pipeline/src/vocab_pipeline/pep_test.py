@@ -136,6 +136,46 @@ def word_data(entry: dict, unit_id: str, pron: dict[str, list[str]], art: Path) 
     }
 
 
+def mark_seen_chunks(book_words: list[dict]) -> None:
+    """A chunk with several sounds opens into them the first time the book has it; later words
+    read it whole (grand: g-r-a-n-d in grandma, then just grand; decisions.md #74). Sight words
+    skip S2, so they do not count as seen."""
+    seen: set[tuple[str, str]] = set()
+    for word in book_words:
+        if word.get("isSightWord"):
+            continue
+        chunks = word["readingChunks"] or [{"text": word["text"], "ipa": word["ipa"].strip("/"),
+                                             "blocks": word["phonics"], "atomic": False}]
+        for chunk in chunks:
+            if chunk.get("atomic") or len(chunk["blocks"]) < 2:
+                continue
+            key = (chunk["text"].strip().lower(), chunk["ipa"])
+            if key in seen and len(word["readingChunks"]) > 1:  # a whole word that comes back is still sounded out
+                chunk["seen"] = True
+            seen.add(key)
+
+
+def find_word_parts(word: dict, vocab: dict[str, dict]) -> list[dict]:
+    """Runs of reading chunks that spell a course word and sound like it (father in grand|fa|ther;
+    not pet in pup|pet, which is read /pət/). Longest first, no overlaps (decisions.md #74)."""
+    chunks = word["readingChunks"]
+    found = []
+    for i in range(len(chunks)):
+        for j in range(i + 1, len(chunks) + 1):
+            if (i, j) == (0, len(chunks)):
+                continue
+            other = vocab.get("".join(c["text"] for c in chunks[i:j]).strip().lower())
+            if other and other["ipa"].strip("/") == "".join(c["ipa"] for c in chunks[i:j]):
+                found.append((i, j, other))
+    parts, used = [], set()
+    for i, j, other in sorted(found, key=lambda f: f[0] - f[1]):
+        if used.isdisjoint(range(i, j)):
+            used |= set(range(i, j))
+            parts.append({"text": other["text"], "zh": other["zh"], "chunkStart": i, "chunkEnd": j,
+                          "_imageStem": None if other["imageless"] else other["_imageStem"]})
+    return sorted(parts, key=lambda p: p["chunkStart"])
+
+
 def lexicon_entry(lexicon: dict, entry: dict) -> dict:
     return lexicon.get(f"{entry['word']} ({entry['pos']})") or lexicon.get(entry["word"]) or {}
 
@@ -221,21 +261,35 @@ def main() -> None:
     if args.unit and args.unit not in {f"{b}-{u}" for b, u in unit_keys}:
         cli.error(f"unknown fixture unit {args.unit!r}")
     paths: list[Path] = []
+    # every unit's words first (also with --unit): seen chunks and word parts look across units
+    unit_words = {}
     for bid, uid, selection in units:
-        if args.unit and args.unit != f"{bid}-{uid}":
-            continue
-        book = catalog[bid]
-        unit = next(u for u in book["units"] if u["id"] == uid)
-        unit_id = f"pep-test-{bid}-{uid}"
         entries = source_words[uid] if not selection else [
             dict(zip(("word", "zh", "pos"), item.split(":", 2), strict=True)) for item in selection.split("|")
         ]
         words = []
         for entry in entries:
             lex = lexicon_entry(lexicon, entry)
-            word = word_data({**entry, **{k: lex[k] for k in ("zh", "pos") if k in lex}}, unit_id, pron, art)
+            word = word_data({**entry, **{k: lex[k] for k in ("zh", "pos") if k in lex}}, f"pep-test-{bid}-{uid}", pron, art)
             word["_meaningOptions"], word["_wordOptions"] = lex.get("meaningOptions", []), lex.get("wordOptions", [])
             words.append(word)
+        unit_words[(bid, uid)] = (entries, words)
+    for bid in dict.fromkeys(b for b, _, _ in units):
+        mark_seen_chunks([w for (b, _), (_, ws) in unit_words.items() if b == bid for w in ws])
+    vocab: dict[str, dict] = {}
+    for _, ws in unit_words.values():
+        for w in ws:
+            vocab.setdefault(w["text"].lower(), w)
+    for _, ws in unit_words.values():
+        for w in ws:
+            w["wordParts"] = find_word_parts(w, vocab)
+    for bid, uid, selection in units:
+        if args.unit and args.unit != f"{bid}-{uid}":
+            continue
+        book = catalog[bid]
+        unit = next(u for u in book["units"] if u["id"] == uid)
+        unit_id = f"pep-test-{bid}-{uid}"
+        entries, words = unit_words[(bid, uid)]
         enrich_choices(words)
         texts = fixture[(bid, uid)]
         for text in texts:

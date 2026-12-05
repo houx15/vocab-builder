@@ -203,6 +203,11 @@
           ],
           "default": null,
           "title": "Audio"
+        },
+        "seen": {
+          "default": false,
+          "title": "Seen",
+          "type": "boolean"
         }
       },
       "required": [
@@ -513,6 +518,14 @@
           "title": "Readingchunks",
           "type": "array"
         },
+        "wordParts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WordPart"
+          },
+          "title": "Wordparts",
+          "type": "array"
+        },
         "morphemes": {
           "default": [],
           "items": {
@@ -607,6 +620,56 @@
         "audio"
       ],
       "title": "Word",
+      "type": "object"
+    },
+    "WordPart": {
+      "additionalProperties": false,
+      "description": "A run of reading chunks that is a course word on its own and sounds the same (father in\ngrand|fa|ther, tall in tall|er): S2 points it out with that word's picture and recording\nbefore sounding it out (decisions.md #74). chunk_start/chunk_end index reading_chunks\n(end exclusive).",
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "zh": {
+          "title": "Zh",
+          "type": "string"
+        },
+        "chunkStart": {
+          "minimum": 0,
+          "title": "Chunkstart",
+          "type": "integer"
+        },
+        "chunkEnd": {
+          "minimum": 1,
+          "title": "Chunkend",
+          "type": "integer"
+        },
+        "audio": {
+          "title": "Audio",
+          "type": "string"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image"
+        }
+      },
+      "required": [
+        "text",
+        "zh",
+        "chunkStart",
+        "chunkEnd",
+        "audio"
+      ],
+      "title": "WordPart",
       "type": "object"
     },
     "WordTiming": {

@@ -78,6 +78,23 @@ class ReadingChunk(_Model):
     atomic: bool = False
     # Audio of the chunk on its own. Empty for single-chunk words (the word audio is used).
     audio: str | None = None
+    # Already opened into its sounds in an earlier word of the book (grand in grandpa after
+    # grandma): the read-through reads it whole; tapping it still opens it (decisions.md #74).
+    seen: bool = False
+
+
+class WordPart(_Model):
+    """A run of reading chunks that is a course word on its own and sounds the same (father in
+    grand|fa|ther, tall in tall|er): S2 points it out with that word's picture and recording
+    before sounding it out (decisions.md #74). chunk_start/chunk_end index reading_chunks
+    (end exclusive)."""
+
+    text: str = Field(min_length=1)
+    zh: str
+    chunk_start: int = Field(ge=0)
+    chunk_end: int = Field(ge=1)
+    audio: str
+    image: str | None = None
 
 
 class ChoiceOption(_Model):
@@ -113,6 +130,7 @@ class Word(_Model):
     # High-frequency word learned as a whole (a, I, the...): S2–S4 are skipped.
     is_sight_word: bool = False
     reading_chunks: list[ReadingChunk] = []
+    word_parts: list[WordPart] = []
     morphemes: list[Morpheme] = []
     default_blank_order: list[int]
     # key = phonics block index (as string); value = distractor graphemes

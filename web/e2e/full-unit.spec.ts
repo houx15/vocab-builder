@@ -117,7 +117,7 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
   await studentLogin(page, studentNumber, 'pass1')
   const manifest = await (await page.request.get(`/api/v1/content/units/${UNIT}/manifest`)).json()
   const pack = await (await page.request.get(manifest.packUrl)).json()
-  const words: { id: string; text: string; isSightWord: boolean; phonics: unknown[]; confusableWordIds?: string[] }[] = pack.words
+  const words: { id: string; text: string; isSightWord: boolean; phonics: unknown[]; confusableWordIds?: string[]; wordParts?: { text: string }[] }[] = pack.words
 
   await page.goto(`/unit/${UNIT}`)
   await unlock(page)
@@ -135,6 +135,7 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
     await page.screenshot({ path: shots[k] })
     await info.attach(`s4-${k}`, { path: shots[k], contentType: 'image/png' })
   }
+  const partsShown = new Set<string>()
   const nextLoc = page.locator('[data-qa-next]:visible')
   const typeLoc = page.locator('[data-qa-type]:visible')
 
@@ -143,6 +144,8 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
     const nextEl = !typeEl && (await nextLoc.count()) > 0 ? await nextLoc.first().elementHandle({ timeout: 1000 }).catch(() => null) : null
     const el = typeEl ?? nextEl
     if (!shots.spelling && (await page.locator('[data-qa-spelling]:visible').count()) > 0) await shoot('spelling')
+    // S2: a word inside the word (father in grandfather) gets its frame with picture and meaning (decisions.md #74)
+    for (const t of await page.locator('[data-qa-word-part]').evaluateAll((ns) => ns.map((n) => n.getAttribute('data-qa-word-part')!))) partsShown.add(t)
 
     if (!el) {
       const busy = (await page.locator('[data-qa-busy]').count()) > 0
@@ -237,6 +240,8 @@ test(`a child plays the whole unit, step by step, to the end${UNITS.length > 1 ?
     expect(n('learn', 'S2_tap', w.id), `S2_tap ${w.text}`).toBe(whole ? 0 : 1)
     expect(n('group_quiz', 'FLASHCARD_self', w.id), `flashcard ${w.text}`).toBeGreaterThanOrEqual(1)
   }
+  const expectedParts = words.filter((w) => !w.isSightWord).flatMap((w) => (w.wordParts ?? []).map((p) => p.text))
+  expect([...partsShown].sort(), 'word parts shown in S2').toEqual([...new Set(expectedParts)].sort())
   const total = (activity: string) => rows.filter((r) => r[1] === activity).reduce((a, r) => a + Number(r[3]), 0)
   expect(total('S3_blank')).toBeGreaterThan(0)
   expect(total('S4_assemble')).toBeGreaterThan(0)

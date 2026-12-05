@@ -119,6 +119,13 @@ def check_pack(pack: ContentPack) -> list[str]:
             for c in w.reading_chunks:
                 if "".join(b.grapheme for b in c.blocks) != c.text:
                     issues.append(f"{p}: chunk '{c.text}' blocks do not join to the chunk")
+            for part in w.word_parts:
+                span = w.reading_chunks[part.chunk_start:part.chunk_end]
+                if not part.chunk_start < part.chunk_end <= len(w.reading_chunks) or (
+                        part.chunk_start == 0 and part.chunk_end == len(w.reading_chunks)):
+                    issues.append(f"{p}: word part '{part.text}' has a bad chunk range")
+                elif "".join(c.text for c in span).strip().lower() != part.text.lower():
+                    issues.append(f"{p}: word part '{part.text}' does not match its chunks")
         elif not w.is_sight_word and len(w.phonics) > 1:
             issues.append(f"{p}: no reading chunks (needed for S2 unless it is a sight word)")
         if w.morphemes and "".join(m.text for m in w.morphemes) != w.text:
