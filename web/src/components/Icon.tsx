@@ -7,7 +7,7 @@ import type { ReactElement } from 'react'
 export type IconName =
   | 'home' | 'skip' | 'review' | 'book' | 'pin' | 'map' | 'star' | 'bulb' | 'check' | 'arrow-right'
   | 'basket' | 'fire' | 'ear' | 'search' | 'mic' | 'stop' | 'headphones' | 'chat' | 'printer'
-  | 'sparkle' | 'user' | 'logout' | 'think' | 'yes' | 'no' | 'play' | 'replay' | 'gift' | 'lock'
+  | 'sparkle' | 'user' | 'logout' | 'think' | 'yes' | 'no' | 'play' | 'replay' | 'gift' | 'lock' | 'camera'
 
 const P: Record<IconName, ReactElement> = {
   home: <><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M10 20v-5h4v5" /></>,
@@ -38,6 +38,7 @@ const P: Record<IconName, ReactElement> = {
   play: <path d="M7 4.5v15l12-7.5z" fill="currentColor" />,
   replay: <><path d="M4 12a8 8 0 1 0 2.6-5.9" /><path d="M4 4v5h5" /></>,
   gift: <><rect x="4" y="9" width="16" height="11" rx="1.5" /><path d="M3 9h18M12 9v11" /><path d="M12 9c-2-4-6-4-6-1.5S10 9 12 9c2 0 6-.5 6-1.5S14 5 12 9z" /></>,
+  camera: <><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z" /><circle cx="12" cy="13" r="3.5" /></>,
   lock: <><rect x="5" y="10.5" width="14" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></>,
 }
 
