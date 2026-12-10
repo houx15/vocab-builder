@@ -116,8 +116,8 @@ No status labels and no extra scores. There's one **progress bar per student per
 - **One test per book, at the end of the book.** It covers the **whole book** and is taken as a **听写**: hear the word (with picture and Chinese), type the whole word, no hints, no phonics blocks.
 - It **builds on the 听写 feature** that is coming soon. The graduation test is a 听写 session in test mode over a fixed set of the book's words. So 听写 should be built first and the test reuses its question screen.
 - **Set by the teacher** for chosen students who have the book (only they are listed), with an optional due date. It shows on the student home like an assignment: "毕业测试：三年级上册".
-- **Words**: the whole book. The word set is fixed when the teacher creates the test, so every student gets the same words and per-word results compare. **[still open]** All words (114 in 三年级上册, roughly 15–20 min, pausable) or a sample (e.g. 50, evenly across units)? Suggested: the teacher picks, default **全部**.
-- **Test mode**: no right/wrong per word, a calm "12 / 114" progress bar, pause and resume (position saved), **taken once**. A retest is a new test.
+- **Words**: a **sample of 30–50 words** from the whole book. The teacher picks the size (30–50, default 40), and words are drawn evenly across the book's units, at least one per unit. The sample is fixed when the teacher creates the test, so every student gets the same words and per-word results compare (about 5–8 minutes of 听写, pausable).
+- **Test mode**: no right/wrong per word, a calm "12 / 40" progress bar, pause and resume (position saved), **taken once**. A retest is a new test.
 - **Result for the child**: the **percentage**, plus a friendly end screen. Wrong words are listed (word + Chinese) so they know what to look at.
 
 ### 4.2 Measurement only
@@ -137,7 +137,7 @@ CREATE TABLE book_tests (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   teacher_id    uuid NOT NULL REFERENCES teachers(id),
   book_id       text NOT NULL,
-  word_ids      text[] NOT NULL,           -- the fixed word set, in test order
+  word_ids      text[] NOT NULL,           -- the fixed sample (30–50 words, spread over units), in test order
   content_version text,                    -- content index version at creation (so results stay interpretable)
   due_at        timestamptz,
   created_at    timestamptz NOT NULL DEFAULT now()
@@ -201,7 +201,3 @@ Unit 1 On the Farm                         三年级上册 · 2026-12-10
 2. **Book progress**: the bars and the word-list view (teacher and student).
 3. **Printable word lists.**
 4. **听写** (planned separately), then the **graduation test** on top of it.
-
-## 8. Still open
-
-- Graduation test size: all words of the book (suggested default) or a sample the teacher picks?
