@@ -7,6 +7,7 @@ import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
 import { fakeComment, fakeGrade, loadDemoDictation, loadDemoState, PACE_GAP_MS, PACE_LABEL, saveDemoState, scoreOf, type DemoDictation, type DemoState, type DictationWord, type GradedItem, type Pace } from './mock'
 import { MAX_PHOTOS, preparePhoto, type PreparedPhoto } from './photo'
 import { DictationPlayer, type PlayerSnapshot } from './player'
+import { SheetGrid } from './SheetGrid'
 import { Waveform } from './Waveform'
 import './dictation.css'
 
@@ -77,7 +78,7 @@ function StartStep({ d, onStart }: { d: DemoDictation; onStart: () => void }) {
           <h1 className="font-display text-3xl font-semibold">准备好纸和笔</h1>
           <p className="mt-2 text-lg text-ink-soft">一共 <strong className="text-ink">{d.words.length}</strong> 个词。每个词读两遍，听到后写下来。</p>
           <ol className="dictation-rules">
-            <li><span>1</span>每个词写一行，按顺序写：<strong>编号、英文、中文、词性</strong></li>
+            <li><span>1</span>每个词写在一个格子里：<strong>上面英文，下面中文和词性</strong></li>
             <li><span>2</span>听不清可以按「再听一遍」，太快了可以「暂停」</li>
             <li><span>3</span>写完后拍照交给老师。纸上<strong>不用写名字</strong></li>
           </ol>
@@ -96,14 +97,14 @@ function StartStep({ d, onStart }: { d: DemoDictation; onStart: () => void }) {
 }
 
 function SampleSheet() {
-  const rows = [['1.', 'sheep', '绵羊', 'n.'], ['2.', 'red', '红色的', 'adj.'], ['3.', 'run', '跑', 'v.']]
   return (
-    <figure className="sample-sheet" aria-label="听写纸的写法示例">
-      <div className="sample-row sample-head" aria-hidden="true"><span /><span>英文</span><span>中文</span><span>词性</span></div>
-      {rows.map(([n, en, zh, pos]) => (
-        <div key={n} className="sample-row"><span className="sample-n">{n}</span><span className="sample-en">{en}</span><span className="sample-zh">{zh}</span><span className="sample-pos">{pos}</span></div>
-      ))}
-      <figcaption>这样写</figcaption>
+    <figure className="sample-figure">
+      <SheetGrid
+        variant="hand"
+        label="听写纸的写法示例"
+        boxes={[{ n: 1, en: 'sheep', zh: '绵羊', pos: 'n.' }, { n: 2, en: 'red', zh: '红色的', pos: 'adj.' }, { n: 3, en: 'run', zh: '跑', pos: 'v.' }, { n: 4 }, { n: 5 }, { n: 6 }]}
+      />
+      <figcaption>每个词写在一个格子里：上面英文，下面中文和词性</figcaption>
     </figure>
   )
 }
@@ -147,12 +148,13 @@ function ListenStep({ d, pos, pace, onPos, onPace, onDone }: { d: DemoDictation;
       <p className="dictation-count font-display" aria-live="polite">
         第 <strong>{word.n}</strong> 个<span> / 共 {d.words.length} 个</span>
       </p>
-      <div className="write-hint" aria-label={`第 ${word.n} 行写：英文、中文、词性`}>
-        <span className="write-hint-n font-display">{word.n}.</span>
-        <span className="write-hint-box">英文</span>
-        <span className="write-hint-box">中文</span>
-        <span className="write-hint-box">词性</span>
-      </div>
+      <SheetGrid
+        variant="hint"
+        columns={1}
+        className="write-hint"
+        label={`写在第 ${word.n} 格：上面英文，下面中文和词性`}
+        boxes={[{ n: word.n, en: '英文', zh: '中文', pos: '词性' }]}
+      />
       <div className="dictation-stage">
         <Waveform active={mode === 'reading'} paused={mode === 'paused'} />
         <p className="dictation-status" role="status">
@@ -356,14 +358,8 @@ export function DictationSheetPage() {
         <button type="button" className="btn bg-grass text-white px-6" onClick={() => window.print()}>打印</button>
       </div>
       <h1>听写 <span>日期 ________</span></h1>
-      <table>
-        <thead><tr><th>编号</th><th>英文</th><th>中文</th><th>词性</th></tr></thead>
-        <tbody>
-          {Array.from({ length: n }, (_, i) => (
-            <tr key={i}><td>{i + 1}.</td><td /><td /><td /></tr>
-          ))}
-        </tbody>
-      </table>
+      <p className="sheet-note">每个格子写一个词：上面写英文，下面写中文和词性。</p>
+      <SheetGrid variant="print" boxes={Array.from({ length: n }, (_, i) => ({ n: i + 1 }))} />
     </div>
   )
 }

@@ -51,7 +51,7 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
 
   // start screen: instructions, sample sheet, print link; start enables once audio is loaded
   await expect(page.getByRole('heading', { name: '准备好纸和笔' })).toBeVisible()
-  await expect(page.getByLabel('听写纸的写法示例')).toBeVisible()
+  await expect(page.getByRole('img', { name: '听写纸的写法示例' }).locator('.sheet-box')).toHaveCount(6)
   await expect(page.getByRole('link', { name: /打印听写纸/ })).toHaveAttribute('href', '/dictation/sheet?n=12')
   const start = page.getByRole('button', { name: '开始听写' })
   await expect(start).toBeEnabled({ timeout: 20_000 })
@@ -64,8 +64,8 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
   await expect(count).toContainText('共 12 个')
   await expect(page.getByRole('status').filter({ hasText: '仔细听' })).toBeVisible()
   // writing hint: an empty template row for this line, in the order 英文 中文 词性, never the word
-  const hint = page.getByLabel('第 1 行写：英文、中文、词性')
-  await expect(hint).toHaveText(/1\.\s*英文\s*中文\s*词性/)
+  const hint = page.getByRole('img', { name: '写在第 1 格：上面英文，下面中文和词性' })
+  await expect(hint).toHaveText(/^1\s*英文\s*中文\s*词性$/)
   await shot(page, `${info.project.name}-3-listen`)
 
   // pause / resume
@@ -132,7 +132,8 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
 
 test('printable sheet', async ({ page }, info) => {
   await page.goto('/dictation/sheet?n=20')
-  await expect(page.locator('.dictation-sheet tbody tr')).toHaveCount(20)
+  await expect(page.locator('.dictation-sheet .sheet-box')).toHaveCount(20)
+  await expect(page.locator('.dictation-sheet .sheet-box').last()).toContainText('20')
   await shot(page, `${info.project.name}-6-sheet`)
 })
 

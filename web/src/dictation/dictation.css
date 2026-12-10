@@ -19,28 +19,27 @@
 .dictation-rules li > span { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: #e6eddf; color: var(--brand); font-family: var(--font-display); font-weight: 650; }
 .dictation-start-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; }
 
-.sample-sheet {
-  position: relative;
-  padding: 18px 18px 30px;
-  border-radius: 14px;
-  background: repeating-linear-gradient(#fff, #fff 43px, #dce6ee 43px, #dce6ee 45px);
-  box-shadow: 0 6px 18px rgb(65 53 37 / .1);
-  transform: rotate(-1.5deg);
-  font-family: "Comic Sans MS", "Chalkboard SE", "Kaiti SC", "STKaiti", var(--font-word);
-  font-size: 1.35rem;
-  color: #27407a;
-}
-.sample-row { display: grid; grid-template-columns: 2.2em 1.1fr 1fr 2.8em; gap: 8px; align-items: end; height: 45px; padding-bottom: 6px; }
-.sample-n { color: #7b88a8; }
-.sample-head { height: 30px; padding-bottom: 2px; font-family: var(--font-display); font-size: .8rem; color: var(--ink-soft); }
-.sample-pos { color: #5b6d99; font-size: 1.1rem; }
-.sample-sheet figcaption { position: absolute; right: 14px; bottom: 6px; font-family: var(--font-display); font-size: .85rem; color: var(--ink-soft); }
 
-/* listen */
-.write-hint { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px dashed #c9d3c2; border-radius: 14px; background: var(--card); }
-.write-hint-n { min-width: 2.2em; text-align: right; font-size: 1.3rem; color: var(--ink-soft); }
-.write-hint-box { display: grid; place-items: center; min-width: clamp(64px, 12vw, 120px); height: 40px; padding: 0 10px; border-bottom: 2px solid #b8c6d6; color: #8a97b0; font-size: .95rem; }
-.write-hint-box:first-of-type { min-width: clamp(96px, 18vw, 170px); }
+/* the sheet: numbered boxes, 3 per row; English on top, 中文 + 词性 underneath */
+.sheet-grid { display: grid; }
+.sheet-box { position: relative; display: grid; grid-template-rows: 1fr auto; min-height: 92px; padding: 18px 10px 8px; border: 1px solid #b9c4d2; margin: 0 -1px -1px 0; }
+.sheet-box-n { position: absolute; top: 4px; left: 7px; font-size: .8rem; color: #7b88a8; font-family: var(--font-display); }
+.sheet-box-en { display: flex; align-items: flex-end; justify-content: center; min-height: 34px; padding-bottom: 4px; border-bottom: 1px dashed #c6d0dc; }
+.sheet-box-sub { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 5px 4px 0; min-height: 26px; }
+.sheet-grid-hand { font-family: "Comic Sans MS", "Chalkboard SE", "Kaiti SC", "STKaiti", var(--font-word); color: #27407a; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 6px 18px rgb(65 53 37 / .1); }
+.sheet-grid-hand .sheet-box-en { font-size: 1.35rem; }
+.sheet-grid-hand .sheet-box-pos { color: #5b6d99; }
+.sample-figure { display: grid; gap: 8px; transform: rotate(-1.2deg); }
+.sample-figure figcaption { text-align: center; font-size: .9rem; color: var(--ink-soft); transform: rotate(1.2deg); }
+.mock-photo { transform: rotate(-.8deg); }
+.mock-photo .sheet-box { min-height: 80px; }
+.mock-photo .sheet-box-en { font-size: 1.1rem; }
+.sheet-grid-hint { width: min(100%, 300px); border-radius: 14px; overflow: hidden; background: var(--card); }
+.sheet-grid-hint .sheet-box { border: 2px dashed #c9d3c2; border-radius: 14px; margin: 0; min-height: 104px; }
+.sheet-grid-hint .sheet-box-n { font-size: 1.15rem; top: 6px; left: 10px; color: var(--ink-soft); }
+.sheet-grid-hint .sheet-box-en, .sheet-grid-hint .sheet-box-sub { color: #8a97b0; font-size: .95rem; }
+.sheet-grid-hint .sheet-box-sub { padding-inline: 18%; }
+
 .dictation-listen { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: clamp(18px, 4vh, 40px); width: 100%; }
 .dictation-count { font-size: clamp(1.5rem, 4vw, 2.2rem); color: var(--ink-soft); }
 .dictation-count strong { font-size: clamp(4rem, 13vw, 7.5rem); line-height: 1; color: var(--ink); padding-inline: .1em; }
@@ -121,4 +120,8 @@
 .dictation-sheet td:nth-child(2) { width: 38%; }
 .dictation-sheet td:nth-child(3) { width: 12%; }
 .sheet-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
-@media print { .dictation-sheet { padding: 0; } .dictation-sheet td { height: 26px; } }
+.sheet-note { margin-bottom: 10px; font-size: .9rem; }
+.sheet-grid-print .sheet-box { min-height: 96px; border-color: #555; break-inside: avoid; }
+.sheet-grid-print .sheet-box-n { color: #333; }
+.sheet-grid-print .sheet-box-en { border-bottom-color: #999; }
+@media print { .dictation-sheet { padding: 0; } .sheet-grid-print .sheet-box { min-height: 88px; } }

@@ -173,18 +173,20 @@ fills in the counts and the misspelled words.
 
 Card on the student home, under 老师布置的任务: **听写 · Unit 1–2 复习 · 30 个词 · 截止 12月14日**.
 
-Start screen: "准备好纸和笔" with a picture of a correctly laid-out sheet: one line per word, in
-this order: **编号. 英文 中文 词性** (e.g. `1. sheep 绵羊 n.`). A **template**: a printable sheet with
-numbered lines and three labelled columns 英文 | 中文 | 词性 (strongly recommended; it also helps the
-reader). Children without a printer copy the layout from the picture. A test-sound button.
+Start screen: "准备好纸和笔" with a picture of a correctly laid-out sheet. **Sheet layout = a grid
+of numbered boxes, 3 per row** (decided 2026-12-10; one line per word was rejected): one word per
+box, **英文 on top, 中文 and 词性 underneath** (e.g. box 1: `sheep` / `绵羊 n.`). A **template**: a
+printable sheet with the numbered boxes (20 words fit one page; strongly recommended, and the box
+borders help the reader keep each answer with its number). Children without a printer draw the
+boxes on any paper, copying the picture. A test-sound button.
 
 ### 4.2 Listening
 
 - The screen shows only: **第 12 个 / 共 30 个** (big), a sound-wave animation (moves with the
   actual audio via the Web Audio analyser; gentle idle wave while waiting), a ring that counts down
-  to the next word, and a **writing hint** for the current line, an empty template row:
-  `12.  [英文]  [中文]  [词性]`, so the child always knows what to write and in which order. It
-  never shows anything about the word itself.
+  to the next word, and a **writing hint**: one empty box of the sheet with the current number,
+  `英文` on top and `中文 · 词性` underneath, so the child always knows where and what to write.
+  It never shows anything about the word itself.
 - Each word: play → 2 s pause → play again (homophones: word → example sentence → word). Then
   wait the gap and move on automatically.
 - Gap by pace **[teacher setting]**: 慢 15 s / 中 10 s / 快 6 s, default 中. The child can adjust
@@ -379,8 +381,8 @@ green) and **the grader is good enough** (statistical, measured on your benchmar
   each priority rule, ties, the "not learned" exclusion, words of another textbook excluded, the
   7-day cooldown, scope limits,
   graduated only as last resort, fewer candidates than N, no candidates, cap 50.
-- Line merge across photos: same number on two photos, missing numbers, extra numbers,
-  out-of-order lines → expected items and flags.
+- Box merge across photos: same number on two photos, missing numbers, extra numbers,
+  boxes read out of order (grid read row by row vs column by column) → expected items and flags.
 - Flag rules (7 E): each condition alone produces exactly one flag.
 - Score and grade (3.4): every band edge (100%, 90%, 75%, 60%), blanks count as not correct,
   中文 / 词性 never change score or grade, no grade while lines are pending.

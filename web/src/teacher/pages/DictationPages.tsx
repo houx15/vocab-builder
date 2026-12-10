@@ -2,6 +2,7 @@ import '../../dictation/dictation.css'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { scoreDictation } from '../../dictation/grade'
+import { SheetGrid } from '../../dictation/SheetGrid'
 import { fakeComment, fakeGrade, loadDemoDictation, PACE_LABEL, scoreOf, type GradedItem, type MeaningVerdict, type Pace, type PosVerdict, type SpellingVerdict } from '../../dictation/mock'
 import { play } from '../../lib/audio'
 import type { Pack, Word } from '../../lib/content'
@@ -385,15 +386,10 @@ function Verdict<T extends string>({ value, options, labels, onChange, strong }:
 /** Stand-in for the child's photo: a lined sheet in a handwriting-like font with what was "read". */
 function MockSheetPhoto({ items }: { items: GradedItem[] }) {
   return (
-    <div className="sample-sheet" style={{ transform: 'rotate(-1deg)', fontSize: '1.1rem' }}>
-      {items.map((x) => (
-        <div key={x.n} className="sample-row" style={{ height: 38 }}>
-          <span className="sample-n">{x.n}.</span>
-          <span className="sample-en">{x.spelling === 'unclear' ? <span style={{ filter: 'blur(1.2px)' }}>{x.readEn}</span> : x.readEn}</span>
-          <span className="sample-zh">{x.readZh}</span>
-          <span className="sample-pos">{x.readPos}</span>
-        </div>
-      ))}
-    </div>
+    <SheetGrid
+      variant="hand"
+      className="mock-photo"
+      boxes={items.map((x) => ({ n: x.n, en: x.spelling === 'unclear' ? <span style={{ filter: 'blur(1.2px)' }}>{x.readEn}</span> : x.readEn, zh: x.readZh, pos: x.readPos }))}
+    />
   )
 }
