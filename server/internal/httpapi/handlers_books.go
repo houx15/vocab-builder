@@ -180,21 +180,22 @@ func (s *Server) booksWithRecords(ctx context.Context, q *db.Queries, studentID 
 	return out, nil
 }
 
-// bookWord is one distinct word of a book: the same spelling in two units (a revision unit
-// repeats earlier words) is one word, shown under its first unit, with its best status.
+// bookWord is one distinct word of a book: the same word in two units (a revision unit
+// repeats earlier words: same spelling and meaning) is one word, shown under its first unit, with its best status.
 type bookWord struct {
 	unitID string
 	wordID string
 	ids    []string // every occurrence (word ids)
 }
 
-// distinctWords lists the distinct words of some units (by spelling, decisions.md #75a).
+// distinctWords lists the distinct words of some units (by spelling + meaning, decisions.md #75a).
 func distinctWords(units []*content.Unit) []bookWord {
 	var out []bookWord
 	at := map[string]int{}
 	for _, u := range units {
 		for _, w := range u.Words {
-			k := spelling.Normalize(w.Text)
+			// same spelling AND meaning: orange (橙子, Unit 4) and orange (橙色的, Unit 5) are two words
+			k := spelling.Normalize(w.Text) + "|" + w.Zh
 			if i, ok := at[k]; ok {
 				out[i].ids = append(out[i].ids, w.ID)
 				continue
