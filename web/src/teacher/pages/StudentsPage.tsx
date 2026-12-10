@@ -578,8 +578,8 @@ function AddStudentDialog({
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(sn.trim())) return setErr({ field: 'sn', msg: '学号只能包含字母、数字、- 和 _（不能有空格，最多 32 位）' })
     if (!name.trim()) return setErr({ field: 'name', msg: '请填写显示名' })
     if (mode === 'manual' && pw.length < 4) return setErr({ field: 'pw', msg: '密码至少 4 位' })
-    const books = bookIds.length ? bookIds : booksOf(idx).slice(0, 1).map((b) => b.id)
-    if (books.length === 0) return setErr({ field: 'books', msg: '请至少开通一册' })
+    const books = bookIds
+    if (books.length === 0) return setErr({ field: 'books', msg: '请选择要开通的册（至少一册）' })
     setErr(null)
     const ordered = booksOf(idx).filter((b) => books.includes(b.id)).map((b) => b.id)
     const r = await run(() =>
@@ -645,7 +645,7 @@ function AddStudentDialog({
           </Field>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold">开通的册</span>
-            <BookChips idx={idx} value={bookIds.length ? bookIds : booksOf(idx).slice(0, 1).map((b) => b.id)} onChange={setBookIds} />
+            <BookChips idx={idx} value={bookIds} onChange={setBookIds} />
             <span className="text-xs text-ink-soft">学生只能看到、学习开通的册；开通后一直有效。选中的第一册是当前册（学生首页默认打开）。</span>
             {err?.field === 'books' && <span className="text-sm text-[#c2410c]">{err.msg}</span>}
           </div>

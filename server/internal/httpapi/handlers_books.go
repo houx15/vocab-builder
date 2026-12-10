@@ -11,6 +11,7 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/db"
+	"github.com/houx15/vocab-builder/server/internal/spelling"
 )
 
 // Book access (decisions.md #75, docs/book-access-design.md): a student sees only the books
@@ -179,24 +180,71 @@ func (s *Server) booksWithRecords(ctx context.Context, q *db.Queries, studentID 
 	return out, nil
 }
 
-// wordCounts counts the statuses of the words of some units.
-func (s *Server) wordCounts(units []*content.Unit, byWord map[string]*db.WordState, now time.Time) api.WordStatusCounts {
-	c := api.WordStatusCounts{}
+// bookWord is one distinct word of a book: the same spelling in two units (a revision unit
+// repeats earlier words) is one word, shown under its first unit, with its best status.
+type bookWord struct {
+	unitID string
+	wordID string
+	ids    []string // every occurrence (word ids)
+}
+
+// distinctWords lists the distinct words of some units (by spelling, decisions.md #75a).
+func distinctWords(units []*content.Unit) []bookWord {
+	var out []bookWord
+	at := map[string]int{}
 	for _, u := range units {
 		for _, w := range u.Words {
-			c.Total++
-			switch s.wordStateDTO(byWord[w.ID], w.ID, u.ID, now).Status {
-			case api.WordStatusNotStarted:
-				c.NotStarted++
-			case api.WordStatusLearning:
-				c.Learning++
-			case api.WordStatusMastered:
-				c.Mastered++
-			case api.WordStatusDormant:
-				c.Dormant++
-			case api.WordStatusGraduated:
-				c.Graduated++
+			k := spelling.Normalize(w.Text)
+			if i, ok := at[k]; ok {
+				out[i].ids = append(out[i].ids, w.ID)
+				continue
 			}
+			at[k] = len(out)
+			out = append(out, bookWord{unitID: u.ID, wordID: w.ID, ids: []string{w.ID}})
+		}
+	}
+	return out
+}
+
+// statusRank: which occurrence's status represents a repeated word (the best one).
+var statusRank = map[api.WordStatus]int{
+	api.WordStatusNotStarted: 0, api.WordStatusLearning: 1, api.WordStatusDormant: 2,
+	api.WordStatusMastered: 3, api.WordStatusGraduated: 4,
+}
+
+// bestState is the word state of the occurrence with the best status.
+func (s *Server) bestState(bw bookWord, byWord map[string]*db.WordState, now time.Time) api.WordState {
+	best := s.wordStateDTO(byWord[bw.wordID], bw.wordID, bw.unitID, now)
+	for _, id := range bw.ids[1:] {
+		st := byWord[id]
+		if st == nil {
+			continue
+		}
+		d := s.wordStateDTO(st, id, st.UnitID, now)
+		if statusRank[d.Status] > statusRank[best.Status] {
+			d.WordId, d.UnitId = bw.wordID, bw.unitID
+			best = d
+		}
+	}
+	return best
+}
+
+// wordCounts counts the statuses of the distinct words of some units (a book).
+func (s *Server) wordCounts(units []*content.Unit, byWord map[string]*db.WordState, now time.Time) api.WordStatusCounts {
+	c := api.WordStatusCounts{}
+	for _, bw := range distinctWords(units) {
+		c.Total++
+		switch s.bestState(bw, byWord, now).Status {
+		case api.WordStatusNotStarted:
+			c.NotStarted++
+		case api.WordStatusLearning:
+			c.Learning++
+		case api.WordStatusMastered:
+			c.Mastered++
+		case api.WordStatusDormant:
+			c.Dormant++
+		case api.WordStatusGraduated:
+			c.Graduated++
 		}
 	}
 	return c
@@ -343,10 +391,8 @@ func (s *Server) bookWordStates(ctx context.Context, st db.Student, bookID strin
 	byWord := wordStateIndex(states)
 	now := s.now()
 	out := api.BookWordStates{BookId: bookID, BookName: name, Items: []api.WordState{}}
-	for _, u := range units {
-		for _, w := range u.Words {
-			out.Items = append(out.Items, s.wordStateDTO(byWord[w.ID], w.ID, u.ID, now))
-		}
+	for _, bw := range distinctWords(units) {
+		out.Items = append(out.Items, s.bestState(bw, byWord, now))
 	}
 	return out, nil
 }
@@ -421,9 +467,7 @@ func (s *Server) GetBookProgress(ctx context.Context, req api.GetBookProgressReq
 		return nil, err
 	}
 	out := api.BookProgress{BookId: req.BookId, BookName: name, UnitIds: unitIDs, GroupId: req.Params.GroupId, GeneratedAt: now, Students: []api.BookStudentProgress{}}
-	for _, u := range units {
-		out.WordCount += len(u.Words)
-	}
+	out.WordCount = len(distinctWords(units))
 	for _, st := range students {
 		var grant *db.BookGrant
 		for i := range grants[st.ID] {

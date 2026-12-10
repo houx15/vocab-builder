@@ -22,6 +22,7 @@ const (
 	bookA  = "tb1-g3a"
 	bookB  = "tb1-g3b"
 	unitB1 = "tb1-g3b-u1"
+	unitB2 = "tb1-g3b-u2"
 )
 
 // twoBookContent builds a content dir with textbook tb1 = the real tb1-g3a-u1 (13 words) plus
@@ -55,10 +56,20 @@ func twoBookContent(t *testing.T) string {
 	}, "texts": []any{}}
 	pb, _ := json.Marshal(pack)
 	must(os.WriteFile(filepath.Join(tb, unitB1, "pack.b1.json"), pb, 0o644))
+	// a revision unit repeating apple (same spelling, another word id) + one new word
+	must(os.MkdirAll(filepath.Join(tb, unitB2), 0o755))
+	rev := map[string]any{"packVersion": "b2", "words": []w{
+		{unitB2 + "-w001", "Apple", "苹果", []any{}}, {unitB2 + "-w002", "cherry", "樱桃", []any{}},
+	}, "texts": []any{}}
+	rb, _ := json.Marshal(rev)
+	must(os.WriteFile(filepath.Join(tb, unitB2, "pack.b2.json"), rb, 0o644))
 	units := idx["units"].([]any)
 	units = append(units, map[string]any{
 		"unit": map[string]any{"id": unitB1, "title": "Unit 1 Fruit", "order": 1},
 		"book": map[string]any{"id": bookB, "name": "三年级下册"}, "wordCount": 4, "pack": "tb1/" + unitB1 + "/pack.b1.json",
+	}, map[string]any{
+		"unit": map[string]any{"id": unitB2, "title": "Revision", "order": 2},
+		"book": map[string]any{"id": bookB, "name": "三年级下册"}, "wordCount": 2, "pack": "tb1/" + unitB2 + "/pack.b2.json",
 	})
 	idx["units"] = units
 	ib, _ := json.Marshal(idx)
@@ -378,6 +389,35 @@ func TestBookProgressAndWordList(t *testing.T) {
 		}
 	}
 	want(t, w.t2.get("/api/v1/students/"+sid+"/books/"+bookA+"/word-states"), 404, "isolation")
+	// a repeated word (revision unit) is one word of the book, with its best status
+	r = sc.post("/api/v1/me/attempts:batch", map[string]any{"attempts": []any{
+		inUnit(attempt(unitB2+"-w001", "learn", "S1_view", true, 0, now), unitB2), inUnit(attempt(unitB2+"-w001", "learn", "S5_spell", true, 0, now), unitB2),
+	}})
+	if len(r.body["acceptedIds"].([]any)) != 2 {
+		t.Fatalf("revision attempts: %s", r.raw)
+	}
+	want(t, r, 200, "learn the revision apple")
+	rb := sc.get("/api/v1/me/books/" + bookB + "/word-states")
+	items := rb.body["items"].([]any)
+	if len(items) != 5 {
+		t.Fatalf("6 words with one repeat = 5 distinct: %s", rb.raw)
+	}
+	first := items[0].(map[string]any)
+	if first["wordId"] != unitB1+"-w001" || first["unitId"] != unitB1 || first["status"] != "mastered" {
+		t.Fatalf("apple is listed once, under its first unit, with the best status: %v", first)
+	}
+	rp := w.t1.get("/api/v1/books/" + bookB + "/progress")
+	if rp.body["wordCount"].(float64) != 5 {
+		t.Fatalf("book word count: %s", rp.raw)
+	}
+	for _, row := range rp.body["students"].([]any) {
+		m := row.(map[string]any)
+		c := m["wordCounts"].(map[string]any)
+		if m["studentId"] == sid && (c["total"].(float64) != 5 || c["mastered"].(float64) != 1) {
+			t.Fatalf("book counts: %v", c)
+		}
+	}
+
 	// home carries per-book counts
 	home := sc.get("/api/v1/me/home")
 	for _, b := range home.body["books"].([]any) {
@@ -513,6 +553,9 @@ func TestGraduationTest(t *testing.T) {
 		t.Fatalf("answers: %s", r.raw)
 	}
 	want(t, sc.post("/api/v1/me/book-tests/"+testID+"/complete", nil), 200, "complete is idempotent")
+	// student b answers one word and stops: not part of the per-word / per-unit figures
+	bAns := map[string]any{"id": uuid.NewString(), "wordId": items[0].(map[string]any)["wordId"], "answer": "zzz", "clientTs": e.clock()}
+	want(t, sc2.post("/api/v1/me/book-tests/"+testID+"/answers", map[string]any{"answers": []any{bAns}}), 200, "b answers one")
 	r = sc.post("/api/v1/me/book-tests/"+testID+"/answers", map[string]any{"answers": []any{answer(0)}})
 	want(t, r, 409, "no answers after completion")
 
@@ -531,7 +574,7 @@ func TestGraduationTest(t *testing.T) {
 	r = t1.get("/api/v1/book-tests/" + testID)
 	want(t, r, 200, "detail")
 	ts := r.body["test"].(map[string]any)
-	if ts["counts"].(map[string]any)["completed"].(float64) != 1 || ts["counts"].(map[string]any)["notStarted"].(float64) != 1 || ts["averagePercent"].(float64) != 77 {
+	if ts["counts"].(map[string]any)["completed"].(float64) != 1 || ts["counts"].(map[string]any)["inProgress"].(float64) != 1 || ts["averagePercent"].(float64) != 77 {
 		t.Fatalf("summary: %s", r.raw)
 	}
 	words := r.body["words"].([]any)
@@ -552,7 +595,7 @@ func TestGraduationTest(t *testing.T) {
 		if m["studentId"] == sa && (m["percent"].(float64) != 77 || len(m["answers"].([]any)) != 13 || m["timeSpentMs"].(float64) != 30000) {
 			t.Fatalf("student result: %v", m)
 		}
-		if m["studentId"] == sb && m["status"] != "not_started" {
+		if m["studentId"] == sb && (m["status"] != "in_progress" || m["answeredCount"].(float64) != 1) {
 			t.Fatalf("b: %v", m)
 		}
 	}
@@ -634,3 +677,5 @@ func TestBookGrantBackfill(t *testing.T) {
 		t.Fatal("marker")
 	}
 }
+
+func inUnit(a map[string]any, unit string) map[string]any { a["unitId"] = unit; return a }

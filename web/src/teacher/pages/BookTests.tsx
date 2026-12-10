@@ -59,7 +59,7 @@ export function CreateBookTestDialog({ initialBookId, onClose, onDone }: { initi
       ) : (
         <div className="flex flex-col gap-4">
           <Notice>
-            从整册的各个单元平均抽词，每个单元至少一个，所有学生同一组词。孩子听读音、看图和中文，自己打出单词（不显示拼写和提示）。测试只用来看学得怎么样，<b>不影响</b>单词掌握状态和复习安排。
+            从整册的各个单元平均抽词，每个单元至少一个（复习单元的词和前面的单元重复，同一个词只出一次），所有学生同一组词。孩子听读音、看图和中文，自己打出单词（不显示拼写和提示）。测试只用来看学得怎么样，<b>不影响</b>单词掌握状态和复习安排。
           </Notice>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="册">

@@ -178,8 +178,7 @@ function SettingsPanel({ student }: { student: Student }) {
           <span className="text-sm font-semibold">当前册</span>
           <BookSelect
             idx={idx}
-            value={student.currentBookId ?? ''}
-            allowDefault
+            value={student.currentBookId ?? student.books[0]?.bookId ?? ''}
             className="max-w-xs"
             onChange={(v) => void save({ currentBookId: v }, '当前册已保存')}
           />

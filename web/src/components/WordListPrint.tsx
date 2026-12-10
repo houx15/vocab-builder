@@ -260,12 +260,16 @@ export function WordListPrintPage({
                   ['pictures', '图片'],
                   ['examples', '例句'],
                 ] as const
-              ).map(([k, label]) => (
-                <label key={k} className="flex items-center gap-1.5">
-                  <input type="checkbox" checked={options[k]} onChange={(e) => setOptions((o) => ({ ...o, [k]: e.target.checked }))} />
-                  {label}
-                </label>
-              ))}
+              ).map(([k, label]) => {
+                // 音标 / 例句 only appear in the 完整版; colours only where the English is shown
+                const off = (k === 'ipa' || k === 'examples') ? version !== 'full' : k === 'color' ? version === 'en_blank' : false
+                return (
+                  <label key={k} className={`flex items-center gap-1.5 ${off ? 'opacity-40' : ''}`}>
+                    <input type="checkbox" disabled={off} checked={options[k] && !off} onChange={(e) => setOptions((o) => ({ ...o, [k]: e.target.checked }))} />
+                    {label}
+                  </label>
+                )
+              })}
             </div>
           </fieldset>
         </div>

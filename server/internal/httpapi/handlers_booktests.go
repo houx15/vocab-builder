@@ -272,6 +272,9 @@ func (s *Server) GetBookTest(ctx context.Context, req api.GetBookTestRequestObje
 			}
 			r.Answers = append(r.Answers, api.BookTestAnswer{WordId: wid, Answer: ans, Correct: a.Correct})
 			r.AnsweredCount++
+			if k.CompletedAt == nil {
+				continue // per-word / per-unit figures: finished tests only
+			}
 			out.Words[wordIdx[wid]].AnsweredCount++
 			out.Units[unitIdx[t.UnitIds[i]]].AnsweredCount++
 			if a.Correct {

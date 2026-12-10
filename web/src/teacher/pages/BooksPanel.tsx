@@ -104,8 +104,8 @@ export function BooksPanel({ student, books, tests, currentBookId }: { student: 
                       取消开通
                     </TButton>
                   ) : (
-                    <span className="text-xs text-ink-soft" title="学生已经在这一册学习过或有这一册的任务（或这是唯一的一册），开通一直有效">
-                      🔒 一直有效
+                    <span className="text-xs text-ink-soft">
+                      🔒 一直有效（{books.length === 1 ? '唯一的一册' : '已在这一册学习过或有这一册的任务'}）
                     </span>
                   )}
                 </span>

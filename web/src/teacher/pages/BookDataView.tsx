@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BookProgressBar, masteredOf } from '../../components/BookProgress'
-import { booksOf, useBookProgress, useContentIndex, useGroups, useTeacherBase } from '../data'
+import { booksOf, useBookProgress, useContentIndex, useGroups, useStudents, useTeacherBase } from '../data'
 import { fmtDate, fmtDateTime } from '../format'
 import { Empty, inputCls, LoadError, PageHeader, Panel, Spinner, tdCls, thCls } from '../ui'
 import { BookWordsDialog } from './BooksPanel'
@@ -56,7 +56,17 @@ export function BookDataView() {
   const idxQ = useContentIndex()
   const books = booksOf(idxQ.data)
   const groups = useGroups().data?.items ?? []
-  const bookId = params.get('book') ?? books[0]?.id ?? null
+  const students = useStudents().data?.items
+  // default: the book most of the teacher's students have (not simply the first book)
+  const popular = (() => {
+    if (!students) return null
+    const n = new Map<string, number>()
+    for (const s of students) for (const b of s.books) n.set(b.bookId, (n.get(b.bookId) ?? 0) + 1)
+    let best: string | null = null
+    for (const b of books) if ((n.get(b.id) ?? 0) > (best ? (n.get(best) ?? 0) : 0)) best = b.id
+    return best ?? books[0]?.id ?? null
+  })()
+  const bookId = params.get('book') ?? popular
   const groupId = params.get('group') || null
   const q = useBookProgress(bookId, groupId)
   const data = q.data && q.data.bookId === bookId ? q.data : null

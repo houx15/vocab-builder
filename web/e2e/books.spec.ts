@@ -82,6 +82,13 @@ test('only granted books; grant, switch, undo, refuse', async ({ page, browser, 
   await unlock(page)
   await expect(heading).toHaveText(/三年级上册/)
   expect((await page.request.get('/api/v1/content/units/pep-test-g4a-u1/manifest')).status()).toBe(403)
+  // opening an ungranted unit by its URL says so and offers the way home (no endless loading)
+  await page.goto('/unit/pep-test-g4a-u1')
+  await unlock(page).catch(() => {})
+  if (!page.url().includes('/unit/')) await page.goto('/unit/pep-test-g4a-u1')
+  await expect(page.getByText('这本书还没有开通，请找老师开通。')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: '回首页' }).click()
+  await expect(heading).toHaveText(/三年级上册/)
 
   // every change is in the history
   expect(psql(`SELECT action, book_id, source FROM book_grant_events WHERE student_id = '${sid}' ORDER BY created_at, action`)).toEqual([

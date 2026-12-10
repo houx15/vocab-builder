@@ -45,7 +45,7 @@ export function ImportCsvDialog({
   const idx = useContentIndex().data
   const groups = useGroups().data?.items ?? []
   const [picked, setBookIds] = useState<string[]>(defaultBookId ? [defaultBookId] : [])
-  const bookIds = picked.length ? picked : booksOf(idx).slice(0, 1).map((b) => b.id)
+  const bookIds = picked
   const [groupIds, setGroupIds] = useState<string[]>(defaultGroupIds)
   const opts = () => {
     const ordered = booksOf(idx).filter((b) => bookIds.includes(b.id)).map((b) => b.id)
