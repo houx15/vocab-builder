@@ -35,7 +35,7 @@ test('learn the unit, review the next day, teacher sees it', async ({ page, requ
   const group = await teacher.post('/groups', { name: `E2E ${info.project.name}` })
   const created = await teacher.post('/students', { studentNumber, displayName: '小测试', password: 'pass1', groupIds: [group.id] })
   const assigned = await teacher.post('/assignments', { unitId: UNIT, studentIds: [created.student.id] })
-  expect(assigned).toEqual({ created: 1, skipped: 0 })
+  expect(assigned).toEqual({ created: 1, skipped: 0, granted: 0 }) // the student already has the book
 
   // ---- day 0: student logs in and learns the unit
   await page.addInitScript(() => localStorage.setItem('vb.dev', '1'))

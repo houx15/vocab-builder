@@ -171,7 +171,7 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 	if sc.get("/api/v1/me/home").body["currentBookId"] != bookB {
 		t.Fatal("home should open on the chosen book")
 	}
-	if e.count("SELECT count(*) FROM current_book_events WHERE student_id=$1 AND changed_by='student' AND to_book_id=$2 AND from_book_id IS NULL", sid, bookB) != 1 {
+	if e.count("SELECT count(*) FROM current_book_events WHERE student_id=$1 AND changed_by='student' AND to_book_id=$2 AND from_book_id=$3", sid, bookB, bookA) != 1 {
 		t.Fatal("current book event missing")
 	}
 
@@ -189,8 +189,8 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 	if e.count("SELECT count(*) FROM book_grant_events WHERE student_id=$1 AND book_id=$2 AND action='undo'", sid, bookB) != 1 {
 		t.Fatal("undo event missing")
 	}
-	if e.count("SELECT count(*) FROM current_book_events WHERE student_id=$1 AND changed_by='teacher' AND to_book_id IS NULL", sid) != 1 {
-		t.Fatal("current book should be reset when its grant is undone")
+	if e.count("SELECT count(*) FROM current_book_events WHERE student_id=$1 AND changed_by='system' AND from_book_id=$2 AND to_book_id=$3", sid, bookB, bookA) != 1 {
+		t.Fatal("current book should move to the remaining book when its grant is undone")
 	}
 	if sc.get("/api/v1/me/home").body["currentBookId"] != bookA {
 		t.Fatal("falls back to the remaining book")
@@ -252,6 +252,26 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 	want(t, r, 200, "patch book")
 	if r.body["currentBookId"] != bookA || len(r.body["books"].([]any)) != 2 {
 		t.Fatalf("patch: %s", r.raw)
+	}
+
+	// granting an earlier book never moves the child's home (the current book is stored)
+	sidB, pwB := studentWithBooks(e, t1, "3008", bookB)
+	want(t, t1.post("/api/v1/students:grantBooks", map[string]any{"studentIds": []string{sidB}, "bookIds": []string{bookA}}), 200, "grant earlier book")
+	scB := e.client()
+	want(t, scB.loginStudent("3008", pwB), 200, "login 3008")
+	if scB.get("/api/v1/me/home").body["currentBookId"] != bookB {
+		t.Fatal("a new (earlier) book must not change the current book")
+	}
+	// a student whose current book was never stored (from before) is pinned before a grant lands
+	if _, err := e.pool.Exec(context.Background(), "UPDATE students SET current_book_id = NULL WHERE id = $1", sidB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(context.Background(), "DELETE FROM book_grants WHERE student_id = $1 AND book_id = $2", sidB, bookA); err != nil {
+		t.Fatal(err)
+	}
+	want(t, t1.post("/api/v1/students:grantBooks", map[string]any{"studentIds": []string{sidB}, "bookIds": []string{bookA}}), 200, "grant again")
+	if scB.get("/api/v1/me/home").body["currentBookId"] != bookB || e.count("SELECT count(*) FROM current_book_events WHERE student_id=$1 AND changed_by='system' AND to_book_id=$2", sidB, bookB) != 1 {
+		t.Fatal("legacy student must be pinned to the book they were on")
 	}
 
 	// creating with currentBookId only grants that book; creating with nothing grants the first book

@@ -5,7 +5,10 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test'
 /** Shared setup for the e2e specs: the real Go API (built by scripts/e2e.sh) on :8081 and a teacher account. */
 
 export const ROOT = resolve(import.meta.dirname, '../..')
-export const DATABASE_URL = 'postgres:///vocab_e2e?sslmode=disable'
+// E2E_DB / E2E_API_PORT let two checkouts run the suite side by side (scripts/e2e.sh sets them).
+const E2E_DB = process.env.E2E_DB ?? 'vocab_e2e'
+const API_PORT = process.env.E2E_API_PORT ?? '8081'
+export const DATABASE_URL = `postgres:///${E2E_DB}?sslmode=disable`
 const SIGNING_KEY = 'e2e-signing-key-0123456789abcdefghijklmn'
 let api: ChildProcess | null = null
 
@@ -22,7 +25,7 @@ export const TEACHER_PASS = process.env.E2E_TEACHER_PASS ?? 'e2e-teacher-pass'
 export function psql(sql: string): string[][] {
   const out = REMOTE
     ? execFileSync('ssh', [REMOTE, 'docker exec -i vocab-db-1 psql -U vocab -d vocab -X -A -t -F "\t"'], { input: sql, encoding: 'utf8' })
-    : execFileSync('psql', ['postgres:///vocab_e2e', '-X', '-A', '-t', '-F', '\t', '-c', sql], { encoding: 'utf8' })
+    : execFileSync('psql', [`postgres:///${E2E_DB}`, '-X', '-A', '-t', '-F', '\t', '-c', sql], { encoding: 'utf8' })
   return out
     .split('\n')
     .filter((l) => l.length > 0)
@@ -45,14 +48,14 @@ export async function startApi(clockOffset = '') {
       STORAGE_DIR: resolve(ROOT, 'data/e2e-storage'),
       COOKIE_SECURE: 'false',
       AUTO_MIGRATE: 'true',
-      LISTEN_ADDR: ':8081',
+      LISTEN_ADDR: `:${API_PORT}`,
       DEV_CLOCK_OFFSET: clockOffset,
     },
     stdio: 'ignore',
   })
   for (let i = 0; i < 50; i++) {
     try {
-      if ((await fetch('http://localhost:8081/healthz')).ok) return
+      if ((await fetch(`http://localhost:${API_PORT}/healthz`)).ok) return
     } catch {
       /* not up yet */
     }

@@ -722,8 +722,9 @@ func TestBooksAndGroups(t *testing.T) {
 		t.Fatalf("default current book should be the first book: %s", r.raw)
 	}
 	s1 := "/api/v1/students/" + w.s1id
-	if r := w.t1.get(s1 + "/progress"); r.body["student"].(map[string]any)["currentBookId"] != nil {
-		t.Fatalf("current book should be unset: %s", r.raw)
+	// the current book is stored at creation (so a later grant never moves the child's home, decisions.md #75)
+	if r := w.t1.get(s1 + "/progress"); r.body["student"].(map[string]any)["currentBookId"] != "tb1-g3a" {
+		t.Fatalf("current book should be the granted first book: %s", r.raw)
 	}
 
 	// setBook validation: unknown book / another textbook's book → 400, nothing changes

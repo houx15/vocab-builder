@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock, TEACHER_PASS, TEACHER_USER } from './helpers'
+import { ensureTeacher, psql, startApi, stopApi, studentLogin, teacherApi, unlock, TEACHER_PASS, TEACHER_USER } from './helpers'
 
 /**
- * Grade / semester (当前册): the teacher sets a student's book, the student's home opens on it,
- * the child can browse every other book (earlier or later) and open any unit there, and a
- * change made in the teacher UI shows up on the student's home.
+ * Book access (decisions.md #75): a student sees only the books granted to them; the teacher
+ * grants books in the teacher UI (bulk), the student switches between their books from 我的书,
+ * a grant can be undone only before the student learns in the book, and the server refuses an
+ * ungranted book even when asked directly. Every grant / undo / current-book change is logged.
  * Needs the multi-book PEP practice content: E2E_CONTENT=<repo>/data/pep-test/content.
  */
 
@@ -18,46 +19,26 @@ test.afterAll(async () => {
   await stopApi()
 })
 
-test('student home follows the 当前册; every book stays open', async ({ page, browser, request }, info) => {
+test('only granted books; grant, switch, undo, refuse', async ({ page, browser, request }, info) => {
+  test.setTimeout(120_000)
   const teacher = await teacherApi(request)
   const studentNumber = `e2e-book-${info.project.name}-${Date.now() % 100000}`
-  const created = await teacher.post('/students', { studentNumber, displayName: '小册子', password: 'pass1', currentBookId: 'pep-test-g4a' })
-  expect(created.student.currentBookId).toBe('pep-test-g4a')
-  const bookOptions = page.getByRole('group', { name: '选择册' })
+  const name = `小册子${info.project.name}`
+  const created = await teacher.post('/students', { studentNumber, displayName: name, password: 'pass1', bookIds: ['pep-test-g4a'] })
+  const sid = created.student.id as string
   const heading = page.getByRole('heading', { name: /单元地图/ })
 
-  // opens on the student's book: 四年级上册
+  // one book: the map shows 四年级上册 only
   await studentLogin(page, studentNumber, 'pass1')
   await expect(heading).toHaveText(/四年级上册/)
-  await expect(bookOptions.getByRole('button')).toHaveCount(12)
-  await expect(bookOptions.getByRole('button', { name: '四年级上册' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('Unit 1 Helping at home')).toBeVisible()
+  await expect(page.getByText('Unit 1 Making friends')).toHaveCount(0)
+  // the server refuses an ungranted book even when asked directly
+  expect((await page.request.get('/api/v1/content/units/pep-test-g3a-u1/manifest')).status()).toBe(403)
+  const cat = await (await page.request.get('/api/v1/content/units')).json()
+  expect(cat.books.map((b: { id: string }) => b.id)).toEqual(['pep-test-g4a'])
 
-  // back one book, then jump to 三年级上册 (7 units)
-  await page.getByRole('button', { name: '上一册' }).click()
-  await expect(heading).toHaveText(/三年级下册/)
-  await bookOptions.getByRole('button', { name: '三年级上册' }).click()
-  await expect(heading).toHaveText(/三年级上册/)
-  for (const t of ['Unit 1 Making friends', 'Unit 3 Our animal friends', 'Unit 6 Useful numbers', 'Revision Being a good guest'])
-    await expect(page.getByText(t)).toBeVisible()
-
-  // forward to a later book and open a unit there (learning ahead is allowed)
-  await bookOptions.getByRole('button', { name: '六年级下册' }).click()
-  await expect(page.getByRole('button', { name: '下一册' })).toBeDisabled()
-  await page.getByText('Unit 1 How tall are you?').click()
-  await expect(page).toHaveURL(/\/unit\/pep-test-g6b-u1/)
-  await expect(page.getByText('taller').first()).toBeVisible({ timeout: 15_000 })
-
-  // and an earlier one (review)
-  await page.goto('/home')
-  await unlock(page) // a full page load goes through the start (audio unlock) screen
-  await bookOptions.getByRole('button', { name: '一年级上册' }).click()
-  await expect(page.getByRole('button', { name: '上一册' })).toBeDisabled()
-  await page.getByText('Unit 1 Hello!').click()
-  await expect(page).toHaveURL(/\/unit\/pep-test-g1a-u1/)
-  await expect(page.getByText('hello').first()).toBeVisible({ timeout: 15_000 })
-
-  // the teacher changes the book in the teacher UI → the student's home opens on it
+  // the teacher grants 三年级上册 from the student list (bulk)
   const tctx = await browser.newContext()
   const tpage = await tctx.newPage()
   await tpage.goto('/teacher')
@@ -65,15 +46,51 @@ test('student home follows the 当前册; every book stays open', async ({ page,
   await tpage.locator('input[type=password]').fill(TEACHER_PASS)
   await tpage.getByRole('button', { name: '登录' }).click()
   await expect(tpage.getByRole('heading', { name: '教师登录' })).toHaveCount(0)
-  await tpage.goto(`/teacher/students/${created.student.id}`)
-  const select = tpage.locator('label', { hasText: '当前册' }).locator('select')
-  await expect(select).toHaveValue('pep-test-g4a')
-  await select.selectOption({ label: '二年级下册' })
-  await expect(tpage.getByText('当前册已保存')).toBeVisible()
+  await tpage.goto('/teacher/students')
+  await tpage.getByRole('checkbox', { name: `选择 ${name}`, exact: true }).check()
+  await tpage.getByRole('combobox', { name: '开通册' }).selectOption({ label: '三年级上册' })
+  await expect(tpage.getByText(/已给 1 名学生开通《三年级上册》/)).toBeVisible()
+
+  // the student now has two books; switches from 我的书 (side rail)
+  await page.goto('/home')
+  await unlock(page)
+  await expect(page.getByRole('group', { name: '选择册' }).getByRole('button')).toHaveCount(2)
+  await expect(heading).toHaveText(/四年级上册/) // a new (earlier) book does not move the child's home
+  await page.getByRole('link', { name: '我的书' }).click()
+  await page.getByRole('region', { name: '三年级上册' }).getByRole('button', { name: '设为当前' }).click()
+  await page.goto('/home')
+  await unlock(page)
+  await expect(heading).toHaveText(/三年级上册/)
+  await expect(page.getByText('Unit 1 Making friends')).toBeVisible()
+  expect((await page.request.get('/api/v1/content/units/pep-test-g3a-u1/manifest')).status()).toBe(200)
+
+  // undo: 四年级上册 is untouched → can be undone; 三年级上册 after learning → locked
+  await page.getByText('Unit 1 Making friends').click()
+  await expect(page).toHaveURL(/\/unit\/pep-test-g3a-u1/)
+  await expect.poll(() => psql(`SELECT count(*) FROM unit_progress WHERE student_id = '${sid}' AND unit_id = 'pep-test-g3a-u1'`)[0][0], { timeout: 20_000 }).not.toBe('0')
+  await tpage.goto(`/teacher/students/${sid}`)
+  const g4a = tpage.locator('li[data-book="pep-test-g4a"]')
+  const g3a = tpage.locator('li[data-book="pep-test-g3a"]')
+  await expect(g3a).toContainText('一直有效')
+  await g4a.getByRole('button', { name: '取消开通' }).click()
+  await tpage.getByRole('dialog').getByRole('button', { name: '取消开通' }).click()
+  await expect(tpage.getByText('已取消《四年级上册》的开通。')).toBeVisible()
+  await expect(g4a).toHaveCount(0)
   await tctx.close()
 
   await page.goto('/home')
-  await unlock(page) // a full page load goes through the start (audio unlock) screen
-  await expect(heading).toHaveText(/二年级下册/)
-  await expect(page.getByText('Unit 1 Put on my coat!')).toBeVisible()
+  await unlock(page)
+  await expect(heading).toHaveText(/三年级上册/)
+  expect((await page.request.get('/api/v1/content/units/pep-test-g4a-u1/manifest')).status()).toBe(403)
+
+  // every change is in the history
+  expect(psql(`SELECT action, book_id, source FROM book_grant_events WHERE student_id = '${sid}' ORDER BY created_at, action`)).toEqual([
+    ['grant', 'pep-test-g4a', 'teacher'],
+    ['grant', 'pep-test-g3a', 'teacher'],
+    ['undo', 'pep-test-g4a', 'teacher'],
+  ])
+  expect(psql(`SELECT changed_by, coalesce(to_book_id, '') FROM current_book_events WHERE student_id = '${sid}' ORDER BY created_at`)).toEqual([
+    ['student', 'pep-test-g3a'],
+  ])
+  expect(psql(`SELECT book_id FROM book_grants WHERE student_id = '${sid}'`)).toEqual([['pep-test-g3a']])
 })

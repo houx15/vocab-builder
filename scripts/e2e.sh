@@ -11,9 +11,11 @@ if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "port $PORT is already in use (a stale e2e Vite?); stop it or set E2E_PORT" >&2
   exit 1
 fi
-dropdb --if-exists vocab_e2e && createdb vocab_e2e
+# E2E_DB / E2E_API_PORT: another checkout (e.g. a worktree) can run its own suite at the same time
+export E2E_DB="${E2E_DB:-vocab_e2e}" E2E_API_PORT="${E2E_API_PORT:-8081}"
+dropdb --if-exists "$E2E_DB" && createdb "$E2E_DB"
 (cd "$ROOT/server" && go build -o bin/e2e-server ./cmd/server && go build -o bin/e2e-vbadmin ./cmd/vbadmin)
-export VB_API=http://localhost:8081
+export VB_API="http://localhost:$E2E_API_PORT"
 # exec the Vite binary itself so the trap below really stops it (no orphaned dev server)
 (cd "$ROOT/web" && exec ./node_modules/.bin/vite --config e2e/vite.config.e2e.ts --port "$PORT" --strictPort --bypass-lock > "/tmp/vb-e2e-vite-$PORT.log" 2>&1) &
 VITE=$!

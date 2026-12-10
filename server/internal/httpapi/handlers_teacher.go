@@ -196,6 +196,9 @@ func (s *Server) newStudentSetup(ctx context.Context, bookIDs *[]string, bookID 
 		tb, _ := s.content.Textbook(textbookID)
 		books = []string{tb.FirstBookID()}
 	}
+	if book == nil {
+		book = &books[0] // stored, so granting another book later never moves the child's home
+	}
 	return textbookID, books, book, s.checkOwnGroups(ctx, s.q, groupIDs)
 }
 

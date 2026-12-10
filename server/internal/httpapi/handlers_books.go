@@ -103,9 +103,21 @@ func (s *Server) bookUnits(textbookID, bookID string) ([]*content.Unit, string, 
 }
 
 // grantBooks grants books to a student (skipping books they have) and logs each new grant.
+// A new grant never moves the child's home: a student whose 当前册 is not stored yet (it
+// follows "the first granted book") gets the book they were on pinned first (changed_by system).
 func (s *Server) grantBooks(ctx context.Context, q *db.Queries, studentID, teacherID uuid.UUID, bookIDs []string, source string, assignmentID *uuid.UUID) (int, error) {
 	now := s.now()
+	st, stErr := q.GetActiveStudentByID(ctx, studentID)
+	before := ""
+	if stErr == nil && st.CurrentBookID == nil {
+		g, err := s.grantsOf(ctx, q, studentID)
+		if err != nil {
+			return 0, err
+		}
+		before = s.effectiveBook(st, g)
+	}
 	n := 0
+	first := ""
 	for _, b := range bookIDs {
 		rows, err := q.InsertBookGrant(ctx, db.InsertBookGrantParams{StudentID: studentID, BookID: b, GrantedBy: teacherID, GrantedAt: now, Source: source, AssignmentID: assignmentID})
 		if err != nil {
@@ -115,7 +127,19 @@ func (s *Server) grantBooks(ctx context.Context, q *db.Queries, studentID, teach
 			continue
 		}
 		n++
+		if first == "" {
+			first = b
+		}
 		if err := q.InsertBookGrantEvent(ctx, db.InsertBookGrantEventParams{StudentID: studentID, BookID: b, Action: "grant", Source: source, TeacherID: teacherID, CreatedAt: now}); err != nil {
+			return n, err
+		}
+	}
+	if n > 0 && stErr == nil && st.CurrentBookID == nil {
+		pin := before
+		if pin == "" {
+			pin = first
+		}
+		if err := s.setCurrentBook(ctx, q, st, &pin, "system", nil); err != nil {
 			return n, err
 		}
 	}
@@ -264,9 +288,14 @@ func (s *Server) UndoBookGrant(ctx context.Context, req api.UndoBookGrantRequest
 		if err := q.InsertBookGrantEvent(ctx, db.InsertBookGrantEventParams{StudentID: st.ID, BookID: req.BookId, Action: "undo", Source: grant.Source, TeacherID: teacher, CreatedAt: s.now()}); err != nil {
 			return err
 		}
-		// the current book must stay a granted one
+		// the current book must stay a granted one: the first remaining book (textbook order)
 		if st.CurrentBookID != nil && *st.CurrentBookID == req.BookId {
-			return s.setCurrentBook(ctx, q, st, nil, "teacher", &teacher)
+			delete(g, req.BookId)
+			var to *string
+			if books := s.grantedBooks(st.TextbookID, g); len(books) > 0 {
+				to = &books[0].ID
+			}
+			return s.setCurrentBook(ctx, q, st, to, "system", nil)
 		}
 		return nil
 	})
