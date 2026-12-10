@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { ApiFailure } from '../../lib/api'
-import { errMessage, importStudents, useContentIndex, useGroups } from '../data'
-import { BookSelect, GroupChips } from '../pickers'
+import { booksOf, errMessage, importStudents, useContentIndex, useGroups } from '../data'
+import { BookChips, GroupChips } from '../pickers'
 import type { StudentImportResult } from '../types'
-import { Field, Modal, Notice, TButton, tdCls, thCls } from '../ui'
+import { Modal, Notice, TButton, tdCls, thCls } from '../ui'
 
 const TEMPLATE = 'student_number,display_name,password\n20260209,林小雨,\n20260210,何子墨,abcd23\n'
 const SAMPLE = `student_number,display_name,password
@@ -44,9 +44,13 @@ export function ImportCsvDialog({
 }) {
   const idx = useContentIndex().data
   const groups = useGroups().data?.items ?? []
-  const [bookId, setBookId] = useState(defaultBookId)
+  const [picked, setBookIds] = useState<string[]>(defaultBookId ? [defaultBookId] : [])
+  const bookIds = picked.length ? picked : booksOf(idx).slice(0, 1).map((b) => b.id)
   const [groupIds, setGroupIds] = useState<string[]>(defaultGroupIds)
-  const opts = () => ({ currentBookId: bookId || undefined, groupIds })
+  const opts = () => {
+    const ordered = booksOf(idx).filter((b) => bookIds.includes(b.id)).map((b) => b.id)
+    return { bookIds: ordered, currentBookId: ordered[0], groupIds }
+  }
   const [tab, setTab] = useState<'file' | 'paste'>('file')
   const [csv, setCsv] = useState('')
   const [fileName, setFileName] = useState<string | null>(null)
@@ -154,9 +158,11 @@ export function ImportCsvDialog({
             </button>
           </Notice>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="当前册" hint="导入的学生都设为这一册，之后可以逐个修改">
-              {(id) => <BookSelect id={id} idx={idx} value={bookId} onChange={setBookId} allowDefault />}
-            </Field>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold">开通的册</span>
+              <BookChips idx={idx} value={bookIds} onChange={setBookIds} />
+              <span className="text-xs text-ink-soft">导入的学生都开通这些册（开通后一直有效）；第一册是当前册。</span>
+            </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-semibold">加入分组（可选）</span>
               <GroupChips groups={groups} value={groupIds} onChange={setGroupIds} />

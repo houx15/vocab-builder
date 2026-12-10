@@ -4,6 +4,7 @@ import { useAssignments, useTeacherBase } from '../data'
 import { fmtDate, fmtDateTime, isPast } from '../format'
 import { Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, TButton } from '../ui'
 import { AssignDialog } from './AssignDialog'
+import { BookTestsPanel } from './BookTests'
 
 /** 布置任务: units assigned to the teacher's students, summarised per unit (spec 8.3). */
 export function AssignmentsPage() {
@@ -87,6 +88,9 @@ export function AssignmentsPage() {
           </ul>
         )}
       </Panel>
+      <div className="mt-6">
+        <BookTestsPanel />
+      </div>
       {assigning && (
         <AssignDialog
           initialUnitId={assigning.unitId}

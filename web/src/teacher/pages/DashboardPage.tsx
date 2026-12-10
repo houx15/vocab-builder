@@ -7,9 +7,16 @@ import type { UnitDashboard, UnitStudentStatus } from '../types'
 import { ConfirmDialog, Empty, inputCls, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, TButton, UnitStatusPill, tdCls, thCls } from '../ui'
 import { AssignDialog } from './AssignDialog'
 import { WordGridView } from './WordGridView'
+import { BookDataView, dataView, DataViewTabs } from './BookDataView'
 
-/** 数据: one unit (+ optional group) → students who were assigned it or have started it (spec 8.4). */
+/** 数据: 按册 (decisions.md #75) or 按单元 (spec 8.4). */
 export function DashboardPage() {
+  const [params] = useSearchParams()
+  return dataView(params) === 'book' ? <BookDataView /> : <UnitDataView />
+}
+
+/** 数据 · 按单元: one unit (+ optional group) → students who were assigned it or have started it (spec 8.4). */
+function UnitDataView() {
   const base = useTeacherBase()
   const [params, setParams] = useSearchParams()
   const idxQ = useContentIndex()
@@ -36,6 +43,7 @@ export function DashboardPage() {
 
   return (
     <>
+      <DataViewTabs />
       <PageHeader
         title="数据"
         subtitle={dash ? `${dash.bookName ? `${dash.bookName} · ` : ''}数据更新于 ${fmtDateTime(dash.generatedAt)}` : '选择一个单元，查看被布置或已经开始学的学生'}

@@ -7,6 +7,7 @@ import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmt
 import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, Student, StudentAssignment, StudentProgressDetail, WordState } from '../types'
 import { ConfirmDialog, Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, TButton, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
 import { AssignDialog } from './AssignDialog'
+import { BooksPanel } from './BooksPanel'
 
 const ACTIVITY: Record<AttemptActivity, string> = {
   S1_view: '认识新词',
@@ -25,6 +26,7 @@ const ACTIVITY: Record<AttemptActivity, string> = {
   T4_order: '句子排序',
   T4_cloze: '课文填空',
   T4_roleplay: '角色扮演',
+  BT_spell: '听写',
 }
 
 /** Where the answer was given: the same question type means different things in learning vs review. */
@@ -34,12 +36,13 @@ const CONTEXT: Record<AttemptRecord['context'], string> = {
   unit_quiz: '单元小测：',
   review: '复习：',
   relearn: '再学一次：',
+  book_test: '毕业测试：',
 }
 
 function activityLabel(a: AttemptRecord): string {
   const ctx = CONTEXT[a.context] ?? ''
   // learning stages are self-explanatory; prefix quizzes / review / relearn so a miss is not read as a failed review
-  return a.activity.startsWith('MC_') || a.activity.startsWith('FLASHCARD') || a.context === 'review' || a.context === 'relearn' ? ctx + ACTIVITY[a.activity] : ACTIVITY[a.activity]
+  return a.activity.startsWith('MC_') || a.activity.startsWith('FLASHCARD') || a.context === 'review' || a.context === 'relearn' || a.context === 'book_test' ? ctx + ACTIVITY[a.activity] : ACTIVITY[a.activity]
 }
 
 const NO_SCORE: ReadonlySet<AttemptActivity> = new Set(['S1_view', 'T2_view', 'T3_complete'])
@@ -74,8 +77,13 @@ export function StudentDetailPage() {
 }
 
 function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] }) {
-  const words = packs.flatMap((p) => p.words)
-  const masteredN = detail.wordStates.filter((w) => w.status === 'mastered' || w.status === 'graduated').length
+  // the student's books only (decisions.md #75)
+  const wordTotal = detail.books.reduce((n, b) => n + b.wordCounts.total, 0)
+  const masteredN = detail.books.reduce((n, b) => n + b.wordCounts.mastered + b.wordCounts.graduated, 0)
+  const grantedUnits = new Set(detail.units.map((u) => u.unitId))
+  const bookPacks = packs.filter((p) => grantedUnits.has(p.unit.id))
+  const ids = detail.books.map((b) => b.bookId)
+  const currentBookId = detail.student.currentBookId && ids.includes(detail.student.currentBookId) ? detail.student.currentBookId : (ids[0] ?? null)
   // review days in the last 30 calendar days (incl. days the child never opened the app); today only counts once finished
   const reviewDays = detail.reviewHistory.filter((d) => d.status !== 'today')
   const doneDays = reviewDays.filter((d) => d.status === 'done').length
@@ -88,9 +96,10 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
         <SettingsPanel student={detail.student} />
         <AssignmentsPanel student={detail.student} assignments={detail.assignments} />
       </div>
+      <BooksPanel student={detail.student} books={detail.books} tests={detail.bookTests} currentBookId={currentBookId} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="累计学习用时" value={fmtDuration(detail.totalTimeSpentMs)} />
-        <Stat label="已掌握单词" value={`${masteredN} / ${words.length}`} />
+        <Stat label="已掌握单词" value={`${masteredN} / ${wordTotal}`} sub="开通的册" />
         <Stat
           label="按时复习（近 30 天）"
           value={reviewDays.length ? `${doneDays} / ${reviewDays.length} 天` : '—'}
@@ -141,11 +150,11 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <WordStatusPanel packs={packs} states={detail.wordStates} />
+        <WordStatusPanel packs={bookPacks} states={detail.wordStates} />
         <ActivityPanel attempts={detail.recentAttempts} packs={packs} />
       </div>
 
-      {packs.map((p) => (
+      {bookPacks.map((p) => (
         <RecordingsPanel key={p.unit.id} studentId={detail.student.id} pack={p} />
       ))}
     </div>
@@ -174,7 +183,7 @@ function SettingsPanel({ student }: { student: Student }) {
             className="max-w-xs"
             onChange={(v) => void save({ currentBookId: v }, '当前册已保存')}
           />
-          <span className="text-xs text-ink-soft">学生首页的单元地图默认打开这一册；学生也可以切换到其他册学习。</span>
+          <span className="text-xs text-ink-soft">学生首页的单元地图默认打开这一册（学生也可以在开通的册之间切换）。选择还没开通的册会同时开通它。</span>
         </label>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold">分组</span>

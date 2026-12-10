@@ -9,6 +9,7 @@ import {
   deleteGroup,
   deleteStudent,
   errMessage,
+  grantBooks,
   renameGroup,
   resetPassword,
   setStudentsBook,
@@ -22,7 +23,7 @@ import {
   useTeacherBase,
 } from '../data'
 import { fmtRelative, fmtTime } from '../format'
-import { BookSelect, GroupChips, GroupTags } from '../pickers'
+import { BookChips, BookTags, GroupChips, GroupTags } from '../pickers'
 import type { Credential, Group, Student } from '../types'
 import { ConfirmDialog, Empty, Field, inputCls, LoadError, Modal, Notice, PageHeader, Panel, Spinner, TButton, TextInput, tdCls, thCls } from '../ui'
 import { AssignDialog } from './AssignDialog'
@@ -147,7 +148,18 @@ export function StudentsPage() {
           currentGroup={group}
           books={booksOf(idx)}
           onClear={() => setSel(new Set())}
-          onSetBook={(bookId) => bulk(`已把 ${selected.length} 名学生的当前册设为${bookName(idx, bookId)}。`, () => setStudentsBook(selected, bookId))}
+          onSetBook={(bookId) =>
+            setStudentsBook(selected, bookId).then(
+              (r) => setFlash(`已把 ${r.updated} 名学生的当前册设为${bookName(idx, bookId)}${r.granted ? `（其中 ${r.granted} 人同时开通了这一册）` : ''}。`),
+              (e: unknown) => setFlash(`操作失败：${errMessage(e)}`),
+            )
+          }
+          onGrant={(bookId) =>
+            grantBooks(selected, [bookId]).then(
+              (r) => setFlash(`已给 ${r.granted} 名学生开通《${bookName(idx, bookId)}》${r.skipped ? `，${r.skipped} 名之前已经开通` : ''}。开通后一直有效。`),
+              (e: unknown) => setFlash(`操作失败：${errMessage(e)}`),
+            )
+          }
           onAddToGroup={(g) => bulk(`已把 ${selected.length} 名学生加入「${g.name}」。`, () => updateGroupMembers(g.id, { add: selected }))}
           onRemoveFromGroup={(g) =>
             bulk(`已把 ${selected.length} 名学生移出「${g.name}」。`, () => updateGroupMembers(g.id, { remove: selected }).then(() => setSel(new Set())))
@@ -184,7 +196,7 @@ export function StudentsPage() {
                   </th>
                   <th className={thCls}>姓名</th>
                   <th className={thCls}>学号</th>
-                  <th className={thCls}>当前册</th>
+                  <th className={thCls} title="黄色 = 当前册">已开通的册</th>
                   <th className={thCls}>分组</th>
                   <th className={thCls}>最近活跃</th>
                   <th className={`${thCls} text-right`}>操作</th>
@@ -203,8 +215,7 @@ export function StudentsPage() {
                     </td>
                     <td className={`${tdCls} font-word`}>{s.studentNumber}</td>
                     <td className={tdCls}>
-                      {bookName(idx, s.currentBookId)}
-                      {!s.currentBookId && <span className="ml-1 text-xs text-ink-soft">（默认）</span>}
+                      <BookTags idx={idx} ids={s.books.map((b) => b.bookId)} current={effectiveBookOf(idx, s)} />
                     </td>
                     <td className={tdCls}>
                       <GroupTags groups={groups} ids={s.groupIds} />
@@ -354,6 +365,7 @@ function BulkBar({
   books,
   onClear,
   onSetBook,
+  onGrant,
   onAddToGroup,
   onRemoveFromGroup,
   onAssign,
@@ -364,6 +376,7 @@ function BulkBar({
   books: { id: string; name: string }[]
   onClear: () => void
   onSetBook: (bookId: string) => void
+  onGrant: (bookId: string) => void
   onAddToGroup: (g: Group) => void
   onRemoveFromGroup: (g: Group) => void
   onAssign: () => void
@@ -372,6 +385,14 @@ function BulkBar({
   return (
     <div className="sticky top-2 z-20 mb-4 flex flex-wrap items-center gap-2 rounded-2xl border-2 border-ink bg-card px-4 py-2 shadow-[var(--shadow-pop)]" role="toolbar" aria-label="批量操作">
       <span className="font-display">已选 {count} 人</span>
+      <select aria-label="开通册" className={sm} value="" onChange={(e) => e.target.value && onGrant(e.target.value)}>
+        <option value="">开通…册</option>
+        {books.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </select>
       <select aria-label="设为某册" className={sm} value="" onChange={(e) => e.target.value && onSetBook(e.target.value)}>
         <option value="">设为…册</option>
         {books.map((b) => (
@@ -520,7 +541,14 @@ function CredentialResult({ credential, note }: { credential: Credential; note?:
 // ---------------------------------------------------------------- dialogs
 
 /** The 册 chosen for the previous added student (teachers often add several of the same grade). */
-let lastBook = ''
+let lastBooks: string[] = []
+
+/** The book a student's home opens on: the 当前册 if granted, else the first granted book in textbook order. */
+function effectiveBookOf(idx: ReturnType<typeof useContentIndex>['data'], s: Student): string | null {
+  const ids = s.books.map((b) => b.bookId)
+  if (s.currentBookId && ids.includes(s.currentBookId)) return s.currentBookId
+  return booksOf(idx).find((b) => ids.includes(b.id))?.id ?? null
+}
 
 function AddStudentDialog({
   defaultGroupIds,
@@ -533,7 +561,7 @@ function AddStudentDialog({
 }) {
   const idx = useContentIndex().data
   const groups = useGroups().data?.items ?? []
-  const [bookId, setBookId] = useState(lastBook)
+  const [bookIds, setBookIds] = useState<string[]>(lastBooks)
   const [groupIds, setGroupIds] = useState<string[]>(defaultGroupIds)
   const nav = useNavigate()
   const { busy, run } = useAction()
@@ -541,7 +569,7 @@ function AddStudentDialog({
   const [name, setName] = useState('')
   const [mode, setMode] = useState<PwMode>('auto')
   const [pw, setPw] = useState('')
-  const [err, setErr] = useState<{ field: 'sn' | 'name' | 'pw'; msg: string } | null>(null)
+  const [err, setErr] = useState<{ field: 'sn' | 'name' | 'pw' | 'books'; msg: string } | null>(null)
   const [result, setResult] = useState<{ credential: Credential; batchId: string } | null>(null)
 
   const submit = async () => {
@@ -550,9 +578,12 @@ function AddStudentDialog({
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(sn.trim())) return setErr({ field: 'sn', msg: '学号只能包含字母、数字、- 和 _（不能有空格，最多 32 位）' })
     if (!name.trim()) return setErr({ field: 'name', msg: '请填写显示名' })
     if (mode === 'manual' && pw.length < 4) return setErr({ field: 'pw', msg: '密码至少 4 位' })
+    const books = bookIds.length ? bookIds : booksOf(idx).slice(0, 1).map((b) => b.id)
+    if (books.length === 0) return setErr({ field: 'books', msg: '请至少开通一册' })
     setErr(null)
+    const ordered = booksOf(idx).filter((b) => books.includes(b.id)).map((b) => b.id)
     const r = await run(() =>
-      createStudent({ studentNumber: sn.trim(), displayName: name.trim(), password: mode === 'manual' ? pw : undefined, currentBookId: bookId || undefined, groupIds }).catch((e: unknown) => {
+      createStudent({ studentNumber: sn.trim(), displayName: name.trim(), password: mode === 'manual' ? pw : undefined, bookIds: ordered, currentBookId: ordered[0], groupIds }).catch((e: unknown) => {
         const body = e instanceof ApiFailure ? e.body : undefined
         const fields = (body?.fieldErrors ?? []).map((f) => f.field).join(' ')
         const field = body?.code === 'student_number_taken' || /student_?number/i.test(fields) ? 'sn' : /display_?name/i.test(fields) ? 'name' : 'pw'
@@ -561,7 +592,7 @@ function AddStudentDialog({
       }),
     )
     if (r) {
-      lastBook = bookId
+      lastBooks = bookIds
       setResult({ credential: r.credential, batchId: r.credentialBatchId })
     }
   }
@@ -612,9 +643,12 @@ function AddStudentDialog({
           <Field label="显示名" error={err?.field === 'name' ? err.msg : null}>
             {(id) => <TextInput id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 王小明" />}
           </Field>
-          <Field label="当前册" hint="学生首页的单元地图默认打开这一册；学生也可以学其他册">
-            {(id) => <BookSelect id={id} idx={idx} value={bookId} onChange={setBookId} allowDefault />}
-          </Field>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-semibold">开通的册</span>
+            <BookChips idx={idx} value={bookIds.length ? bookIds : booksOf(idx).slice(0, 1).map((b) => b.id)} onChange={setBookIds} />
+            <span className="text-xs text-ink-soft">学生只能看到、学习开通的册；开通后一直有效。选中的第一册是当前册（学生首页默认打开）。</span>
+            {err?.field === 'books' && <span className="text-sm text-[#c2410c]">{err.msg}</span>}
+          </div>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold">分组（可选）</span>
             <GroupChips groups={groups} value={groupIds} onChange={setGroupIds} />

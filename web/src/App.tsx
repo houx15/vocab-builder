@@ -5,6 +5,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { UnitLearnPage } from './learn/UnitLearnPage'
 import { CollectionPage, HomePage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
 import { ReviewPage } from './student/ReviewPage'
+import { BookWordsPage, MyBooksPage, StudentPrintPage } from './student/books'
+import { BookTestPage } from './student/BookTestPage'
 import { OfflineNotice } from './components/OfflineNotice'
 // Teacher area is code-split so students never download it.
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
@@ -26,6 +28,10 @@ export function App() {
           <Route path="/unit/:unitId" element={<RequireStudent><UnitLearnPage /></RequireStudent>} />
           <Route path="/unit/:unitId/complete" element={<RequireStudent><UnitCompletePage /></RequireStudent>} />
           <Route path="/collection" element={<RequireStudent><CollectionPage /></RequireStudent>} />
+          <Route path="/books" element={<RequireStudent><MyBooksPage /></RequireStudent>} />
+          <Route path="/books/:bookId/words" element={<RequireStudent><BookWordsPage /></RequireStudent>} />
+          <Route path="/print" element={<RequireStudent><StudentPrintPage /></RequireStudent>} />
+          <Route path="/test/:testId" element={<RequireStudent><BookTestPage /></RequireStudent>} />
           <Route path="/teacher/*" element={<Suspense fallback={null}><TeacherApp /></Suspense>} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>

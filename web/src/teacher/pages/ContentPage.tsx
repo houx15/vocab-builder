@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { BLOCK_LABEL, blockStyle } from '../../components/Block'
 import { assetUrl, type Pack, type Word } from '../../lib/content'
-import { booksOf, useContentIndex, usePack } from '../data'
+import { booksOf, useContentIndex, usePack, useTeacherBase } from '../data'
 import { zhLabel } from '../format'
 import { Empty, LoadError, Notice, PageHeader, Panel, Spinner, TButton } from '../ui'
 import { AssignDialog } from './AssignDialog'
+import { GrantBooksDialog } from './GrantBooksDialog'
 
 /**
  * 教材内容 (decisions.md #66): browse 册 → unit and preview every word (picture, phonics blocks,
@@ -23,6 +24,8 @@ export function ContentPage() {
   const unitId = unitEntry && unitEntry.book.id === bookId ? unitEntry.unit.id : (bookUnits[0]?.unit.id ?? null)
   const packQ = usePack(unitId)
   const [assigning, setAssigning] = useState(false)
+  const [granting, setGranting] = useState(false)
+  const base = useTeacherBase()
   const [flash, setFlash] = useState<string | null>(null)
   const audio = useAudio()
 
@@ -34,11 +37,19 @@ export function ContentPage() {
         title="教材内容"
         subtitle={`${idx.textbook.name} · 先看看每个单元学什么，再布置给学生`}
         actions={
-          unitId && (
-            <TButton variant="primary" onClick={() => setAssigning(true)}>
-              布置给学生…
-            </TButton>
-          )
+          <>
+            {bookId && (
+              <Link to={`${base}/print?book=${encodeURIComponent(bookId)}${unitId ? `&units=${encodeURIComponent(unitId)}` : ''}`} className="btn inline-flex items-center bg-white px-4 !border-2">
+                打印词表
+              </Link>
+            )}
+            {bookId && <TButton onClick={() => setGranting(true)}>开通给学生…</TButton>}
+            {unitId && (
+              <TButton variant="primary" onClick={() => setAssigning(true)}>
+                布置给学生…
+              </TButton>
+            )}
+          </>
         }
       />
       {flash && (
@@ -90,6 +101,16 @@ export function ContentPage() {
         <PackPreview pack={packQ.data} audio={audio} />
       )}
 
+      {granting && bookId && (
+        <GrantBooksDialog
+          bookId={bookId}
+          onClose={() => setGranting(false)}
+          onDone={(msg) => {
+            setGranting(false)
+            setFlash(msg)
+          }}
+        />
+      )}
       {assigning && unitId && (
         <AssignDialog
           initialUnitId={unitId}

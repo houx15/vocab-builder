@@ -12,6 +12,13 @@ import type {
   AssignmentCreate,
   AssignmentCreateResult,
   AssignmentList,
+  BookGrantResult,
+  BookProgress,
+  BookTestCreate,
+  BookTestDetail,
+  BookTestList,
+  BookTestSummary,
+  BookWordStates,
   CredentialSheet,
   Group,
   GroupList,
@@ -215,6 +222,52 @@ export function useAllPacks() {
   return useQuery<Pack[]>('packs', () => loadIndex().then((idx) => Promise.all(idx.units.map((u) => loadPack(u.unit.id)))))
 }
 
+// ---------------------------------------------------------------- books (decisions.md #75)
+
+export function useBookProgress(bookId: string | null, groupId: string | null = null) {
+  return useQuery<BookProgress>(bookId ? `bookProgress:${bookId}:${groupId ?? ''}` : null, () =>
+    call(api.GET('/books/{bookId}/progress', { params: { path: { bookId: bookId! }, query: groupId ? { groupId } : {} } })),
+  )
+}
+
+export function useStudentBookWords(studentId: string | null, bookId: string | null) {
+  return useQuery<BookWordStates>(studentId && bookId ? `bookWords:${studentId}:${bookId}` : null, () =>
+    call(api.GET('/students/{studentId}/books/{bookId}/word-states', { params: { path: { studentId: studentId!, bookId: bookId! } } })),
+  )
+}
+
+export function useBookTests() {
+  return useQuery<BookTestList>('bookTests', () => call(api.GET('/book-tests')))
+}
+
+export function useBookTest(testId: string | undefined) {
+  return useQuery<BookTestDetail>(testId ? `bookTest:${testId}` : null, () => call(api.GET('/book-tests/{testId}', { params: { path: { testId: testId! } } })))
+}
+
+/** Names of the books a student has (in textbook order). */
+export function grantedBookIds(student: { books: { bookId: string }[] }): Set<string> {
+  return new Set(student.books.map((b) => b.bookId))
+}
+
+const bookKeys = ['students:', 'progress:', 'bookProgress:', 'bookWords:', 'dashboard:']
+
+export async function grantBooks(studentIds: string[], bookIds: string[]): Promise<BookGrantResult> {
+  const r = await call(api.POST('/students:grantBooks', { body: { studentIds, bookIds } }))
+  invalidate(...bookKeys)
+  return r
+}
+
+export async function undoBookGrant(studentId: string, bookId: string): Promise<void> {
+  await call(api.DELETE('/students/{studentId}/books/{bookId}', { params: { path: { studentId, bookId } } }))
+  invalidate(...bookKeys)
+}
+
+export async function createBookTest(body: BookTestCreate): Promise<BookTestSummary> {
+  const r = await call(api.POST('/book-tests', { body }))
+  invalidate('bookTests', 'progress:', 'bookProgress:')
+  return r
+}
+
 // ---------------------------------------------------------------- mutations
 // Each throws ApiFailure (Chinese `.message`) on failure and refreshes affected queries on success.
 
@@ -227,7 +280,7 @@ export async function createStudent(body: StudentCreate): Promise<StudentCreated
   return r
 }
 
-export async function importStudents(csv: string, confirm: boolean, opts: { currentBookId?: string; groupIds?: string[] } = {}): Promise<StudentImportResult> {
+export async function importStudents(csv: string, confirm: boolean, opts: { bookIds?: string[]; currentBookId?: string; groupIds?: string[] } = {}): Promise<StudentImportResult> {
   const r = await call(api.POST('/students:import', { body: { csv, confirm, ...opts } }))
   if (r.committed) {
     if (r.credentialBatchId) rememberBatch(r.credentialBatchId)
@@ -244,14 +297,15 @@ export async function resetPassword(student: Student, password?: string): Promis
 
 export async function updateStudent(student: Pick<Student, 'id'>, body: StudentUpdate): Promise<Student> {
   const r = await call(api.PATCH('/students/{studentId}', { params: { path: { studentId: student.id } }, body }))
-  invalidate(...studentKeys, `progress:${student.id}`)
+  invalidate(...studentKeys, `progress:${student.id}`, 'bookProgress:')
   return r
 }
 
-export async function setStudentsBook(studentIds: string[], bookId: string): Promise<number> {
+/** Sets the 当前册; students who don't have the book get it granted too (`granted`). */
+export async function setStudentsBook(studentIds: string[], bookId: string): Promise<{ updated: number; granted: number }> {
   const r = await call(api.POST('/students:setBook', { body: { studentIds, bookId } }))
-  invalidate(...studentKeys, 'progress:')
-  return r.updated
+  invalidate(...studentKeys, ...bookKeys)
+  return r
 }
 
 /** erase: also delete all of the student's learning data and recordings, permanently (decisions.md #67). */
@@ -285,7 +339,7 @@ export async function updateGroupMembers(groupId: string, change: { add?: string
 
 export async function createAssignment(body: AssignmentCreate): Promise<AssignmentCreateResult> {
   const r = await call(api.POST('/assignments', { body }))
-  invalidate('assignments', 'dashboard:', 'progress:')
+  invalidate('assignments', 'dashboard:', ...bookKeys)
   return r
 }
 

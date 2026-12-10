@@ -301,3 +301,21 @@
   .picker-option { gap: 4px; padding: 8px 4px; font-size: .75rem; }
   .picker-art .yaya { height: auto !important; aspect-ratio: 1; }
 }
+
+/* ---------------------------------------------------------------- books (decisions.md #75) */
+.rail-book-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: #e8eee0; color: var(--brand); flex: none; }
+.home-book-progress { margin-bottom: 14px; padding: 10px 12px; border: 1px solid #ede8da; border-radius: 14px; background: #fbf9f2; }
+.book-list { display: grid; gap: 16px; }
+.book-card .book-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.book-card .book-actions .btn { min-height: 52px; padding-inline: 18px; }
+.book-words-top { display: flex; align-items: center; gap: 12px; }
+.book-words-top h1 { flex: 1; }
+.test-card.done { opacity: .8; }
+
+.book-test { min-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 16px; background: var(--bg); }
+.book-test-top { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 860px; }
+.book-test-progress { height: 10px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: var(--status-not-started); }
+.book-test-progress span { display: block; height: 100%; border-radius: 999px; background: var(--status-mastered); transition: width .3s; }
+.book-test-score { font-size: 4.5rem; line-height: 1; }
+.book-test-answers { display: grid; gap: 8px; }
+.book-test-answers li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid #ede8da; border-radius: 14px; background: #fff; }

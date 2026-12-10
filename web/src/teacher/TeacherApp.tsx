@@ -7,7 +7,9 @@ import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useTeacher
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { ContentPage } from './pages/ContentPage'
 import { CredentialSheetPage } from './pages/CredentialSheetPage'
+import { BookTestPage } from './pages/BookTests'
 import { DashboardPage } from './pages/DashboardPage'
+import { TeacherPrintPage } from './pages/TeacherPrintPage'
 import { StudentDetailPage } from './pages/StudentDetailPage'
 import { StudentsPage } from './pages/StudentsPage'
 import { Field, Spinner, TButton, TextInput } from './ui'
@@ -37,6 +39,7 @@ export function TeacherApp() {
           <Route path="login" element={<LoginPage />} />
           <Route element={<RequireAuth />}>
             <Route path="credentials/:batchId?" element={<CredentialSheetPage />} />
+            <Route path="print" element={<TeacherPrintPage />} />
             <Route element={<TeacherLayout />}>
               <Route index element={<Navigate to={`${base}/students`} replace />} />
               <Route path="students" element={<StudentsPage />} />
@@ -44,6 +47,7 @@ export function TeacherApp() {
               <Route path="assign" element={<AssignmentsPage />} />
               <Route path="content" element={<ContentPage />} />
               <Route path="data" element={<DashboardPage />} />
+              <Route path="tests/:testId" element={<BookTestPage />} />
               <Route path="*" element={<Navigate to={`${base}/students`} replace />} />
             </Route>
           </Route>
