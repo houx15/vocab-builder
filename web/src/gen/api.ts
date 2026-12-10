@@ -381,7 +381,8 @@ export interface paths {
         put?: never;
         /**
          * 批量设置学生的当前册
-         * @description `bookId` 必须属于每个学生的教材（否则 400）；任何一个学生不属于当前老师时返回 404，不做任何修改。
+         * @description `bookId` 必须属于每个学生的教材（否则 400）；还没开通这一册的学生会一起开通。
+         *     任何一个学生不属于当前老师时返回 404，不做任何修改。
          */
         post: operations["setStudentsBook"];
         delete?: never;
@@ -588,6 +589,209 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/current-book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 学生自己切换当前册（只能选已开通的册） */
+        put: operations["setMyCurrentBook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/books/{bookId}/word-states": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 一册所有单词的状态（单词表） */
+        get: operations["listMyBookWordStates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/book-tests/{testId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 学生的一次毕业测试（题目顺序、进度；完成后含结果） */
+        get: operations["getMyBookTest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/book-tests/{testId}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 上传毕业测试的作答（不返回对错）
+         * @description 每个词只记第一次作答（同一个词再上传会被忽略）；按 `id` 幂等。测试完成后不再接受作答（409）。
+         *     作答记为 attempts（context = book_test），**不影响**单词掌握度和复习安排。
+         */
+        post: operations["answerMyBookTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/book-tests/{testId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 交卷（所有词都作答后），返回成绩 */
+        post: operations["completeMyBookTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students:grantBooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 给学生开通册（一册或多册）
+         * @description 已经开通的跳过。每次开通都记入 book_grant_events。任何一个学生不属于当前老师时返回 404，不做任何修改。
+         */
+        post: operations["grantBooks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students/{studentId}/books/{bookId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
+         * @description 学生在这一册已有学习记录或任务时返回 409 `grant_locked`。取消记入 book_grant_events。
+         *     学生的最后一册不能取消（409 `last_book`）。
+         */
+        delete: operations["undoBookGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students/{studentId}/books/{bookId}/word-states": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 学生在一册中每个词的状态（单词表） */
+        get: operations["getStudentBookWordStates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/books/{bookId}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 一册的学习情况：开通了这一册的学生（可按分组）每人的单词状态计数和最近一次毕业测试 */
+        get: operations["getBookProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/book-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 老师布置的毕业测试 */
+        get: operations["listBookTests"];
+        put?: never;
+        /**
+         * 布置毕业测试（从整册抽 30–50 个词，所有学生同一组词）
+         * @description 词从这一册的各单元平均抽取（每个单元至少一个），同样拼写只出现一次，顺序打乱，创建时固定。
+         *     学生必须已经开通这一册（否则 400）。
+         */
+        post: operations["createBookTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/book-tests/{testId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 毕业测试结果：每个学生、每个词、每个单元 */
+        get: operations["getBookTest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -744,13 +948,14 @@ export interface components {
             graduated: number;
         };
         /** @enum {string} */
-        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn";
+        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn" | "book_test";
         /**
          * @description 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
          *     `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
+         *     `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
          * @enum {string}
          */
-        AttemptActivity: "S1_view" | "S2_tap" | "S3_blank" | "S4_assemble" | "S5_spell" | "S6_discriminate" | "FLASHCARD_self" | "MC_listen_spelling" | "MC_meaning_word" | "MC_word_meaning" | "T1_find" | "T2_view" | "T3_complete" | "T4_order" | "T4_cloze" | "T4_roleplay";
+        AttemptActivity: "S1_view" | "S2_tap" | "S3_blank" | "S4_assemble" | "S5_spell" | "S6_discriminate" | "FLASHCARD_self" | "MC_listen_spelling" | "MC_meaning_word" | "MC_word_meaning" | "T1_find" | "T2_view" | "T3_complete" | "T4_order" | "T4_cloze" | "T4_roleplay" | "BT_spell";
         /** @description 一次作答的原始记录，与 `attempts` 表对应。 */
         Attempt: {
             /**
@@ -840,15 +1045,19 @@ export interface components {
         };
         StudentHome: {
             today: components["schemas"]["LocalDate"];
-            /** @description 学生的当前册（老师没有设置时为教材的第一册）。单元地图默认打开这一册。 */
+            /** @description 学生的当前册（必须是已开通的册；没有设置时为第一本开通的册）。单元地图默认打开这一册。 */
             currentBookId: string;
+            /** @description 学生已开通的册（按教材顺序）。学生只能看到、学习这些册。 */
+            books: components["schemas"]["StudentBook"][];
+            /** @description 布置给学生的毕业测试（最近的在前，包括已完成的）。 */
+            bookTests: components["schemas"]["StudentBookTestSummary"][];
             /** Format: date-time */
             serverTime: string;
             review: components["schemas"]["ReviewSummary"];
             /** @description 需要重新学习的词数。 */
             relearnCount: number;
             assignments: components["schemas"]["StudentAssignment"][];
-            /** @description 学生教材中每个单元的进度（所有册）。 */
+            /** @description 学生已开通的册中每个单元的进度。 */
             units: components["schemas"]["UnitProgress"][];
             learningConfig: components["schemas"]["LearningConfig"];
         };
@@ -1052,8 +1261,10 @@ export interface components {
             studentNumber: components["schemas"]["StudentNumber"];
             displayName: string;
             textbookId: string;
-            /** @description 当前册；null 表示老师没有设置（按教材的第一册处理）。 */
+            /** @description 当前册；null 表示没有设置（按第一本开通的册处理）。 */
             currentBookId: string | null;
+            /** @description 已开通的册（按开通时间）。 */
+            books: components["schemas"]["BookGrant"][];
             /** @description 学生所在的分组（当前老师的）。 */
             groupIds: string[];
             /** Format: date-time */
@@ -1069,6 +1280,9 @@ export interface components {
             displayName: string;
             /** @description 不填则自动生成。 */
             password?: components["schemas"]["StudentPassword"];
+            /** @description 要开通的册；都不填时开通教材的第一册。 */
+            bookIds?: components["schemas"]["BookId"][];
+            /** @description 当前册（没有在 bookIds 里时一起开通）；不填时为 bookIds 的第一册。 */
             currentBookId?: components["schemas"]["BookId"];
             groupIds?: string[];
         };
@@ -1083,7 +1297,7 @@ export interface components {
         };
         StudentUpdate: {
             displayName?: string;
-            /** @description 空字符串 = 清除（按教材的第一册处理）。 */
+            /** @description 空字符串 = 清除（按第一本开通的册处理）。还没开通的册会一起开通（source = teacher）。 */
             currentBookId?: string;
             /** @description 完整的分组列表（替换原来的）。 */
             groupIds?: string[];
@@ -1094,6 +1308,8 @@ export interface components {
         };
         StudentSetBookResult: {
             updated: number;
+            /** @description 因为设为当前册而新开通这一册的学生数。 */
+            granted: number;
         };
         Group: {
             /** Format: uuid */
@@ -1151,6 +1367,8 @@ export interface components {
             csv: string;
             /** @description false = 只预览；true = 校验通过后写入。 */
             confirm: boolean;
+            /** @description 要给导入的学生开通的册；都不填时开通教材的第一册。 */
+            bookIds?: components["schemas"]["BookId"][];
             currentBookId?: components["schemas"]["BookId"];
             groupIds?: string[];
         };
@@ -1204,6 +1422,8 @@ export interface components {
             created: number;
             /** @description 已经布置过、被跳过的学生数。 */
             skipped: number;
+            /** @description 还没有开通这个单元所在的册、因此一起开通的学生数。 */
+            granted: number;
         };
         AssignmentCompletionCounts: {
             total: number;
@@ -1295,6 +1515,10 @@ export interface components {
         };
         StudentProgressDetail: {
             student: components["schemas"]["Student"];
+            /** @description 已开通的册（按教材顺序），含能否取消、单词状态计数。 */
+            books: components["schemas"]["StudentBookDetail"][];
+            /** @description 这个学生的毕业测试（最近的在前）。 */
+            bookTests: components["schemas"]["StudentBookTestSummary"][];
             /** @description 布置给这个学生的单元（最近布置的在前）。 */
             assignments: components["schemas"]["StudentAssignment"][];
             /** Format: int64 */
@@ -1320,6 +1544,219 @@ export interface components {
              * @enum {string}
              */
             status: "done" | "partial" | "missed" | "today";
+        };
+        /** @enum {string} */
+        BookGrantSource: "teacher" | "assignment" | "migration";
+        BookGrant: {
+            bookId: components["schemas"]["BookId"];
+            /** Format: date-time */
+            grantedAt: string;
+            source: components["schemas"]["BookGrantSource"];
+        };
+        StudentBook: {
+            bookId: components["schemas"]["BookId"];
+            bookName: string;
+            /** Format: date-time */
+            grantedAt: string;
+            wordCounts: components["schemas"]["WordStatusCounts"];
+        };
+        StudentBookDetail: {
+            bookId: components["schemas"]["BookId"];
+            bookName: string;
+            /** Format: date-time */
+            grantedAt: string;
+            grantedByName?: string | null;
+            source: components["schemas"]["BookGrantSource"];
+            /** @description 还可以取消开通（学生在这一册没有学习记录和任务，且不是最后一册）。 */
+            undoable: boolean;
+            wordCounts: components["schemas"]["WordStatusCounts"];
+        };
+        CurrentBookChoice: {
+            bookId: components["schemas"]["BookId"];
+        };
+        BookGrantRequest: {
+            studentIds: string[];
+            bookIds: components["schemas"]["BookId"][];
+        };
+        BookGrantResult: {
+            /** @description 新开通的（学生, 册）数。 */
+            granted: number;
+            /** @description 已经开通、被跳过的（学生, 册）数。 */
+            skipped: number;
+        };
+        BookWordStates: {
+            bookId: components["schemas"]["BookId"];
+            bookName: string;
+            /** @description 这一册的每个词（按单元、单词顺序），没学过的为 not_started。 */
+            items: components["schemas"]["WordState"][];
+        };
+        BookProgress: {
+            bookId: components["schemas"]["BookId"];
+            bookName: string;
+            wordCount: number;
+            unitIds: string[];
+            /** Format: uuid */
+            groupId?: string | null;
+            /** Format: date-time */
+            generatedAt: string;
+            students: components["schemas"]["BookStudentProgress"][];
+        };
+        BookStudentProgress: {
+            /** Format: uuid */
+            studentId: string;
+            studentNumber: string;
+            displayName: string;
+            /** Format: date-time */
+            grantedAt: string;
+            /** @description 进度条：已掌握 = mastered + graduated，总数 = total。 */
+            wordCounts: components["schemas"]["WordStatusCounts"];
+            latestTest?: components["schemas"]["BookTestScore"] | null;
+        };
+        BookTestScore: {
+            /** Format: uuid */
+            testId: string;
+            correctCount: number;
+            totalCount: number;
+            percent: number;
+            /** Format: date-time */
+            completedAt: string;
+        };
+        /** @enum {string} */
+        BookTestStatus: "not_started" | "in_progress" | "completed";
+        BookTestCreate: {
+            bookId: components["schemas"]["BookId"];
+            studentIds: string[];
+            /** @description 抽多少个词（这一册的词不够时取全部）。 */
+            size: number;
+            /** Format: date-time */
+            dueAt?: string | null;
+        };
+        BookTestCounts: {
+            total: number;
+            notStarted: number;
+            inProgress: number;
+            completed: number;
+        };
+        BookTestSummary: {
+            /** Format: uuid */
+            id: string;
+            bookId: components["schemas"]["BookId"];
+            bookName: string;
+            wordCount: number;
+            requestedSize: number;
+            /** Format: date-time */
+            dueAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            counts: components["schemas"]["BookTestCounts"];
+            /** @description 已完成学生的平均分（四舍五入）；没有人完成时为 null。 */
+            averagePercent?: number | null;
+        };
+        BookTestList: {
+            items: components["schemas"]["BookTestSummary"][];
+        };
+        BookTestAnswer: {
+            wordId: string;
+            answer: string;
+            correct: boolean;
+        };
+        BookTestWordResult: {
+            wordId: string;
+            unitId: string;
+            text: string;
+            zh?: string;
+            answeredCount: number;
+            correctCount: number;
+        };
+        BookTestUnitResult: {
+            unitId: string;
+            unitTitle: string;
+            /** @description 这次测试里来自这个单元的词数。 */
+            wordCount: number;
+            answeredCount: number;
+            correctCount: number;
+        };
+        BookTestStudentResult: {
+            /** Format: uuid */
+            studentId: string;
+            studentNumber: string;
+            displayName: string;
+            status: components["schemas"]["BookTestStatus"];
+            answeredCount: number;
+            correctCount?: number | null;
+            totalCount?: number | null;
+            percent?: number | null;
+            /** Format: date-time */
+            startedAt?: string | null;
+            /** Format: date-time */
+            completedAt?: string | null;
+            /** Format: int64 */
+            timeSpentMs: number;
+            /** @description 作答（按测试顺序）。 */
+            answers: components["schemas"]["BookTestAnswer"][];
+        };
+        BookTestDetail: {
+            test: components["schemas"]["BookTestSummary"];
+            /** @description 测试的词（按测试顺序）和全体学生的正确数。 */
+            words: components["schemas"]["BookTestWordResult"][];
+            units: components["schemas"]["BookTestUnitResult"][];
+            students: components["schemas"]["BookTestStudentResult"][];
+        };
+        StudentBookTestSummary: {
+            /** Format: uuid */
+            id: string;
+            bookId: components["schemas"]["BookId"];
+            bookName: string;
+            wordCount: number;
+            status: components["schemas"]["BookTestStatus"];
+            /** @description 已作答的词数。 */
+            position: number;
+            /** Format: date-time */
+            dueAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description 完成后的得分。 */
+            percent?: number | null;
+            /** Format: date-time */
+            completedAt?: string | null;
+        };
+        BookTestItem: {
+            wordId: string;
+            unitId: string;
+        };
+        StudentBookTest: {
+            test: components["schemas"]["StudentBookTestSummary"];
+            /** @description 测试的词（按测试顺序）。前 `position` 个已经作答。 */
+            items: components["schemas"]["BookTestItem"][];
+            /** @description 只在完成后返回。 */
+            result?: components["schemas"]["BookTestResult"] | null;
+        };
+        BookTestResult: {
+            correctCount: number;
+            totalCount: number;
+            percent: number;
+            answers: components["schemas"]["BookTestAnswer"][];
+        };
+        BookTestAnswerUpload: {
+            /**
+             * Format: uuid
+             * @description 客户端生成，用于幂等。
+             */
+            id: string;
+            wordId: string;
+            answer: string;
+            /** Format: date-time */
+            clientTs: string;
+            responseMs?: number;
+        };
+        BookTestAnswerBatch: {
+            answers: components["schemas"]["BookTestAnswerUpload"][];
+            /** Format: int64 */
+            timeSpentDeltaMs?: number;
+        };
+        BookTestProgress: {
+            position: number;
+            total: number;
         };
     };
     responses: {
@@ -1419,6 +1856,8 @@ export interface components {
     parameters: {
         UnitIdPath: components["schemas"]["UnitId"];
         GroupIdPath: string;
+        BookIdPath: components["schemas"]["BookId"];
+        TestIdPath: string;
         StudentIdPath: string;
     };
     requestBodies: never;
@@ -2368,6 +2807,333 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    setMyCurrentBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrentBookChoice"];
+            };
+        };
+        responses: {
+            /** @description 已保存（同时记入 current_book_events） */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    listMyBookWordStates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: components["parameters"]["BookIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按单元、单词顺序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookWordStates"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getMyBookTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: components["parameters"]["TestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 测试 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentBookTest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    answerMyBookTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: components["parameters"]["TestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookTestAnswerBatch"];
+            };
+        };
+        responses: {
+            /** @description 已记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookTestProgress"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    completeMyBookTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: components["parameters"]["TestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 测试和成绩 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentBookTest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    grantBooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description 结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookGrantResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    undoBookGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["parameters"]["StudentIdPath"];
+                bookId: components["parameters"]["BookIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已取消 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getStudentBookWordStates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["parameters"]["StudentIdPath"];
+                bookId: components["parameters"]["BookIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按单元、单词顺序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookWordStates"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getBookProgress: {
+        parameters: {
+            query?: {
+                groupId?: string;
+            };
+            header?: never;
+            path: {
+                bookId: components["parameters"]["BookIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 学习情况 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    listBookTests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 列表（最近的在前） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookTestList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    createBookTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookTestCreate"];
+            };
+        };
+        responses: {
+            /** @description 已布置 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookTestSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getBookTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                testId: components["parameters"]["TestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookTestDetail"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

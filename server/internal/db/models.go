@@ -27,6 +27,51 @@ type Attempt struct {
 	ResponseMs      *int32
 	ClientTs        time.Time
 	ServerTs        time.Time
+	BookTestID      *uuid.UUID
+}
+
+type BookGrant struct {
+	StudentID    uuid.UUID
+	BookID       string
+	GrantedBy    uuid.UUID
+	GrantedAt    time.Time
+	Source       string
+	AssignmentID *uuid.UUID
+}
+
+type BookGrantEvent struct {
+	ID        uuid.UUID
+	StudentID uuid.UUID
+	BookID    string
+	Action    string
+	Source    string
+	TeacherID uuid.UUID
+	CreatedAt time.Time
+}
+
+type BookTest struct {
+	ID             uuid.UUID
+	TeacherID      uuid.UUID
+	TextbookID     string
+	BookID         string
+	WordIds        []string
+	UnitIds        []string
+	RequestedSize  int32
+	ContentVersion string
+	DueAt          *time.Time
+	CreatedAt      time.Time
+}
+
+type BookTestTaker struct {
+	TestID       uuid.UUID
+	StudentID    uuid.UUID
+	AssignedAt   time.Time
+	Position     int32
+	StartedAt    *time.Time
+	CompletedAt  *time.Time
+	CorrectCount *int32
+	TotalCount   *int32
+	TimeSpentMs  int64
 }
 
 type CredentialBatch struct {
@@ -36,6 +81,16 @@ type CredentialBatch struct {
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	TeacherID  uuid.UUID
+}
+
+type CurrentBookEvent struct {
+	ID         uuid.UUID
+	StudentID  uuid.UUID
+	FromBookID *string
+	ToBookID   *string
+	ChangedBy  string
+	TeacherID  *uuid.UUID
+	CreatedAt  time.Time
 }
 
 type DailyReview struct {
@@ -49,6 +104,12 @@ type DailyReview struct {
 	TotalDue    int32
 	GeneratedAt time.Time
 	CompletedAt *time.Time
+}
+
+type DataBackfill struct {
+	Name   string
+	DoneAt time.Time
+	Detail json.RawMessage
 }
 
 type LoginThrottle struct {

@@ -26,6 +26,7 @@ import (
 
 // Defines values for AttemptActivity.
 const (
+	AttemptActivityBTSpell          AttemptActivity = "BT_spell"
 	AttemptActivityFLASHCARDSelf    AttemptActivity = "FLASHCARD_self"
 	AttemptActivityMCListenSpelling AttemptActivity = "MC_listen_spelling"
 	AttemptActivityMCMeaningWord    AttemptActivity = "MC_meaning_word"
@@ -47,6 +48,8 @@ const (
 // Valid indicates whether the value is a known member of the AttemptActivity enum.
 func (e AttemptActivity) Valid() bool {
 	switch e {
+	case AttemptActivityBTSpell:
+		return true
 	case AttemptActivityFLASHCARDSelf:
 		return true
 	case AttemptActivityMCListenSpelling:
@@ -86,6 +89,7 @@ func (e AttemptActivity) Valid() bool {
 
 // Defines values for AttemptContext.
 const (
+	BookTest  AttemptContext = "book_test"
 	GroupQuiz AttemptContext = "group_quiz"
 	Learn     AttemptContext = "learn"
 	Relearn   AttemptContext = "relearn"
@@ -96,6 +100,8 @@ const (
 // Valid indicates whether the value is a known member of the AttemptContext enum.
 func (e AttemptContext) Valid() bool {
 	switch e {
+	case BookTest:
+		return true
 	case GroupQuiz:
 		return true
 	case Learn:
@@ -105,6 +111,48 @@ func (e AttemptContext) Valid() bool {
 	case Review:
 		return true
 	case UnitQuiz:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BookGrantSource.
+const (
+	BookGrantSourceAssignment BookGrantSource = "assignment"
+	BookGrantSourceMigration  BookGrantSource = "migration"
+	BookGrantSourceTeacher    BookGrantSource = "teacher"
+)
+
+// Valid indicates whether the value is a known member of the BookGrantSource enum.
+func (e BookGrantSource) Valid() bool {
+	switch e {
+	case BookGrantSourceAssignment:
+		return true
+	case BookGrantSourceMigration:
+		return true
+	case BookGrantSourceTeacher:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BookTestStatus.
+const (
+	BookTestStatusCompleted  BookTestStatus = "completed"
+	BookTestStatusInProgress BookTestStatus = "in_progress"
+	BookTestStatusNotStarted BookTestStatus = "not_started"
+)
+
+// Valid indicates whether the value is a known member of the BookTestStatus enum.
+func (e BookTestStatus) Valid() bool {
+	switch e {
+	case BookTestStatusCompleted:
+		return true
+	case BookTestStatusInProgress:
+		return true
+	case BookTestStatusNotStarted:
 		return true
 	default:
 		return false
@@ -499,6 +547,9 @@ type AssignmentCreateResult struct {
 	// Created 新布置的学生数。
 	Created int `json:"created"`
 
+	// Granted 还没有开通这个单元所在的册、因此一起开通的学生数。
+	Granted int `json:"granted"`
+
 	// Skipped 已经布置过、被跳过的学生数。
 	Skipped int `json:"skipped"`
 }
@@ -512,6 +563,7 @@ type AssignmentList struct {
 type Attempt struct {
 	// Activity 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
 	// `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
+	// `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
 	Activity AttemptActivity `json:"activity"`
 
 	// Answer 孩子的作答内容（拼写、所选项等）。
@@ -542,6 +594,7 @@ type Attempt struct {
 
 // AttemptActivity 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
 // `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
+// `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
 type AttemptActivity string
 
 // AttemptBatchRequest defines model for AttemptBatchRequest.
@@ -571,6 +624,7 @@ type AttemptContext string
 type AttemptRecord struct {
 	// Activity 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
 	// `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
+	// `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
 	Activity AttemptActivity `json:"activity"`
 
 	// Answer 孩子的作答内容（拼写、所选项等）。
@@ -618,10 +672,225 @@ type BookEntry struct {
 	Units []UnitEntry `json:"units"`
 }
 
+// BookGrant defines model for BookGrant.
+type BookGrant struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId    BookId          `json:"bookId"`
+	GrantedAt time.Time       `json:"grantedAt"`
+	Source    BookGrantSource `json:"source"`
+}
+
+// BookGrantRequest defines model for BookGrantRequest.
+type BookGrantRequest struct {
+	BookIds    []BookId             `json:"bookIds"`
+	StudentIds []openapi_types.UUID `json:"studentIds"`
+}
+
+// BookGrantResult defines model for BookGrantResult.
+type BookGrantResult struct {
+	// Granted 新开通的（学生, 册）数。
+	Granted int `json:"granted"`
+
+	// Skipped 已经开通、被跳过的（学生, 册）数。
+	Skipped int `json:"skipped"`
+}
+
+// BookGrantSource defines model for BookGrantSource.
+type BookGrantSource string
+
 // BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
 //
 // Example: tb1-g3a
 type BookId = string
+
+// BookProgress defines model for BookProgress.
+type BookProgress struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId      BookId                `json:"bookId"`
+	BookName    string                `json:"bookName"`
+	GeneratedAt time.Time             `json:"generatedAt"`
+	GroupId     *openapi_types.UUID   `json:"groupId"`
+	Students    []BookStudentProgress `json:"students"`
+	UnitIds     []string              `json:"unitIds"`
+	WordCount   int                   `json:"wordCount"`
+}
+
+// BookStudentProgress defines model for BookStudentProgress.
+type BookStudentProgress struct {
+	DisplayName   string             `json:"displayName"`
+	GrantedAt     time.Time          `json:"grantedAt"`
+	LatestTest    *BookTestScore     `json:"latestTest"`
+	StudentId     openapi_types.UUID `json:"studentId"`
+	StudentNumber string             `json:"studentNumber"`
+
+	// WordCounts 进度条：已掌握 = mastered + graduated，总数 = total。
+	WordCounts WordStatusCounts `json:"wordCounts"`
+}
+
+// BookTestAnswer defines model for BookTestAnswer.
+type BookTestAnswer struct {
+	Answer  string `json:"answer"`
+	Correct bool   `json:"correct"`
+	WordId  string `json:"wordId"`
+}
+
+// BookTestAnswerBatch defines model for BookTestAnswerBatch.
+type BookTestAnswerBatch struct {
+	Answers          []BookTestAnswerUpload `json:"answers"`
+	TimeSpentDeltaMs *int64                 `json:"timeSpentDeltaMs,omitempty"`
+}
+
+// BookTestAnswerUpload defines model for BookTestAnswerUpload.
+type BookTestAnswerUpload struct {
+	Answer   string    `json:"answer"`
+	ClientTs time.Time `json:"clientTs"`
+
+	// Id 客户端生成，用于幂等。
+	Id         openapi_types.UUID `json:"id"`
+	ResponseMs *int               `json:"responseMs,omitempty"`
+	WordId     string             `json:"wordId"`
+}
+
+// BookTestCounts defines model for BookTestCounts.
+type BookTestCounts struct {
+	Completed  int `json:"completed"`
+	InProgress int `json:"inProgress"`
+	NotStarted int `json:"notStarted"`
+	Total      int `json:"total"`
+}
+
+// BookTestCreate defines model for BookTestCreate.
+type BookTestCreate struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId BookId     `json:"bookId"`
+	DueAt  *time.Time `json:"dueAt"`
+
+	// Size 抽多少个词（这一册的词不够时取全部）。
+	Size       int                  `json:"size"`
+	StudentIds []openapi_types.UUID `json:"studentIds"`
+}
+
+// BookTestDetail defines model for BookTestDetail.
+type BookTestDetail struct {
+	Students []BookTestStudentResult `json:"students"`
+	Test     BookTestSummary         `json:"test"`
+	Units    []BookTestUnitResult    `json:"units"`
+
+	// Words 测试的词（按测试顺序）和全体学生的正确数。
+	Words []BookTestWordResult `json:"words"`
+}
+
+// BookTestItem defines model for BookTestItem.
+type BookTestItem struct {
+	UnitId string `json:"unitId"`
+	WordId string `json:"wordId"`
+}
+
+// BookTestList defines model for BookTestList.
+type BookTestList struct {
+	Items []BookTestSummary `json:"items"`
+}
+
+// BookTestProgress defines model for BookTestProgress.
+type BookTestProgress struct {
+	Position int `json:"position"`
+	Total    int `json:"total"`
+}
+
+// BookTestResult defines model for BookTestResult.
+type BookTestResult struct {
+	Answers      []BookTestAnswer `json:"answers"`
+	CorrectCount int              `json:"correctCount"`
+	Percent      int              `json:"percent"`
+	TotalCount   int              `json:"totalCount"`
+}
+
+// BookTestScore defines model for BookTestScore.
+type BookTestScore struct {
+	CompletedAt  time.Time          `json:"completedAt"`
+	CorrectCount int                `json:"correctCount"`
+	Percent      int                `json:"percent"`
+	TestId       openapi_types.UUID `json:"testId"`
+	TotalCount   int                `json:"totalCount"`
+}
+
+// BookTestStatus defines model for BookTestStatus.
+type BookTestStatus string
+
+// BookTestStudentResult defines model for BookTestStudentResult.
+type BookTestStudentResult struct {
+	AnsweredCount int `json:"answeredCount"`
+
+	// Answers 作答（按测试顺序）。
+	Answers       []BookTestAnswer   `json:"answers"`
+	CompletedAt   *time.Time         `json:"completedAt"`
+	CorrectCount  *int               `json:"correctCount"`
+	DisplayName   string             `json:"displayName"`
+	Percent       *int               `json:"percent"`
+	StartedAt     *time.Time         `json:"startedAt"`
+	Status        BookTestStatus     `json:"status"`
+	StudentId     openapi_types.UUID `json:"studentId"`
+	StudentNumber string             `json:"studentNumber"`
+	TimeSpentMs   int64              `json:"timeSpentMs"`
+	TotalCount    *int               `json:"totalCount"`
+}
+
+// BookTestSummary defines model for BookTestSummary.
+type BookTestSummary struct {
+	// AveragePercent 已完成学生的平均分（四舍五入）；没有人完成时为 null。
+	AveragePercent *int `json:"averagePercent"`
+
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId        BookId             `json:"bookId"`
+	BookName      string             `json:"bookName"`
+	Counts        BookTestCounts     `json:"counts"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	DueAt         *time.Time         `json:"dueAt"`
+	Id            openapi_types.UUID `json:"id"`
+	RequestedSize int                `json:"requestedSize"`
+	WordCount     int                `json:"wordCount"`
+}
+
+// BookTestUnitResult defines model for BookTestUnitResult.
+type BookTestUnitResult struct {
+	AnsweredCount int    `json:"answeredCount"`
+	CorrectCount  int    `json:"correctCount"`
+	UnitId        string `json:"unitId"`
+	UnitTitle     string `json:"unitTitle"`
+
+	// WordCount 这次测试里来自这个单元的词数。
+	WordCount int `json:"wordCount"`
+}
+
+// BookTestWordResult defines model for BookTestWordResult.
+type BookTestWordResult struct {
+	AnsweredCount int     `json:"answeredCount"`
+	CorrectCount  int     `json:"correctCount"`
+	Text          string  `json:"text"`
+	UnitId        string  `json:"unitId"`
+	WordId        string  `json:"wordId"`
+	Zh            *string `json:"zh,omitempty"`
+}
+
+// BookWordStates defines model for BookWordStates.
+type BookWordStates struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId   BookId `json:"bookId"`
+	BookName string `json:"bookName"`
+
+	// Items 这一册的每个词（按单元、单词顺序），没学过的为 not_started。
+	Items []WordState `json:"items"`
+}
 
 // CompanionChoice defines model for CompanionChoice.
 type CompanionChoice struct {
@@ -655,6 +924,14 @@ type CredentialSheet struct {
 
 	// TeacherName 老师的显示名（印在卡片上）。
 	TeacherName string `json:"teacherName"`
+}
+
+// CurrentBookChoice defines model for CurrentBookChoice.
+type CurrentBookChoice struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId BookId `json:"bookId"`
 }
 
 // CurrentUser defines model for CurrentUser.
@@ -1016,9 +1293,11 @@ type SessionInfo struct {
 
 // Student defines model for Student.
 type Student struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// Books 已开通的册（按开通时间）。
+	Books     []BookGrant `json:"books"`
+	CreatedAt time.Time   `json:"createdAt"`
 
-	// CurrentBookId 当前册；null 表示老师没有设置（按教材的第一册处理）。
+	// CurrentBookId 当前册；null 表示没有设置（按第一本开通的册处理）。
 	CurrentBookId *string `json:"currentBookId"`
 	DisplayName   string  `json:"displayName"`
 
@@ -1044,11 +1323,70 @@ type StudentAssignment struct {
 	UnitTitle *string `json:"unitTitle,omitempty"`
 }
 
-// StudentCreate defines model for StudentCreate.
-type StudentCreate struct {
-	// CurrentBookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+// StudentBook defines model for StudentBook.
+type StudentBook struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
 	//
 	// Example: tb1-g3a
+	BookId     BookId           `json:"bookId"`
+	BookName   string           `json:"bookName"`
+	GrantedAt  time.Time        `json:"grantedAt"`
+	WordCounts WordStatusCounts `json:"wordCounts"`
+}
+
+// StudentBookDetail defines model for StudentBookDetail.
+type StudentBookDetail struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId        BookId          `json:"bookId"`
+	BookName      string          `json:"bookName"`
+	GrantedAt     time.Time       `json:"grantedAt"`
+	GrantedByName *string         `json:"grantedByName"`
+	Source        BookGrantSource `json:"source"`
+
+	// Undoable 还可以取消开通（学生在这一册没有学习记录和任务，且不是最后一册）。
+	Undoable   bool             `json:"undoable"`
+	WordCounts WordStatusCounts `json:"wordCounts"`
+}
+
+// StudentBookTest defines model for StudentBookTest.
+type StudentBookTest struct {
+	// Items 测试的词（按测试顺序）。前 `position` 个已经作答。
+	Items []BookTestItem `json:"items"`
+
+	// Result 只在完成后返回。
+	Result *BookTestResult        `json:"result"`
+	Test   StudentBookTestSummary `json:"test"`
+}
+
+// StudentBookTestSummary defines model for StudentBookTestSummary.
+type StudentBookTestSummary struct {
+	// BookId 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+	//
+	// Example: tb1-g3a
+	BookId      BookId             `json:"bookId"`
+	BookName    string             `json:"bookName"`
+	CompletedAt *time.Time         `json:"completedAt"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	DueAt       *time.Time         `json:"dueAt"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Percent 完成后的得分。
+	Percent *int `json:"percent"`
+
+	// Position 已作答的词数。
+	Position  int            `json:"position"`
+	Status    BookTestStatus `json:"status"`
+	WordCount int            `json:"wordCount"`
+}
+
+// StudentCreate defines model for StudentCreate.
+type StudentCreate struct {
+	// BookIds 要开通的册；都不填时开通教材的第一册。
+	BookIds *[]BookId `json:"bookIds,omitempty"`
+
+	// CurrentBookId 当前册（没有在 bookIds 里时一起开通）；不填时为 bookIds 的第一册。
 	CurrentBookId *BookId               `json:"currentBookId,omitempty"`
 	DisplayName   string                `json:"displayName"`
 	GroupIds      *[]openapi_types.UUID `json:"groupIds,omitempty"`
@@ -1073,7 +1411,13 @@ type StudentCreated struct {
 type StudentHome struct {
 	Assignments []StudentAssignment `json:"assignments"`
 
-	// CurrentBookId 学生的当前册（老师没有设置时为教材的第一册）。单元地图默认打开这一册。
+	// BookTests 布置给学生的毕业测试（最近的在前，包括已完成的）。
+	BookTests []StudentBookTestSummary `json:"bookTests"`
+
+	// Books 学生已开通的册（按教材顺序）。学生只能看到、学习这些册。
+	Books []StudentBook `json:"books"`
+
+	// CurrentBookId 学生的当前册（必须是已开通的册；没有设置时为第一本开通的册）。单元地图默认打开这一册。
 	CurrentBookId string `json:"currentBookId"`
 
 	// LearningConfig 前端学习流程使用的参数（SPEC 第 14 节），由服务端下发，前端不得硬编码。
@@ -1087,12 +1431,15 @@ type StudentHome struct {
 	// Today 按 APP_TIMEZONE 计算的日期（YYYY-MM-DD）。
 	Today LocalDate `json:"today"`
 
-	// Units 学生教材中每个单元的进度（所有册）。
+	// Units 学生已开通的册中每个单元的进度。
 	Units []UnitProgress `json:"units"`
 }
 
 // StudentImportRequest defines model for StudentImportRequest.
 type StudentImportRequest struct {
+	// BookIds 要给导入的学生开通的册；都不填时开通教材的第一册。
+	BookIds *[]BookId `json:"bookIds,omitempty"`
+
 	// Confirm false = 只预览；true = 校验通过后写入。
 	Confirm bool `json:"confirm"`
 
@@ -1145,6 +1492,12 @@ type StudentProgressDetail struct {
 	// Assignments 布置给这个学生的单元（最近布置的在前）。
 	Assignments []StudentAssignment `json:"assignments"`
 
+	// BookTests 这个学生的毕业测试（最近的在前）。
+	BookTests []StudentBookTestSummary `json:"bookTests"`
+
+	// Books 已开通的册（按教材顺序），含能否取消、单词状态计数。
+	Books []StudentBookDetail `json:"books"`
+
 	// RecentAttempts 最近的作答记录（按 clientTs 倒序）。
 	RecentAttempts []AttemptRecord `json:"recentAttempts"`
 
@@ -1170,12 +1523,14 @@ type StudentSetBook struct {
 
 // StudentSetBookResult defines model for StudentSetBookResult.
 type StudentSetBookResult struct {
+	// Granted 因为设为当前册而新开通这一册的学生数。
+	Granted int `json:"granted"`
 	Updated int `json:"updated"`
 }
 
 // StudentUpdate defines model for StudentUpdate.
 type StudentUpdate struct {
-	// CurrentBookId 空字符串 = 清除（按教材的第一册处理）。
+	// CurrentBookId 空字符串 = 清除（按第一本开通的册处理）。还没开通的册会一起开通（source = teacher）。
 	CurrentBookId *string `json:"currentBookId,omitempty"`
 	DisplayName   *string `json:"displayName,omitempty"`
 
@@ -1412,11 +1767,19 @@ type WordStatusCounts struct {
 	Total      int `json:"total"`
 }
 
+// BookIdPath 教材中的一册（`UnitCatalog.books[].id`），例如 `tb1-g3a`。
+//
+// Example: tb1-g3a
+type BookIdPath = BookId
+
 // GroupIdPath defines model for GroupIdPath.
 type GroupIdPath = openapi_types.UUID
 
 // StudentIdPath defines model for StudentIdPath.
 type StudentIdPath = openapi_types.UUID
+
+// TestIdPath defines model for TestIdPath.
+type TestIdPath = openapi_types.UUID
 
 // UnitIdPath Example: tb1-g3a-u1
 type UnitIdPath = UnitId
@@ -1450,6 +1813,11 @@ type TooManyRequests = Error
 
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Error
+
+// GetBookProgressParams defines parameters for GetBookProgress.
+type GetBookProgressParams struct {
+	GroupId *openapi_types.UUID `form:"groupId,omitempty" json:"groupId,omitempty"`
+}
 
 // ListUnitsParams defines parameters for ListUnits.
 type ListUnitsParams struct {
@@ -1501,6 +1869,9 @@ type StudentLoginJSONRequestBody = StudentLoginRequest
 // TeacherLoginJSONRequestBody defines body for TeacherLogin for application/json ContentType.
 type TeacherLoginJSONRequestBody = TeacherLoginRequest
 
+// CreateBookTestJSONRequestBody defines body for CreateBookTest for application/json ContentType.
+type CreateBookTestJSONRequestBody = BookTestCreate
+
 // CreateGroupJSONRequestBody defines body for CreateGroup for application/json ContentType.
 type CreateGroupJSONRequestBody = GroupCreate
 
@@ -1513,8 +1884,14 @@ type UpdateGroupMembersJSONRequestBody = GroupMembersUpdate
 // UploadAttemptsBatchJSONRequestBody defines body for UploadAttemptsBatch for application/json ContentType.
 type UploadAttemptsBatchJSONRequestBody = AttemptBatchRequest
 
+// AnswerMyBookTestJSONRequestBody defines body for AnswerMyBookTest for application/json ContentType.
+type AnswerMyBookTestJSONRequestBody = BookTestAnswerBatch
+
 // SetCompanionJSONRequestBody defines body for SetCompanion for application/json ContentType.
 type SetCompanionJSONRequestBody = CompanionChoice
+
+// SetMyCurrentBookJSONRequestBody defines body for SetMyCurrentBook for application/json ContentType.
+type SetMyCurrentBookJSONRequestBody = CurrentBookChoice
 
 // CreateRecordingJSONRequestBody defines body for CreateRecording for application/json ContentType.
 type CreateRecordingJSONRequestBody = RecordingCreate
@@ -1533,6 +1910,9 @@ type UpdateStudentJSONRequestBody = StudentUpdate
 
 // ResetStudentPasswordJSONRequestBody defines body for ResetStudentPassword for application/json ContentType.
 type ResetStudentPasswordJSONRequestBody = PasswordResetRequest
+
+// GrantBooksJSONRequestBody defines body for GrantBooks for application/json ContentType.
+type GrantBooksJSONRequestBody = BookGrantRequest
 
 // ImportStudentsJSONRequestBody defines body for ImportStudents for application/json ContentType.
 type ImportStudentsJSONRequestBody = StudentImportRequest
@@ -1560,6 +1940,18 @@ type ServerInterface interface {
 	// TeacherLogin 老师登录（用户名 + 密码）
 	// (POST /auth/teacher/login)
 	TeacherLogin(w http.ResponseWriter, r *http.Request)
+	// ListBookTests 老师布置的毕业测试
+	// (GET /book-tests)
+	ListBookTests(w http.ResponseWriter, r *http.Request)
+	// CreateBookTest 布置毕业测试（从整册抽 30–50 个词，所有学生同一组词）
+	// (POST /book-tests)
+	CreateBookTest(w http.ResponseWriter, r *http.Request)
+	// GetBookTest 毕业测试结果：每个学生、每个词、每个单元
+	// (GET /book-tests/{testId})
+	GetBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath)
+	// GetBookProgress 一册的学习情况：开通了这一册的学生（可按分组）每人的单词状态计数和最近一次毕业测试
+	// (GET /books/{bookId}/progress)
+	GetBookProgress(w http.ResponseWriter, r *http.Request, bookId BookIdPath, params GetBookProgressParams)
 	// ListUnits 教材单元目录
 	// (GET /content/units)
 	ListUnits(w http.ResponseWriter, r *http.Request, params ListUnitsParams)
@@ -1584,9 +1976,24 @@ type ServerInterface interface {
 	// UploadAttemptsBatch 批量上传作答记录
 	// (POST /me/attempts:batch)
 	UploadAttemptsBatch(w http.ResponseWriter, r *http.Request)
+	// GetMyBookTest 学生的一次毕业测试（题目顺序、进度；完成后含结果）
+	// (GET /me/book-tests/{testId})
+	GetMyBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath)
+	// AnswerMyBookTest 上传毕业测试的作答（不返回对错）
+	// (POST /me/book-tests/{testId}/answers)
+	AnswerMyBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath)
+	// CompleteMyBookTest 交卷（所有词都作答后），返回成绩
+	// (POST /me/book-tests/{testId}/complete)
+	CompleteMyBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath)
+	// ListMyBookWordStates 一册所有单词的状态（单词表）
+	// (GET /me/books/{bookId}/word-states)
+	ListMyBookWordStates(w http.ResponseWriter, r *http.Request, bookId BookIdPath)
 	// SetCompanion 保存学生选的学习伙伴（换设备也一样）
 	// (PUT /me/companion)
 	SetCompanion(w http.ResponseWriter, r *http.Request)
+	// SetMyCurrentBook 学生自己切换当前册（只能选已开通的册）
+	// (PUT /me/current-book)
+	SetMyCurrentBook(w http.ResponseWriter, r *http.Request)
 	// GetStudentHome 学生首页数据
 	// (GET /me/home)
 	GetStudentHome(w http.ResponseWriter, r *http.Request)
@@ -1623,6 +2030,12 @@ type ServerInterface interface {
 	// DeleteStudentAssignment 取消布置给这个学生的单元
 	// (DELETE /students/{studentId}/assignments/{unitId})
 	DeleteStudentAssignment(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, unitId UnitIdPath)
+	// UndoBookGrant 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
+	// (DELETE /students/{studentId}/books/{bookId})
+	UndoBookGrant(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath)
+	// GetStudentBookWordStates 学生在一册中每个词的状态（单词表）
+	// (GET /students/{studentId}/books/{bookId}/word-states)
+	GetStudentBookWordStates(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath)
 	// GetStudentProgress 学生详情
 	// (GET /students/{studentId}/progress)
 	GetStudentProgress(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, params GetStudentProgressParams)
@@ -1635,6 +2048,9 @@ type ServerInterface interface {
 	// GetStudentCredentials 导出账号信息表
 	// (GET /students:credentials)
 	GetStudentCredentials(w http.ResponseWriter, r *http.Request, params GetStudentCredentialsParams)
+	// GrantBooks 给学生开通册（一册或多册）
+	// (POST /students:grantBooks)
+	GrantBooks(w http.ResponseWriter, r *http.Request)
 	// ImportStudents 导入学生 CSV（两步：预览 → 确认）
 	// (POST /students:import)
 	ImportStudents(w http.ResponseWriter, r *http.Request)
@@ -1730,6 +2146,102 @@ func (siw *ServerInterfaceWrapper) TeacherLogin(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TeacherLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBookTests operation middleware
+func (siw *ServerInterfaceWrapper) ListBookTests(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBookTests(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBookTest operation middleware
+func (siw *ServerInterfaceWrapper) CreateBookTest(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBookTest(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBookTest operation middleware
+func (siw *ServerInterfaceWrapper) GetBookTest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "testId" -------------
+	var testId TestIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "testId", r.PathValue("testId"), &testId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "testId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBookTest(w, r, testId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBookProgress operation middleware
+func (siw *ServerInterfaceWrapper) GetBookProgress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId BookIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBookProgressParams
+
+	// ------------- Optional query parameter "groupId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "groupId", r.URL.Query(), &params.GroupId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "groupId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBookProgress(w, r, bookId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1918,11 +2430,129 @@ func (siw *ServerInterfaceWrapper) UploadAttemptsBatch(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyBookTest operation middleware
+func (siw *ServerInterfaceWrapper) GetMyBookTest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "testId" -------------
+	var testId TestIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "testId", r.PathValue("testId"), &testId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "testId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyBookTest(w, r, testId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AnswerMyBookTest operation middleware
+func (siw *ServerInterfaceWrapper) AnswerMyBookTest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "testId" -------------
+	var testId TestIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "testId", r.PathValue("testId"), &testId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "testId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AnswerMyBookTest(w, r, testId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompleteMyBookTest operation middleware
+func (siw *ServerInterfaceWrapper) CompleteMyBookTest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "testId" -------------
+	var testId TestIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "testId", r.PathValue("testId"), &testId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "testId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteMyBookTest(w, r, testId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyBookWordStates operation middleware
+func (siw *ServerInterfaceWrapper) ListMyBookWordStates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId BookIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyBookWordStates(w, r, bookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetCompanion operation middleware
 func (siw *ServerInterfaceWrapper) SetCompanion(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetCompanion(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMyCurrentBook operation middleware
+func (siw *ServerInterfaceWrapper) SetMyCurrentBook(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMyCurrentBook(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2211,6 +2841,76 @@ func (siw *ServerInterfaceWrapper) DeleteStudentAssignment(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// UndoBookGrant operation middleware
+func (siw *ServerInterfaceWrapper) UndoBookGrant(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "studentId" -------------
+	var studentId StudentIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "studentId", r.PathValue("studentId"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId BookIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UndoBookGrant(w, r, studentId, bookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetStudentBookWordStates operation middleware
+func (siw *ServerInterfaceWrapper) GetStudentBookWordStates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "studentId" -------------
+	var studentId StudentIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "studentId", r.PathValue("studentId"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "bookId" -------------
+	var bookId BookIdPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStudentBookWordStates(w, r, studentId, bookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetStudentProgress operation middleware
 func (siw *ServerInterfaceWrapper) GetStudentProgress(w http.ResponseWriter, r *http.Request) {
 
@@ -2345,6 +3045,20 @@ func (siw *ServerInterfaceWrapper) GetStudentCredentials(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetStudentCredentials(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GrantBooks operation middleware
+func (siw *ServerInterfaceWrapper) GrantBooks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GrantBooks(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2578,6 +3292,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/units/{unitId}/dashboard", wrapper.GetUnitDashboard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students/{studentId}/progress", wrapper.GetStudentProgress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students/{studentId}/recordings", wrapper.ListStudentRecordings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/current-book", wrapper.SetMyCurrentBook)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/books/{bookId}/word-states", wrapper.ListMyBookWordStates)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/book-tests/{testId}", wrapper.GetMyBookTest)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/book-tests/{testId}/answers", wrapper.AnswerMyBookTest)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/book-tests/{testId}/complete", wrapper.CompleteMyBookTest)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/students:grantBooks", wrapper.GrantBooks)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/students/{studentId}/books/{bookId}", wrapper.UndoBookGrant)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students/{studentId}/books/{bookId}/word-states", wrapper.GetStudentBookWordStates)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/books/{bookId}/progress", wrapper.GetBookProgress)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/book-tests", wrapper.ListBookTests)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/book-tests", wrapper.CreateBookTest)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/book-tests/{testId}", wrapper.GetBookTest)
 
 	return m
 }
@@ -3083,6 +3809,344 @@ type TeacherLogindefaultJSONResponse struct {
 }
 
 func (response TeacherLogindefaultJSONResponse) VisitTeacherLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBookTestsRequestObject struct {
+}
+
+type ListBookTestsResponseObject interface {
+	VisitListBookTestsResponse(w http.ResponseWriter) error
+}
+
+type ListBookTests200JSONResponse BookTestList
+
+func (response ListBookTests200JSONResponse) VisitListBookTestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBookTests401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListBookTests401JSONResponse) VisitListBookTestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBookTests403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListBookTests403JSONResponse) VisitListBookTestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBookTests404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListBookTests404JSONResponse) VisitListBookTestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBookTestsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListBookTestsdefaultJSONResponse) VisitListBookTestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBookTestRequestObject struct {
+	Body *CreateBookTestJSONRequestBody
+}
+
+type CreateBookTestResponseObject interface {
+	VisitCreateBookTestResponse(w http.ResponseWriter) error
+}
+
+type CreateBookTest201JSONResponse BookTestSummary
+
+func (response CreateBookTest201JSONResponse) VisitCreateBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBookTest400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateBookTest400JSONResponse) VisitCreateBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBookTest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateBookTest401JSONResponse) VisitCreateBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBookTest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateBookTest403JSONResponse) VisitCreateBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBookTest404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateBookTest404JSONResponse) VisitCreateBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBookTestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateBookTestdefaultJSONResponse) VisitCreateBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookTestRequestObject struct {
+	TestId TestIdPath `json:"testId"`
+}
+
+type GetBookTestResponseObject interface {
+	VisitGetBookTestResponse(w http.ResponseWriter) error
+}
+
+type GetBookTest200JSONResponse BookTestDetail
+
+func (response GetBookTest200JSONResponse) VisitGetBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookTest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetBookTest401JSONResponse) VisitGetBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookTest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetBookTest403JSONResponse) VisitGetBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookTest404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetBookTest404JSONResponse) VisitGetBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookTestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBookTestdefaultJSONResponse) VisitGetBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookProgressRequestObject struct {
+	BookId BookIdPath `json:"bookId"`
+	Params GetBookProgressParams
+}
+
+type GetBookProgressResponseObject interface {
+	VisitGetBookProgressResponse(w http.ResponseWriter) error
+}
+
+type GetBookProgress200JSONResponse BookProgress
+
+func (response GetBookProgress200JSONResponse) VisitGetBookProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookProgress401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetBookProgress401JSONResponse) VisitGetBookProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookProgress403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetBookProgress403JSONResponse) VisitGetBookProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookProgress404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetBookProgress404JSONResponse) VisitGetBookProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookProgressdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBookProgressdefaultJSONResponse) VisitGetBookProgressResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3779,6 +4843,373 @@ func (response UploadAttemptsBatchdefaultJSONResponse) VisitUploadAttemptsBatchR
 	return err
 }
 
+type GetMyBookTestRequestObject struct {
+	TestId TestIdPath `json:"testId"`
+}
+
+type GetMyBookTestResponseObject interface {
+	VisitGetMyBookTestResponse(w http.ResponseWriter) error
+}
+
+type GetMyBookTest200JSONResponse StudentBookTest
+
+func (response GetMyBookTest200JSONResponse) VisitGetMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyBookTest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetMyBookTest401JSONResponse) VisitGetMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyBookTest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetMyBookTest403JSONResponse) VisitGetMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyBookTest404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetMyBookTest404JSONResponse) VisitGetMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyBookTestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetMyBookTestdefaultJSONResponse) VisitGetMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnswerMyBookTestRequestObject struct {
+	TestId TestIdPath `json:"testId"`
+	Body   *AnswerMyBookTestJSONRequestBody
+}
+
+type AnswerMyBookTestResponseObject interface {
+	VisitAnswerMyBookTestResponse(w http.ResponseWriter) error
+}
+
+type AnswerMyBookTest200JSONResponse BookTestProgress
+
+func (response AnswerMyBookTest200JSONResponse) VisitAnswerMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnswerMyBookTest400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AnswerMyBookTest400JSONResponse) VisitAnswerMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnswerMyBookTest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AnswerMyBookTest401JSONResponse) VisitAnswerMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnswerMyBookTest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AnswerMyBookTest403JSONResponse) VisitAnswerMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnswerMyBookTest404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AnswerMyBookTest404JSONResponse) VisitAnswerMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnswerMyBookTest409JSONResponse struct{ ConflictJSONResponse }
+
+func (response AnswerMyBookTest409JSONResponse) VisitAnswerMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnswerMyBookTestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AnswerMyBookTestdefaultJSONResponse) VisitAnswerMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteMyBookTestRequestObject struct {
+	TestId TestIdPath `json:"testId"`
+}
+
+type CompleteMyBookTestResponseObject interface {
+	VisitCompleteMyBookTestResponse(w http.ResponseWriter) error
+}
+
+type CompleteMyBookTest200JSONResponse StudentBookTest
+
+func (response CompleteMyBookTest200JSONResponse) VisitCompleteMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteMyBookTest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CompleteMyBookTest401JSONResponse) VisitCompleteMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteMyBookTest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CompleteMyBookTest403JSONResponse) VisitCompleteMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteMyBookTest404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CompleteMyBookTest404JSONResponse) VisitCompleteMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteMyBookTest409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CompleteMyBookTest409JSONResponse) VisitCompleteMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteMyBookTestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CompleteMyBookTestdefaultJSONResponse) VisitCompleteMyBookTestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyBookWordStatesRequestObject struct {
+	BookId BookIdPath `json:"bookId"`
+}
+
+type ListMyBookWordStatesResponseObject interface {
+	VisitListMyBookWordStatesResponse(w http.ResponseWriter) error
+}
+
+type ListMyBookWordStates200JSONResponse BookWordStates
+
+func (response ListMyBookWordStates200JSONResponse) VisitListMyBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyBookWordStates401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListMyBookWordStates401JSONResponse) VisitListMyBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyBookWordStates403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListMyBookWordStates403JSONResponse) VisitListMyBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyBookWordStates404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListMyBookWordStates404JSONResponse) VisitListMyBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyBookWordStatesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListMyBookWordStatesdefaultJSONResponse) VisitListMyBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetCompanionRequestObject struct {
 	Body *SetCompanionJSONRequestBody
 }
@@ -3843,6 +5274,95 @@ type SetCompaniondefaultJSONResponse struct {
 }
 
 func (response SetCompaniondefaultJSONResponse) VisitSetCompanionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMyCurrentBookRequestObject struct {
+	Body *SetMyCurrentBookJSONRequestBody
+}
+
+type SetMyCurrentBookResponseObject interface {
+	VisitSetMyCurrentBookResponse(w http.ResponseWriter) error
+}
+
+type SetMyCurrentBook204Response struct {
+}
+
+func (response SetMyCurrentBook204Response) VisitSetMyCurrentBookResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetMyCurrentBook400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SetMyCurrentBook400JSONResponse) VisitSetMyCurrentBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMyCurrentBook401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SetMyCurrentBook401JSONResponse) VisitSetMyCurrentBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMyCurrentBook403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetMyCurrentBook403JSONResponse) VisitSetMyCurrentBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMyCurrentBook404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response SetMyCurrentBook404JSONResponse) VisitSetMyCurrentBookResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMyCurrentBookdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetMyCurrentBookdefaultJSONResponse) VisitSetMyCurrentBookResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4913,6 +6433,178 @@ func (response DeleteStudentAssignmentdefaultJSONResponse) VisitDeleteStudentAss
 	return err
 }
 
+type UndoBookGrantRequestObject struct {
+	StudentId StudentIdPath `json:"studentId"`
+	BookId    BookIdPath    `json:"bookId"`
+}
+
+type UndoBookGrantResponseObject interface {
+	VisitUndoBookGrantResponse(w http.ResponseWriter) error
+}
+
+type UndoBookGrant204Response struct {
+}
+
+func (response UndoBookGrant204Response) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UndoBookGrant401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UndoBookGrant401JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UndoBookGrant403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UndoBookGrant403JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UndoBookGrant404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UndoBookGrant404JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UndoBookGrant409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UndoBookGrant409JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UndoBookGrantdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UndoBookGrantdefaultJSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentBookWordStatesRequestObject struct {
+	StudentId StudentIdPath `json:"studentId"`
+	BookId    BookIdPath    `json:"bookId"`
+}
+
+type GetStudentBookWordStatesResponseObject interface {
+	VisitGetStudentBookWordStatesResponse(w http.ResponseWriter) error
+}
+
+type GetStudentBookWordStates200JSONResponse BookWordStates
+
+func (response GetStudentBookWordStates200JSONResponse) VisitGetStudentBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentBookWordStates401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetStudentBookWordStates401JSONResponse) VisitGetStudentBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentBookWordStates403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetStudentBookWordStates403JSONResponse) VisitGetStudentBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentBookWordStates404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetStudentBookWordStates404JSONResponse) VisitGetStudentBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStudentBookWordStatesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetStudentBookWordStatesdefaultJSONResponse) VisitGetStudentBookWordStatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetStudentProgressRequestObject struct {
 	StudentId StudentIdPath `json:"studentId"`
 	Params    GetStudentProgressParams
@@ -5316,6 +7008,101 @@ func (response GetStudentCredentialsdefaultJSONResponse) VisitGetStudentCredenti
 	return err
 }
 
+type GrantBooksRequestObject struct {
+	Body *GrantBooksJSONRequestBody
+}
+
+type GrantBooksResponseObject interface {
+	VisitGrantBooksResponse(w http.ResponseWriter) error
+}
+
+type GrantBooks200JSONResponse BookGrantResult
+
+func (response GrantBooks200JSONResponse) VisitGrantBooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GrantBooks400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GrantBooks400JSONResponse) VisitGrantBooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GrantBooks401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GrantBooks401JSONResponse) VisitGrantBooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GrantBooks403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GrantBooks403JSONResponse) VisitGrantBooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GrantBooks404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GrantBooks404JSONResponse) VisitGrantBooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GrantBooksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GrantBooksdefaultJSONResponse) VisitGrantBooksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ImportStudentsRequestObject struct {
 	Body *ImportStudentsJSONRequestBody
 }
@@ -5650,6 +7437,18 @@ type StrictServerInterface interface {
 	// TeacherLogin 老师登录（用户名 + 密码）
 	// (POST /auth/teacher/login)
 	TeacherLogin(ctx context.Context, request TeacherLoginRequestObject) (TeacherLoginResponseObject, error)
+	// ListBookTests 老师布置的毕业测试
+	// (GET /book-tests)
+	ListBookTests(ctx context.Context, request ListBookTestsRequestObject) (ListBookTestsResponseObject, error)
+	// CreateBookTest 布置毕业测试（从整册抽 30–50 个词，所有学生同一组词）
+	// (POST /book-tests)
+	CreateBookTest(ctx context.Context, request CreateBookTestRequestObject) (CreateBookTestResponseObject, error)
+	// GetBookTest 毕业测试结果：每个学生、每个词、每个单元
+	// (GET /book-tests/{testId})
+	GetBookTest(ctx context.Context, request GetBookTestRequestObject) (GetBookTestResponseObject, error)
+	// GetBookProgress 一册的学习情况：开通了这一册的学生（可按分组）每人的单词状态计数和最近一次毕业测试
+	// (GET /books/{bookId}/progress)
+	GetBookProgress(ctx context.Context, request GetBookProgressRequestObject) (GetBookProgressResponseObject, error)
 	// ListUnits 教材单元目录
 	// (GET /content/units)
 	ListUnits(ctx context.Context, request ListUnitsRequestObject) (ListUnitsResponseObject, error)
@@ -5674,9 +7473,24 @@ type StrictServerInterface interface {
 	// UploadAttemptsBatch 批量上传作答记录
 	// (POST /me/attempts:batch)
 	UploadAttemptsBatch(ctx context.Context, request UploadAttemptsBatchRequestObject) (UploadAttemptsBatchResponseObject, error)
+	// GetMyBookTest 学生的一次毕业测试（题目顺序、进度；完成后含结果）
+	// (GET /me/book-tests/{testId})
+	GetMyBookTest(ctx context.Context, request GetMyBookTestRequestObject) (GetMyBookTestResponseObject, error)
+	// AnswerMyBookTest 上传毕业测试的作答（不返回对错）
+	// (POST /me/book-tests/{testId}/answers)
+	AnswerMyBookTest(ctx context.Context, request AnswerMyBookTestRequestObject) (AnswerMyBookTestResponseObject, error)
+	// CompleteMyBookTest 交卷（所有词都作答后），返回成绩
+	// (POST /me/book-tests/{testId}/complete)
+	CompleteMyBookTest(ctx context.Context, request CompleteMyBookTestRequestObject) (CompleteMyBookTestResponseObject, error)
+	// ListMyBookWordStates 一册所有单词的状态（单词表）
+	// (GET /me/books/{bookId}/word-states)
+	ListMyBookWordStates(ctx context.Context, request ListMyBookWordStatesRequestObject) (ListMyBookWordStatesResponseObject, error)
 	// SetCompanion 保存学生选的学习伙伴（换设备也一样）
 	// (PUT /me/companion)
 	SetCompanion(ctx context.Context, request SetCompanionRequestObject) (SetCompanionResponseObject, error)
+	// SetMyCurrentBook 学生自己切换当前册（只能选已开通的册）
+	// (PUT /me/current-book)
+	SetMyCurrentBook(ctx context.Context, request SetMyCurrentBookRequestObject) (SetMyCurrentBookResponseObject, error)
 	// GetStudentHome 学生首页数据
 	// (GET /me/home)
 	GetStudentHome(ctx context.Context, request GetStudentHomeRequestObject) (GetStudentHomeResponseObject, error)
@@ -5713,6 +7527,12 @@ type StrictServerInterface interface {
 	// DeleteStudentAssignment 取消布置给这个学生的单元
 	// (DELETE /students/{studentId}/assignments/{unitId})
 	DeleteStudentAssignment(ctx context.Context, request DeleteStudentAssignmentRequestObject) (DeleteStudentAssignmentResponseObject, error)
+	// UndoBookGrant 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
+	// (DELETE /students/{studentId}/books/{bookId})
+	UndoBookGrant(ctx context.Context, request UndoBookGrantRequestObject) (UndoBookGrantResponseObject, error)
+	// GetStudentBookWordStates 学生在一册中每个词的状态（单词表）
+	// (GET /students/{studentId}/books/{bookId}/word-states)
+	GetStudentBookWordStates(ctx context.Context, request GetStudentBookWordStatesRequestObject) (GetStudentBookWordStatesResponseObject, error)
 	// GetStudentProgress 学生详情
 	// (GET /students/{studentId}/progress)
 	GetStudentProgress(ctx context.Context, request GetStudentProgressRequestObject) (GetStudentProgressResponseObject, error)
@@ -5725,6 +7545,9 @@ type StrictServerInterface interface {
 	// GetStudentCredentials 导出账号信息表
 	// (GET /students:credentials)
 	GetStudentCredentials(ctx context.Context, request GetStudentCredentialsRequestObject) (GetStudentCredentialsResponseObject, error)
+	// GrantBooks 给学生开通册（一册或多册）
+	// (POST /students:grantBooks)
+	GrantBooks(ctx context.Context, request GrantBooksRequestObject) (GrantBooksResponseObject, error)
 	// ImportStudents 导入学生 CSV（两步：预览 → 确认）
 	// (POST /students:import)
 	ImportStudents(ctx context.Context, request ImportStudentsRequestObject) (ImportStudentsResponseObject, error)
@@ -5936,6 +7759,114 @@ func (sh *strictHandler) TeacherLogin(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TeacherLoginResponseObject); ok {
 		if err := validResponse.VisitTeacherLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBookTests operation middleware
+func (sh *strictHandler) ListBookTests(w http.ResponseWriter, r *http.Request) {
+	var request ListBookTestsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBookTests(ctx, request.(ListBookTestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBookTests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBookTestsResponseObject); ok {
+		if err := validResponse.VisitListBookTestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBookTest operation middleware
+func (sh *strictHandler) CreateBookTest(w http.ResponseWriter, r *http.Request) {
+	var request CreateBookTestRequestObject
+
+	var body CreateBookTestJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBookTest(ctx, request.(CreateBookTestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBookTest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBookTestResponseObject); ok {
+		if err := validResponse.VisitCreateBookTestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBookTest operation middleware
+func (sh *strictHandler) GetBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath) {
+	var request GetBookTestRequestObject
+
+	request.TestId = testId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBookTest(ctx, request.(GetBookTestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBookTest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBookTestResponseObject); ok {
+		if err := validResponse.VisitGetBookTestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBookProgress operation middleware
+func (sh *strictHandler) GetBookProgress(w http.ResponseWriter, r *http.Request, bookId BookIdPath, params GetBookProgressParams) {
+	var request GetBookProgressRequestObject
+
+	request.BookId = bookId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBookProgress(ctx, request.(GetBookProgressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBookProgress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBookProgressResponseObject); ok {
+		if err := validResponse.VisitGetBookProgressResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6173,6 +8104,117 @@ func (sh *strictHandler) UploadAttemptsBatch(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// GetMyBookTest operation middleware
+func (sh *strictHandler) GetMyBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath) {
+	var request GetMyBookTestRequestObject
+
+	request.TestId = testId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMyBookTest(ctx, request.(GetMyBookTestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyBookTest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyBookTestResponseObject); ok {
+		if err := validResponse.VisitGetMyBookTestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AnswerMyBookTest operation middleware
+func (sh *strictHandler) AnswerMyBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath) {
+	var request AnswerMyBookTestRequestObject
+
+	request.TestId = testId
+
+	var body AnswerMyBookTestJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AnswerMyBookTest(ctx, request.(AnswerMyBookTestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AnswerMyBookTest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AnswerMyBookTestResponseObject); ok {
+		if err := validResponse.VisitAnswerMyBookTestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompleteMyBookTest operation middleware
+func (sh *strictHandler) CompleteMyBookTest(w http.ResponseWriter, r *http.Request, testId TestIdPath) {
+	var request CompleteMyBookTestRequestObject
+
+	request.TestId = testId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CompleteMyBookTest(ctx, request.(CompleteMyBookTestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompleteMyBookTest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompleteMyBookTestResponseObject); ok {
+		if err := validResponse.VisitCompleteMyBookTestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyBookWordStates operation middleware
+func (sh *strictHandler) ListMyBookWordStates(w http.ResponseWriter, r *http.Request, bookId BookIdPath) {
+	var request ListMyBookWordStatesRequestObject
+
+	request.BookId = bookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMyBookWordStates(ctx, request.(ListMyBookWordStatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyBookWordStates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyBookWordStatesResponseObject); ok {
+		if err := validResponse.VisitListMyBookWordStatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SetCompanion operation middleware
 func (sh *strictHandler) SetCompanion(w http.ResponseWriter, r *http.Request) {
 	var request SetCompanionRequestObject
@@ -6197,6 +8239,37 @@ func (sh *strictHandler) SetCompanion(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetCompanionResponseObject); ok {
 		if err := validResponse.VisitSetCompanionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetMyCurrentBook operation middleware
+func (sh *strictHandler) SetMyCurrentBook(w http.ResponseWriter, r *http.Request) {
+	var request SetMyCurrentBookRequestObject
+
+	var body SetMyCurrentBookJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetMyCurrentBook(ctx, request.(SetMyCurrentBookRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMyCurrentBook")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMyCurrentBookResponseObject); ok {
+		if err := validResponse.VisitSetMyCurrentBookResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6541,6 +8614,60 @@ func (sh *strictHandler) DeleteStudentAssignment(w http.ResponseWriter, r *http.
 	}
 }
 
+// UndoBookGrant operation middleware
+func (sh *strictHandler) UndoBookGrant(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath) {
+	var request UndoBookGrantRequestObject
+
+	request.StudentId = studentId
+	request.BookId = bookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UndoBookGrant(ctx, request.(UndoBookGrantRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UndoBookGrant")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UndoBookGrantResponseObject); ok {
+		if err := validResponse.VisitUndoBookGrantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetStudentBookWordStates operation middleware
+func (sh *strictHandler) GetStudentBookWordStates(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath) {
+	var request GetStudentBookWordStatesRequestObject
+
+	request.StudentId = studentId
+	request.BookId = bookId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetStudentBookWordStates(ctx, request.(GetStudentBookWordStatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStudentBookWordStates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStudentBookWordStatesResponseObject); ok {
+		if err := validResponse.VisitGetStudentBookWordStatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetStudentProgress operation middleware
 func (sh *strictHandler) GetStudentProgress(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, params GetStudentProgressParams) {
 	var request GetStudentProgressRequestObject
@@ -6657,6 +8784,37 @@ func (sh *strictHandler) GetStudentCredentials(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// GrantBooks operation middleware
+func (sh *strictHandler) GrantBooks(w http.ResponseWriter, r *http.Request) {
+	var request GrantBooksRequestObject
+
+	var body GrantBooksJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GrantBooks(ctx, request.(GrantBooksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GrantBooks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GrantBooksResponseObject); ok {
+		if err := validResponse.VisitGrantBooksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ImportStudents operation middleware
 func (sh *strictHandler) ImportStudents(w http.ResponseWriter, r *http.Request) {
 	var request ImportStudentsRequestObject
@@ -6751,235 +8909,282 @@ func (sh *strictHandler) GetUnitDashboard(w http.ResponseWriter, r *http.Request
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"dfnW/z8A",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

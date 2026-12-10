@@ -150,3 +150,51 @@ func (Unimplemented) GetUnitDashboard(context.Context, api.GetUnitDashboardReque
 func (Unimplemented) SetCompanion(context.Context, api.SetCompanionRequestObject) (api.SetCompanionResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) ListBookTests(context.Context, api.ListBookTestsRequestObject) (api.ListBookTestsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CreateBookTest(context.Context, api.CreateBookTestRequestObject) (api.CreateBookTestResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetBookTest(context.Context, api.GetBookTestRequestObject) (api.GetBookTestResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetBookProgress(context.Context, api.GetBookProgressRequestObject) (api.GetBookProgressResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetMyBookTest(context.Context, api.GetMyBookTestRequestObject) (api.GetMyBookTestResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) AnswerMyBookTest(context.Context, api.AnswerMyBookTestRequestObject) (api.AnswerMyBookTestResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CompleteMyBookTest(context.Context, api.CompleteMyBookTestRequestObject) (api.CompleteMyBookTestResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) ListMyBookWordStates(context.Context, api.ListMyBookWordStatesRequestObject) (api.ListMyBookWordStatesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) SetMyCurrentBook(context.Context, api.SetMyCurrentBookRequestObject) (api.SetMyCurrentBookResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GrantBooks(context.Context, api.GrantBooksRequestObject) (api.GrantBooksResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) UndoBookGrant(context.Context, api.UndoBookGrantRequestObject) (api.UndoBookGrantResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetStudentBookWordStates(context.Context, api.GetStudentBookWordStatesRequestObject) (api.GetStudentBookWordStatesResponseObject, error) {
+	return nil, ErrNotImplemented
+}

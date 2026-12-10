@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
+	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/db"
 )
 
@@ -31,8 +32,8 @@ func (s *Server) ContentHandler() http.Handler {
 			WriteError(w, r, http.StatusNotFound, "not_found", "找不到文件。")
 			return
 		}
-		top, _, _ := strings.Cut(rel, "/")
-		if top != "shared" && !s.canReadTextbook(r.Context(), *p, top) {
+		top, rest, _ := strings.Cut(rel, "/")
+		if top != "shared" && !s.canReadContentPath(r.Context(), *p, top, rest) {
 			WriteError(w, r, http.StatusForbidden, "forbidden", "没有权限访问。")
 			return
 		}
@@ -73,6 +74,33 @@ func (s *Server) canReadTextbook(ctx context.Context, p Principal, textbookID st
 	return p.Type == "teacher"
 }
 
+// canReadContentPath: <textbook>/<unit>/... files are readable by a student only when the
+// unit's book is granted to them (decisions.md #75); textbook-level files (index.json) follow
+// canReadTextbook. Teachers read everything.
+func (s *Server) canReadContentPath(ctx context.Context, p Principal, textbookID, rest string) bool {
+	if !s.canReadTextbook(ctx, p, textbookID) {
+		return false
+	}
+	if p.Type != "student" {
+		return true
+	}
+	dir, _, nested := strings.Cut(rest, "/")
+	if !nested {
+		return true // a file at the textbook level
+	}
+	u, ok := s.content.Unit(dir)
+	if !ok || u.TextbookID != textbookID {
+		return true // not a unit directory (shared textbook assets)
+	}
+	has, err := s.q.HasBookGrant(ctx, db.HasBookGrantParams{StudentID: p.ID, BookID: u.BookID})
+	return err == nil && has
+}
+
+// canReadUnit: like canReadContentPath, for API calls about one unit.
+func (s *Server) canReadUnit(ctx context.Context, p Principal, u *content.Unit) bool {
+	return s.canReadContentPath(ctx, p, u.TextbookID, u.ID+"/x")
+}
+
 // currentStudent returns the logged-in student's row.
 func (s *Server) currentStudent(ctx context.Context) (db.Student, error) {
 	st, err := s.q.GetActiveStudentByID(ctx, mustStudent(ctx))
@@ -87,12 +115,16 @@ func (s *Server) currentStudent(ctx context.Context) (db.Student, error) {
 func (s *Server) ListUnits(ctx context.Context, req api.ListUnitsRequestObject) (api.ListUnitsResponseObject, error) {
 	p, _ := principalFrom(ctx)
 	var textbookID string
+	var grants grantSet // students: only granted books are listed
 	if p.Type == "student" {
 		st, err := s.currentStudent(ctx)
 		if err != nil {
 			return nil, err
 		}
 		textbookID = st.TextbookID
+		if grants, err = s.grantsOf(ctx, s.q, st.ID); err != nil {
+			return nil, err
+		}
 	} else if req.Params.TextbookId != nil {
 		textbookID = *req.Params.TextbookId
 	} else {
@@ -104,6 +136,9 @@ func (s *Server) ListUnits(ctx context.Context, req api.ListUnitsRequestObject) 
 	}
 	out := api.UnitCatalog{Textbook: api.TextbookRef{Id: tb.ID, Name: tb.Name}, Books: []api.BookEntry{}}
 	for _, u := range tb.Units {
+		if grants != nil && !grants.has(u.BookID) {
+			continue
+		}
 		if len(out.Books) == 0 || out.Books[len(out.Books)-1].Id != u.BookID {
 			out.Books = append(out.Books, api.BookEntry{Id: u.BookID, Name: u.BookName, Order: len(out.Books) + 1, Units: []api.UnitEntry{}})
 		}
@@ -119,7 +154,7 @@ func (s *Server) GetUnitManifest(ctx context.Context, req api.GetUnitManifestReq
 	if !ok {
 		return nil, errNotFound("单元")
 	}
-	if !s.canReadTextbook(ctx, p, u.TextbookID) {
+	if !s.canReadUnit(ctx, p, u) {
 		return nil, errForbidden()
 	}
 	return api.GetUnitManifest200JSONResponse(api.UnitManifest{

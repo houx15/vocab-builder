@@ -64,6 +64,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// one-off data jobs that need the content index (book grants for existing students, decisions.md #75)
+	if err := apiSrv.RunBackfills(ctx); err != nil {
+		return err
+	}
 	// SIGHUP re-reads the content catalog after `vbadmin publish-content` (decisions.md #67).
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)

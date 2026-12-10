@@ -62,7 +62,7 @@ func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) (i
 }
 
 const listRecentAttempts = `-- name: ListRecentAttempts :many
-SELECT id, student_id, word_id, unit_id, context, activity, correct, hints_used, error_block_index, error_grapheme, answer, response_ms, client_ts, server_ts FROM attempts WHERE student_id = $1 ORDER BY client_ts DESC LIMIT $2
+SELECT id, student_id, word_id, unit_id, context, activity, correct, hints_used, error_block_index, error_grapheme, answer, response_ms, client_ts, server_ts, book_test_id FROM attempts WHERE student_id = $1 ORDER BY client_ts DESC LIMIT $2
 `
 
 type ListRecentAttemptsParams struct {
@@ -94,6 +94,7 @@ func (q *Queries) ListRecentAttempts(ctx context.Context, arg ListRecentAttempts
 			&i.ResponseMs,
 			&i.ClientTs,
 			&i.ServerTs,
+			&i.BookTestID,
 		); err != nil {
 			return nil, err
 		}
