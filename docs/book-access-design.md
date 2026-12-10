@@ -195,9 +195,50 @@ Unit 1 On the Farm                         三年级上册 · 2026-12-10
 - Graduation test: `POST /teacher/book-tests`, `GET /teacher/book-tests`, `GET /teacher/book-tests/{id}`; student `GET /student/book-tests`, `POST /student/book-tests/{id}/start`, answers via the attempts endpoint (`context=book_test`), `POST …/complete`.
 - Word lists need no endpoint beyond these (content packs + statuses).
 
-## 7. Build order (layouts → feedback → build, as usual)
+## 7. Build plan (2026-12-10: built in one pass, no layout gate; parallel with 听写)
 
-1. **Book access**: grants and logs, migration, server gate, 我的书 on the rail, teacher grant UI, auto-grant on assign.
-2. **Book progress**: the bars and the word-list view (teacher and student).
-3. **Printable word lists.**
-4. **听写** (planned separately), then the **graduation test** on top of it.
+The product owner asked for the whole set to be built and verified in one go ("productivity ×30"), while 听写 is
+developed in its own worktree. Both are merged before the next deploy.
+
+**Graduation test input (interim):** 听写 in its own design is paper + photo + a vision-model grader, which
+doesn't exist yet. Until it lands, the graduation test is a **typed 听写**: the word is read (twice), and the
+child types it with the same keyboard as S5, with no picture, no blocks and no hints. Code grades it with
+听写's exact-spelling rules (dictation-design §3.1 normalize; case ignored). After the merge, a paper mode
+can reuse the dictation grader. Everything else in section 4 stays the same.
+
+| Step | What | Done when |
+|---|---|---|
+| S1 | Migration `book_grants` + `book_grant_events` + `current_book_events` + `book_tests` + `book_test_takers` + `attempts.book_test_id`, backfill (2.2) | migrates a copy of the current DB; backfill test green |
+| S2 | Server: grants API, undo rule, auto-grant on assign / set-book, student current-book switch, access gate (catalog, manifest, files, attempts, progress, word states), erase covers new tables | integration tests (section 8) green |
+| S3 | Server: book progress (per student counts per status + latest test), book word states (teacher and student) | integration tests green |
+| S4 | Server: graduation test: sample (30–50, spread over units, de-duplicated by spelling), create / list / results, student start / answer / complete, measurement only | unit tests (sampling, normalize) + integration tests green |
+| S5 | Web teacher: 已开通 column + 开通册 bulk action, add/import with books, detail card with undo, 教材内容 开通给学生, assign dialog notice, 数据 按册 tab + word list, 毕业测试 create / list / results, 打印词表 | Playwright green |
+| S6 | Web student: only granted books, 我的书 (rail) switch, current-book progress bar → word list, graduation test player + result, 打印词表 | Playwright green |
+| S7 | Docs: SPEC §2/§8/§12/§13, openapi, decisions.md | reviewed |
+| S8 | Acceptance: a fresh-context agent plays teacher and students through the whole flow in a real browser; the DB is then checked against what it did (section 8) | all V-checks pass |
+| S9 | Merge with 听写 (renumber migrations, reconcile attempt contexts / normalize), re-run everything, deploy | both features green on kookat, online e2e green |
+
+## 8. Verification targets
+
+Automated (must be 100% green): `go test ./...` (unit + integration on real Postgres), `pnpm test`, `pnpm build`
+(type check), Playwright desktop + tablet including the existing specs (`books.spec.ts` rewritten for grants).
+
+Acceptance (S8), each checked in the browser **and** in the database:
+
+- **V1 access**: a student sees exactly their granted books; an ungranted book's catalog entry, manifest, pack file,
+  attempts and progress are refused (403/404) even when called directly.
+- **V2 grants**: bulk grant reports granted / skipped correctly; every grant and undo has a matching
+  `book_grant_events` row with the right teacher, source and time; undo works before any learning and is
+  refused (409) after; assigning a unit in an ungranted book grants it (`source = assignment`).
+- **V3 current book**: teacher and student changes both land in `current_book_events`; a student can only
+  pick a granted book; home opens on it.
+- **V4 progress**: the bar's `xx / xxx` equals mastered + graduated / words in book computed directly from
+  `word_states`; the word list shows every word of the book with the same status as the unit grid.
+- **V5 graduation test**: the sample size is as chosen, every unit is covered, no duplicate spellings,
+  all students get the same words; answers are graded per the normalize rules; the percentage equals
+  correct / total; **no `word_states` row changes** because of the test; the teacher's results (per student,
+  per word, per unit) match the attempts.
+- **V6 print**: the print page lists exactly the selected units' words in pack order, in the chosen version;
+  students can only print granted books.
+- **V7 isolation**: another teacher can't see or touch grants, progress or tests (404).
+- **V8 nobody loses anything**: after the migration, every existing student has every book they had used.
