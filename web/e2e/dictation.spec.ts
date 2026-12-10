@@ -116,14 +116,29 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
   await expect(page.getByLabel('等级待确认')).toBeVisible()
   await expect(page.getByText(/还有 1 个老师确认中/)).toBeVisible()
   await expect(page.getByText(/中文意思写对了 \d+ 个 · 词性写对了 \d+ 个/)).toBeVisible()
+  // default view: the child's own sheet marked in red pen, like a teacher marks paper
+  const paper = page.locator('.marked-photo')
+  await expect(paper.getByRole('img', { name: /你的听写纸/ })).toBeVisible()
+  await expect(paper.locator('[data-mark="tick"]')).toHaveCount(8)
+  await expect(paper.locator('[data-mark="cross"]')).toHaveCount(3)
+  await expect(paper.locator('[data-mark="fix"]')).toHaveCount(3) // the right spelling next to each ✗
+  await expect(paper.locator('[data-mark="circle"]')).toHaveCount(6) // 中文 / 词性: circled, never ✗
+  await expect(paper.locator('[data-mark="pending"]')).toHaveCount(1)
+  await expect(paper.locator('[data-mark="score"]')).toHaveText('8/12')
+  // tapping a box shows that word
+  await paper.locator('.mark-hit').nth(2).click({ force: true })
+  await expect(page.locator('.result-list .result-row')).toHaveCount(1)
+  await expect(page.locator('.result-list .result-row')).toHaveAttribute('data-state', 'wrong')
+  // the list view still has every word
+  await page.getByRole('tab', { name: '看列表' }).click()
   await expect(page.locator('.result-row')).toHaveCount(12)
   await expect(page.locator('.result-row[data-state="wrong"]')).toHaveCount(3)
-  // 中文 / 词性 are circled, never marked wrong: the only ✗ marks are spelling ones
   await expect(page.locator('.result-extra .circled')).toHaveCount(6)
   await expect(page.locator('.result-extra', { hasText: '✗' })).toHaveCount(0)
   await expect(page.getByLabel('拼写错')).toHaveCount(3)
+  await page.getByRole('tab', { name: '批改后的作业' }).click()
   await expect(page.getByRole('link', { name: /去练习拼错的 3 个词/ })).toBeVisible()
-  await page.waitForTimeout(800)
+  await page.waitForTimeout(1200) // let the pen marks finish drawing
   await shot(page, `${info.project.name}-5-result`)
 
   await page.getByRole('button', { name: '离开听写' }).click()
@@ -170,6 +185,7 @@ test('teacher: 听写 page, assign dialog with recommended lists, review', async
   await expect(page.getByText('1 个需要你看一下')).toBeVisible()
   const publish = page.getByRole('button', { name: /还有 1 个要确认/ })
   await expect(publish).toBeDisabled()
+  await page.waitForTimeout(1200)
   await shot(page, `${info.project.name}-9-teacher-review`)
   await expect(page.getByText('等级待确认')).toBeVisible()
   await page.getByRole('combobox', { name: '判断' }).first().selectOption('correct')

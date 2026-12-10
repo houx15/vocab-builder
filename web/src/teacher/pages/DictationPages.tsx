@@ -2,7 +2,8 @@ import '../../dictation/dictation.css'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { scoreDictation } from '../../dictation/grade'
-import { SheetGrid } from '../../dictation/SheetGrid'
+import { MarkedPhoto } from '../../dictation/MarkedPhoto'
+import { drawMockPhoto, type SheetPhoto } from '../../dictation/marks'
 import { fakeComment, fakeGrade, loadDemoDictation, PACE_LABEL, scoreOf, type GradedItem, type MeaningVerdict, type Pace, type PosVerdict, type SpellingVerdict } from '../../dictation/mock'
 import { play } from '../../lib/audio'
 import type { Pack, Word } from '../../lib/content'
@@ -295,8 +296,8 @@ function WordListEditor({ list, packs, onChange, onReset }: { list: Pick[]; pack
 // ------------------------------------------------------------------ review page
 
 const SPELL_LABEL: Record<SpellingVerdict, string> = { correct: '✓ 对', wrong: '✗ 错', blank: '没写', unclear: '看不清' }
-const MEAN_LABEL: Record<MeaningVerdict, string> = { correct: '对', close: '接近（圈）', wrong: '不对（圈）', blank: '没写（圈）' }
-const POS_LABEL: Record<PosVerdict, string> = { correct: '对', wrong: '不对（圈）', blank: '没写（圈）' }
+const MEAN_LABEL: Record<MeaningVerdict, string> = { correct: '对', close: '接近 ○', wrong: '不对 ○', blank: '没写 ○' }
+const POS_LABEL: Record<PosVerdict, string> = { correct: '对', wrong: '不对 ○', blank: '没写 ○' }
 
 export function DictationReviewPage() {
   const base = useTeacherBase()
@@ -304,8 +305,9 @@ export function DictationReviewPage() {
   const student = useStudents().data?.items.find((s) => s.id === studentId)
   const [items, setItems] = useState<GradedItem[] | null>(null)
   const [published, setPublished] = useState(false)
-  useEffect(() => { void loadDemoDictation().then((d) => setItems(fakeGrade(d.words))) }, [])
-  if (!items) return <Spinner />
+  const [photo, setPhoto] = useState<SheetPhoto | null>(null)
+  useEffect(() => { void loadDemoDictation().then((d) => { const g = fakeGrade(d.words); setItems(g); setPhoto(drawMockPhoto(g)) }) }, [])
+  if (!items || !photo) return <Spinner />
   const flagged = items.filter((x) => x.flag || x.spelling === 'unclear')
   const ordered = [...flagged, ...items.filter((x) => !flagged.includes(x))]
   const s = scoreOf(items)
@@ -329,7 +331,7 @@ export function DictationReviewPage() {
       <Notice tone="warn" className="mb-4">试用版：照片和批改结果都是示例。点击任何一个判断都可以改。分数和等级只看拼写；中文、词性不是"对"的，学生那边只会圈出来，不算错。</Notice>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <Panel title="照片">
-          <div className="p-4"><MockSheetPhoto items={items} /></div>
+          <div className="p-4"><MarkedPhoto photo={photo} items={items} score={s} /></div>
           <p className="px-4 pb-4 text-xs text-ink-soft">点击照片可以放大。照片保存 90 天后自动删除。</p>
         </Panel>
         <Panel title={<>批改结果 {flagged.length > 0 && <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-sm">{flagged.length} 个需要你看一下</span>}</>}>
@@ -380,16 +382,5 @@ function Verdict<T extends string>({ value, options, labels, onChange, strong }:
       {value === 'unclear' && <option value="unclear">看不清</option>}
       {options.map((o) => <option key={o} value={o}>{labels[o]}</option>)}
     </select>
-  )
-}
-
-/** Stand-in for the child's photo: a lined sheet in a handwriting-like font with what was "read". */
-function MockSheetPhoto({ items }: { items: GradedItem[] }) {
-  return (
-    <SheetGrid
-      variant="hand"
-      className="mock-photo"
-      boxes={items.map((x) => ({ n: x.n, en: x.spelling === 'unclear' ? <span style={{ filter: 'blur(1.2px)' }}>{x.readEn}</span> : x.readEn, zh: x.readZh, pos: x.readPos }))}
-    />
   )
 }

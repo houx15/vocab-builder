@@ -7,6 +7,8 @@ import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
 import { fakeComment, fakeGrade, loadDemoDictation, loadDemoState, PACE_GAP_MS, PACE_LABEL, saveDemoState, scoreOf, type DemoDictation, type DemoState, type DictationWord, type GradedItem, type Pace } from './mock'
 import { MAX_PHOTOS, preparePhoto, type PreparedPhoto } from './photo'
 import { DictationPlayer, type PlayerSnapshot } from './player'
+import { MarkedPhoto } from './MarkedPhoto'
+import { drawMockPhoto } from './marks'
 import { SheetGrid } from './SheetGrid'
 import { Waveform } from './Waveform'
 import './dictation.css'
@@ -281,8 +283,12 @@ function GradingStep({ onDone }: { onDone: () => void }) {
 }
 
 function ResultStep({ d }: { d: DemoDictation }) {
-  const items: GradedItem[] = fakeGrade(d.words)
+  const [items] = useState<GradedItem[]>(() => fakeGrade(d.words))
   const s = scoreOf(items)
+  const [photo] = useState(() => drawMockPhoto(items))
+  const [view, setView] = useState<'paper' | 'list'>('paper')
+  const [picked, setPicked] = useState<number | null>(null)
+  const pickedItem = items.find((x) => x.n === picked)
   const [burst, setBurst] = useState(false)
   useEffect(() => { const t = setTimeout(() => { setBurst(true); sfx('win') }, 300); return () => clearTimeout(t) }, [])
   const wrong = items.filter((x) => x.spelling === 'wrong' || x.spelling === 'blank')
@@ -305,10 +311,21 @@ function ResultStep({ d }: { d: DemoDictation }) {
         <Icon name="chat" size={22} className="shrink-0 text-[var(--brand)]" />
         <p>{fakeComment(items)}</p>
       </div>
-      <ul className="result-list">
-        {items.map((x) => <ResultRow key={x.n} x={x} />)}
-      </ul>
-      <p className="result-legend"><span className="circled">圈</span> 圈出来的中文和词性，再看一看书上的写法</p>
+      <div className="result-tabs" role="tablist" aria-label="批改结果">
+        <button type="button" role="tab" aria-selected={view === 'paper'} onClick={() => setView('paper')}>批改后的作业</button>
+        <button type="button" role="tab" aria-selected={view === 'list'} onClick={() => setView('list')}>看列表</button>
+      </div>
+      {view === 'paper' ? (
+        <>
+          <MarkedPhoto photo={photo} items={items} score={s} selected={picked} onSelect={(n) => { setPicked(n); const x = items.find((i) => i.n === n); if (x) void play(x.audio) }} />
+          {pickedItem ? <ul className="result-list"><ResultRow x={pickedItem} /></ul> : <p className="result-legend">点一个格子，可以听这个词、看正确写法。</p>}
+        </>
+      ) : (
+        <ul className="result-list">
+          {items.map((x) => <ResultRow key={x.n} x={x} />)}
+        </ul>
+      )}
+      <p className="result-legend"><span className="pen-sample">✓</span> 拼对了　<span className="pen-sample">✗</span> 拼错了，旁边是正确写法　<span className="circled">圈</span> 中文、词性再看一看书上的写法</p>
       {wrong.length > 0 && (
         <div className="dictation-start-actions">
           <Link to="/review" className="btn bg-grass text-white inline-flex items-center gap-2 px-6 text-lg">去练习拼错的 {wrong.length} 个词 <Icon name="arrow-right" size={20} /></Link>
@@ -359,7 +376,11 @@ export function DictationSheetPage() {
       </div>
       <h1>听写 <span>日期 ________</span></h1>
       <p className="sheet-note">每个格子写一个词：上面写英文，下面写中文和词性。</p>
-      <SheetGrid variant="print" boxes={Array.from({ length: n }, (_, i) => ({ n: i + 1 }))} />
+      {/* corner markers: the server finds them in the photo and computes every box's position (design §7) */}
+      <div className="sheet-frame">
+        <span className="sheet-corner tl" /><span className="sheet-corner tr" /><span className="sheet-corner bl" /><span className="sheet-corner br" />
+        <SheetGrid variant="print" boxes={Array.from({ length: n }, (_, i) => ({ n: i + 1 }))} />
+      </div>
     </div>
   )
 }

@@ -218,6 +218,13 @@ boxes on any paper, copying the picture. A test-sound button.
   what they wrote (as read, struck through) and the right spelling; then 中文 and 词性: correct ones
   plain, the others **circled** with the textbook answer (no ✗, no red); a play button.
 - Items still waiting for the teacher show **老师确认中**; see 3.4 for the score while waiting.
+- **Marks on the photo** (decided 2026-12-10): the main result view is the child's **own photo marked
+  in red pen**, the way a teacher marks paper: a red ✓ after a correctly spelled word; a red ✗ and the
+  right spelling written above a misspelling (or an empty box); a red **circle** around a 中文 / 词性 to
+  look at again (never ✗; an empty one gets the book's answer written inside the circle); a grey dashed
+  circle and "?" for a line the teacher still checks; the score (and grade once final) written in red
+  at the top. Tapping a box plays the word and shows its line below. A second tab **看列表** shows the
+  same result as a list (also the fallback when positions are not reliable, see 7).
 - Misspelled words get a **去练习** button that opens the existing relearn flow for them (6).
 
 ---
@@ -292,6 +299,14 @@ photos ──► (A) READ, blind ──► lines {n, en, pos, zh, confidence, cr
   copy letters exactly, never correct them, and to mark letters it cannot read. Showing the key
   makes vision models "fix" misspellings into the right word (see the research notes), which is
   the one mistake we cannot afford (marking a misspelling correct).
+- **Positions for the marks.** Every read line also carries where it is on the photo: the box and
+  the English / 中文 / 词性 parts, normalised 0–1000 (Qwen-VL and Doubao both return boxes). With the
+  printed template, the four **corner markers** (three squares and one dot, so orientation is known)
+  are found in the photo and every box's position is computed from the known layout; the readers'
+  boxes are then only a cross-check. On plain paper, the readers' boxes are used directly. A mark is
+  drawn only when its position is consistent (inside its box, not overlapping another box); when a
+  photo has too many inconsistent positions, the result opens on 看列表 for that attempt. Marks are
+  drawn on the client as an overlay (SVG over the photo); the photo itself is never modified.
 - Two independent readers from different vendors; a word is auto-finalized only when both read
   the same letters. Disagreements go to the teacher. The benchmark (9.2) chooses the vendors, and whether reader B is needed at all.
 - Runs as a background job on the API server (a Postgres-backed queue: `status = 'grading'`,
@@ -387,6 +402,10 @@ green) and **the grader is good enough** (statistical, measured on your benchmar
 - Score and grade (3.4): every band edge (100%, 90%, 75%, 60%), blanks count as not correct,
   中文 / 词性 never change score or grade, no grade while lines are pending.
 - Student result view: 中文 / 词性 items that are not 对 render as circled, never as ✗ / wrong.
+- Marks overlay: given items + positions → exactly one ✓ / ✗ / "?" per line, circles only on 中文 /
+  词性 that are not 对, the right spelling next to each ✗, nothing drawn for a line without a reliable
+  position; corner-marker geometry: a synthetic photo (rotated, perspective-skewed) → computed boxes
+  within tolerance.
 - Mastery (6): wrong → needs_relearn; right → last_correct_at only, stage/date unchanged;
   learning → mastered; unlearned word → no row; teacher flip → recomputed; unclear → no change.
 
@@ -453,6 +472,10 @@ every error with its photo crop, so a failing case can be looked at in seconds.
 | Q8 | 词性 agreement | pos verdict = teacher's | ≥ 95% |
 | Q9 | Latency | p90 submit → result for a 50-word, 4-photo sheet | ≤ 60 s |
 | Q10 | Cost | mean model cost per 50-word attempt | ≤ ¥0.30 |
+| Q11 | Mark placement | marks whose position falls inside the right box (template sheets / plain paper, reported separately) | ≥ 99% template, ≥ 95% plain paper |
+
+For Q11, `truth.json` also records each answer's box on the photo (drawn once with a simple
+labelling page that `dictation-bench` can open).
 
 Q1 is a hard gate: the feature does not go to children with automatic publishing until it holds;
 until then every attempt waits for teacher confirmation (`DICTATION_AUTO_PUBLISH=false`), which
