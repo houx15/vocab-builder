@@ -1,0 +1,424 @@
+# 听写 (Dictation) — Design and Verification Standard
+
+Status: **draft for product-owner review** (2026-12-10). Nothing here is built yet.
+Decision points are marked **[DP-n]** with a recommendation; everything else is a proposal that
+becomes binding once signed off and is then logged in `decisions.md`.
+
+---
+
+## 1. What it is
+
+A teacher-assigned review module. The app reads up to 50 words aloud, with no picture,
+spelling or hint on screen; the child writes each word on paper (English + 词性 + 中文),
+photographs the paper, and gets a score and a short comment. Spelling must be exact;
+中文 and 词性 are encouraged but judged leniently.
+
+It is the strongest recall check in the app (from sound only, no choices, no hints), so wrong
+words feed back into the existing review/relearn loop.
+
+### Spec change this requires
+
+SPEC 1.3 lists **运行时调用大模型** as out of scope. Grading handwriting needs a vision model at
+runtime, so this feature deliberately reverses that for this module only. Scope of the
+exception: only the dictation grader calls a model; it sends only photos and the word key
+(never names, student numbers or other data); keys stay on the server.
+
+---
+
+## 2. Which words are dictated
+
+### 2.1 Where words come from
+
+Words only ever come from the textbook content packs (no free typing): a word in a dictation is
+always a `wordId` with its `text`, `zh`, `pos`, audio and example sentence.
+
+The teacher builds a dictation in one of two modes **[DP-1]**:
+
+| Mode | How the list is made | Good for |
+|---|---|---|
+| **固定词表** (same list for everyone) | Teacher picks one or more units, all their words are ticked, teacher unticks / adds from other units. | A unit test, a group revising the same unit. |
+| **按学生挑选** (each student gets their own list) | Teacher picks the scope (units, or "all units this student has learned") and a count N (≤ 50). The server picks, per student, the N words that most need checking (2.2). | Personal 复习: each child is tested on what they are weak on. |
+
+Recommendation: **build both**. They share everything downstream, because the word list is
+always stored per student at assign time (5.1). Mode 2 is what makes this a real 复习 module in
+a tutor setting where every child is at a different place.
+
+### 2.2 Per-student selection (mode 2)
+
+Candidates = words in the scope that **the student has learned** (has a `word_states` row; never a
+word they have not started). Ordered by need, take the first N:
+
+1. `needs_relearn` (got it wrong in review, not relearned yet)
+2. Dormant by overdue review (6.2 rule 2), most overdue first
+3. `learning` (finished S5 but never spelled right without help)
+4. Spelling mistakes in the last 30 days (`S5_spell` / `MC_listen_spelling` wrong), most first
+5. Due for review within the next 3 days, soonest first
+6. Everything else learned, least recently correct first (`last_correct_at`, oldest first)
+7. Graduated words, only if the teacher ticks 包括已毕业的词
+
+Ties break by unit order then word order, so the result is deterministic and testable. If
+fewer than N candidates exist the list is just shorter (the teacher sees "小明 只有 12 个可听写的词").
+
+### 2.3 Rules for both modes
+
+- Hard cap `DICTATION_MAX_WORDS` = 50; minimum 1.
+- **Fixed list + student has not learned some words**: allowed (a teacher may want a pre-test),
+  but the assign dialog warns: "3 个学生还没学过其中的词：…".
+- **Order**: 打乱顺序 on by default; the order actually used is stored per student, since grading
+  relies on it.
+- **Duplicates** (the same spelling in two units, e.g. `red` in g3a and g3b): de-duplicated by
+  spelling; the earliest unit's entry wins.
+- **Homophones**: if a word sounds like another word **the same student could know**
+  (`sea`/`see`, `two`/`too`, `right`/`write` …), the player reads the word, then its example
+  sentence, then the word again, so the child can tell which one is meant. The homophone groups
+  are a small list in the pipeline that writes `homophoneOf` into the pack. In the current PEP
+  content `sea`/`see` already occur together.
+
+### 2.4 Edge cases in the current content
+
+The PEP test content has 145 distinct words. Spelling rules must cover:
+
+| Case | Example | Rule (3.1) |
+|---|---|---|
+| Capital letter | `Miss` | Case is ignored by default. |
+| Space | `red panda` | Space required; any amount of whitespace counts as one space. |
+| Apostrophe | `o'clock` | `'` `’` `‘` are all the same; a missing apostrophe is wrong. |
+| British spelling | `colour`, `mum` | **[DP-4]** accept the US variant too (`color`, `mom`)? |
+| Several meanings / classes | `n./v.`, `更矮的；更短的` | Any one listed class or meaning counts. |
+
+---
+
+## 3. Grading rules (what counts as right)
+
+### 3.1 Spelling — exact, decided by code, never by the model
+
+`normalize(s)` = Unicode NFKC → trim → collapse whitespace to one space → map `’ ‘ ´ \`` to `'` →
+lowercase (unless case-sensitive is on, **[DP-4]**) → strip one trailing `.`. 
+
+Correct ⇔ `normalize(written) == normalize(target)` or equals the normalized form of one of the
+word's accepted variants (`spellingVariants` in the pack; empty unless DP-4 says yes).
+
+Everything else is wrong. There is no "close enough": `sheap` for `sheep` is wrong. Specifically:
+
+| Written | Result |
+|---|---|
+| nothing on that line | **没写** (counts as wrong) |
+| crossed out, with a new answer next to it | the new answer is judged |
+| crossed out, nothing else | 没写 |
+| two different answers, neither crossed out | wrong, flagged for teacher |
+| the reader cannot tell a letter (`a` vs `d`, `u` vs `v`) | **看不清**: not decided, goes to the teacher |
+| a homophone that is a real word (`see` for `sea`) | wrong (the sentence told them which one) |
+
+### 3.2 中文 meaning — lenient, judged by a text model
+
+Three results: **对** / **接近** / **不对** (and 没写).
+
+- 对: means the same as any one sense in `zh` (`母亲` = `妈妈`; `书桌` for `书桌；课桌`); wrong
+  characters that sound the same are 对 (`书卓`); missing 的 on an adjective is 对.
+- 接近: right area, wrong detail (`更高的` for `taller` written as `高的`; `动物` for `熊猫`).
+- 不对: a different meaning, or pinyin / English instead of Chinese.
+
+### 3.3 词性 — lenient, mostly code
+
+Accepted forms for each class: `n.` = `n` / `名` / `名词`; `v.` = `v` / `动` / `动词`; same pattern
+for `adj.` `adv.` `num.` `pron.` `interj.` `det.` `modal v.` Any one of the word's listed classes
+counts (`n./v.` accepts either). Anything else is 不对, an empty cell is 没写. Only odd
+handwritten forms the code does not recognise go to the model.
+
+### 3.4 Score and comment
+
+**[DP-5]** Recommendation: the headline is **拼写 N / M** (the exact part), shown big. 中文 and
+词性 are shown as two smaller counts ("中文 27/30 · 词性 25/30") with stars, not mixed into one
+number. That keeps "spelling must be exact" visible and the lenient parts encouraging.
+
+The comment is 2–3 short sentences in Chinese for the child: one thing done well, the one
+spelling pattern to watch (taken from the mistakes, e.g. "ee 和 ea 容易写混：sheep, feet"), one
+encouragement. It is written by the text model from the graded table only; if the model fails,
+a fixed template fills in the counts and the misspelled words.
+
+---
+
+## 4. The child's experience
+
+### 4.1 Before starting
+
+Card on the student home, under 老师布置的任务: **听写 · Unit 1–2 复习 · 30 个词 · 截止 12月14日**.
+
+Start screen: "准备好纸和笔" with a picture of a correctly laid-out sheet: one line per word,
+**编号. 英文 词性 中文** (e.g. `1. sheep n. 绵羊`). A button to print a blank numbered sheet
+(optional, but it noticeably helps the reader). A test-sound button.
+
+### 4.2 Listening
+
+- The screen shows only: **第 12 个 / 共 30 个** (big), a sound-wave animation (moves with the
+  actual audio via the Web Audio analyser; gentle idle wave while waiting), and a ring that
+  counts down to the next word.
+- Each word: play → 2 s pause → play again (homophones: word → example sentence → word). Then
+  wait the gap and move on automatically.
+- Gap by pace **[teacher setting]**: 慢 15 s / 中 10 s / 快 6 s, default 中. The child can adjust
+  one step slower or faster during the dictation.
+- Controls: **暂停 / 继续**, **再听一遍** (teacher can turn it off or cap it, default unlimited),
+  **下一个** (skip the rest of the wait). No "previous": numbering must stay in step with the paper.
+- Leaving the app pauses; coming back resumes at the same word (position saved on the device
+  and on the server, like unit progress).
+- All of it works offline once started (the audio is prefetched before the first word).
+- We record per word: replays, pauses, time spent. The teacher sees it (a word replayed 4 times is
+  telling); it does not affect the score.
+
+### 4.3 Photos
+
+- After the last word: "拍下你的听写纸". The child adds 1–6 photos (camera or album), sees
+  thumbnails, can delete and retake, then taps 交给老师.
+- Before upload, on the device: shrink to ≤ 1600 px on the long side, JPEG, strip EXIF/location.
+- Quick checks before upload, with a child-friendly message: image too dark or too blurry
+  (simple brightness / sharpness measure) → "照片有点暗，再拍一张吧".
+- The listening part and the photo part are separate: a child can finish listening in class and
+  upload at home later.
+
+### 4.4 Result
+
+- While grading (target < 60 s): a waiting animation, "老师正在批改…". The child may leave; the
+  result shows up on the home card later.
+- Result page: 拼写 N / M (big), 中文 and 词性 counts, the comment, then each word: what they wrote
+  (as read), ✓ / ✗, the right spelling, 中文 / 词性 marks, and a play button.
+- Items still waiting for the teacher show **老师确认中** and are not counted yet; the score says
+  "已批改 28 / 30".
+- Misspelled words get a **去练习** button that opens the existing relearn flow for them (6).
+
+---
+
+## 5. Teacher side
+
+### 5.1 Create and assign
+
+New page **听写** in the teacher nav (学生 | 布置任务 | 听写 | 教材内容 | 数据), plus 布置听写 entry
+points from 教材内容 (a unit) and from the student list (selected students).
+
+Create dialog: title (auto: "Unit 1–2 复习听写"), mode (2.1), units / words or scope + N, pace,
+再听一遍 setting, 打乱顺序, 包括已毕业的词 (mode 2), due date, students (same picker as
+assigning a unit). On publish the server writes one attempt per student with that student's
+final word list and order. A student who already has an unfinished attempt of the same dictation
+is skipped, like unit assignments.
+
+### 5.2 Review and results
+
+- Per dictation: student list with status (未开始 / 听写中 / 待拍照 / 批改中 / **待确认 n** / 已完成)
+  and scores.
+- Per attempt: the photos (zoomable) next to the table: # · target word · what was read
+  (both readers when they differ) · spelling ✓✗ · 中文 + verdict · 词性 + verdict · flags.
+  Every verdict is one click to flip. **确认** publishes the remaining items to the child.
+- Flagged items are sorted to the top; with no flags the attempt is published automatically and
+  the teacher can still change any verdict afterwards (the child's result updates).
+- 错词再听写: one click creates a new dictation (fixed list) from an attempt's wrong words for
+  that student. Cheap to add, closes the loop.
+- If grading fails (provider down, unreadable photos), the attempt shows 批改失败 with the
+  reason; the teacher can retry, or mark it by hand in the same table.
+
+---
+
+## 6. Effect on mastery and review
+
+New attempt context `dictation`, activity `D_spell`, one attempt per word, written when an item's
+spelling verdict becomes final (auto or teacher).
+
+- **Wrong spelling (incl. 没写)** → same as a wrong review answer: `needs_relearn = true` (the word
+  goes dormant and shows up in 再学一次). Lapse handling as in 7.2.
+- **Right spelling** → only `last_correct_at` is updated (and a `learning` word becomes
+  `mastered`, as a correct review would). The review stage and next date do **not** move: a
+  dictation is extra practice and must not let a word skip its schedule.
+- A word the student has never learned (fixed-list pre-test): the attempt is recorded, no state
+  is created.
+- A teacher flipping a verdict later writes a correcting attempt; state is recomputed for that
+  word.
+- `看不清` items never touch mastery until the teacher decides.
+
+This needs one new branch in `mastery.Apply` (pure function, unit-tested like the rest).
+
+---
+
+## 7. Grading pipeline (server)
+
+```
+photos ──► (A) READ, blind ──► lines {n, en, pos, zh, confidence, crossed_out, illegible}
+           │                     merged across photos by line number
+           ├─ (A') second reader, blind (different model) ──► compare per line
+           ▼
+       (B) SPELLING by code (3.1)  ──► ✓ / ✗ / 看不清
+       (C) 词性 by code (3.3), unknown forms → model
+       (D) 中文 by text model (3.2), one call for all lines
+       (E) FLAG if: readers disagree on `en`, confidence < threshold, illegible, line missing or
+           duplicated, two answers, photo unreadable
+       (F) COMMENT by text model (3.4)
+```
+
+- **The reader never sees the answer key**, only "a numbered list of up to M lines"; it is told to
+  copy letters exactly, never correct them, and to mark letters it cannot read. Showing the key
+  makes vision models "fix" misspellings into the right word (see the research notes), which is
+  the one mistake we cannot afford (marking a misspelling correct).
+- Two independent readers from different vendors; a word is auto-finalized only when both read
+  the same letters. Disagreements go to the teacher. **[DP-2]** chooses the vendors.
+- Runs as a background job on the API server (a Postgres-backed queue: `status = 'grading'`,
+  claimed with `FOR UPDATE SKIP LOCKED`, retried 2× with backoff, then 批改失败). No new service on
+  kookat; the work is network-bound calls.
+- One `Grader` interface with three implementations: `qwen` (百炼, OpenAI-compatible API),
+  `doubao` (火山方舟), and `fake` (reads a JSON sidecar; used by tests, local dev and e2e).
+  Model ids, timeouts and thresholds are config (`DICTATION_READER_A`, `DICTATION_READER_B`,
+  `DICTATION_TEXT_MODEL`, `DICTATION_CONFIDENCE_MIN`, …). Keys only in the kookat `.env`.
+- Every call's model id, token usage, cost estimate and latency are stored on the attempt, so real
+  cost per child is visible, not guessed.
+- Photos: `dictations/<studentId>/<attemptId>/<n>.jpg` in the private bucket, signed PUT/GET like
+  recordings, deleted after `DICTATION_PHOTO_RETENTION_DAYS` (90) by the existing retention job.
+  The sheet should not carry the child's name (the start screen says so); nothing else about the
+  child is sent to the model.
+
+---
+
+## 8. Data model and API (outline)
+
+```sql
+dictations (id, teacher_id, title, mode text check (mode in ('fixed','per_student')),
+            unit_ids text[], word_ids text[],          -- fixed: the list; per_student: null
+            word_count int, include_graduated bool,
+            pace text, replay_limit int,                -- null = unlimited, 0 = off
+            shuffle bool, due_at timestamptz, created_at, deleted_at)
+
+dictation_attempts (id, dictation_id, student_id, word_ids text[],   -- final ordered list
+            status text,   -- assigned | listening | listened | submitted | grading | review | done | failed
+            listen_state jsonb, listened_at, submitted_at, graded_at, published_at,
+            spelling_correct int, meaning_correct int, pos_correct int, total int,
+            comment text, grading_meta jsonb, error text,
+            unique (dictation_id, student_id))
+
+dictation_photos (id, attempt_id, n int, storage_key, size_bytes, created_at)
+
+dictation_items (attempt_id, n int, word_id,
+            read_en, read_en_b, read_pos, read_zh, confidence real,
+            spelling text,   -- correct | wrong | blank | unclear
+            meaning text,    -- correct | close | wrong | blank
+            pos text,        -- correct | wrong | blank
+            flag text, decided_by text,   -- auto | teacher
+            primary key (attempt_id, n))
+```
+
+API (added to `openapi.yaml`): teacher `POST/GET /dictations`, `GET /dictations/{id}`,
+`GET/PATCH /dictation-attempts/{id}` (verdict changes, confirm, retry), `POST
+/dictation-attempts/{id}/redo-wrong`; student `GET /me/dictations/{attemptId}`, `PUT
+.../listen-state`, `POST .../photos:upload-url`, `POST .../photos`, `POST .../submit`;
+`/me/home` gains the dictation cards.
+
+---
+
+## 9. Verification standard
+
+Two separate things are verified: **the feature works** (deterministic, automated, must be 100%
+green) and **the grader is good enough** (statistical, measured on your benchmark).
+
+### 9.1 Feature acceptance (automated)
+
+**Unit tests (Go):**
+- `normalize` + spelling verdict: every row of 2.4 and 3.1, plus NFKC/full-width letters,
+  curly apostrophes, double spaces, trailing period, case on/off, variants on/off.
+- 词性 matcher: every form in 3.3, multi-class words, unknown forms routed to the model.
+- Per-student selection (2.2): a fixture of word states → exact expected list for each priority
+  rule, ties, the "not learned" exclusion, graduated on/off, fewer candidates than N, cap 50.
+- Line merge across photos: same number on two photos, missing numbers, extra numbers,
+  out-of-order lines → expected items and flags.
+- Flag rules (7 E): each condition alone produces exactly one flag.
+- Mastery (6): wrong → needs_relearn; right → last_correct_at only, stage/date unchanged;
+  learning → mastered; unlearned word → no row; teacher flip → recomputed; unclear → no change.
+
+**Integration tests (Go, real Postgres, `fake` grader):**
+- Teacher isolation: another teacher's dictation / attempt / photo → 404.
+- Student isolation: a student cannot read another student's attempt or upload into it; photo key
+  must match the issued prefix; oversize upload deleted (as recordings).
+- Full lifecycle: create (both modes) → per-student lists stored → listen state saved/resumed →
+  photos registered → submit → job graded → auto-published or held for review → teacher flips and
+  confirms → scores and word states correct → 错词再听写 creates the right list.
+- Grader failure: provider error → 2 retries → `failed` with reason; retry works; manual marking
+  works without any grader.
+- Idempotency: double submit, double photo registration, job picked by two workers → one result.
+- Retention: photos older than 90 days deleted, file first then row.
+
+**End-to-end (Playwright, `fake` grader, test clock):**
+- Teacher creates a dictation for a throwaway student → student logs in, sees the card, plays all
+  words (time sped up), checks pause / 再听一遍 / 下一个 / resume after reload, uploads fixture
+  photos, sees 批改中 then the result → teacher sees 待确认, flips one verdict, confirms → student
+  result updates. Desktop and tablet projects, same as `full-unit.spec.ts`.
+- Online run against kookat with `scripts/e2e-online.sh` (storage + CSP + signed upload in a real
+  browser), per [online e2e after infra changes].
+
+**Manual gate (product owner, layouts round):** listening page and photo page on a real tablet:
+is the pace right, is the screen calm enough, is the photo step easy for a 8-year-old.
+
+### 9.2 Grader quality (your benchmark)
+
+**Dataset format** (one folder per sheet, the runner reads it as is):
+
+```
+bench/<sheet-id>/
+  photo-1.jpg  photo-2.jpg …        # as the child would upload them
+  key.json      # the dictated list in order: [{n, wordId, text, zh, pos}]
+  truth.json    # what is ACTUALLY on the paper, per line, letter by letter:
+                #   [{n, en: "sheap", pos: "n", zh: "绵羊", crossedOut: false, illegible: false}]
+                # plus the teacher's verdicts: {spelling, meaning, pos}
+  meta.json     # grade, device, lighting, notes (optional)
+```
+
+`truth.en` is a transcription, not a judgment, so the runner can tell "the reader misread"
+apart from "the rules judged wrong".
+
+**Recommended composition:** ≥ 30 sheets, ≥ 1,000 lines; at least 3 grades; ≥ 15% genuinely
+misspelled lines (add deliberate ones if real data is too clean); some crossed-out corrections,
+blank lines, two-page sheets, tilted / shadowed / low-light photos, both lined paper and blank
+paper.
+
+**Runner:** `vbadmin dictation-bench <dir> [--reader-a … --reader-b …]` runs the real pipeline
+(same code as production) on every sheet and prints the metrics below, the cost and latency, and
+every error with its photo crop, so a failing case can be looked at in seconds.
+
+**Metrics and proposed pass thresholds** (spelling is per line; "auto" = decided without teacher):
+
+| # | Metric | Definition | Threshold |
+|---|---|---|---|
+| Q1 | **False accept** | misspelled lines auto-marked correct ÷ all misspelled lines | **≤ 1%** (the critical one) |
+| Q2 | False reject | correctly spelled lines auto-marked wrong ÷ all correct lines | ≤ 2% |
+| Q3 | Auto accuracy | auto-decided spelling verdicts that match the teacher ÷ all auto-decided | ≥ 99% |
+| Q4 | Flag rate | lines sent to the teacher ÷ all lines | ≤ 10% |
+| Q5 | Reading accuracy | lines where reader A's `en` equals `truth.en` exactly | report only (diagnostic) |
+| Q6 | Line alignment | lines matched to the right number | ≥ 99.5% |
+| Q7 | 中文 agreement | meaning verdict = teacher's (对/接近 merged vs 不对) | ≥ 90% |
+| Q8 | 词性 agreement | pos verdict = teacher's | ≥ 95% |
+| Q9 | Latency | p90 submit → result for a 50-word, 4-photo sheet | ≤ 60 s |
+| Q10 | Cost | mean model cost per 50-word attempt | ≤ ¥0.30 |
+
+Q1 is a hard gate: the feature does not go to children with automatic publishing until it holds;
+until then every attempt waits for teacher confirmation (`DICTATION_AUTO_PUBLISH=false`), which
+still saves the teacher most of the work. Q2–Q4 trade against each other through the confidence
+threshold, which the runner can sweep.
+
+---
+
+## 10. Build plan
+
+1. **Design sign-off**: this document and the DPs below.
+2. **Layouts** (mock data, no grading): student start / listening / photos / result pages, teacher
+   create dialog and review page. Deployed to kookat for you to try on a tablet → feedback round.
+3. **Full build**: migration, API, selection, player, upload, grading pipeline with `fake`, then
+   `qwen` / `doubao` adapters, mastery hook, retention, bench runner; all of 9.1 green;
+   decisions.md + SPEC updated.
+4. **Your benchmark**: you collect sheets in the 9.2 format and run `vbadmin dictation-bench`; we tune
+   prompts / threshold until 9.2 passes, then switch auto-publish on.
+
+Not in this version: writing on the tablet screen, parent view, dictating sentences, speech input.
+
+---
+
+## 11. Decision points
+
+| | Question | Recommendation |
+|---|---|---|
+| DP-1 | Word selection modes | Both: 固定词表 and 按学生挑选 |
+| DP-2 | Model vendors | Reader A Qwen3-VL-Plus (百炼), reader B Doubao Seed vision (火山方舟); needs an API key for each on kookat |
+| DP-3 | Effect on mastery | Wrong → relearn; right → no schedule change (6) |
+| DP-4 | Spelling strictness | Ignore case; accept US variants (`color`, `mom`) as well as the textbook's British spelling |
+| DP-5 | Headline score | 拼写 N/M big; 中文 and 词性 as separate smaller counts |
