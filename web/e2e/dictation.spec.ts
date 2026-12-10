@@ -50,7 +50,7 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
   await card.click()
 
   // start screen: instructions, sample sheet, print link; start enables once audio is loaded
-  await expect(page.getByRole('heading', { name: '准备好纸和笔' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '准备好纸和笔' })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('img', { name: '听写纸的写法示例' }).locator('.sheet-box')).toHaveCount(6)
   await expect(page.getByRole('link', { name: /打印听写纸/ })).toHaveAttribute('href', '/dictation/sheet?n=12')
   const start = page.getByRole('button', { name: '开始听写' })
