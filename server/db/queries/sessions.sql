@@ -3,7 +3,8 @@ INSERT INTO sessions (id_hash, user_type, user_id, expires_at)
 VALUES ($1, $2, $3, $4);
 
 -- name: GetSession :one
-SELECT * FROM sessions WHERE id_hash = $1 AND expires_at > now();
+-- now is the app clock (the same clock that set expires_at), not the database's now().
+SELECT * FROM sessions WHERE id_hash = sqlc.arg(id_hash) AND expires_at > sqlc.arg(now)::timestamptz;
 
 -- name: TouchSession :exec
 UPDATE sessions SET last_seen_at = now() WHERE id_hash = $1;
