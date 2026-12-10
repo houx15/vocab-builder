@@ -480,7 +480,6 @@ func (s *Server) RunBackfills(ctx context.Context) error {
 	return nil
 }
 
-
 // grantedUnit is studentUnit with the grants loaded (single-unit requests).
 func (s *Server) grantedUnit(ctx context.Context, st db.Student, unitID string) (*content.Unit, bool) {
 	g, err := s.grantsOf(ctx, s.q, st.ID)
