@@ -1,6 +1,7 @@
 import '../../dictation/dictation.css'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { scoreDictation } from '../../dictation/grade'
 import { fakeComment, fakeGrade, loadDemoDictation, PACE_LABEL, scoreOf, type GradedItem, type MeaningVerdict, type Pace, type PosVerdict, type SpellingVerdict } from '../../dictation/mock'
 import { play } from '../../lib/audio'
 import type { Pack, Word } from '../../lib/content'
@@ -33,6 +34,11 @@ function hash(s: string): number {
   return h >>> 0
 }
 
+function gradeText(correct: number, total: number): string {
+  const g = scoreDictation([...Array(correct).fill('correct'), ...Array(total - correct).fill('wrong')]).grade
+  return g ? `${g.letter} ${g.label}`.trim() : '—'
+}
+
 // ------------------------------------------------------------------ list page
 
 export function DictationListPage() {
@@ -62,7 +68,7 @@ export function DictationListPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead><tr className="border-b-2 border-ink/10"><th className={thCls}>学生</th><th className={thCls}>状态</th><th className={thCls}>拼写</th><th className={thCls}>中文 · 词性</th><th className={thCls} /></tr></thead>
+              <thead><tr className="border-b-2 border-ink/10"><th className={thCls}>学生</th><th className={thCls}>状态</th><th className={thCls}>拼写</th><th className={thCls}>等级</th><th className={thCls}>中文 · 词性 写对</th><th className={thCls} /></tr></thead>
               <tbody>
                 {rows.map(({ s, status, total, spelling, flags }) => {
                   const graded = status === 'review' || status === 'done'
@@ -71,6 +77,7 @@ export function DictationListPage() {
                       <td className={tdCls}><span className="font-display">{s.displayName}</span><span className="ml-2 font-word text-xs text-ink-soft">{s.studentNumber}</span></td>
                       <td className={tdCls}><span className={`inline-flex rounded-full border-2 border-ink/15 px-2.5 py-0.5 font-display ${STATUS[status].cls}`}>{STATUS[status].label}{flags ? ` ${flags}` : ''}</span></td>
                       <td className={tdCls}>{graded ? <strong className="font-display text-base">{spelling} / {total}</strong> : '—'}</td>
+                      <td className={tdCls}>{status === 'done' ? gradeText(spelling, total) : status === 'review' ? <span className="text-ink-soft">待确认</span> : '—'}</td>
                       <td className={tdCls}>{graded ? `${Math.min(total, spelling + 4)} · ${Math.min(total, spelling + 2)}` : '—'}</td>
                       <td className={`${tdCls} text-right`}>
                         {graded || status === 'failed' ? <Link className="font-display underline underline-offset-4" to={`${base}/dictation/review/${s.id}`}>{status === 'review' ? '去确认' : status === 'failed' ? '查看' : '查看'}</Link> : null}
@@ -97,6 +104,7 @@ const REASON_CLS: Record<Reason, string> = { 要再学: 'bg-coral/15', 快忘了
 
 /** Mock of design §2.2: words of the units up to the student's book, in a per-student order, with a reason. */
 function recommend(student: Student, packs: Pack[], n: number, firstBook: string | undefined): Pick[] {
+  packs = packs.filter((p) => p.textbook.id === student.textbookId) // only the current textbook
   const book = student.currentBookId ?? firstBook
   const bookIdx = packs.findIndex((p) => p.book.id === book)
   const pool = packs.slice(0, Math.max(1, packs.findIndex((p, i) => i > bookIdx && p.book.id !== book)) || packs.length)
@@ -179,7 +187,7 @@ export function DictationAssignDialog({ initialStudentIds, onClose, onDone }: { 
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="每人最多几个词" hint="系统从每个学生学过的词里挑最需要检查的；学过的词不够时会少一些">
+            <Field label="每人最多几个词" hint="系统从每个学生当前教材里学过的词中，挑最需要检查的；学过的词不够时会少一些">
               {(id) => (
                 <div className="flex items-center gap-2">
                   <TButton aria-label="少 5 个" onClick={() => setCount((c) => Math.max(5, c - 5))}>−</TButton>
@@ -223,7 +231,7 @@ export function DictationAssignDialog({ initialStudentIds, onClose, onDone }: { 
                     </select>
                   )}
                 </Field>
-                <p className="text-xs text-ink-soft sm:col-span-3">不选单元 = 从学生学过的所有单元里出。学生在听写时也可以把速度调慢或调快。</p>
+                <p className="text-xs text-ink-soft sm:col-span-3">不选单元 = 从学生当前教材里学过的所有单元出。学生在听写时也可以把速度调慢或调快。</p>
               </div>
             )}
           </div>
@@ -286,8 +294,8 @@ function WordListEditor({ list, packs, onChange, onReset }: { list: Pick[]; pack
 // ------------------------------------------------------------------ review page
 
 const SPELL_LABEL: Record<SpellingVerdict, string> = { correct: '✓ 对', wrong: '✗ 错', blank: '没写', unclear: '看不清' }
-const MEAN_LABEL: Record<MeaningVerdict, string> = { correct: '对', close: '接近', wrong: '不对', blank: '没写' }
-const POS_LABEL: Record<PosVerdict, string> = { correct: '对', wrong: '不对', blank: '没写' }
+const MEAN_LABEL: Record<MeaningVerdict, string> = { correct: '对', close: '接近（圈）', wrong: '不对（圈）', blank: '没写（圈）' }
+const POS_LABEL: Record<PosVerdict, string> = { correct: '对', wrong: '不对（圈）', blank: '没写（圈）' }
 
 export function DictationReviewPage() {
   const base = useTeacherBase()
@@ -300,6 +308,7 @@ export function DictationReviewPage() {
   const flagged = items.filter((x) => x.flag || x.spelling === 'unclear')
   const ordered = [...flagged, ...items.filter((x) => !flagged.includes(x))]
   const s = scoreOf(items)
+  const gradeLabel = s.grade ? `${s.grade.letter} ${s.grade.label}`.trim() : '等级待确认'
   const setItem = (n: number, patch: Partial<GradedItem>) => setItems((list) => list!.map((x) => (x.n === n ? { ...x, ...patch, decidedBy: 'teacher', flag: patch.spelling && patch.spelling !== 'unclear' ? null : x.flag } : x)))
   const pending = items.filter((x) => x.spelling === 'unclear').length
 
@@ -307,7 +316,7 @@ export function DictationReviewPage() {
     <div>
       <PageHeader
         title={<>{student?.displayName ?? '学生'} · 12月10日 听写</>}
-        subtitle={<>拼写 <strong>{s.spelling} / {s.decided}</strong>{pending ? `（${pending} 个待确认）` : ''} · 中文 {s.meaning}/{s.total} · 词性 {s.pos}/{s.total} · 2 张照片 · 批改用时 34 秒</>}
+        subtitle={<>拼写 <strong>{s.correct} / {s.total}</strong>{pending ? `（${pending} 个待确认）` : ''} · <strong>{gradeLabel}</strong> · 中文写对 {s.meaningRight} · 词性写对 {s.posRight} · 2 张照片 · 批改用时 34 秒</>}
         actions={
           <>
             <Link to={`${base}/dictation`}><TButton variant="quiet">返回</TButton></Link>
@@ -316,7 +325,7 @@ export function DictationReviewPage() {
           </>
         }
       />
-      <Notice tone="warn" className="mb-4">试用版：照片和批改结果都是示例。点击任何一个判断都可以改。</Notice>
+      <Notice tone="warn" className="mb-4">试用版：照片和批改结果都是示例。点击任何一个判断都可以改。分数和等级只看拼写；中文、词性不是"对"的，学生那边只会圈出来，不算错。</Notice>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <Panel title="照片">
           <div className="p-4"><MockSheetPhoto items={items} /></div>
@@ -332,13 +341,13 @@ export function DictationReviewPage() {
                     <td className={`${tdCls} text-ink-soft`}>{x.n}</td>
                     <td className={tdCls}>
                       <button type="button" className="font-word text-base underline-offset-4 hover:underline" onClick={() => void play(x.audio)}>{x.text}</button>
-                      <span className="block text-xs text-ink-soft">{x.posKey} {x.zh}</span>
+                      <span className="block text-xs text-ink-soft">{x.zh} {x.posKey}</span>
                     </td>
                     <td className={tdCls}>
                       <span className="font-word text-base">{x.readEn || <span className="text-ink-soft">（空）</span>}</span>
                       {x.readEnB && x.readEnB !== x.readEn && <span className="block text-xs text-ink-soft">另一次读到：<span className="font-word">{x.readEnB}</span></span>}
                       {x.flag && <span className="block text-xs text-[#8a5a00]">{x.flag}</span>}
-                      <span className="block text-xs text-ink-soft">{x.readPos} {x.readZh}{x.replays ? ` · 重听 ${x.replays} 次` : ''}</span>
+                      <span className="block text-xs text-ink-soft">{x.readZh} {x.readPos}{x.replays ? ` · 重听 ${x.replays} 次` : ''}</span>
                     </td>
                     <td className={tdCls}><Verdict value={x.spelling} options={['correct', 'wrong', 'blank']} labels={SPELL_LABEL} onChange={(v) => setItem(x.n, { spelling: v })} strong /></td>
                     <td className={tdCls}><Verdict value={x.meaning} options={['correct', 'close', 'wrong', 'blank']} labels={MEAN_LABEL} onChange={(v) => setItem(x.n, { meaning: v })} /></td>
@@ -381,8 +390,8 @@ function MockSheetPhoto({ items }: { items: GradedItem[] }) {
         <div key={x.n} className="sample-row" style={{ height: 38 }}>
           <span className="sample-n">{x.n}.</span>
           <span className="sample-en">{x.spelling === 'unclear' ? <span style={{ filter: 'blur(1.2px)' }}>{x.readEn}</span> : x.readEn}</span>
-          <span className="sample-pos">{x.readPos}</span>
           <span className="sample-zh">{x.readZh}</span>
+          <span className="sample-pos">{x.readPos}</span>
         </div>
       ))}
     </div>

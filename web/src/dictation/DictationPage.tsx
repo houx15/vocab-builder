@@ -77,7 +77,7 @@ function StartStep({ d, onStart }: { d: DemoDictation; onStart: () => void }) {
           <h1 className="font-display text-3xl font-semibold">准备好纸和笔</h1>
           <p className="mt-2 text-lg text-ink-soft">一共 <strong className="text-ink">{d.words.length}</strong> 个词。每个词读两遍，听到后写下来。</p>
           <ol className="dictation-rules">
-            <li><span>1</span>每个词写一行：<strong>编号、英文、词性、中文</strong></li>
+            <li><span>1</span>每个词写一行，按顺序写：<strong>编号、英文、中文、词性</strong></li>
             <li><span>2</span>听不清可以按「再听一遍」，太快了可以「暂停」</li>
             <li><span>3</span>写完后拍照交给老师。纸上<strong>不用写名字</strong></li>
           </ol>
@@ -96,11 +96,12 @@ function StartStep({ d, onStart }: { d: DemoDictation; onStart: () => void }) {
 }
 
 function SampleSheet() {
-  const rows = [['1.', 'sheep', 'n.', '绵羊'], ['2.', 'red', 'adj.', '红色的'], ['3.', 'run', 'v.', '跑']]
+  const rows = [['1.', 'sheep', '绵羊', 'n.'], ['2.', 'red', '红色的', 'adj.'], ['3.', 'run', '跑', 'v.']]
   return (
     <figure className="sample-sheet" aria-label="听写纸的写法示例">
-      {rows.map(([n, en, pos, zh]) => (
-        <div key={n} className="sample-row"><span className="sample-n">{n}</span><span className="sample-en">{en}</span><span className="sample-pos">{pos}</span><span className="sample-zh">{zh}</span></div>
+      <div className="sample-row sample-head" aria-hidden="true"><span /><span>英文</span><span>中文</span><span>词性</span></div>
+      {rows.map(([n, en, zh, pos]) => (
+        <div key={n} className="sample-row"><span className="sample-n">{n}</span><span className="sample-en">{en}</span><span className="sample-zh">{zh}</span><span className="sample-pos">{pos}</span></div>
       ))}
       <figcaption>这样写</figcaption>
     </figure>
@@ -146,6 +147,12 @@ function ListenStep({ d, pos, pace, onPos, onPace, onDone }: { d: DemoDictation;
       <p className="dictation-count font-display" aria-live="polite">
         第 <strong>{word.n}</strong> 个<span> / 共 {d.words.length} 个</span>
       </p>
+      <div className="write-hint" aria-label={`第 ${word.n} 行写：英文、中文、词性`}>
+        <span className="write-hint-n font-display">{word.n}.</span>
+        <span className="write-hint-box">英文</span>
+        <span className="write-hint-box">中文</span>
+        <span className="write-hint-box">词性</span>
+      </div>
       <div className="dictation-stage">
         <Waveform active={mode === 'reading'} paused={mode === 'paused'} />
         <p className="dictation-status" role="status">
@@ -271,12 +278,9 @@ function GradingStep({ onDone }: { onDone: () => void }) {
   )
 }
 
-const POS_MARK = { correct: '✓', wrong: '✗', blank: '–' } as const
-
 function ResultStep({ d }: { d: DemoDictation }) {
   const items: GradedItem[] = fakeGrade(d.words)
   const s = scoreOf(items)
-  const pending = s.total - s.decided
   const [burst, setBurst] = useState(false)
   useEffect(() => { const t = setTimeout(() => { setBurst(true); sfx('win') }, 300); return () => clearTimeout(t) }, [])
   const wrong = items.filter((x) => x.spelling === 'wrong' || x.spelling === 'blank')
@@ -285,11 +289,14 @@ function ResultStep({ d }: { d: DemoDictation }) {
       <div className="sticker result-head">
         <StarBurst show={burst} count={12} />
         <Mascot size={110} mood="happy" />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-ink-soft">拼写</p>
-          <p className="result-score font-display"><strong>{s.spelling}</strong> / {s.decided}</p>
-          {pending > 0 && <p className="text-sm text-ink-soft">已批改 {s.decided} / {s.total}，还有 {pending} 个老师确认中</p>}
-          <p className="result-sub">中文 {s.meaning}/{s.total} · 词性 {s.pos}/{s.total}</p>
+          <p className="result-score font-display" aria-label={`拼写 ${s.correct} / ${s.total}`}><strong>{s.correct}</strong> / {s.total}</p>
+          {s.pending > 0 && <p className="text-sm text-ink-soft">还有 {s.pending} 个老师确认中，确认后给出等级</p>}
+          <p className="result-sub">中文意思写对了 {s.meaningRight} 个 · 词性写对了 {s.posRight} 个</p>
+        </div>
+        <div className="result-grade" data-letter={s.grade?.letter || 'none'} aria-label={s.grade ? `等级 ${s.grade.letter} ${s.grade.label}` : '等级待确认'}>
+          {s.grade ? (<>{s.grade.letter && <strong className="font-display">{s.grade.letter}</strong>}<span>{s.grade.label}</span></>) : <span>等级<br />待确认</span>}
         </div>
       </div>
       <div className="sticker result-comment">
@@ -299,13 +306,19 @@ function ResultStep({ d }: { d: DemoDictation }) {
       <ul className="result-list">
         {items.map((x) => <ResultRow key={x.n} x={x} />)}
       </ul>
+      <p className="result-legend"><span className="circled">圈</span> 圈出来的中文和词性，再看一看书上的写法</p>
       {wrong.length > 0 && (
         <div className="dictation-start-actions">
-          <Link to="/review" className="btn bg-grass text-white inline-flex items-center gap-2 px-6 text-lg">去练习写错的 {wrong.length} 个词 <Icon name="arrow-right" size={20} /></Link>
+          <Link to="/review" className="btn bg-grass text-white inline-flex items-center gap-2 px-6 text-lg">去练习拼错的 {wrong.length} 个词 <Icon name="arrow-right" size={20} /></Link>
         </div>
       )}
     </section>
   )
+}
+
+/** 中文 / 词性 are never marked wrong: right ones plain, the rest circled with the book's answer (design §3.2, §4.4). */
+function Soft({ ok, children, label }: { ok: boolean; children: string; label: string }) {
+  return ok ? <span>{children}</span> : <span className="circled" aria-label={`圈出来：${label}，书上是 ${children}`}>{children}</span>
 }
 
 function ResultRow({ x }: { x: GradedItem }) {
@@ -314,7 +327,7 @@ function ResultRow({ x }: { x: GradedItem }) {
   return (
     <li className="result-row" data-state={pending ? 'pending' : right ? 'right' : 'wrong'}>
       <span className="result-n">{x.n}</span>
-      <span className="result-mark" aria-label={pending ? '老师确认中' : right ? '对' : '错'}>{pending ? '…' : right ? '✓' : '✗'}</span>
+      <span className="result-mark" aria-label={pending ? '老师确认中' : right ? '拼写对' : '拼写错'}>{pending ? '…' : right ? '✓' : '✗'}</span>
       <span className="result-word">
         {pending ? <span className="text-ink-soft">老师确认中</span> : right ? <strong className="font-word">{x.text}</strong> : (
           <>
@@ -324,8 +337,8 @@ function ResultRow({ x }: { x: GradedItem }) {
         )}
       </span>
       <span className="result-extra">
-        <span data-ok={x.meaning === 'correct' || x.meaning === 'close'}>{x.meaning === 'blank' ? '中文 –' : `${x.zh}${x.meaning === 'close' ? '（接近）' : ''}`}</span>
-        <span data-ok={x.pos === 'correct'}>{x.posKey} {POS_MARK[x.pos]}</span>
+        <Soft ok={x.meaning === 'correct'} label="中文">{x.zh}</Soft>
+        <Soft ok={x.pos === 'correct'} label="词性">{x.posKey}</Soft>
       </span>
       <button type="button" className="result-play" aria-label={`听 ${x.text}`} onClick={() => void play(x.audio)}><Icon name="play" size={16} /></button>
     </li>
@@ -344,7 +357,7 @@ export function DictationSheetPage() {
       </div>
       <h1>听写 <span>日期 ________</span></h1>
       <table>
-        <thead><tr><th>编号</th><th>英文</th><th>词性</th><th>中文</th></tr></thead>
+        <thead><tr><th>编号</th><th>英文</th><th>中文</th><th>词性</th></tr></thead>
         <tbody>
           {Array.from({ length: n }, (_, i) => (
             <tr key={i}><td>{i + 1}.</td><td /><td /><td /></tr>

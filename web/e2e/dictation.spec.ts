@@ -63,6 +63,9 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
   await expect(count).toContainText('第 1 个')
   await expect(count).toContainText('共 12 个')
   await expect(page.getByRole('status').filter({ hasText: '仔细听' })).toBeVisible()
+  // writing hint: an empty template row for this line, in the order 英文 中文 词性, never the word
+  const hint = page.getByLabel('第 1 行写：英文、中文、词性')
+  await expect(hint).toHaveText(/1\.\s*英文\s*中文\s*词性/)
   await shot(page, `${info.project.name}-3-listen`)
 
   // pause / resume
@@ -108,11 +111,18 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
 
   // grading → result
   await expect(page.getByRole('heading', { name: '正在批改…' })).toBeVisible()
-  await expect(page.locator('.result-score')).toBeVisible({ timeout: 10_000 })
+  // exact spelling score over every word; the grade waits for the one line the teacher must check
+  await expect(page.getByLabel('拼写 8 / 12')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByLabel('等级待确认')).toBeVisible()
   await expect(page.getByText(/还有 1 个老师确认中/)).toBeVisible()
+  await expect(page.getByText(/中文意思写对了 \d+ 个 · 词性写对了 \d+ 个/)).toBeVisible()
   await expect(page.locator('.result-row')).toHaveCount(12)
   await expect(page.locator('.result-row[data-state="wrong"]')).toHaveCount(3)
-  await expect(page.getByRole('link', { name: /去练习写错的 3 个词/ })).toBeVisible()
+  // 中文 / 词性 are circled, never marked wrong: the only ✗ marks are spelling ones
+  await expect(page.locator('.result-extra .circled')).toHaveCount(6)
+  await expect(page.locator('.result-extra', { hasText: '✗' })).toHaveCount(0)
+  await expect(page.getByLabel('拼写错')).toHaveCount(3)
+  await expect(page.getByRole('link', { name: /去练习拼错的 3 个词/ })).toBeVisible()
   await page.waitForTimeout(800)
   await shot(page, `${info.project.name}-5-result`)
 
@@ -160,7 +170,10 @@ test('teacher: 听写 page, assign dialog with recommended lists, review', async
   const publish = page.getByRole('button', { name: /还有 1 个要确认/ })
   await expect(publish).toBeDisabled()
   await shot(page, `${info.project.name}-9-teacher-review`)
+  await expect(page.getByText('等级待确认')).toBeVisible()
   await page.getByRole('combobox', { name: '判断' }).first().selectOption('correct')
+  await expect(page.getByText(/拼写 9 \/ 12/)).toBeVisible()
+  await expect(page.getByText('B 良好', { exact: true })).toBeVisible() // 9/12 = exactly 75%
   await page.getByRole('button', { name: '确认并发布' }).click()
   await expect(page.getByRole('button', { name: '已发布给学生' })).toBeVisible()
 })

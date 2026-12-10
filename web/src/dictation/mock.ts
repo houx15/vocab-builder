@@ -1,4 +1,5 @@
 import { exampleOf, loadIndex, loadPack, assetUrl, type Pack, type Word } from '../lib/content'
+import { scoreDictation } from './grade'
 
 /**
  * LAYOUT ROUND ONLY (docs/dictation-design.md §10 step 2): no dictation API exists yet. A demo
@@ -98,6 +99,8 @@ export function fakeGrade(words: DictationWord[]): GradedItem[] {
     if (i === 8) return { ...base, readEn: '', readPos: '', readZh: '', spelling: 'blank', meaning: 'blank', pos: 'blank' }
     if (i === 4) return { ...base, readEn: w.text.replace(/a/, 'd'), readEnB: w.text, spelling: 'unclear', flag: '两次读到的字母不一样' }
     if (i === 5) return { ...base, pos: 'wrong', readPos: 'v' }
+    if (i === 9) return { ...base, pos: 'blank', readPos: '' }
+    if (i === 10) return { ...base, meaning: 'wrong', readZh: '跳' }
     return base
   })
 }
@@ -109,21 +112,25 @@ function misspell(t: string, variant = 0): string {
 }
 
 export function scoreOf(items: GradedItem[]) {
-  const decided = items.filter((x) => x.spelling !== 'unclear')
   return {
-    total: items.length,
-    decided: decided.length,
-    spelling: decided.filter((x) => x.spelling === 'correct').length,
-    meaning: items.filter((x) => x.meaning === 'correct' || x.meaning === 'close').length,
-    pos: items.filter((x) => x.pos === 'correct').length,
+    ...scoreDictation(items.map((x) => x.spelling)),
+    meaningRight: items.filter((x) => x.meaning === 'correct').length,
+    posRight: items.filter((x) => x.pos === 'correct').length,
   }
 }
 
+/** Praise first, one spelling pattern, encouragement; 中文 / 词性 are never called wrong (design §3.4). */
 export function fakeComment(items: GradedItem[]): string {
+  const s = scoreOf(items)
   const wrong = items.filter((x) => x.spelling === 'wrong' || x.spelling === 'blank')
-  const ok = items.filter((x) => x.spelling === 'correct').length
+  const circled = items.some((x) => x.meaning !== 'correct' || x.pos !== 'correct')
   const list = wrong.slice(0, 3).map((x) => x.text).join('、')
-  return `${ok} 个词一次写对，真不错！${wrong.length ? `${list} 还要再记一记，注意元音字母的组合，读一读再写。` : ''}中文意思写得很认真，继续保持！`
+  return [
+    `${s.correct} 个词拼写正确，中文意思写对了 ${s.meaningRight} 个，词性写对了 ${s.posRight} 个，真棒！`,
+    wrong.length ? `${list} 再拼一拼，读一读再写。` : '',
+    circled ? '圈出来的地方，再看一看书上的意思和词性。' : '',
+    '继续加油！',
+  ].join('')
 }
 
 // ------------------------------------------------------------------ device state (layout round)

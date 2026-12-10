@@ -1,6 +1,6 @@
 # 听写 (Dictation) — Design and Verification Standard
 
-Status: **signed off except DP-5** (2026-12-10). Layouts round next.
+Status: **signed off** (2026-12-10). Layouts round in progress; second round of feedback applied.
 Decision points are marked **[DP-n]** with a recommendation; everything else is a proposal that
 becomes binding once signed off and is then logged in `decisions.md`.
 
@@ -9,7 +9,7 @@ becomes binding once signed off and is then logged in `decisions.md`.
 ## 1. What it is
 
 A teacher-assigned review module. The app reads up to 50 words aloud, with no picture,
-spelling or hint on screen; the child writes each word on paper (English + 词性 + 中文),
+spelling or hint on screen; the child writes each word on paper (英文 → 中文 → 词性),
 photographs the paper, and gets a score and a short comment. Spelling must be exact;
 中文 and 词性 are encouraged but judged leniently.
 
@@ -39,12 +39,15 @@ preview per student ("小明 20 个词: sheep, ship, …"); the teacher *can* op
 remove a word or add one from 教材内容, but this is meant to be rare, so it sits behind a small
 "调整" link, not in the main flow.
 
-Optional, also rare: limit the scope to some units ("只从 Unit 1–2 里出"), e.g. right before a
-school test. Default scope = every unit the student has learned.
+**Scope = the student's current textbook** (decided 2026-12-10, product feedback). Words come only
+from the textbook the student is on now (`students.textbook_id`; the textbook structure is being
+built on another branch), never from another textbook the child may have used before. Within it,
+the default is every unit the student has learned. Optional, also rare: narrow it to some units
+("只从 Unit 1–2 里出"), e.g. right before a school test.
 
 ### 2.2 How the list is picked
 
-Candidates = words in the scope that **the student has learned** (has a `word_states` row; never a
+Candidates = words **of the student's current textbook**, in the scope, that **the student has learned** (has a `word_states` row; never a
 word they have not started). Words dictated **correctly** to this student in the last
 `DICTATION_COOLDOWN_DAYS` (7) are left out. Ordered by need, take the first N:
 
@@ -64,8 +67,9 @@ a student with no learned words cannot be given a dictation, and the dialog says
 
 ### 2.3 Other rules
 
-- **Book grants** (decisions.md #75): candidates are learned words, so they always come from books
-  the student has been granted; the 调整 search only offers words from those books.
+- **Textbook and book grants** (decisions.md #75): candidates are learned words of the current
+  textbook, so they always come from books the student has been granted; the 调整 search only offers
+  words from the student's current textbook (granted books first).
 
 - Hard cap `DICTATION_MAX_WORDS` = 50; minimum 1.
 - **Teacher adds a word the student has not learned** (via 调整): allowed, with a warning
@@ -115,9 +119,11 @@ Everything else is wrong. There is no "close enough": `sheap` for `sheep` is wro
 | the reader cannot tell a letter (`a` vs `d`, `u` vs `v`) | **看不清**: not decided, goes to the teacher |
 | a homophone that is a real word (`see` for `sea`) | wrong (the sentence told them which one) |
 
-### 3.2 中文 meaning — lenient, judged by a text model
+### 3.2 中文 meaning — lenient, judged by a text model, never "wrong" to the child
 
-Three results: **对** / **接近** / **不对** (and 没写).
+Internally four results: **对** / **接近** / **不对** / **没写** (the teacher sees these). The child
+never sees 中文 marked wrong: anything other than 对 is **circled** (圈出来) with the textbook meaning
+shown next to it, the way a teacher circles something on paper to look at again (4.4).
 
 - 对: means the same as any one sense in `zh` (`母亲` = `妈妈`; `书桌` for `书桌；课桌`); wrong
   characters that sound the same are 对 (`书卓`); missing 的 on an adjective is 对.
@@ -129,18 +135,35 @@ Three results: **对** / **接近** / **不对** (and 没写).
 Accepted forms for each class: `n.` = `n` / `名` / `名词`; `v.` = `v` / `动` / `动词`; same pattern
 for `adj.` `adv.` `num.` `pron.` `interj.` `det.` `modal v.` Any one of the word's listed classes
 counts (`n./v.` accepts either). Anything else is 不对, an empty cell is 没写. Only odd
-handwritten forms the code does not recognise go to the model.
+handwritten forms the code does not recognise go to the model. As with 中文, the child never sees
+词性 marked wrong: 不对 and 没写 are circled with the right class shown.
 
-### 3.4 Score and comment
+### 3.4 Score, grade and comment (decided 2026-12-10)
 
-**[DP-5]** Recommendation: the headline is **拼写 N / M** (the exact part), shown big. 中文 and
-词性 are shown as two smaller counts ("中文 27/30 · 词性 25/30") with stars, not mixed into one
-number. That keeps "spelling must be exact" visible and the lenient parts encouraging.
+- **Score = spelling only, exact**: **拼写 正确数 / 总词数**, e.g. **17 / 20**. The denominator is
+  always the number of words dictated; 没写 counts as not correct. 中文 and 词性 never change the
+  score or the grade.
+- **Grade** from the spelling percentage (`DICTATION_GRADE_BANDS`, default):
 
-The comment is 2–3 short sentences in Chinese for the child: one thing done well, the one
-spelling pattern to watch (taken from the mistakes, e.g. "ee 和 ea 容易写混：sheep, feet"), one
-encouragement. It is written by the text model from the graded table only; if the model fails,
-a fixed template fills in the counts and the misspelled words.
+  | Spelling | Grade |
+  |---|---|
+  | 100% | **A+ 全对** |
+  | ≥ 90% | **A 优秀** |
+  | ≥ 75% | **B 良好** |
+  | ≥ 60% | **C 合格** |
+  | < 60% | **继续加油** (no failing letter for a child) |
+
+- While lines still wait for the teacher (看不清), the score shows the lines decided so far and says
+  how many are waiting ("17 / 20 · 还有 1 个老师确认中"); the grade appears once every line is final
+  (with auto-publish that is immediate in most cases).
+- 中文 and 词性 are reported as **praise**, not as a score: "中文意思写对了 18 个，词性写对了 15 个".
+  Circled items are mentioned gently ("圈出来的地方，再看一看书上的意思"), never as 错.
+
+The comment is 2–3 short sentences in Chinese for the child: what was done well first (spelling
+and the correct 中文 / 词性), then the one spelling pattern to watch (taken from the mistakes, e.g.
+"ee 和 ea 容易写混：sheep, feet"), then encouragement. It is written by the text model from the
+graded table only and must not call a 中文 / 词性 item wrong; if the model fails, a fixed template
+fills in the counts and the misspelled words.
 
 ---
 
@@ -150,15 +173,18 @@ a fixed template fills in the counts and the misspelled words.
 
 Card on the student home, under 老师布置的任务: **听写 · Unit 1–2 复习 · 30 个词 · 截止 12月14日**.
 
-Start screen: "准备好纸和笔" with a picture of a correctly laid-out sheet: one line per word,
-**编号. 英文 词性 中文** (e.g. `1. sheep n. 绵羊`). A button to print a blank numbered sheet
-(optional, but it noticeably helps the reader). A test-sound button.
+Start screen: "准备好纸和笔" with a picture of a correctly laid-out sheet: one line per word, in
+this order: **编号. 英文 中文 词性** (e.g. `1. sheep 绵羊 n.`). A **template**: a printable sheet with
+numbered lines and three labelled columns 英文 | 中文 | 词性 (strongly recommended; it also helps the
+reader). Children without a printer copy the layout from the picture. A test-sound button.
 
 ### 4.2 Listening
 
 - The screen shows only: **第 12 个 / 共 30 个** (big), a sound-wave animation (moves with the
-  actual audio via the Web Audio analyser; gentle idle wave while waiting), and a ring that
-  counts down to the next word.
+  actual audio via the Web Audio analyser; gentle idle wave while waiting), a ring that counts down
+  to the next word, and a **writing hint** for the current line, an empty template row:
+  `12.  [英文]  [中文]  [词性]`, so the child always knows what to write and in which order. It
+  never shows anything about the word itself.
 - Each word: play → 2 s pause → play again (homophones: word → example sentence → word). Then
   wait the gap and move on automatically.
 - Gap by pace **[teacher setting]**: 慢 15 s / 中 10 s / 快 6 s, default 中. The child can adjust
@@ -185,10 +211,11 @@ Start screen: "准备好纸和笔" with a picture of a correctly laid-out sheet:
 
 - While grading (target < 60 s): a waiting animation, "老师正在批改…". The child may leave; the
   result shows up on the home card later.
-- Result page: 拼写 N / M (big), 中文 and 词性 counts, the comment, then each word: what they wrote
-  (as read), ✓ / ✗, the right spelling, 中文 / 词性 marks, and a play button.
-- Items still waiting for the teacher show **老师确认中** and are not counted yet; the score says
-  "已批改 28 / 30".
+- Result page: the grade and **拼写 17 / 20** (big), a praise line for 中文 / 词性 ("中文意思写对了
+  18 个，词性写对了 15 个"), the comment, then each word: ✓ / ✗ for spelling only; for a misspelling
+  what they wrote (as read, struck through) and the right spelling; then 中文 and 词性: correct ones
+  plain, the others **circled** with the textbook answer (no ✗, no red); a play button.
+- Items still waiting for the teacher show **老师确认中**; see 3.4 for the score while waiting.
 - Misspelled words get a **去练习** button that opens the existing relearn flow for them (6).
 
 ---
@@ -212,7 +239,8 @@ unfinished dictation gets a warning (not blocked).
 - Per dictation: student list with status (未开始 / 听写中 / 待拍照 / 批改中 / **待确认 n** / 已完成)
   and scores.
 - Per attempt: the photos (zoomable) next to the table: # · target word · what was read
-  (both readers when they differ) · spelling ✓✗ · 中文 + verdict · 词性 + verdict · flags.
+  (both readers when they differ) · spelling ✓✗ · 中文 + verdict (对/接近/不对/没写) · 词性 + verdict ·
+  flags. The teacher sees the full verdicts; the child sees them as circles (3.2).
   Every verdict is one click to flip. **确认** publishes the remaining items to the child.
 - Flagged items are sorted to the top; with no flags the attempt is published automatically and
   the teacher can still change any verdict afterwards (the child's result updates).
@@ -348,11 +376,15 @@ green) and **the grader is good enough** (statistical, measured on your benchmar
   curly apostrophes, double spaces, trailing period, case on/off, variants on/off.
 - 词性 matcher: every form in 3.3, multi-class words, unknown forms routed to the model.
 - Per-student selection (2.2): a fixture of word states + attempts → exact expected list for
-  each priority rule, ties, the "not learned" exclusion, the 7-day cooldown, scope limits,
+  each priority rule, ties, the "not learned" exclusion, words of another textbook excluded, the
+  7-day cooldown, scope limits,
   graduated only as last resort, fewer candidates than N, no candidates, cap 50.
 - Line merge across photos: same number on two photos, missing numbers, extra numbers,
   out-of-order lines → expected items and flags.
 - Flag rules (7 E): each condition alone produces exactly one flag.
+- Score and grade (3.4): every band edge (100%, 90%, 75%, 60%), blanks count as not correct,
+  中文 / 词性 never change score or grade, no grade while lines are pending.
+- Student result view: 中文 / 词性 items that are not 对 render as circled, never as ✗ / wrong.
 - Mastery (6): wrong → needs_relearn; right → last_correct_at only, stage/date unchanged;
   learning → mastered; unlearned word → no row; teacher flip → recomputed; unclear → no change.
 
@@ -450,4 +482,5 @@ Not in this version: writing on the tablet screen, parent view, dictating senten
 | DP-2 | Model vendors | **Decided:** chosen by the benchmark. Build `qwen` and `doubao` adapters + `fake`; `dictation-bench` compares them |
 | DP-3 | Effect on mastery | **Decided:** wrong → relearn; right → no schedule change (6) |
 | DP-4 | Spelling strictness | **Decided:** ignore case; accept US variants (`color`, `mom`) as well as the textbook spelling |
-| DP-5 | Headline score | 拼写 N/M big; 中文 and 词性 as separate smaller counts (proceeding with this unless you object) |
+| DP-5 | Score | **Decided:** exact 拼写 N/M + a grade (3.4); 中文 / 词性 circled and praised, never marked wrong |
+| DP-6 | Word scope | **Decided:** only the student's current textbook (2.1) |
