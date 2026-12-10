@@ -1,6 +1,6 @@
 # 听写 (Dictation) — Design and Verification Standard
 
-Status: **draft for product-owner review** (2026-12-10). Nothing here is built yet.
+Status: **signed off except DP-5** (2026-12-10). Layouts round next.
 Decision points are marked **[DP-n]** with a recommendation; everything else is a proposal that
 becomes binding once signed off and is then logged in `decisions.md`.
 
@@ -27,43 +27,46 @@ exception: only the dictation grader calls a model; it sends only photos and the
 
 ## 2. Which words are dictated
 
-### 2.1 Where words come from
+### 2.1 The system picks the words (decided 2026-12-10)
 
 Words only ever come from the textbook content packs (no free typing): a word in a dictation is
 always a `wordId` with its `text`, `zh`, `pos`, audio and example sentence.
 
-The teacher builds a dictation in one of two modes **[DP-1]**:
+**The teacher does not choose words.** Assigning a dictation is: pick students → (optionally
+change the number of words, default `DICTATION_DEFAULT_WORDS` = 20) → publish. The server builds
+**each student's own list** from what that student has learned (2.2). The publish dialog shows a
+preview per student ("小明 20 个词: sheep, ship, …"); the teacher *can* open a student's list and
+remove a word or add one from 教材内容, but this is meant to be rare, so it sits behind a small
+"调整" link, not in the main flow.
 
-| Mode | How the list is made | Good for |
-|---|---|---|
-| **固定词表** (same list for everyone) | Teacher picks one or more units, all their words are ticked, teacher unticks / adds from other units. | A unit test, a group revising the same unit. |
-| **按学生挑选** (each student gets their own list) | Teacher picks the scope (units, or "all units this student has learned") and a count N (≤ 50). The server picks, per student, the N words that most need checking (2.2). | Personal 复习: each child is tested on what they are weak on. |
+Optional, also rare: limit the scope to some units ("只从 Unit 1–2 里出"), e.g. right before a
+school test. Default scope = every unit the student has learned.
 
-Recommendation: **build both**. They share everything downstream, because the word list is
-always stored per student at assign time (5.1). Mode 2 is what makes this a real 复习 module in
-a tutor setting where every child is at a different place.
-
-### 2.2 Per-student selection (mode 2)
+### 2.2 How the list is picked
 
 Candidates = words in the scope that **the student has learned** (has a `word_states` row; never a
-word they have not started). Ordered by need, take the first N:
+word they have not started). Words dictated **correctly** to this student in the last
+`DICTATION_COOLDOWN_DAYS` (7) are left out. Ordered by need, take the first N:
 
-1. `needs_relearn` (got it wrong in review, not relearned yet)
+1. `needs_relearn` (got it wrong in review or an earlier dictation, not relearned yet)
 2. Dormant by overdue review (6.2 rule 2), most overdue first
 3. `learning` (finished S5 but never spelled right without help)
-4. Spelling mistakes in the last 30 days (`S5_spell` / `MC_listen_spelling` wrong), most first
-5. Due for review within the next 3 days, soonest first
-6. Everything else learned, least recently correct first (`last_correct_at`, oldest first)
-7. Graduated words, only if the teacher ticks 包括已毕业的词
+4. Spelling mistakes in the last 30 days (`S5_spell` / `MC_listen_spelling` / `D_spell` wrong), most first
+5. Learned in the last 14 days and never dictated, newest unit first (so a dictation also checks
+   what was just taught, not only old weak spots)
+6. Due for review within the next 3 days, soonest first
+7. Everything else learned, least recently correct first (`last_correct_at`, oldest first)
+8. Graduated words, only when nothing else is left
 
 Ties break by unit order then word order, so the result is deterministic and testable. If
-fewer than N candidates exist the list is just shorter (the teacher sees "小明 只有 12 个可听写的词").
+fewer than N candidates exist the list is just shorter (the teacher sees "小明 只有 12 个可听写的词";
+a student with no learned words cannot be given a dictation, and the dialog says why).
 
-### 2.3 Rules for both modes
+### 2.3 Other rules
 
 - Hard cap `DICTATION_MAX_WORDS` = 50; minimum 1.
-- **Fixed list + student has not learned some words**: allowed (a teacher may want a pre-test),
-  but the assign dialog warns: "3 个学生还没学过其中的词：…".
+- **Teacher adds a word the student has not learned** (via 调整): allowed, with a warning
+  "小明 还没学过 xx".
 - **Order**: 打乱顺序 on by default; the order actually used is stored per student, since grading
   relies on it.
 - **Duplicates** (the same spelling in two units, e.g. `red` in g3a and g3b): de-duplicated by
@@ -83,7 +86,7 @@ The PEP test content has 145 distinct words. Spelling rules must cover:
 | Capital letter | `Miss` | Case is ignored by default. |
 | Space | `red panda` | Space required; any amount of whitespace counts as one space. |
 | Apostrophe | `o'clock` | `'` `’` `‘` are all the same; a missing apostrophe is wrong. |
-| British spelling | `colour`, `mum` | **[DP-4]** accept the US variant too (`color`, `mom`)? |
+| British spelling | `colour`, `mum` | US variant also accepted (`color`, `mom`), via `spellingVariants`. |
 | Several meanings / classes | `n./v.`, `更矮的；更短的` | Any one listed class or meaning counts. |
 
 ---
@@ -93,10 +96,10 @@ The PEP test content has 145 distinct words. Spelling rules must cover:
 ### 3.1 Spelling — exact, decided by code, never by the model
 
 `normalize(s)` = Unicode NFKC → trim → collapse whitespace to one space → map `’ ‘ ´ \`` to `'` →
-lowercase (unless case-sensitive is on, **[DP-4]**) → strip one trailing `.`. 
+lowercase → strip one trailing `.`. 
 
 Correct ⇔ `normalize(written) == normalize(target)` or equals the normalized form of one of the
-word's accepted variants (`spellingVariants` in the pack; empty unless DP-4 says yes).
+word's accepted variants (`spellingVariants` in the pack: the US spelling of British words).
 
 Everything else is wrong. There is no "close enough": `sheap` for `sheep` is wrong. Specifically:
 
@@ -194,11 +197,12 @@ Start screen: "准备好纸和笔" with a picture of a correctly laid-out sheet:
 New page **听写** in the teacher nav (学生 | 布置任务 | 听写 | 教材内容 | 数据), plus 布置听写 entry
 points from 教材内容 (a unit) and from the student list (selected students).
 
-Create dialog: title (auto: "Unit 1–2 复习听写"), mode (2.1), units / words or scope + N, pace,
-再听一遍 setting, 打乱顺序, 包括已毕业的词 (mode 2), due date, students (same picker as
-assigning a unit). On publish the server writes one attempt per student with that student's
-final word list and order. A student who already has an unfinished attempt of the same dictation
-is skipped, like unit assignments.
+Create dialog, main flow: students (same picker as assigning a unit), number of words (default
+20), due date → 发布. Folded under 更多设置: title (auto: "12月10日 听写"), scope (units),
+pace, 再听一遍 setting, 打乱顺序. Before publishing, a preview line per student with the word count
+and the first few words; 调整 opens that student's list (2.1). On publish the server writes one
+attempt per student with that student's final word list and order. A student who still has an
+unfinished dictation gets a warning (not blocked).
 
 ### 5.2 Review and results
 
@@ -256,7 +260,7 @@ photos ──► (A) READ, blind ──► lines {n, en, pos, zh, confidence, cr
   makes vision models "fix" misspellings into the right word (see the research notes), which is
   the one mistake we cannot afford (marking a misspelling correct).
 - Two independent readers from different vendors; a word is auto-finalized only when both read
-  the same letters. Disagreements go to the teacher. **[DP-2]** chooses the vendors.
+  the same letters. Disagreements go to the teacher. The benchmark (9.2) chooses the vendors, and whether reader B is needed at all.
 - Runs as a background job on the API server (a Postgres-backed queue: `status = 'grading'`,
   claimed with `FOR UPDATE SKIP LOCKED`, retried 2× with backoff, then 批改失败). No new service on
   kookat; the work is network-bound calls.
@@ -276,9 +280,9 @@ photos ──► (A) READ, blind ──► lines {n, en, pos, zh, confidence, cr
 ## 8. Data model and API (outline)
 
 ```sql
-dictations (id, teacher_id, title, mode text check (mode in ('fixed','per_student')),
-            unit_ids text[], word_ids text[],          -- fixed: the list; per_student: null
-            word_count int, include_graduated bool,
+dictations (id, teacher_id, title,
+            unit_ids text[],                            -- scope; null = all learned units
+            word_count int,
             pace text, replay_limit int,                -- null = unlimited, 0 = off
             shuffle bool, due_at timestamptz, created_at, deleted_at)
 
@@ -319,8 +323,9 @@ green) and **the grader is good enough** (statistical, measured on your benchmar
 - `normalize` + spelling verdict: every row of 2.4 and 3.1, plus NFKC/full-width letters,
   curly apostrophes, double spaces, trailing period, case on/off, variants on/off.
 - 词性 matcher: every form in 3.3, multi-class words, unknown forms routed to the model.
-- Per-student selection (2.2): a fixture of word states → exact expected list for each priority
-  rule, ties, the "not learned" exclusion, graduated on/off, fewer candidates than N, cap 50.
+- Per-student selection (2.2): a fixture of word states + attempts → exact expected list for
+  each priority rule, ties, the "not learned" exclusion, the 7-day cooldown, scope limits,
+  graduated only as last resort, fewer candidates than N, no candidates, cap 50.
 - Line merge across photos: same number on two photos, missing numbers, extra numbers,
   out-of-order lines → expected items and flags.
 - Flag rules (7 E): each condition alone produces exactly one flag.
@@ -331,7 +336,7 @@ green) and **the grader is good enough** (statistical, measured on your benchmar
 - Teacher isolation: another teacher's dictation / attempt / photo → 404.
 - Student isolation: a student cannot read another student's attempt or upload into it; photo key
   must match the issued prefix; oversize upload deleted (as recordings).
-- Full lifecycle: create (both modes) → per-student lists stored → listen state saved/resumed →
+- Full lifecycle: create (recommended lists, one teacher-adjusted list) → per-student lists stored → listen state saved/resumed →
   photos registered → submit → job graded → auto-published or held for review → teacher flips and
   confirms → scores and word states correct → 错词再听写 creates the right list.
 - Grader failure: provider error → 2 retries → `failed` with reason; retry works; manual marking
@@ -417,8 +422,8 @@ Not in this version: writing on the tablet screen, parent view, dictating senten
 
 | | Question | Recommendation |
 |---|---|---|
-| DP-1 | Word selection modes | Both: 固定词表 and 按学生挑选 |
-| DP-2 | Model vendors | Reader A Qwen3-VL-Plus (百炼), reader B Doubao Seed vision (火山方舟); needs an API key for each on kookat |
-| DP-3 | Effect on mastery | Wrong → relearn; right → no schedule change (6) |
-| DP-4 | Spelling strictness | Ignore case; accept US variants (`color`, `mom`) as well as the textbook's British spelling |
-| DP-5 | Headline score | 拼写 N/M big; 中文 and 词性 as separate smaller counts |
+| DP-1 | Word selection | **Decided:** the system picks each student's list; teacher edits are possible but rare (2.1) |
+| DP-2 | Model vendors | **Decided:** chosen by the benchmark. Build `qwen` and `doubao` adapters + `fake`; `dictation-bench` compares them |
+| DP-3 | Effect on mastery | **Decided:** wrong → relearn; right → no schedule change (6) |
+| DP-4 | Spelling strictness | **Decided:** ignore case; accept US variants (`color`, `mom`) as well as the textbook spelling |
+| DP-5 | Headline score | 拼写 N/M big; 中文 and 词性 as separate smaller counts (proceeding with this unless you object) |
