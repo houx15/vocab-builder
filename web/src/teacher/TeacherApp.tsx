@@ -8,6 +8,7 @@ import { AssignmentsPage } from './pages/AssignmentsPage'
 import { ContentPage } from './pages/ContentPage'
 import { CredentialSheetPage } from './pages/CredentialSheetPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { DictationListPage, DictationReviewPage } from './pages/DictationPages'
 import { StudentDetailPage } from './pages/StudentDetailPage'
 import { StudentsPage } from './pages/StudentsPage'
 import { Field, Spinner, TButton, TextInput } from './ui'
@@ -42,6 +43,8 @@ export function TeacherApp() {
               <Route path="students" element={<StudentsPage />} />
               <Route path="students/:studentId" element={<StudentDetailPage />} />
               <Route path="assign" element={<AssignmentsPage />} />
+              <Route path="dictation" element={<DictationListPage />} />
+              <Route path="dictation/review/:studentId" element={<DictationReviewPage />} />
               <Route path="content" element={<ContentPage />} />
               <Route path="data" element={<DashboardPage />} />
               <Route path="*" element={<Navigate to={`${base}/students`} replace />} />
@@ -132,6 +135,7 @@ function LoginPage() {
 const SECTIONS = [
   { key: 'students', label: '学生' },
   { key: 'assign', label: '布置任务' },
+  { key: 'dictation', label: '听写' },
   { key: 'content', label: '教材内容' },
   { key: 'data', label: '数据' },
 ] as const

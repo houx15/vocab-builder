@@ -7,6 +7,7 @@ import { Icon, StarShape } from '../components/Icon'
 import { Brand } from '../components/Brand'
 import { StudentShell } from './StudentShell'
 import './student.css'
+import { DEMO_ID, loadDemoState } from '../dictation/mock'
 import { prefetchReview } from '../lib/prefetch'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
@@ -349,7 +350,8 @@ export function HomePage() {
                 <span className="heading-icon assignment-icon"><Icon name="pin" size={21} /></span>
                 <h2 id="assignments-heading">老师布置的</h2>
               </div>
-              {index && home && assignments.length === 0 && <p className="dashboard-empty">老师还没有布置任务。</p>}
+              <DictationCard />
+
               {assignments.map((a) => {
                 const pct = Math.round(progressOf(a.unitId) * 100)
                 return (
@@ -367,6 +369,21 @@ export function HomePage() {
         </div>
       </main>
     </StudentShell>
+  )
+}
+
+/** 听写 card (docs/dictation-design.md §4.1). Layout round: one demo dictation, status from the device. */
+function DictationCard() {
+  const st = loadDemoState()
+  const label = { start: '未开始', listen: `听写中 · 第 ${st.pos + 1} 个`, photos: '待拍照', grading: '批改中', result: '已批改' }[st.stage]
+  return (
+    <Link to={`/dictation/${DEMO_ID}`} className="assignment-card dictation-home-card">
+      <span>
+        <strong>听写 · 12 个词</strong>
+        <small>截止 12月14日（周日） · {label}</small>
+      </span>
+      <Icon name="arrow-right" size={18} />
+    </Link>
   )
 }
 

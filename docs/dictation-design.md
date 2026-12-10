@@ -64,6 +64,9 @@ a student with no learned words cannot be given a dictation, and the dialog says
 
 ### 2.3 Other rules
 
+- **Book grants** (decisions.md #75): candidates are learned words, so they always come from books
+  the student has been granted; the 调整 search only offers words from those books.
+
 - Hard cap `DICTATION_MAX_WORDS` = 50; minimum 1.
 - **Teacher adds a word the student has not learned** (via 调整): allowed, with a warning
   "小明 还没学过 xx".
@@ -300,9 +303,30 @@ dictation_items (attempt_id, n int, word_id,
             spelling text,   -- correct | wrong | blank | unclear
             meaning text,    -- correct | close | wrong | blank
             pos text,        -- correct | wrong | blank
-            flag text, decided_by text,   -- auto | teacher
+            flag text,
+            decided_by text,              -- auto | teacher
+            decided_by_teacher uuid, decided_at timestamptz,
             primary key (attempt_id, n))
+
+-- append-only: nothing about a dictation is ever lost, even when a row is overwritten
+dictation_events (id bigserial, attempt_id, dictation_id,
+            actor_type text,              -- teacher | student | system
+            actor_id uuid,                -- null for system
+            kind text,                    -- assigned | list_adjusted | started | paused | resumed |
+                                          -- replayed | listened | photo_added | photo_removed |
+                                          -- submitted | graded | grade_failed | regraded |
+                                          -- verdict_changed | published | redo_created | photos_purged
+            n int,                        -- word line, when the event is about one word
+            data jsonb,                   -- e.g. {field, from, to} for verdict_changed;
+                                          -- {model, tokens, cost_cny, ms} for graded
+            at timestamptz not null default now())
 ```
+
+Provenance follows the project rule of keeping who / when / how: `dictations` has `created_by`;
+`dictation_attempts` keeps every status timestamp; each item keeps who decided it and when; and the
+event log keeps the full history (a teacher flipping a verdict twice leaves two events with old and
+new values). Raw model output for each grading run is stored in `grading_meta` (kept with the
+attempt; photos are what expires after 90 days, not the transcript).
 
 API (added to `openapi.yaml`): teacher `POST/GET /dictations`, `GET /dictations/{id}`,
 `GET/PATCH /dictation-attempts/{id}` (verdict changes, confirm, retry), `POST

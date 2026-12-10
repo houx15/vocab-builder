@@ -1,0 +1,65 @@
+/**
+ * Photo preparation on the device (design §4.3): shrink to ≤ 1600 px on the long side, re-encode as
+ * JPEG (which also drops EXIF / location), and a quick brightness + sharpness check so a child is
+ * asked to retake a dark or blurry photo before anything is uploaded.
+ */
+
+export const MAX_EDGE = 1600
+export const MAX_PHOTOS = 6
+
+export interface PreparedPhoto {
+  id: string
+  blob: Blob
+  url: string
+  width: number
+  height: number
+  problem: 'dark' | 'blurry' | null
+}
+
+export async function preparePhoto(file: File): Promise<PreparedPhoto> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+  const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const g = canvas.getContext('2d')!
+  g.drawImage(bitmap, 0, 0, width, height)
+  bitmap.close()
+  const problem = checkQuality(g, width, height)
+  const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('encode'))), 'image/jpeg', 0.85))
+  return { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), width, height, problem }
+}
+
+/** Mean luminance and the variance of a Laplacian on a 320 px grey copy. Thresholds are first guesses, tuned with real photos. */
+export function checkQuality(g: CanvasRenderingContext2D, w: number, h: number): PreparedPhoto['problem'] {
+  const s = Math.min(1, 320 / Math.max(w, h))
+  const sw = Math.max(1, Math.round(w * s)), sh = Math.max(1, Math.round(h * s))
+  const c = document.createElement('canvas')
+  c.width = sw
+  c.height = sh
+  const cg = c.getContext('2d')!
+  cg.drawImage(g.canvas, 0, 0, sw, sh)
+  const px = cg.getImageData(0, 0, sw, sh).data
+  const grey = new Float32Array(sw * sh)
+  let sum = 0
+  for (let i = 0; i < grey.length; i++) {
+    const v = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]
+    grey[i] = v
+    sum += v
+  }
+  const mean = sum / grey.length
+  if (mean < 70) return 'dark'
+  let lsum = 0, lsq = 0, n = 0
+  for (let y = 1; y < sh - 1; y++) {
+    for (let x = 1; x < sw - 1; x++) {
+      const i = y * sw + x
+      const lap = grey[i - 1] + grey[i + 1] + grey[i - sw] + grey[i + sw] - 4 * grey[i]
+      lsum += lap
+      lsq += lap * lap
+      n++
+    }
+  }
+  const variance = n ? lsq / n - (lsum / n) ** 2 : 0
+  return variance < 40 ? 'blurry' : null
+}
