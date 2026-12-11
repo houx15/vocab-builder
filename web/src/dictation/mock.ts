@@ -52,8 +52,8 @@ export function loadDemoDictation(): Promise<DemoDictation> {
     const idx = await loadIndex()
     const words: DictationWord[] = []
     const seen = new Set<string>()
-    for (const u of idx.units.slice(0, 3)) {
-      const pack = await loadPack(u.unit.id)
+    const packs = await Promise.all(idx.units.slice(0, 3).map((u) => loadPack(u.unit.id)))
+    for (const pack of packs) {
       for (const w of pack.words) {
         if (words.length >= 12 || seen.has(w.text.toLowerCase())) continue
         seen.add(w.text.toLowerCase())
