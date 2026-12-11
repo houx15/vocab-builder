@@ -2,11 +2,13 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { isAudioUnlocked, sfx, unlockAudio } from '../lib/audio'
-import { assetUrl, loadIndex, loadPack, type Pack } from '../lib/content'
+import { assetUrl, clearIndexCache, loadIndex, loadPack, type Pack } from '../lib/content'
+import { BookProgressBar } from '../components/BookProgress'
 import { Icon, StarShape } from '../components/Icon'
 import { Brand } from '../components/Brand'
 import { StudentShell } from './StudentShell'
 import './student.css'
+import { DEMO_ID, loadDemoState } from '../dictation/mock'
 import { prefetchReview } from '../lib/prefetch'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
@@ -211,6 +213,7 @@ function useUnitCards(unitIds: string[]) {
 
 export function HomePage() {
   const student = useSession((s) => s.student)!
+  const navigate = useNavigate()
   const [index, setIndex] = useState<ContentIndex | null>(null)
   const [catalogError, setCatalogError] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -221,12 +224,25 @@ export function HomePage() {
   }, [retry])
   const home = useSession((s) => s.home)
   useEffect(() => void useSession.getState().loadHome(), [])
+  // the catalog lists only the books granted to the child (decisions.md #75); when home reports
+  // other books (a book was just granted), read the catalog again
+  const grantedKey = (home?.books ?? []).map((b) => b.bookId).sort().join(',')
+  const refreshedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!index || !home || refreshedFor.current === grantedKey) return
+    const catalogKey = booksOf(index).map((b) => b.id).sort().join(',')
+    if (catalogKey !== grantedKey) {
+      refreshedFor.current = grantedKey // once per change, never a loop
+      clearIndexCache()
+      setRetry((n) => n + 1)
+    }
+  }, [index, grantedKey, home])
   // words due for review: fetch their packs, audio and pictures in the background (decisions.md #67)
   const dueCount = home?.review.dueCount ?? 0
   useEffect(() => {
     if (dueCount > 0) void prefetchReview()
   }, [dueCount])
-  // 单元地图 opens on the student's current book (set by the teacher); every book stays reachable
+  // 单元地图 opens on the student's current book; every granted book stays reachable
   const books = booksOf(index)
   const [bookPick, setBookPick] = useState<string | null>(null)
   const bookId = (bookPick && books.some((b) => b.id === bookPick) ? bookPick : null) ?? (books.some((b) => b.id === home?.currentBookId) ? home!.currentBookId : books[0]?.id)
@@ -259,6 +275,10 @@ export function HomePage() {
   const relearnCount = home?.relearnCount ?? 0
 
   const hasReview = reviewCount > 0 || relearnCount > 0
+  const currentBook = home?.books.find((b) => b.bookId === home.currentBookId)
+  const tests = home?.bookTests ?? []
+  const openTests = tests.filter((t) => t.status !== 'completed')
+  const doneTests = tests.filter((t) => t.status === 'completed').slice(0, 3)
   const nextUnit = assignments.find((a) => a.progressStatus !== 'completed')?.unit
     ?? bookUnits.find((u) => progressOf(u.unit.id) < 1)
     ?? bookUnits[0]
@@ -290,6 +310,11 @@ export function HomePage() {
               <span className="heading-icon"><Icon name="map" size={22} /></span>
               <h2 id="units-heading">单元地图{book && <small>{book.name}</small>}</h2>
             </div>
+            {currentBook && book?.id === currentBook.bookId && (
+              <div className="home-book-progress" data-testid="home-book-progress">
+                <BookProgressBar counts={currentBook.wordCounts} label={currentBook.bookName} onClick={() => navigate(`/books/${currentBook.bookId}/words`, { state: { from: '/home' } })} />
+              </div>
+            )}
             {books.length > 1 && (
               <div className="book-switch">
                 <button type="button" aria-label="上一册" disabled={bookIdx <= 0} onClick={() => setBookPick(books[bookIdx - 1].id)}>‹</button>
@@ -349,7 +374,30 @@ export function HomePage() {
                 <span className="heading-icon assignment-icon"><Icon name="pin" size={21} /></span>
                 <h2 id="assignments-heading">老师布置的</h2>
               </div>
-              {index && home && assignments.length === 0 && <p className="dashboard-empty">老师还没有布置任务。</p>}
+              <DictationCard />
+              {openTests.map((t) => {
+                const overdue = !!t.dueAt && new Date(t.dueAt).getTime() < now
+                return (
+                  <Link key={t.id} to={`/test/${t.id}`} className="assignment-card test-card" data-test-id={t.id}>
+                    <span>
+                      <strong>毕业测试：{t.bookName}</strong>
+                      <small className={overdue ? 'entry-error' : ''}>
+                        {t.wordCount} 个词 · {t.dueAt ? `${overdue ? '已经过了截止时间' : '截止'} ${formatDue(t.dueAt)}` : '没有截止时间'} · {t.status === 'in_progress' ? `写到第 ${t.position} 个` : '未开始'}
+                      </small>
+                    </span>
+                    <Icon name="arrow-right" size={18} />
+                  </Link>
+                )
+              })}
+              {doneTests.map((t) => (
+                <Link key={t.id} to={`/test/${t.id}`} className="assignment-card test-card done" data-test-id={t.id}>
+                  <span>
+                    <strong>毕业测试：{t.bookName}</strong>
+                    <small>已完成 · {t.percent ?? 0}%</small>
+                  </span>
+                  <Icon name="arrow-right" size={18} />
+                </Link>
+              ))}
               {assignments.map((a) => {
                 const pct = Math.round(progressOf(a.unitId) * 100)
                 return (
@@ -367,6 +415,21 @@ export function HomePage() {
         </div>
       </main>
     </StudentShell>
+  )
+}
+
+/** 听写 card (docs/dictation-design.md §4.1). Layout round: one demo dictation, status from the device. */
+function DictationCard() {
+  const st = loadDemoState()
+  const label = { start: '未开始', listen: `听写中 · 第 ${st.pos + 1} 个`, photos: '待拍照', grading: '批改中', result: '已批改' }[st.stage]
+  return (
+    <Link to={`/dictation/${DEMO_ID}`} className="assignment-card dictation-home-card">
+      <span>
+        <strong>听写 · 12 个词</strong>
+        <small>截止 12月14日（周日） · {label}</small>
+      </span>
+      <Icon name="arrow-right" size={18} />
+    </Link>
   )
 }
 
@@ -444,7 +507,7 @@ export function CollectionPage() {
   const home = useSession((s) => s.home)
   const [packs, setPacks] = useState<Pack[]>([])
   const [mastered, setMastered] = useState<Set<string>>(() => new Set(collectionStore.load().exceptionWords))
-  // every unit of the textbook; special-word characters unlock when the server says the
+  // every unit of the granted books; special-word characters unlock when the server says the
   // word was mastered once (spec 9.5)
   useEffect(() => {
     void loadIndex().then((idx) => {

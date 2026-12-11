@@ -76,3 +76,17 @@ export type UnitDashboard = S['UnitDashboard']
 // student detail
 export type ReviewDay = S['ReviewDay']
 export type StudentProgressDetail = S['StudentProgressDetail']
+
+// books (decisions.md #75)
+export type BookGrant = S['BookGrant']
+export type BookGrantResult = S['BookGrantResult']
+export type StudentBookDetail = S['StudentBookDetail']
+export type BookWordStates = S['BookWordStates']
+export type BookProgress = S['BookProgress']
+export type BookStudentProgress = S['BookStudentProgress']
+export type BookTestSummary = S['BookTestSummary']
+export type BookTestList = S['BookTestList']
+export type BookTestDetail = S['BookTestDetail']
+export type BookTestCreate = S['BookTestCreate']
+export type StudentBookTestSummary = S['StudentBookTestSummary']
+export type BookTestStatus = S['BookTestStatus']

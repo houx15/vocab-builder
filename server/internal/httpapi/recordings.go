@@ -23,7 +23,7 @@ func (s *Server) CreateRecordingUploadUrl(ctx context.Context, req api.CreateRec
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := s.studentUnit(st, req.Body.UnitId); !ok {
+	if _, ok := s.grantedUnit(ctx, st, req.Body.UnitId); !ok {
 		return nil, errNotFound("单元")
 	}
 	ext, ok := recordingExt[req.Body.ContentType]
@@ -62,7 +62,7 @@ func (s *Server) CreateRecording(ctx context.Context, req api.CreateRecordingReq
 		return nil, err
 	}
 	b := req.Body
-	if _, ok := s.studentUnit(st, b.UnitId); !ok {
+	if _, ok := s.grantedUnit(ctx, st, b.UnitId); !ok {
 		return nil, errNotFound("单元")
 	}
 	// the key must be the one issued to this student for this recording id

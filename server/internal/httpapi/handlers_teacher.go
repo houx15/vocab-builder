@@ -93,21 +93,6 @@ func (s *Server) validBook(textbookID, bookID string) error {
 	return nil
 }
 
-// effectiveBook is the student's current book, defaulting to the textbook's first book.
-func (s *Server) effectiveBook(st db.Student) string {
-	tb, ok := s.content.Textbook(st.TextbookID)
-	if !ok {
-		if st.CurrentBookID != nil {
-			return *st.CurrentBookID
-		}
-		return ""
-	}
-	if st.CurrentBookID != nil && tb.HasBook(*st.CurrentBookID) {
-		return *st.CurrentBookID
-	}
-	return tb.FirstBookID()
-}
-
 // groupsOf maps student id -> the teacher's groups the student is in.
 func (s *Server) groupsOf(ctx context.Context) (map[uuid.UUID][]uuid.UUID, error) {
 	rows, err := s.q.ListGroupMembershipsForTeacher(ctx, mustTeacher(ctx))
@@ -121,23 +106,28 @@ func (s *Server) groupsOf(ctx context.Context) (map[uuid.UUID][]uuid.UUID, error
 	return out, nil
 }
 
-func studentDTO(st db.Student, groups []uuid.UUID) api.Student {
+func studentDTO(st db.Student, groups []uuid.UUID, grants []db.BookGrant) api.Student {
 	if groups == nil {
 		groups = []uuid.UUID{}
 	}
 	return api.Student{
 		Id: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, TextbookId: st.TextbookID,
 		CurrentBookId: st.CurrentBookID, GroupIds: groups, CreatedAt: st.CreatedAt, LastActiveAt: st.LastActiveAt,
+		Books: grantDTOs(grants),
 	}
 }
 
-// studentDTOWithGroups loads the student's groups (single-student responses).
+// studentDTOWithGroups loads the student's groups and books (single-student responses).
 func (s *Server) studentDTOWithGroups(ctx context.Context, st db.Student) (api.Student, error) {
 	g, err := s.groupsOf(ctx)
 	if err != nil {
 		return api.Student{}, err
 	}
-	return studentDTO(st, g[st.ID]), nil
+	grants, err := s.q.ListBookGrantsForStudent(ctx, st.ID)
+	if err != nil {
+		return api.Student{}, err
+	}
+	return studentDTO(st, g[st.ID], grants), nil
 }
 
 func isUniqueViolation(err error) bool {
@@ -161,9 +151,13 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
 	if err != nil {
 		return nil, err
 	}
+	grants, err := s.grantsByStudent(ctx, mustTeacher(ctx))
+	if err != nil {
+		return nil, err
+	}
 	out := api.StudentList{Items: []api.Student{}}
 	for _, r := range rows {
-		out.Items = append(out.Items, studentDTO(r, groups[r.ID]))
+		out.Items = append(out.Items, studentDTO(r, groups[r.ID], grants[r.ID]))
 	}
 	return api.ListStudents200JSONResponse(out), nil
 }
@@ -178,19 +172,34 @@ func takenMessage(t db.FindTakenStudentNumbersRow, teacher uuid.UUID) string {
 
 func errNumberTaken(msg string) error { return errConflict("student_number_taken", msg) }
 
-// newStudentSetup validates the book + groups given when creating / importing students.
-func (s *Server) newStudentSetup(ctx context.Context, bookID *string, groupIDs []uuid.UUID) (textbookID string, book *string, err error) {
+// newStudentSetup validates the books + groups given when creating / importing students.
+// books = the books to grant (the current book included); with neither given, the
+// textbook's first book (a student always has at least one book, decisions.md #75).
+// book = the current book (nil when not given: the first granted book is used).
+func (s *Server) newStudentSetup(ctx context.Context, bookIDs *[]string, bookID *string, groupIDs []uuid.UUID) (textbookID string, books []string, book *string, err error) {
 	textbookID = s.content.DefaultTextbookID()
 	if textbookID == "" {
-		return "", nil, errors.New("no textbook loaded")
+		return "", nil, nil, errors.New("no textbook loaded")
 	}
+	var ids []string
 	if bookID != nil && *bookID != "" {
-		if err := s.validBook(textbookID, *bookID); err != nil {
-			return "", nil, err
-		}
+		ids = append(ids, *bookID)
 		book = bookID
 	}
-	return textbookID, book, s.checkOwnGroups(ctx, s.q, groupIDs)
+	if bookIDs != nil {
+		ids = append(ids, *bookIDs...)
+	}
+	if books, err = s.validBooks(textbookID, ids); err != nil {
+		return "", nil, nil, err
+	}
+	if len(books) == 0 {
+		tb, _ := s.content.Textbook(textbookID)
+		books = []string{tb.FirstBookID()}
+	}
+	if book == nil {
+		book = &books[0] // stored, so granting another book later never moves the child's home
+	}
+	return textbookID, books, book, s.checkOwnGroups(ctx, s.q, groupIDs)
 }
 
 func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequestObject) (api.CreateStudentResponseObject, error) {
@@ -204,7 +213,7 @@ func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequest
 		return nil, errBadRequest("请填写学生姓名（不超过 64 个字）。")
 	}
 	groupIDs := derefIDs(req.Body.GroupIds)
-	textbookID, book, err := s.newStudentSetup(ctx, req.Body.CurrentBookId, groupIDs)
+	textbookID, books, book, err := s.newStudentSetup(ctx, req.Body.BookIds, req.Body.CurrentBookId, groupIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -237,12 +246,19 @@ func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequest
 				return err
 			}
 		}
+		if _, err := s.grantBooks(ctx, q, st.ID, teacher, books, "teacher", nil); err != nil {
+			return err
+		}
+		grants, err := q.ListBookGrantsForStudent(ctx, st.ID)
+		if err != nil {
+			return err
+		}
 		cred := api.Credential{StudentId: st.ID, StudentNumber: num, DisplayName: name, Password: password, Generated: generated}
 		batch, err := s.saveCredentialBatch(ctx, q, teacher, []api.Credential{cred})
 		if err != nil {
 			return err
 		}
-		out = api.StudentCreated{Student: studentDTO(st, groupIDs), Credential: cred, CredentialBatchId: batch}
+		out = api.StudentCreated{Student: studentDTO(st, groupIDs, grants), Credential: cred, CredentialBatchId: batch}
 		return nil
 	})
 	if err != nil {
@@ -328,8 +344,20 @@ func (s *Server) UpdateStudent(ctx context.Context, req api.UpdateStudentRequest
 		}
 	}
 	groupIDs := derefIDs(b.GroupIds)
+	teacher := mustTeacher(ctx)
 	var updated db.Student
 	err = s.tx(ctx, func(q *db.Queries) error {
+		if b.CurrentBookId != nil {
+			if book != nil {
+				// choosing a book the student doesn't have grants it (decisions.md #75)
+				if _, err := s.grantBooks(ctx, q, st.ID, teacher, []string{*book}, "teacher", nil); err != nil {
+					return err
+				}
+			}
+			if err := s.setCurrentBook(ctx, q, st, book, "teacher", &teacher); err != nil {
+				return err
+			}
+		}
 		if b.GroupIds != nil {
 			if err := s.checkOwnGroups(ctx, q, groupIDs); err != nil {
 				return err
@@ -368,12 +396,27 @@ func (s *Server) SetStudentsBook(ctx context.Context, req api.SetStudentsBookReq
 			return nil, err
 		}
 	}
+	teacher := mustTeacher(ctx)
 	book := req.Body.BookId
-	n, err := s.q.SetStudentsBook(ctx, db.SetStudentsBookParams{BookID: &book, TeacherID: mustTeacher(ctx), Ids: uniqueIDs(req.Body.StudentIds)})
+	var out api.StudentSetBookResult
+	err = s.tx(ctx, func(q *db.Queries) error {
+		for _, st := range sts {
+			n, err := s.grantBooks(ctx, q, st.ID, teacher, []string{book}, "teacher", nil)
+			if err != nil {
+				return err
+			}
+			out.Granted += n
+			if err := s.setCurrentBook(ctx, q, st, &book, "teacher", &teacher); err != nil {
+				return err
+			}
+			out.Updated++
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	return api.SetStudentsBook200JSONResponse(api.StudentSetBookResult{Updated: int(n)}), nil
+	return api.SetStudentsBook200JSONResponse(out), nil
 }
 
 func (s *Server) DeleteStudent(ctx context.Context, req api.DeleteStudentRequestObject) (api.DeleteStudentResponseObject, error) {
@@ -521,7 +564,7 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 		return nil, errBadRequest("文件太大了。")
 	}
 	groupIDs := derefIDs(req.Body.GroupIds)
-	textbookID, book, err := s.newStudentSetup(ctx, req.Body.CurrentBookId, groupIDs)
+	textbookID, books, book, err := s.newStudentSetup(ctx, req.Body.BookIds, req.Body.CurrentBookId, groupIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -600,7 +643,14 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 					return err
 				}
 			}
-			created = append(created, studentDTO(st, groupIDs))
+			if _, err := s.grantBooks(ctx, q, st.ID, teacher, books, "teacher", nil); err != nil {
+				return err
+			}
+			grants, err := q.ListBookGrantsForStudent(ctx, st.ID)
+			if err != nil {
+				return err
+			}
+			created = append(created, studentDTO(st, groupIDs, grants))
 			creds = append(creds, api.Credential{StudentId: st.ID, StudentNumber: r.number, DisplayName: r.name, Password: pw, Generated: generated})
 		}
 		batch, err := s.saveCredentialBatch(ctx, q, teacher, creds)
@@ -641,7 +691,8 @@ func (s *Server) eraseStudent(ctx context.Context, id uuid.UUID) error {
 	err = s.tx(ctx, func(q *db.Queries) error {
 		for _, f := range []func(context.Context, uuid.UUID) error{
 			q.EraseStudentAttempts, q.EraseStudentWordStates, q.EraseStudentProgress, q.EraseStudentDailyReviews,
-			q.EraseStudentRecordings, q.EraseStudentAssignments, q.EraseStudentGroupMemberships, q.EraseStudentSessions,
+			q.EraseStudentRecordings, q.EraseStudentBookTestTakers, q.EraseStudentBookGrants, q.EraseStudentBookGrantEvents,
+			q.EraseStudentCurrentBookEvents, q.EraseStudentAssignments, q.EraseStudentGroupMemberships, q.EraseStudentSessions,
 		} {
 			if err := f(ctx, id); err != nil {
 				return err

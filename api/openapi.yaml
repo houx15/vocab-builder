@@ -504,7 +504,8 @@ paths:
       operationId: setStudentsBook
       summary: 批量设置学生的当前册
       description: |
-        `bookId` 必须属于每个学生的教材（否则 400）；任何一个学生不属于当前老师时返回 404，不做任何修改。
+        `bookId` 必须属于每个学生的教材（否则 400）；还没开通这一册的学生会一起开通。
+        任何一个学生不属于当前老师时返回 404，不做任何修改。
       security:
         - cookieAuth: []
           csrfHeader: []
@@ -852,6 +853,270 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/DefaultError' }
 
+  # ---------------------------------------------------------------- books (decisions.md #75)
+  /me/current-book:
+    put:
+      tags: [student]
+      operationId: setMyCurrentBook
+      summary: 学生自己切换当前册（只能选已开通的册）
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CurrentBookChoice' }
+      responses:
+        '204':
+          description: 已保存（同时记入 current_book_events）
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/books/{bookId}/word-states:
+    get:
+      tags: [student]
+      operationId: listMyBookWordStates
+      summary: 一册所有单词的状态（单词表）
+      parameters:
+        - $ref: '#/components/parameters/BookIdPath'
+      responses:
+        '200':
+          description: 按单元、单词顺序
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookWordStates' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/book-tests/{testId}:
+    get:
+      tags: [student]
+      operationId: getMyBookTest
+      summary: 学生的一次毕业测试（题目顺序、进度；完成后含结果）
+      parameters:
+        - $ref: '#/components/parameters/TestIdPath'
+      responses:
+        '200':
+          description: 测试
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentBookTest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/book-tests/{testId}/answers:
+    post:
+      tags: [student]
+      operationId: answerMyBookTest
+      summary: 上传毕业测试的作答（不返回对错）
+      description: |
+        每个词只记第一次作答（同一个词再上传会被忽略）；按 `id` 幂等。测试完成后不再接受作答（409）。
+        作答记为 attempts（context = book_test），**不影响**单词掌握度和复习安排。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/TestIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookTestAnswerBatch' }
+      responses:
+        '200':
+          description: 已记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookTestProgress' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/book-tests/{testId}/complete:
+    post:
+      tags: [student]
+      operationId: completeMyBookTest
+      summary: 交卷（所有词都作答后），返回成绩
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/TestIdPath'
+      responses:
+        '200':
+          description: 测试和成绩
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentBookTest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /students:grantBooks:
+    post:
+      tags: [teacher]
+      operationId: grantBooks
+      summary: 给学生开通册（一册或多册）
+      description: |
+        已经开通的跳过。每次开通都记入 book_grant_events。任何一个学生不属于当前老师时返回 404，不做任何修改。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookGrantRequest' }
+      responses:
+        '200':
+          description: 结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookGrantResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /students/{studentId}/books/{bookId}:
+    delete:
+      tags: [teacher]
+      operationId: undoBookGrant
+      summary: 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
+      description: |
+        学生在这一册已有学习记录或任务时返回 409 `grant_locked`。取消记入 book_grant_events。
+        学生的最后一册不能取消（409 `last_book`）。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+        - $ref: '#/components/parameters/BookIdPath'
+      responses:
+        '204':
+          description: 已取消
+        '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /students/{studentId}/books/{bookId}/word-states:
+    get:
+      tags: [teacher]
+      operationId: getStudentBookWordStates
+      summary: 学生在一册中每个词的状态（单词表）
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+        - $ref: '#/components/parameters/BookIdPath'
+      responses:
+        '200':
+          description: 按单元、单词顺序
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookWordStates' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /books/{bookId}/progress:
+    get:
+      tags: [teacher]
+      operationId: getBookProgress
+      summary: 一册的学习情况：开通了这一册的学生（可按分组）每人的单词状态计数和最近一次毕业测试
+      parameters:
+        - $ref: '#/components/parameters/BookIdPath'
+        - name: groupId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 学习情况
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookProgress' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /book-tests:
+    get:
+      tags: [teacher]
+      operationId: listBookTests
+      summary: 老师布置的毕业测试
+      responses:
+        '200':
+          description: 列表（最近的在前）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookTestList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+    post:
+      tags: [teacher]
+      operationId: createBookTest
+      summary: 布置毕业测试（从整册抽 30–50 个词，所有学生同一组词）
+      description: |
+        词从这一册的各单元平均抽取（每个单元至少一个），同样拼写只出现一次，顺序打乱，创建时固定。
+        学生必须已经开通这一册（否则 400）。
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookTestCreate' }
+      responses:
+        '201':
+          description: 已布置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookTestSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /book-tests/{testId}:
+    get:
+      tags: [teacher]
+      operationId: getBookTest
+      summary: 毕业测试结果：每个学生、每个词、每个单元
+      parameters:
+        - $ref: '#/components/parameters/TestIdPath'
+      responses:
+        '200':
+          description: 结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookTestDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+
 components:
   securitySchemes:
     cookieAuth:
@@ -873,6 +1138,16 @@ components:
       schema: { $ref: '#/components/schemas/UnitId' }
     GroupIdPath:
       name: groupId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    BookIdPath:
+      name: bookId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/BookId' }
+    TestIdPath:
+      name: testId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -1179,13 +1454,14 @@ components:
     # ------------------------------------------------------------ attempts
     AttemptContext:
       type: string
-      enum: [learn, group_quiz, unit_quiz, review, relearn]
+      enum: [learn, group_quiz, unit_quiz, review, relearn, book_test]
 
     AttemptActivity:
       type: string
       description: |
         作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
         `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
+        `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
       enum:
         - S1_view
         - S2_tap
@@ -1203,6 +1479,7 @@ components:
         - T4_order
         - T4_cloze
         - T4_roleplay
+        - BT_spell
 
     Attempt:
       type: object
@@ -1365,12 +1642,20 @@ components:
     # ------------------------------------------------------------ home
     StudentHome:
       type: object
-      required: [today, serverTime, review, relearnCount, assignments, units, learningConfig, currentBookId]
+      required: [today, serverTime, review, relearnCount, assignments, units, learningConfig, currentBookId, books, bookTests]
       properties:
         today: { $ref: '#/components/schemas/LocalDate' }
         currentBookId:
           type: string
-          description: 学生的当前册（老师没有设置时为教材的第一册）。单元地图默认打开这一册。
+          description: 学生的当前册（必须是已开通的册；没有设置时为第一本开通的册）。单元地图默认打开这一册。
+        books:
+          type: array
+          description: 学生已开通的册（按教材顺序）。学生只能看到、学习这些册。
+          items: { $ref: '#/components/schemas/StudentBook' }
+        bookTests:
+          type: array
+          description: 布置给学生的毕业测试（最近的在前，包括已完成的）。
+          items: { $ref: '#/components/schemas/StudentBookTestSummary' }
         serverTime:
           type: string
           format: date-time
@@ -1384,7 +1669,7 @@ components:
           items: { $ref: '#/components/schemas/StudentAssignment' }
         units:
           type: array
-          description: 学生教材中每个单元的进度（所有册）。
+          description: 学生已开通的册中每个单元的进度。
           items: { $ref: '#/components/schemas/UnitProgress' }
         learningConfig: { $ref: '#/components/schemas/LearningConfig' }
 
@@ -1697,7 +1982,7 @@ components:
 
     Student:
       type: object
-      required: [id, studentNumber, displayName, textbookId, currentBookId, groupIds, createdAt]
+      required: [id, studentNumber, displayName, textbookId, currentBookId, groupIds, createdAt, books]
       properties:
         id: { type: string, format: uuid }
         studentNumber: { $ref: '#/components/schemas/StudentNumber' }
@@ -1706,7 +1991,11 @@ components:
         currentBookId:
           type: string
           nullable: true
-          description: 当前册；null 表示老师没有设置（按教材的第一册处理）。
+          description: 当前册；null 表示没有设置（按第一本开通的册处理）。
+        books:
+          type: array
+          description: 已开通的册（按开通时间）。
+          items: { $ref: '#/components/schemas/BookGrant' }
         groupIds:
           type: array
           description: 学生所在的分组（当前老师的）。
@@ -1737,7 +2026,15 @@ components:
           allOf:
             - $ref: '#/components/schemas/StudentPassword'
           description: 不填则自动生成。
-        currentBookId: { $ref: '#/components/schemas/BookId' }
+        bookIds:
+          type: array
+          maxItems: 50
+          description: 要开通的册；都不填时开通教材的第一册。
+          items: { $ref: '#/components/schemas/BookId' }
+        currentBookId:
+          allOf:
+            - $ref: '#/components/schemas/BookId'
+          description: 当前册（没有在 bookIds 里时一起开通）；不填时为 bookIds 的第一册。
         groupIds:
           type: array
           maxItems: 50
@@ -1762,7 +2059,7 @@ components:
         currentBookId:
           type: string
           maxLength: 64
-          description: 空字符串 = 清除（按教材的第一册处理）。
+          description: 空字符串 = 清除（按第一本开通的册处理）。还没开通的册会一起开通（source = teacher）。
         groupIds:
           type: array
           maxItems: 50
@@ -1782,9 +2079,13 @@ components:
 
     StudentSetBookResult:
       type: object
-      required: [updated]
+      required: [updated, granted]
       properties:
         updated: { type: integer, minimum: 0 }
+        granted:
+          type: integer
+          minimum: 0
+          description: 因为设为当前册而新开通这一册的学生数。
 
     Group:
       type: object
@@ -1889,6 +2190,11 @@ components:
         confirm:
           type: boolean
           description: false = 只预览；true = 校验通过后写入。
+        bookIds:
+          type: array
+          maxItems: 50
+          description: 要给导入的学生开通的册；都不填时开通教材的第一册。
+          items: { $ref: '#/components/schemas/BookId' }
         currentBookId: { $ref: '#/components/schemas/BookId' }
         groupIds:
           type: array
@@ -1987,7 +2293,7 @@ components:
 
     AssignmentCreateResult:
       type: object
-      required: [created, skipped]
+      required: [created, skipped, granted]
       properties:
         created:
           type: integer
@@ -1997,6 +2303,10 @@ components:
           type: integer
           minimum: 0
           description: 已经布置过、被跳过的学生数。
+        granted:
+          type: integer
+          minimum: 0
+          description: 还没有开通这个单元所在的册、因此一起开通的学生数。
 
     AssignmentCompletionCounts:
       type: object
@@ -2155,9 +2465,17 @@ components:
     # ------------------------------------------------------------ student detail
     StudentProgressDetail:
       type: object
-      required: [student, totalTimeSpentMs, units, assignments, wordStates, recentAttempts, reviewHistory]
+      required: [student, totalTimeSpentMs, units, assignments, wordStates, recentAttempts, reviewHistory, books, bookTests]
       properties:
         student: { $ref: '#/components/schemas/Student' }
+        books:
+          type: array
+          description: 已开通的册（按教材顺序），含能否取消、单词状态计数。
+          items: { $ref: '#/components/schemas/StudentBookDetail' }
+        bookTests:
+          type: array
+          description: 这个学生的毕业测试（最近的在前）。
+          items: { $ref: '#/components/schemas/StudentBookTestSummary' }
         assignments:
           type: array
           description: 布置给这个学生的单元（最近布置的在前）。
@@ -2198,3 +2516,339 @@ components:
           type: string
           enum: [done, partial, missed, today]
           description: done 完成；partial 打开了但没做完；missed 有词到期但没有复习；today 今天还没做完。
+
+    # ---------------------------------------------------------------- books (decisions.md #75)
+    BookGrantSource:
+      type: string
+      enum: [teacher, assignment, migration]
+
+    BookGrant:
+      type: object
+      required: [bookId, grantedAt, source]
+      properties:
+        bookId: { $ref: '#/components/schemas/BookId' }
+        grantedAt: { type: string, format: date-time }
+        source: { $ref: '#/components/schemas/BookGrantSource' }
+
+    StudentBook:
+      type: object
+      required: [bookId, bookName, grantedAt, wordCounts]
+      properties:
+        bookId: { $ref: '#/components/schemas/BookId' }
+        bookName: { type: string }
+        grantedAt: { type: string, format: date-time }
+        wordCounts: { $ref: '#/components/schemas/WordStatusCounts' }
+
+    StudentBookDetail:
+      type: object
+      required: [bookId, bookName, grantedAt, source, undoable, wordCounts]
+      properties:
+        bookId: { $ref: '#/components/schemas/BookId' }
+        bookName: { type: string }
+        grantedAt: { type: string, format: date-time }
+        grantedByName: { type: string, nullable: true }
+        source: { $ref: '#/components/schemas/BookGrantSource' }
+        undoable:
+          type: boolean
+          description: 还可以取消开通（学生在这一册没有学习记录和任务，且不是最后一册）。
+        wordCounts: { $ref: '#/components/schemas/WordStatusCounts' }
+
+    CurrentBookChoice:
+      type: object
+      required: [bookId]
+      properties:
+        bookId: { $ref: '#/components/schemas/BookId' }
+
+    BookGrantRequest:
+      type: object
+      required: [studentIds, bookIds]
+      properties:
+        studentIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { type: string, format: uuid }
+        bookIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/BookId' }
+
+    BookGrantResult:
+      type: object
+      required: [granted, skipped]
+      properties:
+        granted:
+          type: integer
+          minimum: 0
+          description: 新开通的（学生, 册）数。
+        skipped:
+          type: integer
+          minimum: 0
+          description: 已经开通、被跳过的（学生, 册）数。
+
+    BookWordStates:
+      type: object
+      required: [bookId, bookName, items]
+      properties:
+        bookId: { $ref: '#/components/schemas/BookId' }
+        bookName: { type: string }
+        items:
+          type: array
+          description: 这一册的每个词（按单元、单词顺序），没学过的为 not_started。
+          items: { $ref: '#/components/schemas/WordState' }
+
+    BookProgress:
+      type: object
+      required: [bookId, bookName, wordCount, unitIds, students, generatedAt]
+      properties:
+        bookId: { $ref: '#/components/schemas/BookId' }
+        bookName: { type: string }
+        wordCount: { type: integer, minimum: 0 }
+        unitIds:
+          type: array
+          items: { type: string }
+        groupId: { type: string, format: uuid, nullable: true }
+        generatedAt: { type: string, format: date-time }
+        students:
+          type: array
+          items: { $ref: '#/components/schemas/BookStudentProgress' }
+
+    BookStudentProgress:
+      type: object
+      required: [studentId, studentNumber, displayName, grantedAt, wordCounts]
+      properties:
+        studentId: { type: string, format: uuid }
+        studentNumber: { type: string }
+        displayName: { type: string }
+        grantedAt: { type: string, format: date-time }
+        wordCounts:
+          allOf:
+            - $ref: '#/components/schemas/WordStatusCounts'
+          description: 进度条：已掌握 = mastered + graduated，总数 = total。
+        latestTest:
+          allOf:
+            - $ref: '#/components/schemas/BookTestScore'
+          nullable: true
+
+    BookTestScore:
+      type: object
+      required: [testId, correctCount, totalCount, percent, completedAt]
+      properties:
+        testId: { type: string, format: uuid }
+        correctCount: { type: integer, minimum: 0 }
+        totalCount: { type: integer, minimum: 0 }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        completedAt: { type: string, format: date-time }
+
+    BookTestStatus:
+      type: string
+      enum: [not_started, in_progress, completed]
+
+    BookTestCreate:
+      type: object
+      required: [bookId, studentIds, size]
+      properties:
+        bookId: { $ref: '#/components/schemas/BookId' }
+        studentIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { type: string, format: uuid }
+        size:
+          type: integer
+          minimum: 30
+          maximum: 50
+          description: 抽多少个词（这一册的词不够时取全部）。
+        dueAt: { type: string, format: date-time, nullable: true }
+
+    BookTestCounts:
+      type: object
+      required: [total, notStarted, inProgress, completed]
+      properties:
+        total: { type: integer, minimum: 0 }
+        notStarted: { type: integer, minimum: 0 }
+        inProgress: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0 }
+
+    BookTestSummary:
+      type: object
+      required: [id, bookId, bookName, wordCount, requestedSize, createdAt, counts]
+      properties:
+        id: { type: string, format: uuid }
+        bookId: { $ref: '#/components/schemas/BookId' }
+        bookName: { type: string }
+        wordCount: { type: integer, minimum: 0 }
+        requestedSize: { type: integer, minimum: 0 }
+        dueAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        counts: { $ref: '#/components/schemas/BookTestCounts' }
+        averagePercent:
+          type: integer
+          nullable: true
+          description: 已完成学生的平均分（四舍五入）；没有人完成时为 null。
+
+    BookTestList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BookTestSummary' }
+
+    BookTestAnswer:
+      type: object
+      required: [wordId, answer, correct]
+      properties:
+        wordId: { type: string }
+        answer: { type: string }
+        correct: { type: boolean }
+
+    BookTestWordResult:
+      type: object
+      required: [wordId, unitId, text, answeredCount, correctCount]
+      properties:
+        wordId: { type: string }
+        unitId: { type: string }
+        text: { type: string }
+        zh: { type: string }
+        answeredCount: { type: integer, minimum: 0 }
+        correctCount: { type: integer, minimum: 0 }
+
+    BookTestUnitResult:
+      type: object
+      required: [unitId, unitTitle, wordCount, answeredCount, correctCount]
+      properties:
+        unitId: { type: string }
+        unitTitle: { type: string }
+        wordCount:
+          type: integer
+          minimum: 0
+          description: 这次测试里来自这个单元的词数。
+        answeredCount: { type: integer, minimum: 0 }
+        correctCount: { type: integer, minimum: 0 }
+
+    BookTestStudentResult:
+      type: object
+      required: [studentId, studentNumber, displayName, status, answeredCount, timeSpentMs, answers]
+      properties:
+        studentId: { type: string, format: uuid }
+        studentNumber: { type: string }
+        displayName: { type: string }
+        status: { $ref: '#/components/schemas/BookTestStatus' }
+        answeredCount: { type: integer, minimum: 0 }
+        correctCount: { type: integer, minimum: 0, nullable: true }
+        totalCount: { type: integer, minimum: 0, nullable: true }
+        percent: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        startedAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        timeSpentMs: { type: integer, format: int64, minimum: 0 }
+        answers:
+          type: array
+          description: 作答（按测试顺序）。
+          items: { $ref: '#/components/schemas/BookTestAnswer' }
+
+    BookTestDetail:
+      type: object
+      required: [test, words, units, students]
+      properties:
+        test: { $ref: '#/components/schemas/BookTestSummary' }
+        words:
+          type: array
+          description: 测试的词（按测试顺序）和全体学生的正确数。
+          items: { $ref: '#/components/schemas/BookTestWordResult' }
+        units:
+          type: array
+          items: { $ref: '#/components/schemas/BookTestUnitResult' }
+        students:
+          type: array
+          items: { $ref: '#/components/schemas/BookTestStudentResult' }
+
+    StudentBookTestSummary:
+      type: object
+      required: [id, bookId, bookName, wordCount, status, position, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        bookId: { $ref: '#/components/schemas/BookId' }
+        bookName: { type: string }
+        wordCount: { type: integer, minimum: 0 }
+        status: { $ref: '#/components/schemas/BookTestStatus' }
+        position:
+          type: integer
+          minimum: 0
+          description: 已作答的词数。
+        dueAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          nullable: true
+          description: 完成后的得分。
+        completedAt: { type: string, format: date-time, nullable: true }
+
+    BookTestItem:
+      type: object
+      required: [wordId, unitId]
+      properties:
+        wordId: { type: string }
+        unitId: { type: string }
+
+    StudentBookTest:
+      type: object
+      required: [test, items]
+      properties:
+        test: { $ref: '#/components/schemas/StudentBookTestSummary' }
+        items:
+          type: array
+          description: 测试的词（按测试顺序）。前 `position` 个已经作答。
+          items: { $ref: '#/components/schemas/BookTestItem' }
+        result:
+          allOf:
+            - $ref: '#/components/schemas/BookTestResult'
+          nullable: true
+          description: 只在完成后返回。
+
+    BookTestResult:
+      type: object
+      required: [correctCount, totalCount, percent, answers]
+      properties:
+        correctCount: { type: integer, minimum: 0 }
+        totalCount: { type: integer, minimum: 0 }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        answers:
+          type: array
+          items: { $ref: '#/components/schemas/BookTestAnswer' }
+
+    BookTestAnswerUpload:
+      type: object
+      required: [id, wordId, answer, clientTs]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 客户端生成，用于幂等。
+        wordId: { type: string }
+        answer: { type: string, maxLength: 100 }
+        clientTs: { type: string, format: date-time }
+        responseMs: { type: integer, minimum: 0 }
+
+    BookTestAnswerBatch:
+      type: object
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          maxItems: 60
+          items: { $ref: '#/components/schemas/BookTestAnswerUpload' }
+        timeSpentDeltaMs:
+          type: integer
+          format: int64
+          minimum: 0
+
+    BookTestProgress:
+      type: object
+      required: [position, total]
+      properties:
+        position: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0 }

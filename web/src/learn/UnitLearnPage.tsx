@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { ApiFailure } from '../lib/api'
 import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
 import { assetTiers, enforceCacheLimit, protectedUnitDirs, touchUnit, warm } from '../lib/prefetch'
@@ -38,6 +39,7 @@ export function UnitLearnPage() {
   const cfg = useSession((s) => s.config)
   const [pack, setPack] = useState<Pack | null>(null)
   const [loadPct, setLoadPct] = useState(0)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const home = useSession((s) => s.home)
   const [idx, setIdx] = useState<number | null>(null)
@@ -48,7 +50,16 @@ export function UnitLearnPage() {
   useEffect(() => {
     let alive = true
     setReady(false)
-    loadPack(unitId).then((p) => alive && setPack(p))
+    setLoadError(null)
+    loadPack(unitId).then(
+      (p) => alive && setPack(p),
+      (e: unknown) => {
+        if (!alive) return
+        // a unit of a book that isn't granted (decisions.md #75), or one that doesn't exist
+        const st = e instanceof ApiFailure ? e.status : -1
+        setLoadError(st === 403 ? '这本书还没有开通，请找老师开通。' : st === 404 ? '找不到这个单元。' : '单元内容没有加载成功，请检查网络后再试。')
+      },
+    )
     return () => {
       alive = false
       stopAudio()
@@ -116,6 +127,17 @@ export function UnitLearnPage() {
     setIdx((i) => (i === from ? Math.min((i ?? 0) + 1, plan.length - 1) : i))
   }
 
+  if (loadError) {
+    return (
+      <div className="paper h-full flex flex-col items-center justify-center gap-6 p-6 text-center" role="alert">
+        <Mascot size={140} mood="think" />
+        <p className="text-2xl font-display">{loadError}</p>
+        <button type="button" className="btn bg-sun px-8 font-display text-xl" onClick={() => nav('/home')}>
+          回首页
+        </button>
+      </div>
+    )
+  }
   if (!pack || !ready || idx === null) {
     return (
       <div className="paper h-full flex flex-col items-center justify-center gap-6">

@@ -138,7 +138,19 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
-	units, err := s.unitProgressList(st.TextbookID, states, progress, now)
+	grants, err := s.grantsOf(ctx, s.q, st.ID)
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.unitProgressList(st.TextbookID, grants, states, progress, now)
+	if err != nil {
+		return nil, err
+	}
+	books, err := s.studentBookDetails(ctx, st, grants, states, now)
+	if err != nil {
+		return nil, err
+	}
+	tests, err := s.studentTestSummaries(ctx, st.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +174,7 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
-	out := api.StudentProgressDetail{Student: dto, Units: units, Assignments: assignments, WordStates: []api.WordState{}, RecentAttempts: []api.AttemptRecord{}, ReviewHistory: []api.ReviewDay{}}
+	out := api.StudentProgressDetail{Student: dto, Books: books, BookTests: tests, Units: units, Assignments: assignments, WordStates: []api.WordState{}, RecentAttempts: []api.AttemptRecord{}, ReviewHistory: []api.ReviewDay{}}
 	for i := range states {
 		out.WordStates = append(out.WordStates, s.wordStateDTO(&states[i], states[i].WordID, states[i].UnitID, now))
 	}

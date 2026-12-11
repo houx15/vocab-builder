@@ -86,6 +86,19 @@ var operationRoles = map[string]role{
 	"CreateRecordingUploadUrl": roleStudent,
 	"SetCompanion":             roleStudent,
 	"CreateRecording":          roleStudent,
+	"SetMyCurrentBook":         roleStudent,
+	"ListMyBookWordStates":     roleStudent,
+	"GetMyBookTest":            roleStudent,
+	"AnswerMyBookTest":         roleStudent,
+	"CompleteMyBookTest":       roleStudent,
+
+	"GrantBooks":               roleTeacher,
+	"UndoBookGrant":            roleTeacher,
+	"GetStudentBookWordStates": roleTeacher,
+	"GetBookProgress":          roleTeacher,
+	"ListBookTests":            roleTeacher,
+	"CreateBookTest":           roleTeacher,
+	"GetBookTest":              roleTeacher,
 
 	"ListStudents":            roleTeacher,
 	"CreateStudent":           roleTeacher,
@@ -115,7 +128,7 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request) (*Principal,
 		return nil, nil
 	}
 	hash := auth.HashToken(c.Value)
-	sess, err := s.q.GetSession(ctx, hash)
+	sess, err := s.q.GetSession(ctx, db.GetSessionParams{IDHash: hash, Now: s.now()})
 	if err != nil {
 		return nil, nil // not found / expired
 	}
@@ -165,11 +178,14 @@ func (s *Server) StrictMiddleware(f api.StrictHandlerFunc, operationID string) a
 	}
 }
 
+// The lifetime is sent as Max-Age (relative), not an absolute Expires date: expires comes from the
+// app clock, which tests and the clock-shifted e2e move away from the browser's real clock.
 func (s *Server) sessionCookies(token, csrf string, expires time.Time) []*http.Cookie {
+	maxAge := max(1, int(expires.Sub(s.now()).Seconds()))
 	return []*http.Cookie{
-		{Name: sessionCookie, Value: token, Path: "/", Expires: expires, HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
+		{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
 		// readable by JS for the double-submit header (SPEC 10.9)
-		{Name: csrfCookie, Value: csrf, Path: "/", Expires: expires, HttpOnly: false, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
+		{Name: csrfCookie, Value: csrf, Path: "/", MaxAge: maxAge, HttpOnly: false, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
 	}
 }
 

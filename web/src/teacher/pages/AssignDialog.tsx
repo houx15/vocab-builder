@@ -44,11 +44,13 @@ export function AssignDialog({
     const dueAt = due ? new Date(`${due}T23:59:00`).toISOString() : null
     const r: AssignmentCreateResult | undefined = await run(() => createAssignment({ unitId: unit.unit.id, studentIds: [...sel], dueAt }))
     if (!r) return
-    const msg = `已把「${unit.unit.title}」布置给 ${r.created} 名学生${r.skipped ? `，${r.skipped} 名之前已经布置过，已跳过` : ''}。学生下次打开首页时就能看到。`
+    const msg = `已把「${unit.unit.title}」布置给 ${r.created} 名学生${r.skipped ? `，${r.skipped} 名之前已经布置过，已跳过` : ''}${r.granted ? `；${r.granted} 名学生同时开通了《${unit.book.name}》` : ''}。学生下次打开首页时就能看到。`
     onDone(msg)
   }
 
   const sameBook = (students ?? []).filter((s) => (s.currentBookId ?? firstBook) === unit?.book.id)
+  // assigning a unit of a book the student doesn't have grants the book (decisions.md #75)
+  const needGrant = (students ?? []).filter((s) => sel.has(s.id) && unit && !s.books.some((b) => b.bookId === unit.book.id))
 
   return (
     <Modal
@@ -121,7 +123,10 @@ export function AssignDialog({
                         <span className="min-w-0 flex-1">
                           <span className="font-display">{s.displayName}</span>
                           <span className="ml-2 font-word text-xs text-ink-soft">{s.studentNumber}</span>
-                          <span className="block text-xs text-ink-soft">当前册：{bookName(idx, s.currentBookId)}</span>
+                          <span className="block text-xs text-ink-soft">
+                            当前册：{bookName(idx, s.currentBookId)}
+                            {unit && !s.books.some((b) => b.bookId === unit.book.id) && <span className="ml-1 text-[#b45309]">· 未开通{unit.book.name}</span>}
+                          </span>
                         </span>
                         {assigned.has(s.id) && <span className="shrink-0 rounded-full bg-grass/20 px-2 py-0.5 text-xs">已布置</span>}
                       </label>
@@ -130,8 +135,13 @@ export function AssignDialog({
                 })}
               </ul>
             )}
-            <p className="mt-2 text-xs text-ink-soft">已经布置过这个单元的学生会自动跳过（原来的截止时间不变）。学生也可以自己学习任何一册的任何单元。</p>
+            <p className="mt-2 text-xs text-ink-soft">已经布置过这个单元的学生会自动跳过（原来的截止时间不变）。学生也可以自己学习开通的册里的任何单元。</p>
           </div>
+          {needGrant.length > 0 && unit && (
+            <p className="rounded-xl bg-sun/25 px-4 py-2 text-sm" role="status">
+              其中 {needGrant.length} 人还没有开通《{unit.book.name}》，发布后会一起开通（开通后一直有效）：{needGrant.map((s) => s.displayName).join('、')}
+            </p>
+          )}
           {error && <p className="text-sm text-[#c2410c]">{error}</p>}
         </div>
       )}

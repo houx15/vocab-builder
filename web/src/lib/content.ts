@@ -73,6 +73,14 @@ export async function loadPack(unitId: string): Promise<Pack> {
   return pack
 }
 
+/**
+ * Forget the cached catalog only (packs stay): a student's catalog lists only the books
+ * granted to them (decisions.md #75), so it is re-read when home reports other books.
+ */
+export function clearIndexCache() {
+  indexCache.clear()
+}
+
 /** Forget cached catalogs (e.g. on logout). */
 export function clearContentCache() {
   indexCache.clear()

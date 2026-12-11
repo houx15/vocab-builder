@@ -90,3 +90,44 @@ export function GroupTags({ groups, ids }: { groups: Group[]; ids: string[] }) {
     </span>
   )
 }
+
+/** Toggle chips for choosing books (开通的册). */
+export function BookChips({ idx, value, onChange, disabled = [] }: { idx: ContentIndex | null | undefined; value: string[]; onChange: (ids: string[]) => void; disabled?: string[] }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="选择册">
+      {booksOf(idx).map((b) => {
+        const on = value.includes(b.id) || disabled.includes(b.id)
+        const locked = disabled.includes(b.id)
+        return (
+          <button
+            key={b.id}
+            type="button"
+            aria-pressed={on}
+            disabled={locked}
+            onClick={() => onChange(value.includes(b.id) ? value.filter((x) => x !== b.id) : [...value, b.id])}
+            className={`min-h-11 rounded-xl border-2 px-3 font-display text-sm ${on ? 'border-ink bg-sun' : 'border-ink/20 bg-white text-ink-soft hover:border-ink/40'} ${locked ? 'opacity-60' : ''}`}
+            title={locked ? '已开通' : undefined}
+          >
+            {on ? '✓ ' : ''}
+            {b.name}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Small read-only book tags (student list: 已开通). */
+export function BookTags({ idx, ids, current }: { idx: ContentIndex | null | undefined; ids: string[]; current?: string | null }) {
+  const books = booksOf(idx).filter((b) => ids.includes(b.id))
+  if (books.length === 0) return <span className="text-ink-soft">—</span>
+  return (
+    <span className="flex flex-wrap gap-1">
+      {books.map((b) => (
+        <span key={b.id} className={`rounded-full px-2 py-0.5 text-xs ${b.id === current ? 'bg-sun/60 font-semibold' : 'bg-grass/15'}`} title={b.id === current ? '当前册' : undefined}>
+          {b.name}
+        </span>
+      ))}
+    </span>
+  )
+}

@@ -36,6 +36,9 @@ BEGIN;
 DELETE FROM student_group_members WHERE group_id IN (SELECT g.id FROM student_groups g JOIN teachers t ON t.id = g.teacher_id WHERE t.username = '$USER_NAME');
 DELETE FROM student_groups WHERE teacher_id IN (SELECT id FROM teachers WHERE username = '$USER_NAME');
 DELETE FROM credential_batches WHERE teacher_id IN (SELECT id FROM teachers WHERE username = '$USER_NAME');
+-- graduation tests belong to the teacher (their takers and answers went with the erased students)
+DELETE FROM book_test_takers WHERE test_id IN (SELECT b.id FROM book_tests b JOIN teachers t ON t.id = b.teacher_id WHERE t.username = '$USER_NAME');
+DELETE FROM book_tests WHERE teacher_id IN (SELECT id FROM teachers WHERE username = '$USER_NAME');
 DELETE FROM sessions WHERE user_type = 'teacher' AND user_id IN (SELECT id FROM teachers WHERE username = '$USER_NAME');
 DELETE FROM teachers WHERE username = '$USER_NAME';
 COMMIT;

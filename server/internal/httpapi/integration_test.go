@@ -50,6 +50,12 @@ func (e *env) clock() time.Time   { e.mu.Lock(); defer e.mu.Unlock(); return e.n
 // e.g. to simulate object storage.
 func setup(t *testing.T, wrap ...func(blob.Store) blob.Store) *env {
 	t.Helper()
+	return setupContent(t, "../../../content", wrap...)
+}
+
+// setupContent is setup with another content directory (e.g. twoBookContent).
+func setupContent(t *testing.T, contentDir string, wrap ...func(blob.Store) blob.Store) *env {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		dsn = "postgres:///vocab_test?sslmode=disable"
@@ -71,7 +77,7 @@ func setup(t *testing.T, wrap ...func(blob.Store) blob.Store) *env {
 	vars := map[string]string{
 		"DATABASE_URL":  dsn,
 		"SIGNING_KEY":   strings.Repeat("s", 40),
-		"CONTENT_DIR":   "../../../content",
+		"CONTENT_DIR":   contentDir,
 		"STORAGE_DIR":   t.TempDir(),
 		"COOKIE_SECURE": "false",
 	}
@@ -96,6 +102,9 @@ func setup(t *testing.T, wrap ...func(blob.Store) blob.Store) *env {
 	// 18:00 in New York on a weekday
 	e.setNow(time.Date(2026, 11, 30, 23, 0, 0, 0, time.UTC))
 	srv.SetClock(e.clock)
+	if err := srv.RunBackfills(ctx); err != nil {
+		t.Fatal(err)
+	}
 	h, err := httpapi.Handler(srv, log, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -713,8 +722,9 @@ func TestBooksAndGroups(t *testing.T) {
 		t.Fatalf("default current book should be the first book: %s", r.raw)
 	}
 	s1 := "/api/v1/students/" + w.s1id
-	if r := w.t1.get(s1 + "/progress"); r.body["student"].(map[string]any)["currentBookId"] != nil {
-		t.Fatalf("current book should be unset: %s", r.raw)
+	// the current book is stored at creation (so a later grant never moves the child's home, decisions.md #75)
+	if r := w.t1.get(s1 + "/progress"); r.body["student"].(map[string]any)["currentBookId"] != "tb1-g3a" {
+		t.Fatalf("current book should be the granted first book: %s", r.raw)
 	}
 
 	// setBook validation: unknown book / another textbook's book → 400, nothing changes
@@ -1006,7 +1016,8 @@ func TestCompanionAndEraseStudent(t *testing.T) {
 
 	want(t, w.t2.del("/api/v1/students/"+w.s1id+"?erase=true"), 404, "other teacher cannot erase")
 	want(t, w.t1.del("/api/v1/students/"+w.s1id+"?erase=true"), 204, "erase")
-	for _, table := range []string{"students WHERE id", "recordings WHERE student_id", "student_assignments WHERE student_id", "student_group_members WHERE student_id", "sessions WHERE user_id"} {
+	for _, table := range []string{"students WHERE id", "recordings WHERE student_id", "student_assignments WHERE student_id", "student_group_members WHERE student_id", "sessions WHERE user_id",
+		"book_grants WHERE student_id", "book_grant_events WHERE student_id", "current_book_events WHERE student_id"} {
 		var n int
 		if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM "+table+" = $1", sid).Scan(&n); err != nil {
 			t.Fatal(err)

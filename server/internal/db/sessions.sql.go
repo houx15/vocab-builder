@@ -70,11 +70,17 @@ func (q *Queries) DeleteSessionsForUser(ctx context.Context, arg DeleteSessionsF
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id_hash, user_type, user_id, created_at, expires_at, last_seen_at FROM sessions WHERE id_hash = $1 AND expires_at > now()
+SELECT id_hash, user_type, user_id, created_at, expires_at, last_seen_at FROM sessions WHERE id_hash = $1 AND expires_at > $2::timestamptz
 `
 
-func (q *Queries) GetSession(ctx context.Context, idHash []byte) (Session, error) {
-	row := q.db.QueryRow(ctx, getSession, idHash)
+type GetSessionParams struct {
+	IDHash []byte
+	Now    time.Time
+}
+
+// now is the app clock (the same clock that set expires_at), not the database's now().
+func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, getSession, arg.IDHash, arg.Now)
 	var i Session
 	err := row.Scan(
 		&i.IDHash,

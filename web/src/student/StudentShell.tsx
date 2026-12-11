@@ -17,6 +17,8 @@ export function StudentShell({ children }: { children: ReactNode }) {
   const student = useSession((s) => s.student)
   const logout = useSession((s) => s.logout)
   const buddy = useCompanion()
+  const home = useSession((s) => s.home)
+  const currentBook = home?.books.find((b) => b.bookId === home.currentBookId)
 
   return (
     <div className="student-shell">
@@ -31,6 +33,11 @@ export function StudentShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="student-account">
+          <NavLink to="/books" className="rail-companion rail-book" aria-label="我的书">
+            <span className="rail-book-icon"><Icon name="book" size={26} /></span>
+            <span><small>我的书</small><strong>{currentBook?.bookName ?? '—'}</strong></span>
+            <Icon name="arrow-right" size={18} />
+          </NavLink>
           <NavLink to="/start?pick=1&next=/home" className="rail-companion" aria-label="换一个伙伴">
             <Mascot size={52} mood="idle" />
             <span><small>我的伙伴</small><strong>{companionName(buddy)}</strong></span>
