@@ -34,9 +34,9 @@ test('student opens each granted textbook, listens, and completes timed preview'
     await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
   }
 
-  await page.getByLabel('单元', { exact: true }).selectOption('1')
-  await page.getByLabel('课文', { exact: true }).selectOption('1')
-  await page.getByLabel('单词', { exact: true }).selectOption({ label: 'read · 阅读' })
+  await page.getByLabel(/^单元/).selectOption('1')
+  await page.getByLabel(/^课文/).selectOption('1')
+  await page.getByLabel(/^单词/).selectOption({ label: 'read · 阅读' })
   await expect(page.getByRole('region', { name: '单词卡' })).toBeVisible()
   const form = page.getByRole('button', { name: /read.*过去式/ })
   await form.click()
@@ -47,8 +47,8 @@ test('student opens each granted textbook, listens, and completes timed preview'
   await page.clock.fastForward(91_000)
   await page.getByRole('button', { name: '完成预习' }).click()
   await expect(page.getByText('已完成这段预习')).toBeVisible()
-  await page.getByLabel('课文', { exact: true }).selectOption('0')
-  await page.getByLabel('课文', { exact: true }).selectOption('1')
+  await page.getByLabel(/^课文/).selectOption('0')
+  await page.getByLabel(/^课文/).selectOption('1')
   await expect(page.getByText('已完成这段预习')).toBeVisible()
 
   const restricted = await browser.newContext({ baseURL })
