@@ -4,7 +4,8 @@ import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock } fr
 const books = ['pep-test-g3a', 'pep-test-g4a', 'pep-test-g5a', 'pep-test-g6a']
 const content = (book: string) => `/content/pep-test/preview/${book}/index.json`
 
-test.setTimeout(65_000)
+const mediaTimeout = process.env.E2E_REMOTE ? 25_000 : 5_000
+test.setTimeout(process.env.E2E_REMOTE ? 240_000 : 65_000)
 test.skip(!process.env.E2E_PREVIEW, 'requires published or locally staged textbook preview assets')
 test.beforeAll(async () => { await startApi(); await ensureTeacher() })
 test.afterAll(stopApi)
@@ -21,17 +22,17 @@ test('student opens each granted textbook, listens, and completes timed preview'
   for (const [i, book] of books.entries()) {
     await page.getByRole('navigation', { name: '选择教材' }).getByRole('link').nth(i).click()
     await expect(page).toHaveURL(`/books/${book}/preview`)
-    await expect(transcript.getByRole('button', { name: /^朗读 / }).first()).toBeVisible()
+    await expect(transcript.getByRole('button', { name: /^朗读 / }).first()).toBeVisible({ timeout: mediaTimeout })
     await expect(scan.getByRole('img')).toBeVisible()
-    await expect.poll(() => scan.getByRole('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+    await expect.poll(() => scan.getByRole('img').evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: mediaTimeout }).toBeGreaterThan(0)
     // Use the transcript and its corresponding normalized source-page hotspot.
     await transcript.getByRole('button', { name: /^朗读 / }).first().click()
-    await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+    await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime), { timeout: mediaTimeout }).toBeGreaterThan(0)
     const previous = await page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.src)
     const hotspot = scan.getByRole('button', { name: /^原页朗读 / }).last()
     await hotspot.evaluate((button: HTMLButtonElement) => button.click())
     await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.src)).not.toBe(previous)
-    await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+    await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime), { timeout: mediaTimeout }).toBeGreaterThan(0)
   }
 
   await page.getByLabel(/^单元/).selectOption('1')
@@ -40,7 +41,7 @@ test('student opens each granted textbook, listens, and completes timed preview'
   await expect(page.getByRole('region', { name: '单词卡' })).toBeVisible()
   const form = page.getByRole('button', { name: /read.*过去式/ })
   await form.click()
-  await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+  await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime), { timeout: mediaTimeout }).toBeGreaterThan(0)
   await page.clock.install()
   await page.getByRole('button', { name: '开始自己读' }).click()
   await expect(page.getByRole('button', { name: '完成预习' })).toBeDisabled()
