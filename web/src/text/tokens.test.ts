@@ -26,4 +26,19 @@ describe('PEP reading targets', () => {
     expect(tokensFor(pack, sentence).flatMap((token) => token.wordId ? [[token.core, token.wordId]] : []))
       .toEqual([['plants', 'plant'], ['o’clock', 'clock']])
   })
+
+  it('highlights verified irregular forms without changing the text', () => {
+    const pack = { words: [
+      { id: 'child', text: 'child', inflectedForms: ['children'] },
+      { id: 'go', text: 'go', inflectedForms: ['went'] },
+      { id: 'fly-a-kite', text: 'fly a kite', inflectedForms: ['flew kites'] },
+    ] } as Pack
+    const sentence = {
+      text: 'The children went to the park and flew kites.',
+      targetWordIds: ['child', 'go', 'fly-a-kite'],
+      wordTimings: [],
+    } as Sentence
+    expect(tokensFor(pack, sentence).flatMap((token) => token.wordId ? [[token.core, token.wordId]] : []))
+      .toEqual([['children', 'child'], ['went', 'go'], ['flew kites', 'fly-a-kite']])
+  })
 })

@@ -117,9 +117,20 @@ class ReviewDistractors(_Model):
     word_options: list[ChoiceOption] = Field(default_factory=list, max_length=3)
 
 
+class FormPronunciation(_Model):
+    text: str = Field(min_length=1)
+    label_zh: str = Field(min_length=1)
+    textbook_ipa: str = Field(min_length=1)
+    printed_page: int = Field(ge=1)
+    audio: str
+
+
 class Word(_Model):
     id: str
     text: str = Field(min_length=1)
+    # Editorially verified surface forms in this unit, e.g. child -> children.
+    inflected_forms: list[str] = Field(default_factory=list, exclude_if=lambda forms: not forms)
+    form_pronunciations: list[FormPronunciation] = Field(default_factory=list, exclude_if=lambda forms: not forms)
     zh: str
     pos: str
     ipa: str

@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/houx15/vocab-builder/server/internal/blob"
-	"strings"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/content"
@@ -38,13 +38,18 @@ func (s *Server) ContentHandler() http.Handler {
 			return
 		}
 		files := s.content.Files()
+		preview := strings.HasPrefix(rest, "preview/")
 		if full, ok := files.LocalPath(rel); ok {
 			// local backend (development, e2e): serve the file
 			if fi, err := os.Stat(full); err != nil || fi.IsDir() {
 				WriteError(w, r, http.StatusNotFound, "not_found", "找不到文件。")
 				return
 			}
-			w.Header().Set("Cache-Control", blob.CacheControl(rel))
+			if preview {
+				w.Header().Set("Cache-Control", "private, no-store")
+			} else {
+				w.Header().Set("Cache-Control", blob.CacheControl(rel))
+			}
 			http.ServeFile(w, r, full)
 			return
 		}
@@ -55,7 +60,7 @@ func (s *Server) ContentHandler() http.Handler {
 			WriteError(w, r, http.StatusNotFound, "not_found", "找不到文件。")
 			return
 		}
-		if left := time.Until(signed.Expires) - 2*time.Minute; left > 0 {
+		if left := time.Until(signed.Expires) - 2*time.Minute; !preview && left > 0 {
 			w.Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(left.Seconds())))
 		} else {
 			w.Header().Set("Cache-Control", "no-store")
@@ -84,7 +89,16 @@ func (s *Server) canReadContentPath(ctx context.Context, p Principal, textbookID
 	if p.Type != "student" {
 		return true
 	}
-	dir, _, nested := strings.Cut(rest, "/")
+	dir, tail, nested := strings.Cut(rest, "/")
+	if dir == "preview" {
+		bookID, key, ok := strings.Cut(tail, "/")
+		tb, exists := s.content.Textbook(textbookID)
+		if !ok || key == "" || !exists || !tb.HasBook(bookID) {
+			return false
+		}
+		has, err := s.q.HasBookGrant(ctx, db.HasBookGrantParams{StudentID: p.ID, BookID: bookID})
+		return err == nil && has
+	}
 	if !nested {
 		return true // a file at the textbook level
 	}

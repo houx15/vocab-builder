@@ -67,14 +67,18 @@ def _cached_synth(key: str, fn) -> tuple[bytes, list]:
     CACHE.mkdir(parents=True, exist_ok=True)
     k = hashlib.sha256((tts_say.VOICE + "|" + key).encode()).hexdigest()[:20]
     mp3, meta = CACHE / f"{k}.mp3", CACHE / f"{k}.json"
-    if not mp3.exists():
+    if not (mp3.exists() and meta.exists()):
         try:
             s = fn()
         except (tts_remote.Missing, tts_kokoro.Missing) as m:
             PENDING[k] = {**m.item, "key": k}
             return b"", []
-        mp3.write_bytes(s.mp3)
-        meta.write_text(json.dumps(s.timings))
+        # Parallel book builds share this cache. Publish whole files, with the
+        # metadata in place before the MP3 becomes visible to readers.
+        for path, data in ((meta, json.dumps(s.timings).encode()), (mp3, s.mp3)):
+            with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as temporary:
+                temporary.write(data)
+            Path(temporary.name).replace(path)
     return mp3.read_bytes(), json.loads(meta.read_text())
 
 
@@ -130,14 +134,15 @@ def _normalise_recording(src: Path) -> bytes:
         return out.read_bytes()
 
 
-def phoneme_library(phonemes: set[str], content_root: Path = CONTENT, strict: bool = False) -> dict[str, str]:
+def phoneme_library(phonemes: set[str], content_root: Path = CONTENT, strict: bool = False,
+                    local_audio: bool = False) -> dict[str, str]:
     """strict: every sound must come from the licensed set or a recording (no espeak)."""
     out_dir = content_root / "shared" / "ph"
     result = {}
     for ph in sorted(phonemes):
         if not ph:
             continue
-        if ph in phonics_sounds.SET_FILES:  # the licensed set in OSS, referenced as it is
+        if not local_audio and ph in phonics_sounds.SET_FILES:  # the licensed set in OSS, referenced as it is
             result[ph] = phonics_sounds.SET_PREFIX + phonics_sounds.SET_FILES[ph] + ".mp3"
             continue
         rec = phonics_sounds.recording_for(ph)
@@ -187,8 +192,15 @@ def _volcano(text: str, rate: int = 150):
     raise tts_remote.Missing(tts_remote.request(text, "word" if rate < 150 else "sentence"))
 
 
+def espeak_with_markup(text: str, markup: str, *, rate: int = 150) -> tuple[bytes, list]:
+    prefix = "ESPEAK-SSML:v1:" if rate == 150 else f"ESPEAK-SSML:v1:rate={rate}:"
+    return _cached_synth(prefix + text + "|" + markup,
+                         lambda: tts_say.synth_espeak_text(text, rate=rate, markup=markup))
+
+
 def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = IMAGES,
-          use_espeak_text: bool = False, tts: str = "", collect: bool = False) -> Path | None:
+          use_espeak_text: bool = False, tts: str = "", collect: bool = False,
+          local_phonemes: bool = False, espeak_markup: dict[str, str] | None = None) -> Path | None:
     """tts: "" (macOS say), "espeak", or "volcano". With collect=True nothing is written:
     missing Volcano audio is gathered in PENDING (see synthesize_missing)."""
     raw = json.loads(enriched_path.read_text())
@@ -198,13 +210,32 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
     unit_dir = content_root / tb / unit_id
     audio_dir, img_dir = unit_dir / "audio", unit_dir / "img"
     tts = tts or ("espeak" if use_espeak_text else "say")
+    if espeak_markup and (tts != "espeak" or collect):
+        raise ValueError("Sentence markup requires an eSpeak build")
     synth_text = {"espeak": tts_say.synth_espeak_text, "say": tts_say.synth_text, "volcano": _volcano}[tts]
     text_cache = {"espeak": "ESPEAK-TEXT:", "say": "", "volcano": tts_remote.cache_prefix()}[tts]
     # volcano mode: Volcano for sentences, Kokoro for single words (decisions.md #69)
     synth_word, word_cache = (_kokoro, tts_kokoro.cache_prefix()) if tts == "volcano" else (synth_text, text_cache)
+
+    def word_audio(entry: dict) -> bytes:
+        text = entry["text"]
+        ipa = entry.pop("_audioIpa", None)
+        markup = (espeak_markup or {}).get(text)
+        if ipa:
+            if tts != "espeak":
+                raise ValueError(f"Explicit IPA for {text!r} requires eSpeak")
+            markup = f"[[{tts_say.ipa_to_espeak(ipa)}]]"
+        if markup:
+            data, _ = espeak_with_markup(text, markup, rate=120)
+        else:
+            data, _ = _cached_synth(word_cache + "WORD:" + text, lambda: synth_word(text, rate=120))
+        return data
+
     if collect:
         for w in raw["words"]:
             _cached_synth(word_cache + "WORD:" + w["text"], lambda: synth_word(w["text"], rate=120))
+            for form in w.get("formPronunciations", ()):
+                word_audio(form)
             for part in w.get("wordParts") or []:
                 _cached_synth(word_cache + "WORD:" + part["text"], lambda: synth_word(part["text"], rate=120))
             chunks = w.get("readingChunks") or []
@@ -229,8 +260,9 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
     for w in raw["words"]:
         short = w["id"].rsplit("-", 1)[-1]
         image_stem = w.pop("_imageStem", w["text"])
-        data, _ = _cached_synth(word_cache + "WORD:" + w["text"], lambda: synth_word(w["text"], rate=120))
-        w["audio"] = _write_hashed(audio_dir, short, "mp3", data, content_root)
+        w["audio"] = _write_hashed(audio_dir, short, "mp3", word_audio(w), content_root)
+        for index, form in enumerate(w.get("formPronunciations", ())):
+            form["audio"] = _write_hashed(audio_dir, f"{short}-form{index}", "mp3", word_audio(form), content_root)
         if not w.get("imageless"):
             img, ext = _image_for(image_stem, images)
             for old in img_dir.glob(f"{short}.*"):
@@ -249,8 +281,7 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
                 ch["audio"] = _write_hashed(audio_dir, f"{short}-c{ci}", "mp3", d, content_root)
         for pi, part in enumerate(w.get("wordParts") or []):
             # a word inside this one (father in grandfather): that word's own recording and picture
-            d, _ = _cached_synth(word_cache + "WORD:" + part["text"], lambda: synth_word(part["text"], rate=120))
-            part["audio"] = _write_hashed(audio_dir, f"{short}-p{pi}", "mp3", d, content_root)
+            part["audio"] = _write_hashed(audio_dir, f"{short}-p{pi}", "mp3", word_audio(part), content_root)
             stem = part.pop("_imageStem", None)
             if stem:
                 img, ext = _image_for(stem, images)
@@ -269,7 +300,11 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
 
     for t in raw["texts"]:
         for s in t["sentences"]:
-            data, timings = _cached_synth(text_cache + "SENT:v2:" + s["text"], lambda: synth_text(s["text"]))
+            markup = (espeak_markup or {}).get(s["text"])
+            if markup:
+                data, timings = espeak_with_markup(s["text"], markup)
+            else:
+                data, timings = _cached_synth(text_cache + "SENT:v2:" + s["text"], lambda: synth_text(s["text"]))
             if tts == "volcano":
                 timings = tts_remote.align(s["text"], data, timings)
             s["audio"] = _write_hashed(audio_dir, s["id"], "mp3", data, content_root)
@@ -296,7 +331,8 @@ def build(enriched_path: Path, *, content_root: Path = CONTENT, images: Path = I
 
     phonemes = {b["phoneme"] for w in raw["words"] for b in w["phonics"]}
     phonemes |= {b["phoneme"] for w in raw["words"] for c in w.get("readingChunks", []) for b in c["blocks"]}
-    raw["phonemeAudio"] = phoneme_library(phonemes, content_root, strict=tts == "volcano")
+    raw["phonemeAudio"] = phoneme_library(phonemes, content_root, strict=tts == "volcano",
+                                           local_audio=local_phonemes)
     raw["letterAudio"] = letter_library(content_root, tts)
     raw["packVersion"] = "pending"
 

@@ -3,6 +3,7 @@
 # Usage: deploy/deploy.sh [ssh-host]   (default: kookat)
 # CONTENT_SRC=<dir> picks the content root to ship (default: data/pep-test/content when it
 # exists — the PEP practice units, built locally and not in git — else content/).
+# PREVIEW_SRC=<dir> publishes verified 点读 previews in place of the practice catalog.
 # Storage (decisions.md #67): STORAGE_BACKEND and OSS_* go in the server's ~/apps/vocab-builder/.env
 # (OSS keys never leave the server); without them content and recordings stay on its disk.
 # One bucket is enough: OSS_BUCKET (+ OSS_ENDPOINT, keys) keeps content/ and recordings/ in it.
@@ -17,7 +18,12 @@ REL="$(date +%Y%m%d%H%M%S)"
 if [ -z "${CONTENT_SRC:-}" ]; then
   if [ -f "$ROOT/data/pep-test/content/pep-test/index.json" ]; then CONTENT_SRC="$ROOT/data/pep-test/content"; else CONTENT_SRC="$ROOT/content"; fi
 fi
-echo "== content: $CONTENT_SRC"
+if [ -n "${PREVIEW_SRC:-}" ]; then
+  test -d "$PREVIEW_SRC"
+  echo "== textbook preview: $PREVIEW_SRC"
+else
+  echo "== content: $CONTENT_SRC"
+fi
 
 echo "== build"
 (cd "$ROOT/web" && pnpm build >/dev/null)
@@ -31,8 +37,13 @@ rsync -az "$STAGE/server" "$STAGE/vbadmin" "$ROOT/deploy/cdn_warm.py" "$HOST:$AP
 rsync -az --delete "$ROOT/web/dist/" "$HOST:$APP/releases/$REL/web/"
 # content is not part of the release: it is staged, then published to the content storage
 # (OSS, or storage/content on disk while STORAGE_BACKEND=local) by vbadmin (decisions.md #67)
-ssh "$HOST" "mkdir -p ~/$APP/content-staging"
-rsync -az --delete "$CONTENT_SRC/" "$HOST:$APP/content-staging/"
+if [ -n "${PREVIEW_SRC:-}" ]; then
+  ssh "$HOST" "mkdir -p ~/$APP/releases/$REL/preview-staging"
+  rsync -az "$PREVIEW_SRC/" "$HOST:$APP/releases/$REL/preview-staging/"
+else
+  ssh "$HOST" "mkdir -p ~/$APP/content-staging"
+  rsync -az --delete "$CONTENT_SRC/" "$HOST:$APP/content-staging/"
+fi
 rsync -az "$ROOT/deploy/compose.yml" "$HOST:$APP/compose.yml"
 
 ssh "$HOST" APP="$APP" REL="$REL" PORT="$PORT" bash -s <<'REMOTE'
@@ -72,9 +83,10 @@ sed -i "s|%h|$HOME|g" api.env.new
 # publish content with the new release's vbadmin before the API restarts and loads it
 mkdir -p storage/content
 # (with the new settings; they replace api.env only once publishing worked)
-( set -a; . ./api.env.new; set +a; "./releases/$REL/vbadmin" publish-content content-staging published-keys.txt | head -1 )
-# shared content: have the CDN fetch the new files now, not when the first child asks (.env holds the CDN API key)
-python3 "./releases/$REL/cdn_warm.py" published-keys.txt
+if [ ! -d "releases/$REL/preview-staging" ]; then
+  ( set -a; . ./api.env.new; set +a; "./releases/$REL/vbadmin" publish-content content-staging published-keys.txt | head -1 )
+  python3 "./releases/$REL/cdn_warm.py" published-keys.txt
+fi
 mv api.env.new api.env
 ln -sfn "releases/$REL" current
 ls -1dt releases/* | tail -n +4 | xargs -r rm -rf   # keep 3 releases
@@ -97,6 +109,12 @@ systemctl --user restart vocab-api.service
 for i in $(seq 1 30); do curl -fsS "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS -w "  healthz %{http_code}\n" "http://127.0.0.1:${PORT}/healthz"
 curl -fsS -o /dev/null -w "  web     %{http_code}\n" "http://127.0.0.1:${PORT}/"
+# The running API must enforce book grants before any preview index is published.
+if [ -d "releases/$REL/preview-staging" ]; then
+  ( set -a; . ./api.env; set +a; "./releases/$REL/vbadmin" publish-preview "releases/$REL/preview-staging" "releases/$REL/published-preview-keys.txt" )
+  python3 "./releases/$REL/cdn_warm.py" "releases/$REL/published-preview-keys.txt"
+  rm -rf "releases/$REL/preview-staging"
+fi
 REMOTE
 echo "== done. Create a teacher once with:"
 echo "   ssh $HOST 'cd ~/$APP && set -a && . ./api.env && ./current/vbadmin create-teacher -username <name> -display-name <姓名>'"

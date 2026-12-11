@@ -8,6 +8,7 @@ import { useSession } from '../lib/session'
 
 const links = [
   { to: '/home', icon: 'home', label: '学习首页' },
+  { to: '/preview', icon: 'book', label: '点读预习' },
   { to: '/review', icon: 'review', label: '今日复习' },
   { to: '/collection', icon: 'book', label: '收集册' },
 ] as const

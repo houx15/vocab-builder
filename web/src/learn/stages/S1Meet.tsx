@@ -43,6 +43,14 @@ export function S1Meet({ pack, word, onDone }: StageProps) {
           <span>{word.pos}</span>
           <strong>{word.zh}</strong>
         </p>
+        {word.formPronunciations?.map((form) => (
+          <div key={`${form.labelZh}-${form.text}`} className="flex flex-wrap items-center justify-center gap-2">
+            <span>{form.labelZh}</span>
+            <strong lang="en">{form.text}</strong>
+            <span>/{form.textbookIpa}/</span>
+            <SpeakerButton url={assetUrl(form.audio)} size={44} />
+          </div>
+        ))}
         {sentence && (
           <div className="meet-example">
             <ExampleSentence pack={pack} word={word} strong={word.imageless} />

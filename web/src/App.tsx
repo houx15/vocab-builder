@@ -10,6 +10,7 @@ import { BookTestPage } from './student/BookTestPage'
 import { OfflineNotice } from './components/OfflineNotice'
 import { DictationPage, DictationSheetPage } from './dictation/DictationPage'
 // Teacher area is code-split so students never download it.
+const PreviewPage = lazy(() => import('./preview/PreviewPage').then((m) => ({ default: m.PreviewPage })))
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
 
 export function App() {
@@ -32,6 +33,8 @@ export function App() {
           <Route path="/dictation/:attemptId" element={<RequireStudent><DictationPage /></RequireStudent>} />
           <Route path="/collection" element={<RequireStudent><CollectionPage /></RequireStudent>} />
           <Route path="/books" element={<RequireStudent><MyBooksPage /></RequireStudent>} />
+          <Route path="/preview" element={<RequireStudent><Suspense fallback={<p role="status">正在加载…</p>}><PreviewPage /></Suspense></RequireStudent>} />
+          <Route path="/books/:bookId/preview" element={<RequireStudent><Suspense fallback={<p role="status">正在加载…</p>}><PreviewPage /></Suspense></RequireStudent>} />
           <Route path="/books/:bookId/words" element={<RequireStudent><BookWordsPage /></RequireStudent>} />
           <Route path="/print" element={<RequireStudent><StudentPrintPage /></RequireStudent>} />
           <Route path="/test/:testId" element={<RequireStudent><BookTestPage /></RequireStudent>} />

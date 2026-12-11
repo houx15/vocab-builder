@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -44,8 +46,72 @@ func publishContent(args []string) error {
 	if len(cat.TextbookIDs()) == 0 {
 		return fmt.Errorf("%s holds no textbook (no <textbook>/index.json)", dir)
 	}
+	return uploadContent(ctx, cfg, args, nil, cat.TextbookIDs())
+}
+
+func publishPreview(args []string) error {
+	if len(args) != 1 && len(args) != 2 {
+		return errors.New("usage: vbadmin publish-preview <preview-dir> [uploaded-keys-file]")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if cfg.StorageBackend != "oss" {
+		return errors.New("publishing textbook previews requires the OSS backend")
+	}
+	ctx := context.Background()
+	target, _ := cfg.Stores()
+	catalog, err := content.Load(ctx, target)
+	if err != nil {
+		return err
+	}
+	books := map[string]bool{}
+	err = uploadContent(ctx, cfg, args, func(key string) error {
+		textbookID, tail, _ := strings.Cut(key, "/")
+		bookID, file, _ := strings.Cut(strings.TrimPrefix(tail, "preview/"), "/")
+		tb, exists := catalog.Textbook(textbookID)
+		if !strings.HasPrefix(tail, "preview/") || file == "" || !exists || !tb.HasBook(bookID) {
+			return fmt.Errorf("invalid textbook preview path %q", key)
+		}
+		if blob.Immutable(file) {
+			return nil
+		}
+		if file != "index.json" {
+			return fmt.Errorf("expected an immutable preview asset, got %q", key)
+		}
+		data, err := os.ReadFile(filepath.Join(args[0], filepath.FromSlash(key)))
+		if err != nil {
+			return err
+		}
+		var index struct {
+			SchemaVersion int    `json:"schemaVersion"`
+			Manifest      string `json:"manifest"`
+		}
+		if err := json.Unmarshal(data, &index); err != nil {
+			return err
+		}
+		if name := index.Manifest; index.SchemaVersion != 1 || path.Base(name) != name ||
+			!strings.HasPrefix(name, "reader.") || !strings.HasSuffix(name, ".json") || !blob.Immutable(name) {
+			return fmt.Errorf("invalid preview index %q", key)
+		}
+		manifest, err := os.Stat(filepath.Join(args[0], filepath.FromSlash(path.Join(path.Dir(key), index.Manifest))))
+		if err != nil || !manifest.Mode().IsRegular() {
+			return fmt.Errorf("missing manifest for %q", key)
+		}
+		books[bookID] = true
+		return nil
+	}, []string{"textbook preview"})
+	if err == nil {
+		fmt.Printf("%d textbook preview indexes published\n", len(books))
+	}
+	return err
+}
+
+func uploadContent(ctx context.Context, cfg *config.Config, args []string, validate func(string) error, names []string) error {
+	dir := args[0]
 	var hashed, rest []string
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -55,6 +121,14 @@ func publishContent(args []string) error {
 		}
 		rel, _ := filepath.Rel(dir, p)
 		key := filepath.ToSlash(rel)
+		if validate != nil {
+			if !d.Type().IsRegular() {
+				return fmt.Errorf("expected a regular file at %q", key)
+			}
+			if err := validate(key); err != nil {
+				return err
+			}
+		}
 		if blob.Immutable(key) {
 			hashed = append(hashed, key)
 		} else {
@@ -64,6 +138,9 @@ func publishContent(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if validate != nil && len(rest) == 0 {
+		return errors.New("no preview indexes to publish")
 	}
 	sort.Strings(hashed)
 	sort.Strings(rest)
@@ -112,7 +189,9 @@ func publishContent(args []string) error {
 			return err
 		}
 	}
-	fmt.Printf("published %v: %d files uploaded, %d unchanged (backend %s)\n", cat.TextbookIDs(), uploaded, skipped, cfg.StorageBackend)
-	fmt.Println("now reload the API: systemctl --user kill -s HUP vocab-api")
+	fmt.Printf("published %v: %d files uploaded, %d unchanged (backend %s)\n", names, uploaded, skipped, cfg.StorageBackend)
+	if validate == nil {
+		fmt.Println("now reload the API: systemctl --user kill -s HUP vocab-api")
+	}
 	return nil
 }

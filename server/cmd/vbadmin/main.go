@@ -39,6 +39,8 @@ func main() {
 		err = createTeacher(os.Args[2:])
 	case "publish-content":
 		err = publishContent(os.Args[2:])
+	case "publish-preview":
+		err = publishPreview(os.Args[2:])
 	case "-h", "--help", "help":
 		usage(os.Stdout)
 		return
@@ -60,7 +62,8 @@ commands:
   create-teacher   create a teacher account (-username, -display-name; password via VBADMIN_PASSWORD or stdin)
   publish-content  upload a built content directory to the content storage (STORAGE_BACKEND);
                    an optional second argument receives the uploaded keys (for CDN prewarming);
-                   then send SIGHUP to the API (systemctl --user kill -s HUP vocab-api)`)
+                   then send SIGHUP to the API (systemctl --user kill -s HUP vocab-api)
+  publish-preview  upload verified textbook preview bundles to private OSS (same arguments)`)
 }
 
 func createTeacher(args []string) error {

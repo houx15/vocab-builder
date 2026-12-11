@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from .models import BlockType, ContentPack
 from .tts_say import TOKEN
 
@@ -10,17 +12,21 @@ def _tokens(s: str) -> list[str]:
     return [t.lower().replace("’", "'") for t in TOKEN.findall(s)]
 
 
-def target_spans(tokens: list[str], word: str) -> list[range]:
+def target_spans(tokens: list[str], word: str, inflected_forms: Sequence[str] = ()) -> list[range]:
     target = _tokens(word)
     if not target:
         return []
     last = target[-1]
     stem = last[:-1] if last.endswith("e") else last
-    forms = {last, last + "s", last + "es", stem + "ing", stem + "ed"}
+    regular = {last, last + "s", last + "es", stem + "ing", stem + "ed"}
+    forms = {(*target[:-1], ending) for ending in regular}
+    forms.update(tuple(_tokens(form)) for form in inflected_forms)
+    ordered = sorted((form for form in forms if form), key=lambda form: (-len(form), form))
     return [
-        range(i, i + len(target))
-        for i in range(len(tokens) - len(target) + 1)
-        if tokens[i:i + len(target) - 1] == target[:-1] and tokens[i + len(target) - 1] in forms
+        range(i, i + len(form))
+        for i in range(len(tokens))
+        for form in ordered
+        if tuple(tokens[i:i + len(form)]) == form
     ]
 
 
@@ -143,7 +149,7 @@ def check_pack(pack: ContentPack) -> list[str]:
         if w.example_sentence_id and w.example_sentence_id not in sentence_ids:
             issues.append(f"{p}: example sentence {w.example_sentence_id} not found")
         if w.example is not None:
-            if not target_spans(_tokens(w.example.text), w.text):
+            if not target_spans(_tokens(w.example.text), w.text, w.inflected_forms):
                 issues.append(f"{p}: own example sentence does not use the word")
             if w.example.word_timings and _tokens(" ".join(x.token for x in w.example.word_timings)) != _tokens(w.example.text):
                 issues.append(f"{p}: own example sentence wordTimings do not match text")
@@ -158,7 +164,7 @@ def check_pack(pack: ContentPack) -> list[str]:
                 w = words_by_id.get(wid)
                 if w is None:
                     issues.append(f"sentence {s.id}: unknown target {wid}")
-                elif not target_spans(toks, w.text):
+                elif not target_spans(toks, w.text, w.inflected_forms):
                     issues.append(f"sentence {s.id}: target '{w.text}' not found in text")
             if s.word_timings:
                 timing_toks = _tokens(" ".join(x.token for x in s.word_timings))

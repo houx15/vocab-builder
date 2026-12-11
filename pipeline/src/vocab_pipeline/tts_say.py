@@ -62,8 +62,8 @@ def synth_text(text: str, rate: int = 150) -> Synth:
     return _estimate_timings(text, data, dur)
 
 
-def synth_espeak_text(text: str, rate: int = 150) -> Synth:
-    audio = _run_espeak(text, rate)
+def synth_espeak_text(text: str, rate: int = 150, *, markup: str | None = None) -> Synth:
+    audio = _run_espeak(markup or text, rate, ssml=markup is not None)
     return _estimate_timings(text, audio.mp3, audio.duration_ms)
 
 
@@ -108,11 +108,12 @@ GENTLE_TRIM = (
 )
 
 
-def _run_espeak(text: str, speed: int) -> Synth:
+def _run_espeak(text: str, speed: int, *, ssml: bool = False) -> Synth:
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "a.wav"
         mp3 = Path(d) / "a.mp3"
-        subprocess.run(["espeak-ng", "-v", "en-us+f3", "-s", str(speed), "-w", str(wav), text], check=True)
+        subprocess.run(["espeak-ng", "-v", "en-us+f3", "-s", str(speed), "-w", str(wav),
+                        *(["-m"] if ssml else []), text], check=True)
         subprocess.run(
             ["ffmpeg", "-loglevel", "error", "-y", "-i", str(wav), "-af", GENTLE_TRIM, "-ac", "1", "-b:a", "64k", str(mp3)],
             check=True,

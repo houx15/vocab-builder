@@ -69,6 +69,44 @@
       "title": "Chunk",
       "type": "object"
     },
+    "FormPronunciation": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "labelZh": {
+          "minLength": 1,
+          "title": "Labelzh",
+          "type": "string"
+        },
+        "textbookIpa": {
+          "minLength": 1,
+          "title": "Textbookipa",
+          "type": "string"
+        },
+        "printedPage": {
+          "minimum": 1,
+          "title": "Printedpage",
+          "type": "integer"
+        },
+        "audio": {
+          "title": "Audio",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "labelZh",
+        "textbookIpa",
+        "printedPage",
+        "audio"
+      ],
+      "title": "FormPronunciation",
+      "type": "object"
+    },
     "KeyExplanation": {
       "additionalProperties": false,
       "properties": {
@@ -466,6 +504,20 @@
           "minLength": 1,
           "title": "Text",
           "type": "string"
+        },
+        "inflectedForms": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Inflectedforms",
+          "type": "array"
+        },
+        "formPronunciations": {
+          "items": {
+            "$ref": "#/$defs/FormPronunciation"
+          },
+          "title": "Formpronunciations",
+          "type": "array"
         },
         "zh": {
           "title": "Zh",

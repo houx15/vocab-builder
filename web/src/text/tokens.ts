@@ -42,7 +42,12 @@ export function tokensFor(pack: Pack, s: Sentence, groupPhrases = true): Token[]
   if (hit) return hit
   const targets = s.targetWordIds.flatMap((id) => {
     const word = wordById(pack, id)
-    return word ? [{ id, parts: normalise(word.text).split(/\s+/) }] : []
+    if (!word) return []
+    return [word.text, ...(word.inflectedForms ?? [])].map((form, i) => ({
+      id,
+      parts: normalise(form).split(/\s+/),
+      allowSuffix: i === 0,
+    }))
   }).sort((a, b) => b.parts.length - a.parts.length)
   let j = 0 // wordTimings are given per spoken word, in order
   const out = sentencePieces(s.text).map((raw, i): Token => {
@@ -59,11 +64,14 @@ export function tokensFor(pack: Pack, s: Sentence, groupPhrases = true): Token[]
   const grouped: Token[] = []
   for (let i = 0; i < out.length;) {
     const first = out[i]
-    const target = first.core && targets.find(({ parts }) =>
+    const target = first.core && targets.find(({ parts, allowSuffix }) =>
       parts.every((part, offset) => {
         const token = out[i + offset]
         if (!token || (offset > 0 && token.lead)) return false
-        if (offset === parts.length - 1) return matchesForm(normalise(token.core), part)
+        if (offset === parts.length - 1) {
+          const core = normalise(token.core)
+          return allowSuffix ? matchesForm(core, part) : core === part
+        }
         return !token.trail && normalise(token.core) === part
       }),
     )

@@ -9,6 +9,7 @@ import { loadIndex } from '../lib/content'
 import { useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
 import { StudentShell } from './StudentShell'
+import { hasTextbookPreview } from '../preview/available'
 import './student.css'
 
 /**
@@ -68,6 +69,9 @@ export function MyBooksPage() {
                     <button type="button" className="btn bg-sun font-display" disabled={busy !== null} onClick={() => void choose(b.bookId)}>
                       {busy === b.bookId ? '正在换…' : '设为当前'}
                     </button>
+                  )}
+                  {hasTextbookPreview(b.bookId) && (
+                    <Link className="btn bg-white font-display" to={`/books/${b.bookId}/preview`}>点读预习</Link>
                   )}
                   <Link className="btn bg-white font-display" to={`/books/${b.bookId}/words`}>
                     看单词表
