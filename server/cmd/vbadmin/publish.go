@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/houx15/vocab-builder/server/internal/blob"
 	"github.com/houx15/vocab-builder/server/internal/config"
@@ -147,7 +150,7 @@ func uploadContent(ctx context.Context, cfg *config.Config, args []string, valid
 	target, _ := cfg.Stores()
 	uploaded, skipped := 0, 0
 	var uploadedKeys []string
-	put := func(key string) error {
+	put := func(ctx context.Context, key string) error {
 		f, err := os.Open(filepath.Join(dir, filepath.FromSlash(key)))
 		if err != nil {
 			return err
@@ -160,25 +163,52 @@ func uploadContent(ctx context.Context, cfg *config.Config, args []string, valid
 		if err := target.Put(ctx, key, f, fi.Size(), blob.ContentType(key)); err != nil {
 			return fmt.Errorf("upload %s: %w", key, err)
 		}
-		uploaded++
-		uploadedKeys = append(uploadedKeys, key)
 		return nil
 	}
-	for _, key := range hashed {
-		if _, err := target.Size(ctx, key); err == nil {
+	workers := 1
+	if validate != nil {
+		workers = 24
+	}
+	group, uploadCtx := errgroup.WithContext(ctx)
+	group.SetLimit(workers)
+	var ready atomic.Int64
+	written := make([]bool, len(hashed))
+	for i, key := range hashed {
+		group.Go(func() error {
+			if err := uploadCtx.Err(); err != nil {
+				return err
+			}
+			if _, err := target.Size(uploadCtx, key); errors.Is(err, blob.ErrNotFound) {
+				if err := put(uploadCtx, key); err != nil {
+					return err
+				}
+				written[i] = true
+			} else if err != nil {
+				return fmt.Errorf("check %s: %w", key, err)
+			}
+			if done := ready.Add(1); workers > 1 && done%500 == 0 {
+				fmt.Printf("preview assets ready: %d/%d\n", done, len(hashed))
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	for i, key := range hashed {
+		if written[i] {
+			uploaded++
+			uploadedKeys = append(uploadedKeys, key)
+		} else {
 			skipped++
-			continue
-		} else if !errors.Is(err, blob.ErrNotFound) {
-			return fmt.Errorf("check %s: %w", key, err)
-		}
-		if err := put(key); err != nil {
-			return err
 		}
 	}
 	for _, key := range rest {
-		if err := put(key); err != nil {
+		if err := put(ctx, key); err != nil {
 			return err
 		}
+		uploaded++
+		uploadedKeys = append(uploadedKeys, key)
 	}
 	if len(args) == 2 {
 		list := strings.Join(uploadedKeys, "\n")
