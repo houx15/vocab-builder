@@ -35,12 +35,13 @@ import (
 const unitID = "tb1-g3a-u1"
 
 type env struct {
-	t    *testing.T
-	ts   *httptest.Server
-	pool *pgxpool.Pool
-	mu   sync.Mutex
-	now  time.Time
-	srv  *httpapi.Server
+	t      *testing.T
+	ts     *httptest.Server
+	pool   *pgxpool.Pool
+	mu     sync.Mutex
+	now    time.Time
+	srv    *httpapi.Server
+	photos blob.Store
 }
 
 func (e *env) setNow(t time.Time) { e.mu.Lock(); e.now = t; e.mu.Unlock() }
@@ -55,6 +56,15 @@ func setup(t *testing.T, wrap ...func(blob.Store) blob.Store) *env {
 
 // setupContent is setup with another content directory (e.g. twoBookContent).
 func setupContent(t *testing.T, contentDir string, wrap ...func(blob.Store) blob.Store) *env {
+	t.Helper()
+	return setupStorage(t, contentDir, nil, wrap...)
+}
+
+func setupStorage(t *testing.T, contentDir string, photos blob.Store, wrap ...func(blob.Store) blob.Store) *env {
+	t.Helper()
+	return setupWithTimezone(t, contentDir, photos, "America/New_York", wrap...)
+}
+func setupWithTimezone(t *testing.T, contentDir string, photos blob.Store, timezone string, wrap ...func(blob.Store) blob.Store) *env {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -76,6 +86,7 @@ func setupContent(t *testing.T, contentDir string, wrap ...func(blob.Store) blob
 	}
 	vars := map[string]string{
 		"DATABASE_URL":  dsn,
+		"APP_TIMEZONE":  timezone,
 		"SIGNING_KEY":   strings.Repeat("s", 40),
 		"CONTENT_DIR":   contentDir,
 		"STORAGE_DIR":   t.TempDir(),
@@ -94,11 +105,14 @@ func setupContent(t *testing.T, contentDir string, wrap ...func(blob.Store) blob
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv, err := httpapi.New(*cfg, pool, store, recordings, log)
+	if photos == nil {
+		photos = cfg.DictationStore()
+	}
+	srv, err := httpapi.New(*cfg, pool, store, recordings, photos, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, pool: pool, srv: srv}
+	e := &env{t: t, pool: pool, srv: srv, photos: photos}
 	// 18:00 in New York on a weekday
 	e.setNow(time.Date(2026, 11, 30, 23, 0, 0, 0, time.UTC))
 	srv.SetClock(e.clock)
@@ -650,6 +664,37 @@ func TestTeacherDataRegressions(t *testing.T) {
 	}
 	if missed != 2 || days[len(days)-1].(map[string]any)["status"] != "today" {
 		t.Fatalf("want 2 missed days then today, got %s", r.raw)
+	}
+}
+
+func TestCredentialSheetFollowsActiveStudents(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	const students = "/api/v1/students"
+	const sheet = students + ":credentials"
+	r := w.t1.post(students, map[string]string{"studentNumber": "1002", "displayName": "张小红"})
+	want(t, r, 201, "second student")
+	second := r.body["student"].(map[string]any)["id"].(string)
+	batch := sheet + "?batchId=" + r.body["credentialBatchId"].(string)
+	want(t, w.t1.del(students+"/"+w.s1id), 204, "remove first student")
+	want(t, w.t1.patch(students+"/"+second, map[string]string{"displayName": "小红"}), 200, "rename second student")
+	for _, url := range []string{batch, sheet} {
+		r = w.t1.get(url)
+		want(t, r, 200, "remaining account")
+		items := r.body["items"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["studentId"] != second || items[0].(map[string]any)["displayName"] != "小红" {
+			t.Fatalf("only the active student's current name should be printed, got IDs %v", ids(r, "items"))
+		}
+	}
+	want(t, w.t1.del(students+"/"+second+"?erase=true"), 204, "erase second student")
+	want(t, w.t1.get(batch), 404, "empty sheet")
+	r = w.t1.post(students, map[string]string{"studentNumber": w.s1num, "displayName": "李明"})
+	want(t, r, 201, "reuse student number")
+	replacement := r.body["student"].(map[string]any)["id"].(string)
+	r = w.t1.get(sheet)
+	want(t, r, 200, "new account")
+	if got := ids(r, "items"); len(got) != 1 || got[0] != replacement {
+		t.Fatalf("old credentials reappeared after student number reuse: %v", got)
 	}
 }
 

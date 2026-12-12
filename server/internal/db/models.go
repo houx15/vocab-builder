@@ -112,6 +112,34 @@ type DataBackfill struct {
 	Detail json.RawMessage
 }
 
+type Dictation struct {
+	ID          uuid.UUID
+	TeacherID   uuid.UUID
+	StudentID   uuid.UUID
+	RedoOf      *uuid.UUID
+	Title       string
+	Pace        string
+	Words       json.RawMessage
+	CreatedAt   time.Time
+	DueAt       *time.Time
+	SubmittedAt *time.Time
+	PublishedAt *time.Time
+	Verdicts    json.RawMessage
+	Comment     string
+}
+
+type DictationPhoto struct {
+	DictationID uuid.UUID
+	Page        int32
+	StorageKey  string
+	CreatedAt   time.Time
+}
+
+type DictationPhotoDeletion struct {
+	StorageKey  string
+	DeleteAfter time.Time
+}
+
 type LoginThrottle struct {
 	Scope         string
 	Key           string
@@ -166,6 +194,13 @@ type StudentAssignment struct {
 	CreatedAt  time.Time
 }
 
+type StudentCheckin struct {
+	TeacherID   uuid.UUID
+	StudentID   uuid.UUID
+	LocalDay    pgtype.Date
+	CheckedInAt time.Time
+}
+
 type StudentGroup struct {
 	ID        uuid.UUID
 	TeacherID uuid.UUID
@@ -180,11 +215,13 @@ type StudentGroupMember struct {
 }
 
 type Teacher struct {
-	ID           uuid.UUID
-	Username     string
-	PasswordHash string
-	DisplayName  string
-	CreatedAt    time.Time
+	ID            uuid.UUID
+	Username      string
+	PasswordHash  string
+	DisplayName   string
+	CreatedAt     time.Time
+	PreviewFirst  bool
+	DictationSize int32
 }
 
 type UnitProgress struct {

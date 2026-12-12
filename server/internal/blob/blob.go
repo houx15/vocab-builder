@@ -4,7 +4,8 @@
 //   - Local: a directory on disk. Used in development and end-to-end tests; signed URLs
 //     are HMAC-signed paths served by the API itself.
 //   - OSS: an Aliyun OSS bucket. Signed URLs are OSS presigned URLs, so the browser talks
-//     to OSS directly and the API never proxies file bytes.
+//     to OSS directly for content and recordings. Dictation photos are
+//     validated and served only by the API via Put/Read.
 //
 // Keys are slash-separated paths such as "pep-test/pep-test-g3a-u1/pack.<hash>.json" or
 // "recordings/<student>/<id>.webm".
@@ -58,6 +59,9 @@ func Immutable(key string) bool { return hashedName.MatchString(key) }
 // CacheControl for an object: content-hashed files are cached forever; "private" keeps them
 // out of shared caches (content is login-only).
 func CacheControl(key string) string {
+	if strings.HasPrefix(key, "dictations/") {
+		return "private, no-store"
+	}
 	if Immutable(key) {
 		return "private, max-age=31536000, immutable"
 	}

@@ -756,6 +756,8 @@ SELECT unit_id FROM unit_progress WHERE unit_progress.student_id = $1
 UNION SELECT unit_id FROM word_states WHERE word_states.student_id = $1
 UNION SELECT unit_id FROM attempts WHERE attempts.student_id = $1
 UNION SELECT unit_id FROM student_assignments WHERE student_assignments.student_id = $1
+UNION SELECT unnest(t.unit_ids) FROM book_test_takers k JOIN book_tests t ON t.id = k.test_id
+WHERE k.student_id = $1
 `
 
 // Units in which the student has any learning record or an assignment (grant undo rule, backfill).

@@ -25,12 +25,14 @@ const (
 	ContextUnitQuiz  = "unit_quiz"
 	ContextReview    = "review"
 	ContextRelearn   = "relearn"
+	ContextDictation = "dictation"
 )
 
 // Activities that drive the state machine. All other activities are ignored.
 const (
-	ActivityView  = "S1_view"
-	ActivitySpell = "S5_spell"
+	ActivityView      = "S1_view"
+	ActivitySpell     = "S5_spell"
+	ActivityDictation = "D_spell"
 	// reviewMCPrefix prefixes the quick-review multiple-choice activities
 	// (MC_listen_spelling, MC_meaning_word, MC_word_meaning).
 	reviewMCPrefix = "MC_"
@@ -132,6 +134,19 @@ func apply(exists bool, s State, a Attempt, p Params) (State, bool) {
 	case ContextRelearn:
 		if a.Activity == ActivitySpell {
 			return applyRelearn(s, a, p)
+		}
+	case ContextDictation:
+		if a.Activity == ActivityDictation {
+			// Extra practice never advances the review schedule. A missed
+			// spelling reopens even a graduated word for the relearn flow.
+			if a.Correct {
+				markCorrect(&s, a.At)
+			} else {
+				s.GraduatedAt = nil
+				s.NeedsRelearn = true
+				s.LapseCount++
+			}
+			return s, true
 		}
 	}
 	// S2/S3/S4/S6, group_quiz, unit_quiz (decisions #23), FLASHCARD, T*: no effect.

@@ -31,6 +31,10 @@ func (s *Server) credentialKey() []byte {
 func (s *Server) saveCredentialBatch(ctx context.Context, q *db.Queries, teacherID uuid.UUID, items []api.Credential) (uuid.UUID, error) {
 	if prev, err := q.GetLatestCredentialBatch(ctx, teacherID); err == nil && prev.ExpiresAt.After(s.now()) {
 		if old, err := s.openCredentialBatch(prev); err == nil {
+			old, err = activeCredentials(ctx, q, teacherID, old)
+			if err != nil {
+				return uuid.Nil, err
+			}
 			fresh := map[uuid.UUID]bool{}
 			for _, c := range items {
 				fresh[c.StudentId] = true
@@ -71,6 +75,31 @@ func (s *Server) saveCredentialBatch(ctx context.Context, q *db.Queries, teacher
 		ID: id, TeacherID: teacherID, Ciphertext: ct, Nonce: nonce, ExpiresAt: s.now().Add(s.cfg.CredentialBatchTTL),
 	})
 	return id, err
+}
+
+// A sheet can outlive a student or a rename. Filter at print time and before
+// carrying credentials into another batch. Student numbers can be reused.
+func activeCredentials(ctx context.Context, q *db.Queries, teacherID uuid.UUID, items []api.Credential) ([]api.Credential, error) {
+	ids := make([]uuid.UUID, len(items))
+	for i, c := range items {
+		ids[i] = c.StudentId
+	}
+	students, err := q.ListStudentsForTeacherByIDs(ctx, db.ListStudentsForTeacherByIDsParams{TeacherID: teacherID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[uuid.UUID]string, len(students))
+	for _, st := range students {
+		names[st.ID] = st.DisplayName
+	}
+	active := items[:0]
+	for _, c := range items {
+		if name, ok := names[c.StudentId]; ok {
+			c.DisplayName = name
+			active = append(active, c)
+		}
+	}
+	return active, nil
 }
 
 func (s *Server) openCredentialBatch(b db.CredentialBatch) ([]api.Credential, error) {

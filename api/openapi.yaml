@@ -377,6 +377,59 @@ paths:
   # ---------------------------------------------------------------- teacher: students
   # 没有班级（decisions.md #66）：每个学生属于一位老师，可以加入老师的任意个分组；老师只能看到自己的学生和分组，
   # 访问其他老师的学生 / 分组一律返回 404。
+  /daily:
+    get:
+      tags: [teacher]
+      operationId: getDaily
+      summary: 今日学生任务、签到、学习情况和近七天易错词
+      responses:
+        '200':
+          description: 按应用时区统计
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DailyDashboard' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /daily/defaults:
+    put:
+      tags: [teacher]
+      operationId: updateDailyDefaults
+      summary: 设置本教师名下学生的预习和听写推荐
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DailyDefaults' }
+      responses:
+        '200':
+          description: 已保存的设置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DailyDefaults' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /students/{studentId}/checkin:
+    put:
+      tags: [teacher]
+      operationId: setCheckin
+      summary: 签到或撤销今天的签到
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckinInput' }
+      responses:
+        '204': { description: 已保存 }
+        default: { $ref: '#/components/responses/DefaultError' }
+
   /students:
     get:
       tags: [teacher]
@@ -1117,6 +1170,186 @@ paths:
         default: { $ref: '#/components/responses/DefaultError' }
 
 
+  /dictations:
+    get:
+      tags: [teacher]
+      operationId: listDictations
+      summary: 教师查看自己布置的听写
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DictationList' }
+        default: { $ref: '#/components/responses/DefaultError' }
+    post:
+      tags: [teacher]
+      operationId: createDictation
+      summary: 按学生当前教材的已学词预览或布置纸笔听写
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DictationCreate' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DictationList' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /dictations/{id}:
+    get:
+      tags: [teacher]
+      operationId: getDictation
+      summary: 教师查看听写及提交的照片
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dictation' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /dictations/{id}/suggest:
+    post:
+      tags: [teacher]
+      operationId: suggestDictation
+      summary: 教师确认匿名后生成听写复核建议
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SuggestInput' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DictationSuggestions' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /dictations/{id}/publish:
+    post:
+      tags: [teacher]
+      operationId: publishDictation
+      summary: 教师确认并发布整份听写的人工批改结果
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DictationGrade' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dictation' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /dictations/{id}/redo:
+    post:
+      tags: [teacher]
+      operationId: redoDictation
+      summary: 按拼写错误和未写的题目再次布置听写
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dictation' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/dictations:
+    get:
+      tags: [student]
+      operationId: listMyDictations
+      summary: 学生自己的纸笔听写
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DictationList' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/dictations/{id}:
+    get:
+      tags: [student]
+      operationId: getMyDictation
+      summary: 学生查看听写或已发布的结果
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dictation' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
+  /me/dictations/{id}/submit:
+    post:
+      tags: [student]
+      operationId: submitDictation
+      summary: 提交纸笔听写照片以供教师批改
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DictationSubmission' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dictation' }
+        default: { $ref: '#/components/responses/DefaultError' }
+
 components:
   securitySchemes:
     cookieAuth:
@@ -1214,6 +1447,205 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    DictationPace:
+      type: string
+      enum: [slow, normal, fast]
+
+    DictationStatus:
+      type: string
+      enum: [assigned, submitted, published]
+
+    DailyDefaults:
+      type: object
+      required: [previewFirst, dictationSize]
+      properties:
+        previewFirst: { type: boolean, description: 新单元优先推荐配套课文点读 }
+        dictationSize: { type: integer, description: '课后听写推荐上限，0（关闭）、5 或 10' }
+
+    DailyDashboard:
+      type: object
+      required: [day, timezone, generatedAt, students, weakWords, defaults]
+      properties:
+        defaults: { $ref: '#/components/schemas/DailyDefaults' }
+        day: { type: string }
+        timezone: { type: string }
+        generatedAt: { type: string, format: date-time }
+        students: { type: array, items: { $ref: '#/components/schemas/DailyStudent' } }
+        weakWords: { type: array, items: { $ref: '#/components/schemas/WeakWord' } }
+
+    DailyStudent:
+      type: object
+      required: [studentId, displayName, studentNumber, groupIds, checkinDays, studyMs, words, tasks, laterTasks, reviewRemaining, reviewDone, relearnCount, dictationEligible]
+      properties:
+        studentId: { type: string, format: uuid }
+        displayName: { type: string }
+        studentNumber: { type: string }
+        groupIds: { type: array, items: { type: string, format: uuid } }
+        checkedInAt: { type: string, format: date-time }
+        checkinDays: { type: array, items: { type: string } }
+        reviewRemaining: { type: integer }
+        reviewDone: { type: integer }
+        relearnCount: { type: integer }
+        dictationEligible: { type: integer }
+        studyMs: { type: integer, format: int64 }
+        words: { type: array, items: { type: string } }
+        tasks: { type: array, items: { $ref: '#/components/schemas/DailyTask' } }
+        laterTasks: { type: array, items: { $ref: '#/components/schemas/DailyTask' } }
+        recommendation: { $ref: '#/components/schemas/DailyRecommendation' }
+
+    DailyRecommendation:
+      type: object
+      required: [unitId, title, reason]
+      properties:
+        unitId: { type: string }
+        title: { type: string }
+        reason: { type: string }
+
+    DailyTask:
+      type: object
+      required: [kind, id, title, done, started, pendingReview, overdue]
+      properties:
+        kind: { type: string }
+        id: { type: string }
+        title: { type: string }
+        done: { type: boolean }
+        started: { type: boolean }
+        pendingReview: { type: boolean }
+        overdue: { type: boolean }
+        dueAt: { type: string, format: date-time }
+
+    WeakWord:
+      type: object
+      required: [text, zh, missed, attempted]
+      properties:
+        text: { type: string }
+        zh: { type: string }
+        missed: { type: integer }
+        attempted: { type: integer }
+
+    CheckinInput:
+      type: object
+      required: [day, checkedIn]
+      properties:
+        day: { type: string, minLength: 10, maxLength: 10 }
+        checkedIn: { type: boolean }
+
+    SuggestInput:
+      type: object
+      required: [anonymousConfirmed]
+      properties:
+        anonymousConfirmed: { type: boolean }
+
+    DictationSuggestions:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/DictationSuggestion' } }
+
+    DictationSuggestion:
+      type: object
+      required: [en, zh, pos, unclear]
+      properties:
+        en: { type: string }
+        zh: { type: string }
+        pos: { type: string }
+        unclear: { type: boolean }
+        spelling: { type: string, enum: [correct, wrong, blank] }
+        meaning: { type: string, enum: [correct, close, wrong, blank] }
+        wordClass: { type: string, enum: [correct, wrong, blank] }
+
+    DictationItem:
+      type: object
+      required: [unitId, wordId, text, zh, pos]
+      properties:
+        unitId: { type: string }
+        wordId: { type: string }
+        text: { type: string }
+        zh: { type: string }
+        pos: { type: string }
+
+    DictationVerdict:
+      type: object
+      required: [spelling, meaning, pos]
+      properties:
+        spelling: { type: string, enum: [correct, wrong, blank] }
+        meaning: { type: string, enum: [correct, close, wrong, blank] }
+        pos: { type: string, enum: [correct, wrong, blank] }
+
+    Dictation:
+      type: object
+      description: 每条对应一名学生。词表顺序固定，只有教师详情含照片。未发布时 verdicts 为空数组。
+      required: [id, studentId, studentNumber, displayName, title, pace, createdAt, status, words, photoCount, verdicts, comment]
+      properties:
+        id: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        studentNumber: { type: string }
+        displayName: { type: string }
+        title: { type: string }
+        pace: { $ref: '#/components/schemas/DictationPace' }
+        createdAt: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/DictationStatus' }
+        words:
+          type: array
+          items: { $ref: '#/components/schemas/DictationItem' }
+        suggestionsEnabled: { type: boolean }
+        photoCount: { type: integer }
+        photos:
+          type: array
+          items: { type: string }
+        verdicts:
+          type: array
+          items: { $ref: '#/components/schemas/DictationVerdict' }
+        comment: { type: string }
+
+    DictationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Dictation' }
+
+    DictationCreate:
+      type: object
+      required: [studentIds, title, count, shuffle, pace, preview]
+      properties:
+        studentIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 64 }
+        pace: { $ref: '#/components/schemas/DictationPace' }
+        count: { type: integer, minimum: 1, maximum: 50 }
+        shuffle: { type: boolean }
+        preview: { type: boolean, description: 只返回候选词，不写入任务 }
+        dueAt: { type: string, format: date-time }
+
+    DictationSubmission:
+      type: object
+      required: [photos]
+      properties:
+        photos:
+          description: 按顺序排列的 JPEG 图片，每张最多 2 MiB，使用标准 Base64 编码（无 data URL 前缀）
+          type: array
+          minItems: 1
+          maxItems: 6
+          items: { type: string, minLength: 1, maxLength: 2796204 }
+
+    DictationGrade:
+      type: object
+      required: [verdicts, comment]
+      properties:
+        verdicts:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/DictationVerdict' }
+        comment: { type: string, maxLength: 300 }
+
     # ------------------------------------------------------------ common
     Error:
       type: object
@@ -1454,7 +1886,7 @@ components:
     # ------------------------------------------------------------ attempts
     AttemptContext:
       type: string
-      enum: [learn, group_quiz, unit_quiz, review, relearn, book_test]
+      enum: [learn, group_quiz, unit_quiz, review, relearn, book_test, dictation]
 
     AttemptActivity:
       type: string
@@ -1462,6 +1894,7 @@ components:
         作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
         `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
         `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
+        `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
       enum:
         - S1_view
         - S2_tap
@@ -1480,6 +1913,7 @@ components:
         - T4_cloze
         - T4_roleplay
         - BT_spell
+        - D_spell
 
     Attempt:
       type: object
@@ -1642,8 +2076,9 @@ components:
     # ------------------------------------------------------------ home
     StudentHome:
       type: object
-      required: [today, serverTime, review, relearnCount, assignments, units, learningConfig, currentBookId, books, bookTests]
+      required: [today, serverTime, review, relearnCount, assignments, units, learningConfig, currentBookId, books, bookTests, previewFirst]
       properties:
+        previewFirst: { type: boolean }
         today: { $ref: '#/components/schemas/LocalDate' }
         currentBookId:
           type: string

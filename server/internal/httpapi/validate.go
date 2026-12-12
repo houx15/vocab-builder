@@ -47,6 +47,16 @@ func RequestValidator(next http.Handler) (http.Handler, error) {
 			}
 			return
 		}
+		if route.Operation.OperationID == "SubmitDictation" {
+			// Six 2 MiB JPEGs become 16 MiB in base64. Bound reads before
+			// OpenAPI buffers the JSON, even for chunked requests.
+			const maxUpload = 17 << 20
+			if r.ContentLength > maxUpload {
+				WriteError(w, r, http.StatusRequestEntityTooLarge, "too_large", "照片太大了，请重新拍照。")
+				return
+			}
+			r2.Body = http.MaxBytesReader(w, r2.Body, maxUpload)
+		}
 		in := &openapi3filter.RequestValidationInput{Request: r2, PathParams: params, Route: route, Options: opts}
 		if err := openapi3filter.ValidateRequest(r.Context(), in); err != nil {
 			writeHTTPError(w, r, validationError(err))

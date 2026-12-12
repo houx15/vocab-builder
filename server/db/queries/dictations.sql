@@ -1,0 +1,67 @@
+-- name: CreateDictation :exec
+INSERT INTO dictations (id, teacher_id, student_id, title, pace, words, created_at, due_at, redo_of)
+VALUES (@id, @teacher_id, @student_id, @title, @pace, @words, @created_at, sqlc.narg(due_at), sqlc.narg(redo_of));
+
+-- name: DictationRedoID :one
+SELECT id FROM dictations WHERE redo_of = $1;
+
+-- name: ListDictations :many
+SELECT sqlc.embed(d), s.display_name, s.student_number,
+  (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > @cutoff) AS photo_count
+FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
+WHERE s.deleted_at IS NULL AND
+  ((@is_teacher::boolean AND d.teacher_id = @viewer_id) OR (NOT @is_teacher::boolean AND d.student_id = @viewer_id))
+ORDER BY d.created_at DESC, d.id;
+
+-- name: GetDictation :one
+-- Within a transaction this serializes duplicate submissions, grades, and redos.
+SELECT sqlc.embed(d), s.display_name, s.student_number,
+  (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > @cutoff) AS photo_count
+FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
+WHERE d.id = @id AND s.deleted_at IS NULL AND
+  ((@is_teacher::boolean AND d.teacher_id = @viewer_id) OR (NOT @is_teacher::boolean AND d.student_id = @viewer_id))
+FOR UPDATE OF d;
+
+-- name: InsertDictationPhoto :exec
+INSERT INTO dictation_photos (dictation_id,page,storage_key,created_at) VALUES ($1,$2,$3,$4);
+
+-- name: DictationPhotosForTeacher :many
+SELECT p.storage_key FROM dictation_photos p JOIN dictations d ON d.id=p.dictation_id
+JOIN students s ON s.id=d.student_id AND s.teacher_id=d.teacher_id
+WHERE d.id = @id AND d.teacher_id = @teacher_id AND s.deleted_at IS NULL AND p.created_at > @cutoff
+ORDER BY p.page;
+
+-- name: DeleteExpiredDictationPhotos :execrows
+DELETE FROM dictation_photos WHERE created_at <= $1;
+
+-- name: ReserveDictationPhotoKeys :exec
+-- Reserve before upload. A crash leaves the keys available for cleanup.
+INSERT INTO dictation_photo_deletions (storage_key, delete_after)
+SELECT unnest(@keys::text[]), @delete_after;
+
+-- name: ClaimDictationPhotoKeys :execrows
+-- Transactional claim. Rollback restores every key for cleanup.
+DELETE FROM dictation_photo_deletions WHERE storage_key = ANY(@keys::text[]);
+
+-- name: PendingDictationPhotoDeletes :many
+SELECT storage_key FROM dictation_photo_deletions
+WHERE storage_key > @after_key::text AND storage_key LIKE @prefix::text || '%' AND delete_after <= @cutoff
+ORDER BY storage_key LIMIT 200;
+
+-- name: SubmitDictation :exec
+UPDATE dictations SET submitted_at = @submitted_at WHERE id = @id;
+
+-- name: PublishDictation :exec
+UPDATE dictations SET published_at = @published_at, verdicts = @verdicts, comment = @comment WHERE id = @id;
+
+-- name: DictationCandidates :many
+-- Gather each student's learning history in one pass, including the recent
+-- spelling mistakes and correct dictations that affect selection.
+SELECT sqlc.embed(w),
+  count(*) FILTER (WHERE NOT a.correct AND a.activity IN ('S5_spell','MC_listen_spelling','D_spell') AND a.client_ts >= @mistakes_since) AS mistakes,
+  count(*) FILTER (WHERE a.context='dictation') AS dictated,
+  count(*) FILTER (WHERE a.context='dictation' AND a.correct AND a.client_ts >= @cooldown) AS recent_correct
+FROM word_states w
+LEFT JOIN attempts a ON a.student_id=w.student_id AND a.word_id=w.word_id
+WHERE w.student_id=ANY(@student_ids::uuid[])
+GROUP BY w.student_id, w.word_id;

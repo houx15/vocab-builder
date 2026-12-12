@@ -8,6 +8,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -461,6 +462,13 @@ func (s *Server) GetStudentCredentials(ctx context.Context, req api.GetStudentCr
 	if err != nil {
 		return nil, err
 	}
+	items, err = activeCredentials(ctx, s.q, teacher, items)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, errNotFound("账号信息表")
+	}
 	t, err := s.q.GetTeacherByID(ctx, teacher)
 	if err != nil {
 		return nil, err
@@ -514,7 +522,7 @@ func parseImportCSV(text string, maxRows int) ([]parsedRow, error) {
 			continue // blank line
 		}
 		if n == 1 && len(rec) > 0 && (strings.EqualFold(rec[0], "student_number") || rec[0] == "学号") {
-			pr.row.Status = api.SkippedHeader
+			pr.row.Status = api.ImportRowStatusSkippedHeader
 			rows = append(rows, pr)
 			continue
 		}
@@ -589,7 +597,7 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 	res := api.StudentImportResult{Rows: []api.ImportRow{}}
 	for i := range rows {
 		r := &rows[i]
-		if r.row.Status == api.SkippedHeader {
+		if r.row.Status == api.ImportRowStatusSkippedHeader {
 			res.Rows = append(res.Rows, r.row)
 			continue
 		}
@@ -598,10 +606,10 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 		}
 		res.Summary.TotalRows++
 		if len(r.row.Errors) == 0 {
-			r.row.Status = api.Valid
+			r.row.Status = api.ImportRowStatusValid
 			res.Summary.ValidRows++
 		} else {
-			r.row.Status = api.Invalid
+			r.row.Status = api.ImportRowStatusInvalid
 			res.Summary.InvalidRows++
 		}
 		res.Rows = append(res.Rows, r.row)
@@ -616,7 +624,7 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 	creds := []api.Credential{}
 	err = s.tx(ctx, func(q *db.Queries) error {
 		for _, r := range rows {
-			if r.row.Status != api.Valid {
+			if r.row.Status != api.ImportRowStatusValid {
 				continue
 			}
 			pw := r.password
@@ -703,6 +711,13 @@ func (s *Server) eraseStudent(ctx context.Context, id uuid.UUID) error {
 	})
 	if err != nil {
 		return err
+	}
+	// Cascading deletes atomically queued the photo keys. Retry failures on
+	// the next retention run even if the browser already closed.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := s.drainPhotoDeletes(cleanup, "dictations/"+id.String()+"/"); err != nil {
+		s.log.Error("erase student: dictation photo cleanup deferred", "err", err)
 	}
 	for _, k := range keys {
 		if err := s.recordings.Delete(ctx, k); err != nil {

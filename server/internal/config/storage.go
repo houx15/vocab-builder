@@ -106,3 +106,16 @@ func (c *Config) Stores() (content, recordings blob.Store) {
 	return &blob.Local{Root: c.ContentDir, Key: c.SigningKey},
 		&blob.Local{Root: c.StorageDir, RoutePrefix: "/blob/", Key: c.SigningKey, MaxPutBytes: MaxRecordingBytes}
 }
+
+// DictationStore holds the server-only dictations/ namespace at the root of
+// the private student-data bucket, separate from both recordings/ and the CDN.
+// The local equivalent is not mounted as an HTTP handler.
+func (c *Config) DictationStore() blob.Store {
+	if c.StorageBackend == "oss" {
+		return blob.NewOSS(blob.OSSConfig{
+			Region: c.OSSRegion, Endpoint: c.OSSEndpoint, Bucket: c.OSSRecordingsBucket,
+			AccessKeyID: c.OSSAccessKeyID, AccessKeySecret: c.OSSAccessKeySecret,
+		})
+	}
+	return &blob.Local{Root: c.StorageDir}
+}

@@ -149,7 +149,7 @@ func (s *Server) testSummary(t db.BookTest, takers []db.ListBookTestTakersForTea
 		Id: t.ID, BookId: t.BookID, BookName: s.bookName(t.TextbookID, t.BookID), WordCount: len(t.WordIds),
 		RequestedSize: int(t.RequestedSize), DueAt: t.DueAt, CreatedAt: t.CreatedAt,
 	}
-	sum, done := 0, 0
+	correct, total := 0, 0
 	for _, k := range takers {
 		if k.TestID != t.ID {
 			continue
@@ -159,8 +159,8 @@ func (s *Server) testSummary(t db.BookTest, takers []db.ListBookTestTakersForTea
 		case api.BookTestStatusCompleted:
 			out.Counts.Completed++
 			if k.CorrectCount != nil && k.TotalCount != nil {
-				sum += percent(int(*k.CorrectCount), int(*k.TotalCount))
-				done++
+				correct += int(*k.CorrectCount)
+				total += int(*k.TotalCount)
 			}
 		case api.BookTestStatusInProgress:
 			out.Counts.InProgress++
@@ -168,8 +168,9 @@ func (s *Server) testSummary(t db.BookTest, takers []db.ListBookTestTakersForTea
 			out.Counts.NotStarted++
 		}
 	}
-	if done > 0 {
-		avg := int(math.Round(float64(sum) / float64(done)))
+	// Every taker has the same set of words. Round the class mean only once.
+	if total > 0 {
+		avg := percent(correct, total)
 		out.AveragePercent = &avg
 	}
 	return out
@@ -369,12 +370,14 @@ func (s *Server) studentTestDTO(ctx context.Context, q *db.Queries, t db.BookTes
 	for i := range t.WordIds {
 		out.Items[i] = api.BookTestItem{WordId: t.WordIds[i], UnitId: t.UnitIds[i]}
 	}
-	if k.CompletedAt == nil || k.CorrectCount == nil || k.TotalCount == nil {
-		return out, nil // no feedback before the end
-	}
 	atts, err := q.ListBookTestAttemptsForStudent(ctx, db.ListBookTestAttemptsForStudentParams{BookTestID: &t.ID, StudentID: k.StudentID})
 	if err != nil {
 		return out, err
+	}
+	if k.CompletedAt == nil || k.CorrectCount == nil || k.TotalCount == nil {
+		// Also recover old sessions whose position counted answers beyond a gap.
+		out.Test.Position = resumePosition(t.WordIds, atts)
+		return out, nil // no feedback before the end
 	}
 	byWord := map[string]db.Attempt{}
 	for _, a := range atts {
@@ -396,6 +399,23 @@ func (s *Server) studentTestDTO(ctx context.Context, q *db.Queries, t db.BookTes
 	out.Test.Percent = &p
 	out.Result = &res
 	return out, nil
+}
+
+// Clients skip the first position items on resume. When uploads arrive
+// out of order, keep the later answers but never skip an unanswered word.
+func resumePosition(words []string, attempts []db.Attempt) int {
+	answered := make(map[string]bool, len(attempts))
+	for _, a := range attempts {
+		if a.WordID != nil {
+			answered[*a.WordID] = true
+		}
+	}
+	for i, id := range words {
+		if !answered[id] {
+			return i
+		}
+	}
+	return len(words)
 }
 
 func (s *Server) GetMyBookTest(ctx context.Context, req api.GetMyBookTestRequestObject) (api.GetMyBookTestResponseObject, error) {
@@ -430,6 +450,7 @@ func (s *Server) AnswerMyBookTest(ctx context.Context, req api.AnswerMyBookTestR
 		for i, w := range t.WordIds {
 			unitOf[w] = t.UnitIds[i]
 		}
+		var inserted int64
 		for _, a := range req.Body.Answers {
 			uid, ok := unitOf[a.WordId]
 			if !ok {
@@ -447,12 +468,14 @@ func (s *Server) AnswerMyBookTest(ctx context.Context, req api.AnswerMyBookTestR
 			if at.After(now) {
 				at = now
 			}
-			if _, err := q.InsertBookTestAttempt(ctx, db.InsertBookTestAttemptParams{
+			n, err := q.InsertBookTestAttempt(ctx, db.InsertBookTestAttemptParams{
 				ID: a.Id, StudentID: studentID, WordID: &w.ID, UnitID: uid, Correct: spelling.Correct(ans, w.Text),
 				Answer: &ans, ResponseMs: int32Ptr(a.ResponseMs), ClientTs: at, BookTestID: &t.ID,
-			}); err != nil {
+			})
+			if err != nil {
 				return err
 			}
+			inserted += n
 		}
 		atts, err := q.ListBookTestAttemptsForStudent(ctx, db.ListBookTestAttemptsForStudentParams{BookTestID: &t.ID, StudentID: studentID})
 		if err != nil {
@@ -463,13 +486,15 @@ func (s *Server) AnswerMyBookTest(ctx context.Context, req api.AnswerMyBookTestR
 			started = &now
 		}
 		spent := k.TimeSpentMs
-		if d := req.Body.TimeSpentDeltaMs; d != nil && *d > 0 {
+		// A replay after a lost response must not count the same time twice.
+		if d := req.Body.TimeSpentDeltaMs; d != nil && *d > 0 && (inserted > 0 || len(req.Body.Answers) == 0) {
 			spent += min(*d, maxTimeDelta.Milliseconds())
 		}
-		if err := q.UpdateBookTestTaker(ctx, db.UpdateBookTestTakerParams{TestID: t.ID, StudentID: studentID, Position: int32(len(atts)), StartedAt: started, TimeSpentMs: spent}); err != nil {
+		position := resumePosition(t.WordIds, atts)
+		if err := q.UpdateBookTestTaker(ctx, db.UpdateBookTestTakerParams{TestID: t.ID, StudentID: studentID, Position: int32(position), StartedAt: started, TimeSpentMs: spent}); err != nil {
 			return err
 		}
-		out = api.BookTestProgress{Position: len(atts), Total: len(t.WordIds)}
+		out = api.BookTestProgress{Position: position, Total: len(t.WordIds)}
 		return nil
 	})
 	if err != nil {

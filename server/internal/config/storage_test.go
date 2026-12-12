@@ -49,6 +49,9 @@ func TestSingleBucketOSSSettings(t *testing.T) {
 		t.Fatalf("origins with CDN = %v", got)
 	}
 	content, _ = c.Stores()
+	if _, ok := c.DictationStore().(*blob.OSS); !ok {
+		t.Fatal("dictation photos must use private OSS directly even with CDN configured")
+	}
 	s, err := content.SignURL(t.Context(), http.MethodGet, "pep/u1/a.mp3", time.Hour, "")
 	if err != nil || !strings.HasPrefix(s.URL, "https://cdn.example.com/content/pep/u1/a.mp3?auth_key=") {
 		t.Fatalf("cdn url %q, %v", s.URL, err)

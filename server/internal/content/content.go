@@ -24,6 +24,7 @@ type Word struct {
 	ID      string  `json:"id"`
 	Text    string  `json:"text"`
 	Zh      string  `json:"zh"`
+	Pos     string  `json:"pos"`
 	Phonics []Block `json:"phonics"`
 }
 
@@ -73,9 +74,9 @@ type Textbook struct {
 
 type Store struct {
 	files blob.Store
-	mu   sync.RWMutex
-	tbs  map[string]*Textbook
-	unit map[string]*Unit
+	mu    sync.RWMutex
+	tbs   map[string]*Textbook
+	unit  map[string]*Unit
 }
 
 // Load reads every <textbook>/index.json in the content storage and the packs it lists.

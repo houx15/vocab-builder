@@ -14,7 +14,7 @@ import (
 const createTeacher = `-- name: CreateTeacher :one
 INSERT INTO teachers (id, username, password_hash, display_name)
 VALUES ($1, $2, $3, $4)
-RETURNING id, username, password_hash, display_name, created_at
+RETURNING id, username, password_hash, display_name, created_at, preview_first, dictation_size
 `
 
 type CreateTeacherParams struct {
@@ -38,12 +38,14 @@ func (q *Queries) CreateTeacher(ctx context.Context, arg CreateTeacherParams) (T
 		&i.PasswordHash,
 		&i.DisplayName,
 		&i.CreatedAt,
+		&i.PreviewFirst,
+		&i.DictationSize,
 	)
 	return i, err
 }
 
 const getTeacherByID = `-- name: GetTeacherByID :one
-SELECT id, username, password_hash, display_name, created_at FROM teachers WHERE id = $1
+SELECT id, username, password_hash, display_name, created_at, preview_first, dictation_size FROM teachers WHERE id = $1
 `
 
 func (q *Queries) GetTeacherByID(ctx context.Context, id uuid.UUID) (Teacher, error) {
@@ -55,12 +57,14 @@ func (q *Queries) GetTeacherByID(ctx context.Context, id uuid.UUID) (Teacher, er
 		&i.PasswordHash,
 		&i.DisplayName,
 		&i.CreatedAt,
+		&i.PreviewFirst,
+		&i.DictationSize,
 	)
 	return i, err
 }
 
 const getTeacherByUsername = `-- name: GetTeacherByUsername :one
-SELECT id, username, password_hash, display_name, created_at FROM teachers WHERE lower(username) = lower($1)
+SELECT id, username, password_hash, display_name, created_at, preview_first, dictation_size FROM teachers WHERE lower(username) = lower($1)
 `
 
 func (q *Queries) GetTeacherByUsername(ctx context.Context, lower string) (Teacher, error) {
@@ -72,6 +76,8 @@ func (q *Queries) GetTeacherByUsername(ctx context.Context, lower string) (Teach
 		&i.PasswordHash,
 		&i.DisplayName,
 		&i.CreatedAt,
+		&i.PreviewFirst,
+		&i.DictationSize,
 	)
 	return i, err
 }

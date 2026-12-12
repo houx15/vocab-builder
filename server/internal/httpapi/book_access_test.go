@@ -166,6 +166,14 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 		t.Fatalf("book_test attempts cannot be uploaded: %s", r.raw)
 	}
 
+	r = sc.post("/api/v1/me/attempts:batch", map[string]any{"attempts": []any{
+		attempt(unitID+"-w001", "learn", "BT_spell", true, 0, e.clock()),
+	}})
+	want(t, r, 200, "reserved activity")
+	if len(r.body["rejected"].([]any)) != 1 {
+		t.Fatal("BT_spell is reserved for the graduation test in every context")
+	}
+
 	// V2: grant, skip, events
 	r = t1.post("/api/v1/students:grantBooks", map[string]any{"studentIds": []string{sid}, "bookIds": []string{bookB, bookA}})
 	want(t, r, 200, "grant")
@@ -428,6 +436,46 @@ func TestBookProgressAndWordList(t *testing.T) {
 	}
 }
 
+func TestPendingGraduationTestLocksGrant(t *testing.T) {
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	sid, _ := studentWithBooks(e, w.t1, "5011", bookA, bookB)
+	r := w.t1.post("/api/v1/book-tests", map[string]any{"bookId": bookB, "studentIds": []string{sid}, "size": 30})
+	want(t, r, 201, "assign test")
+	path := "/api/v1/students/" + sid
+	for _, item := range w.t1.get(path + "/progress").body["books"].([]any) {
+		book := item.(map[string]any)
+		if book["undoable"] != (book["bookId"] == bookA) {
+			t.Errorf("only the book with a pending test should be locked: %v", book)
+		}
+	}
+	want(t, w.t1.del(path+"/books/"+bookB), 409, "pending test needs the book's content")
+}
+
+func TestGraduationTestResumeAfterOutOfOrderUpload(t *testing.T) {
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	sid, pw := studentWithBooks(e, w.t1, "5012", bookB)
+	r := w.t1.post("/api/v1/book-tests", map[string]any{"bookId": bookB, "studentIds": []string{sid}, "size": 30})
+	want(t, r, 201, "assign test")
+	path := "/api/v1/me/book-tests/" + r.body["id"].(string)
+	sc := e.client()
+	want(t, sc.loginStudent("5012", pw), 200, "login")
+	items := sc.get(path).body["items"].([]any)
+	submit := func(i int, position float64) {
+		t.Helper()
+		r := sc.post(path+"/answers", map[string]any{"answers": []any{map[string]any{
+			"id": uuid.NewString(), "wordId": items[i].(map[string]any)["wordId"], "answer": "", "clientTs": e.clock(),
+		}}})
+		want(t, r, 200, "upload")
+		if r.body["position"] != position || sc.get(path).body["test"].(map[string]any)["position"] != position {
+			t.Fatalf("after answering word %d, expected resume position %v, got %s", i, position, r.raw)
+		}
+	}
+	submit(1, 0)
+	submit(0, 2)
+}
+
 // V5: the graduation test: sample, grading, measurement only, results.
 func TestGraduationTest(t *testing.T) {
 	e := setupContent(t, twoBookContent(t))
@@ -527,7 +575,7 @@ func TestGraduationTest(t *testing.T) {
 	// a replay (same ids) and a second answer to the same word are ignored
 	dup := first[0].(map[string]any)
 	again := map[string]any{"id": uuid.NewString(), "wordId": dup["wordId"], "answer": "wrong", "clientTs": e.clock()}
-	r = sc.post("/api/v1/me/book-tests/"+testID+"/answers", map[string]any{"answers": append(first, again)})
+	r = sc.post("/api/v1/me/book-tests/"+testID+"/answers", map[string]any{"answers": append(first, again), "timeSpentDeltaMs": 30000})
 	if r.body["position"].(float64) != 5 {
 		t.Fatalf("replay must not count: %s", r.raw)
 	}
@@ -616,7 +664,22 @@ func TestGraduationTest(t *testing.T) {
 			t.Fatalf("b has no score: %v", m)
 		}
 	}
-	// a test needs a book of more than 30 words to sample: covered by booktest unit tests
+	// A's 10/13 and B's 7/13 give 17/26 = 65.38%. Averaging the two
+	// rounded percentages (77 and 54) instead would give 66%.
+	var remaining []any
+	for i := 1; i < len(items); i++ {
+		a := answer(i)
+		if i > 7 {
+			a["answer"] = ""
+		}
+		remaining = append(remaining, a)
+	}
+	want(t, sc2.post("/api/v1/me/book-tests/"+testID+"/answers", map[string]any{"answers": remaining}), 200, "finish b's answers")
+	want(t, sc2.post("/api/v1/me/book-tests/"+testID+"/complete", nil), 200, "b completes")
+	r = t1.get("/api/v1/book-tests/" + testID)
+	if got := r.body["test"].(map[string]any)["averagePercent"]; got != float64(65) {
+		t.Fatalf("expected class average rounded once to 65%%, got %v", got)
+	}
 }
 
 // V8: existing students get their books, once.

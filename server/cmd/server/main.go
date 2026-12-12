@@ -60,7 +60,7 @@ func run() error {
 		return err
 	}
 	log.Info("content loaded", "backend", cfg.StorageBackend, "textbooks", store.TextbookIDs())
-	apiSrv, err := httpapi.New(*cfg, pool, store, recordings, log)
+	apiSrv, err := httpapi.New(*cfg, pool, store, recordings, cfg.DictationStore(), log)
 	if err != nil {
 		return err
 	}

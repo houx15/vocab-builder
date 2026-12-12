@@ -24,6 +24,9 @@ func TestCleanKey(t *testing.T) {
 }
 
 func TestImmutableAndCacheControl(t *testing.T) {
+	if CacheControl("dictations/student/paper/upload/1.jpg") != "private, no-store" {
+		t.Fatal("student photos must not be cached")
+	}
 	if !Immutable("tb/u/img/w.c64219acc1.webp") || Immutable("tb/index.json") {
 		t.Fatal("Immutable")
 	}

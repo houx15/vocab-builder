@@ -35,6 +35,10 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "seed-demo":
+		err = seedDemo(os.Args[2:], os.Stdout)
+	case "dictation-bench":
+		err = dictationBench(os.Args[2:], os.Stdout)
 	case "create-teacher":
 		err = createTeacher(os.Args[2:])
 	case "publish-content":
@@ -59,6 +63,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, `usage: vbadmin <command> [flags]
 
 commands:
+  seed-demo        add six fictional PEP students (-teacher USER -photo FILE.jpg -credentials NEW_FILE)
+  dictation-bench  compare anonymous answer sheets against transcriptions (offline unless -live)
   create-teacher   create a teacher account (-username, -display-name; password via VBADMIN_PASSWORD or stdin)
   publish-content  upload a built content directory to the content storage (STORAGE_BACKEND);
                    an optional second argument receives the uploaded keys (for CDN prewarming);

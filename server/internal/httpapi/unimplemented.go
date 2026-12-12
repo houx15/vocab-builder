@@ -198,3 +198,51 @@ func (Unimplemented) UndoBookGrant(context.Context, api.UndoBookGrantRequestObje
 func (Unimplemented) GetStudentBookWordStates(context.Context, api.GetStudentBookWordStatesRequestObject) (api.GetStudentBookWordStatesResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) GetDictation(context.Context, api.GetDictationRequestObject) (api.GetDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) ListDictations(context.Context, api.ListDictationsRequestObject) (api.ListDictationsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) PublishDictation(context.Context, api.PublishDictationRequestObject) (api.PublishDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) RedoDictation(context.Context, api.RedoDictationRequestObject) (api.RedoDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CreateDictation(context.Context, api.CreateDictationRequestObject) (api.CreateDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) ListMyDictations(context.Context, api.ListMyDictationsRequestObject) (api.ListMyDictationsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) SubmitDictation(context.Context, api.SubmitDictationRequestObject) (api.SubmitDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetMyDictation(context.Context, api.GetMyDictationRequestObject) (api.GetMyDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) UpdateDailyDefaults(context.Context, api.UpdateDailyDefaultsRequestObject) (api.UpdateDailyDefaultsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetDaily(context.Context, api.GetDailyRequestObject) (api.GetDailyResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) SetCheckin(context.Context, api.SetCheckinRequestObject) (api.SetCheckinResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) SuggestDictation(context.Context, api.SuggestDictationRequestObject) (api.SuggestDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}

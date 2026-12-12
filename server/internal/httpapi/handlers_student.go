@@ -120,6 +120,9 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 		case !validContexts[a.Context]:
 			reject(a.Id, "invalid_context", "记录类型不正确。")
 			continue
+		case a.Activity == api.AttemptActivityBTSpell || a.Activity == api.AttemptActivityDSpell:
+			reject(a.Id, "invalid_activity", "听写和毕业测试的作答请在对应的任务中提交。")
+			continue
 		case a.ClientTs.After(now.Add(10 * time.Minute)):
 			reject(a.Id, "invalid_client_ts", "记录时间不正确。")
 			continue
@@ -359,6 +362,10 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	if err != nil {
 		return nil, err
 	}
+	defaults, err := s.q.GetDailyDefaults(ctx, st.TeacherID)
+	if err != nil {
+		return nil, err
+	}
 	now := s.now()
 	rows, today, err := s.ensureDailyReview(ctx, st.ID, now)
 	if err != nil {
@@ -415,7 +422,8 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 		return nil, err
 	}
 	return api.GetStudentHome200JSONResponse(api.StudentHome{
-		ServerTime: now, Today: apiDate(today), CurrentBookId: s.effectiveBook(st, grants), Books: books, BookTests: tests,
+		PreviewFirst: defaults.PreviewFirst,
+		ServerTime:   now, Today: apiDate(today), CurrentBookId: s.effectiveBook(st, grants), Books: books, BookTests: tests,
 		Assignments: assignments, Review: rev, RelearnCount: relearn, Units: units,
 		LearningConfig: api.LearningConfig{
 			GroupSize: s.cfg.GroupSize, BlankRounds: s.cfg.BlankRounds, PersonalBlankThreshold: s.cfg.PersonalBlankThreshold,
