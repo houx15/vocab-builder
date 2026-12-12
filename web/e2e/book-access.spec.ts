@@ -109,9 +109,11 @@ test('progress bar, word list, graduation test (measurement only) and print', as
     let answer = byId[wid]
     if (i === 0) answer = answer.toUpperCase()
     if (i >= 10) answer = answer + 'q'
+    const next = page.getByRole('button', { name: i === 12 ? /交卷/ : /下一个/ })
+    await expect(next).toBeDisabled()
     await page.keyboard.type(answer)
     await expect(page.getByTestId('test-answer')).toContainText(answer.slice(0, 1))
-    await page.getByRole('button', { name: /下一个/ }).click()
+    await next.click()
     if (i < 12) await expect(box).not.toHaveAttribute('data-test-word', wid)
   }
   await expect(page.getByTestId('test-percent')).toHaveText('77%', { timeout: 15_000 })

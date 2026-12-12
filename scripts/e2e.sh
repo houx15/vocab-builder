@@ -16,9 +16,32 @@ export E2E_DB="${E2E_DB:-vocab_e2e}" E2E_API_PORT="${E2E_API_PORT:-8081}"
 dropdb --if-exists "$E2E_DB" && createdb "$E2E_DB"
 (cd "$ROOT/server" && go build -o bin/e2e-server ./cmd/server && go build -o bin/e2e-vbadmin ./cmd/vbadmin)
 export VB_API="http://localhost:$E2E_API_PORT"
+# E2E_PWA=1 scripts/e2e.sh offline.spec tests the actual service worker, absent in dev.
+VITE_ARGS=(--config e2e/vite.config.e2e.ts --bypass-lock)
+if [[ "${E2E_PWA:-}" == 1 ]]; then
+  # Different ports can run at the same time without overwriting a live preview.
+  BUILD_DIR="node_modules/.tmp/vb-e2e-$PORT"
+  (cd "$ROOT/web" && pnpm build --outDir "$BUILD_DIR")
+  VITE_ARGS=(preview --host localhost --outDir "$BUILD_DIR" --bypass-lock)
+fi
 # exec the Vite binary itself so the trap below really stops it (no orphaned dev server)
-(cd "$ROOT/web" && exec ./node_modules/.bin/vite --config e2e/vite.config.e2e.ts --port "$PORT" --strictPort --bypass-lock > "/tmp/vb-e2e-vite-$PORT.log" 2>&1) &
+(cd "$ROOT/web" && exec ./node_modules/.bin/vite "${VITE_ARGS[@]}" --port "$PORT" --strictPort > "/tmp/vb-e2e-vite-$PORT.log" 2>&1) &
 VITE=$!
 trap 'kill $VITE 2>/dev/null || true; true' EXIT
-for _ in $(seq 1 30); do curl -sf -o /dev/null "http://localhost:$PORT/login" && break; sleep 1; done
+READY=false
+for _ in $(seq 1 30); do
+  if ! kill -0 "$VITE" 2>/dev/null; then
+    cat "/tmp/vb-e2e-vite-$PORT.log" >&2
+    exit 1
+  fi
+  if curl -sf -o /dev/null "http://localhost:$PORT/login"; then
+    READY=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$READY" != true ]]; then
+  echo "Vite did not respond on port $PORT" >&2
+  exit 1
+fi
 cd "$ROOT/web" && E2E_BASE="http://localhost:$PORT" pnpm exec playwright test "$@"

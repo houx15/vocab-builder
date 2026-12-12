@@ -102,10 +102,12 @@ export async function unlock(page: Page) {
   const start = page.getByRole('button', { name: '开始', exact: true })
   const picker = page.getByRole('group', { name: '选择伙伴' })
   await start.or(picker).first().waitFor({ timeout: 10_000 })
-  // first visit for this child: pick a companion, then the normal start button appears
+  // Confirming a companion unlocks audio in the same user gesture.
   if (await picker.isVisible()) {
     await picker.getByRole('radio', { name: /绒绒/ }).click()
     await page.getByRole('button', { name: /就选/ }).click()
+    await expect(picker).toBeHidden()
+    return
   }
   await start.waitFor({ timeout: 10_000 })
   await start.click({ force: true })

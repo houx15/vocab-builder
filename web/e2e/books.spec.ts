@@ -56,16 +56,33 @@ test('only granted books; grant, switch, undo, refuse', async ({ page, browser, 
   await unlock(page)
   await expect(page.getByRole('group', { name: '选择册' }).getByRole('button')).toHaveCount(2)
   await expect(heading).toHaveText(/四年级上册/) // a new (earlier) book does not move the child's home
+  // Practice should follow the current book, not the first grant in catalog order.
+  await page.getByRole('link', { name: /自己练听写/ }).click()
+  await expect(page.getByText(/四年级上册 · 一共/)).toBeVisible()
+  await page.getByRole('button', { name: '开始听写' }).click()
+  await page.getByRole('button', { name: '离开听写' }).click()
+  await expect(page.getByRole('link', { name: /自己练听写/ })).toContainText('听写中')
   await page.getByRole('link', { name: '我的书' }).click()
   await page.getByRole('region', { name: '三年级上册' }).getByRole('button', { name: '设为当前' }).click()
   await page.goto('/home')
   await unlock(page)
   await expect(heading).toHaveText(/三年级上册/)
+  await expect(page.getByRole('link', { name: /自己练听写/ })).toContainText('自己对答案')
+  await page.getByRole('link', { name: /自己练听写/ }).click()
+  await expect(page.getByText(/三年级上册 · 一共/)).toBeVisible()
+  await page.getByRole('button', { name: '离开听写' }).click()
   await expect(page.getByText('Unit 1 Making friends')).toBeVisible()
   expect((await page.request.get('/api/v1/content/units/pep-test-g3a-u1/manifest')).status()).toBe(200)
 
   // undo: 四年级上册 is untouched → can be undone; 三年级上册 after learning → locked
-  await page.getByText('Unit 1 Making friends').click()
+  const first = page.locator('.unit-card').filter({hasText:'Unit 1 Making friends'})
+  if (process.env.E2E_PREVIEW) {
+    await expect(first).toHaveAttribute('href','/books/pep-test-g3a/preview?unit=pep-test-g3a-u1')
+  }
+  await first.click()
+  if (page.url().includes('/preview?')) {
+    await page.getByRole('link',{ name:'跳过预习，直接学习' }).click()
+  }
   await expect(page).toHaveURL(/\/unit\/pep-test-g3a-u1/)
   await expect.poll(() => psql(`SELECT count(*) FROM unit_progress WHERE student_id = '${sid}' AND unit_id = 'pep-test-g3a-u1'`)[0][0], { timeout: 20_000 }).not.toBe('0')
   await tpage.goto(`/teacher/students/${sid}`)

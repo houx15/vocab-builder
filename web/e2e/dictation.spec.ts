@@ -1,15 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock, TEACHER_PASS, TEACHER_USER } from './helpers'
+import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock, REMOTE } from './helpers'
 
-/**
- * 听写 LAYOUT ROUND (docs/dictation-design.md §10 step 2): the student goes through start →
- * listening (pause / resume / 再听一遍 / auto-advance / 下一个 / resume after reload) → photos →
- * grading → result, and the teacher sees the 听写 page, the assign dialog with a recommended list
- * per student, and the review page. Mock data; nothing is saved on the server yet.
- */
-
+// Self-check is independent of a teacher. Submissions and grades must cross two browser sessions.
 const SHOTS = process.env.E2E_SHOTS ?? ''
-const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) }
+const shot = async (page: Page, name: string) => { if (!SHOTS) return
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, scale: 'css', fullPage: true, animations: 'disabled' }) }
 
 test.beforeAll(async () => {
   await startApi()
@@ -20,8 +16,8 @@ test.afterAll(async () => {
 })
 
 /** A photo-like JPEG drawn in the page (lined paper with handwriting-ish text). */
-async function samplePhoto(page: Page): Promise<Buffer> {
-  const b64 = await page.evaluate(() => {
+async function samplePhoto(page: Page, lines: string[]): Promise<Buffer> {
+  const b64 = await page.evaluate((answers) => {
     const c = document.createElement('canvas')
     c.width = 1200
     c.height = 1600
@@ -32,20 +28,22 @@ async function samplePhoto(page: Page): Promise<Buffer> {
     for (let y = 120; y < 1600; y += 70) { g.beginPath(); g.moveTo(40, y); g.lineTo(1160, y); g.stroke() }
     g.fillStyle = '#23407a'
     g.font = '44px serif'
-    for (let i = 0; i < 12; i++) g.fillText(`${i + 1}.  word${i}   n.   词语`, 70, 110 + i * 70)
+    answers.forEach((line, i) => g.fillText(`${i + 1}.  ${line}`, 70, 110 + i * 70))
     return c.toDataURL('image/jpeg', 0.9).split(',')[1]
-  })
+  }, lines)
   return Buffer.from(b64, 'base64')
 }
 
-test('student: 听写 from start to result', async ({ page, request }, info) => {
+test('self-check is optional, has audio controls, and never gives a pretend score', async ({ page, request }, info) => {
   const teacher = await teacherApi(request)
   const studentNumber = `e2e-dict-${info.project.name}-${Date.now() % 100000}`
   await teacher.post('/students', { studentNumber, displayName: '听写小朋友', password: 'pass1' })
   await studentLogin(page, studentNumber, 'pass1')
 
-  const card = page.getByRole('link', { name: /听写 · 12 个词/ })
-  await expect(card).toContainText('未开始')
+  const card = page.getByRole('link', { name: /自己练听写/ })
+  await expect(card).toContainText('不交给老师')
+  await expect(page.getByRole('region', { name: '老师布置的' })).toContainText('老师还没有布置作业')
+  await expect(page.getByTestId('home-book-progress')).toContainText('查看单词表')
   await shot(page, `${info.project.name}-1-home`)
   await card.click()
 
@@ -55,6 +53,7 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
   await expect(page.getByRole('link', { name: /打印听写纸/ })).toHaveAttribute('href', '/dictation/sheet?n=12')
   const start = page.getByRole('button', { name: '开始听写' })
   await expect(start).toBeEnabled({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: '重新听写' })).toHaveCount(0)
   await shot(page, `${info.project.name}-2-start`)
   await start.click()
 
@@ -84,7 +83,7 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
   // 再听一遍 keeps the number; 下一个 skips ahead
   await page.getByRole('button', { name: '再听一遍' }).click()
   await expect(count).toContainText('第 2 个')
-  await page.getByRole('button', { name: '下一个' }).click()
+  await page.getByRole('button', { name: /下一个|写好了/ }).click()
   await expect(count).toContainText('第 3 个')
 
   // a reload resumes at the same word
@@ -92,57 +91,15 @@ test('student: 听写 from start to result', async ({ page, request }, info) => 
   await unlock(page) // a full load goes through the audio-unlock screen, which returns here
   await expect(page.locator('.dictation-count')).toContainText('第 3 个', { timeout: 15_000 })
 
-  for (let n = 3; n <= 12; n++) await page.getByRole('button', { name: '下一个' }).click()
+  for (let n = 3; n <= 12; n++) await page.getByRole('button', { name: /下一个|写好了/ }).click()
 
-  // photos
-  await expect(page.getByRole('heading', { name: /拍下你的听写纸/ })).toBeVisible()
-  const submit = page.getByRole('button', { name: /交给老师|先拍照/ })
-  await expect(submit).toBeDisabled()
-  const photo = await samplePhoto(page)
-  await page.locator('input[type=file][multiple]').setInputFiles([
-    { name: 'p1.jpg', mimeType: 'image/jpeg', buffer: photo },
-    { name: 'p2.jpg', mimeType: 'image/jpeg', buffer: photo },
-  ])
-  await expect(page.getByRole('img', { name: '第 2 张照片' })).toBeVisible()
-  await page.getByRole('button', { name: '删除第 2 张' }).click()
-  await expect(page.getByRole('img', { name: '第 2 张照片' })).toHaveCount(0)
-  await shot(page, `${info.project.name}-4-photos`)
-  await page.getByRole('button', { name: '交给老师（1 张）' }).click()
-
-  // grading → result
-  await expect(page.getByRole('heading', { name: '正在批改…' })).toBeVisible()
-  // exact spelling score over every word; the grade waits for the one line the teacher must check
-  await expect(page.getByLabel('拼写 8 / 12')).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByLabel('等级待确认')).toBeVisible()
-  await expect(page.getByText(/还有 1 个老师确认中/)).toBeVisible()
-  await expect(page.getByText(/中文意思写对了 \d+ 个 · 词性写对了 \d+ 个/)).toBeVisible()
-  // default view: the child's own sheet marked in red pen, like a teacher marks paper
-  const paper = page.locator('.marked-photo')
-  await expect(paper.getByRole('img', { name: /你的听写纸/ })).toBeVisible()
-  await expect(paper.locator('[data-mark="tick"]')).toHaveCount(8)
-  await expect(paper.locator('[data-mark="cross"]')).toHaveCount(3)
-  await expect(paper.locator('[data-mark="fix"]')).toHaveCount(3) // the right spelling next to each ✗
-  await expect(paper.locator('[data-mark="circle"]')).toHaveCount(6) // 中文 / 词性: circled, never ✗
-  await expect(paper.locator('[data-mark="pending"]')).toHaveCount(1)
-  await expect(paper.locator('[data-mark="score"]')).toHaveText('8/12')
-  // tapping a box shows that word
-  await paper.locator('.mark-hit').nth(2).click({ force: true })
-  await expect(page.locator('.result-list .result-row')).toHaveCount(1)
-  await expect(page.locator('.result-list .result-row')).toHaveAttribute('data-state', 'wrong')
-  // the list view still has every word
-  await page.getByRole('tab', { name: '看列表' }).click()
-  await expect(page.locator('.result-row')).toHaveCount(12)
-  await expect(page.locator('.result-row[data-state="wrong"]')).toHaveCount(3)
-  await expect(page.locator('.result-extra .circled')).toHaveCount(6)
-  await expect(page.locator('.result-extra', { hasText: '✗' })).toHaveCount(0)
-  await expect(page.getByLabel('拼写错')).toHaveCount(3)
-  await page.getByRole('tab', { name: '批改后的作业' }).click()
-  await expect(page.getByRole('link', { name: /去练习拼错的 3 个词/ })).toBeVisible()
-  await page.waitForTimeout(1200) // let the pen marks finish drawing
-  await shot(page, `${info.project.name}-5-result`)
-
-  await page.getByRole('button', { name: '离开听写' }).click()
-  await expect(page.getByRole('link', { name: /听写 · 12 个词/ })).toContainText('已批改')
+  await expect(page.getByRole('heading', { name: '对照答案，自己检查' })).toBeVisible()
+  await expect(page.locator('.result-row[data-state="practice"]')).toHaveCount(12)
+  await expect(page.locator('input[type=file], .result-score, .result-grade')).toHaveCount(0)
+  await shot(page, `${info.project.name}-4-practice`)
+  await page.getByRole('link', { name: '回到首页' }).click()
+  await expect(card).toContainText('查看答案')
+  expect((await (await page.request.get('/api/v1/me/dictations')).json()).items).toEqual([])
 })
 
 test('printable sheet', async ({ page }, info) => {
@@ -152,45 +109,154 @@ test('printable sheet', async ({ page }, info) => {
   await shot(page, `${info.project.name}-6-sheet`)
 })
 
-test('teacher: 听写 page, assign dialog with recommended lists, review', async ({ page, request }, info) => {
+
+test('teacher assigns learned words, child hands in photos, teacher grades, child sees the same result', async ({ page, browser, request }, info) => {
+  test.skip(!!REMOTE || !!process.env.E2E_CONTENT, 'local tb1 exercise with a disposable class')
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
   const teacher = await teacherApi(request)
-  for (const [i, name] of ['小明', '小红'].entries()) await teacher.post('/students', { studentNumber: `e2e-dt${i}-${info.project.name}-${Date.now() % 100000}`, displayName: name, password: 'pass1' })
+  const num = 'qa-d-' + Date.now()
+  const name = info.project.name === 'tablet' ? '小树' : '小米'
+  await teacher.post('/students', { studentNumber: num, displayName: name, password: 'pass1' })
+  await studentLogin(page, num, 'pass1')
+  const t = await browser.newPage({ viewport: page.viewportSize() })
+  t.on('pageerror', (err) => errors.push(err.message))
+  await teacherApi(t.request)
+  await t.goto('/teacher/dictation')
+  await expect(t.getByRole('heading', { name: '听写', exact: true })).toBeVisible()
+  await expect(t.getByRole('listitem').filter({ hasText: num })).toHaveCount(0)
+  await t.getByRole('button', { name: '布置听写' }).click()
+  const dialog = t.getByRole('dialog')
+  const title = '农场里的动物'
+  await dialog.getByLabel('听写标题').fill(title)
+  await dialog.getByLabel('每人最多几个词').fill('4')
+  await dialog.getByRole('checkbox', { name, exact: true }).check()
+  await dialog.getByRole('button', { name: '预览词表' }).click()
+  await expect(dialog.getByText('还没有可听写的词')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '布置给 1 名学生' })).toBeDisabled()
+  await dialog.getByRole('button', { name: '返回修改' }).click()
 
-  await page.goto('/teacher/login')
-  await page.getByLabel('用户名').fill(TEACHER_USER)
-  await page.getByLabel('密码').fill(TEACHER_PASS)
-  await page.getByRole('button', { name: '登录' }).click()
-  await page.getByRole('link', { name: '听写' }).first().click()
-  await expect(page.getByRole('heading', { name: '听写', exact: true })).toBeVisible()
-  await shot(page, `${info.project.name}-7-teacher-list`)
+  // Give this new student four learned words through the normal attempts service.
+  const unitId = 'tb1-g3a-u1'
+  const manifest = await (await page.request.get('/api/v1/content/units/' + unitId + '/manifest')).json()
+  const pack = await (await page.request.get(manifest.packUrl)).json()
+  const csrf = (await page.context().cookies()).find((c) => c.name === 'vb_csrf')!.value
+  const attempts = pack.words.slice(0, 4).map((w: { id: string }) => ({
+    id: crypto.randomUUID(), wordId: w.id, unitId, context: 'learn', activity: 'S5_spell',
+    correct: true, hintsUsed: 0, clientTs: new Date().toISOString(),
+  }))
+  expect((await page.request.post('/api/v1/me/attempts:batch', {
+    data: { attempts }, headers: { 'X-CSRF-Token': csrf },
+  })).ok()).toBeTruthy()
+  await dialog.getByRole('button', { name: '预览词表' }).click()
+  await expect(dialog.getByText(/4 个词/)).toBeVisible()
+  await shot(t, `${info.project.name}-7-preview`)
+  const publishTask = dialog.getByRole('button', { name: '布置给 1 名学生' })
+  await publishTask.click()
+  await expect(t.getByText(/已给 1 名学生布置听写/)).toBeVisible()
+  const row = t.getByRole('listitem').filter({ hasText: num }).filter({ hasText: title })
+  await expect(row).toContainText('待交卷')
+  await expect(row).not.toContainText('拼写')
+  await shot(t, `${info.project.name}-8-list`)
 
-  await page.getByRole('button', { name: '布置听写' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: '全选' }).click()
-  await expect(dialog.getByText('每个学生的词（系统推荐）')).toBeVisible()
-  await expect(dialog.getByText(/\d+ 个词/).first()).toBeVisible()
-  await dialog.getByRole('button', { name: '调整' }).first().click()
-  const remove = dialog.getByRole('button', { name: /^去掉 / })
-  const before = await remove.count()
-  expect(before).toBeGreaterThan(0)
-  await remove.first().click()
-  await expect(remove).toHaveCount(before - 1)
-  await dialog.getByRole('button', { name: /更多设置/ }).click()
-  await expect(dialog.getByLabel('速度（每个词之后等多久）')).toBeVisible()
-  await shot(page, `${info.project.name}-8-teacher-assign`)
-  await dialog.getByRole('button', { name: /布置给 \d+ 名学生/ }).click()
-  await expect(page.getByText(/试用版，未保存/)).toBeVisible()
+  await page.bringToFront()
+  await page.getByRole('button', { name: '刷新作业' }).click()
+  const homework = page.getByRole('region', { name: '老师布置的' })
+  const link = homework.getByRole('link', { name: /农场里的动物/ })
+  await expect(link).toContainText('4 个词')
+  const task = (await (await page.request.get('/api/v1/me/dictations')).json()).items[0]
+  await shot(page, `${info.project.name}-9-assigned`)
+  await link.click()
+  await page.getByRole('button', { name: '开始听写' }).click()
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: /下一个|写好了/ }).click()
+  // photos
+  await expect(page.getByRole('heading', { name: /拍下你的听写纸/ })).toBeVisible()
+  await page.goto('/home')
+  await unlock(page)
+  await page.locator('.garden-action', { hasText: '拍照交作业' }).click()
+  await expect(page.getByRole('heading', { name: /拍下你的听写纸/ })).toBeVisible()
+  const submit = page.getByRole('button', { name: /提交给老师/ })
+  await expect(submit).toBeDisabled()
+  const photo = await samplePhoto(page, task.words.map((w: { text: string; zh: string; pos: string }, i: number) =>
+    `${w.text}${i === 0 ? 'x' : ''}    ${w.zh}   ${w.pos}`))
+  await page.locator('input[type=file][multiple]').setInputFiles([
+    { name: 'p1.jpg', mimeType: 'image/jpeg', buffer: photo },
+    { name: 'p2.jpg', mimeType: 'image/jpeg', buffer: photo },
+    { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('bad data') },
+  ])
+  await expect(page.getByRole('alert')).toContainText('照片打不开')
+  await expect(page.getByRole('img', { name: '第 2 张照片' })).toBeVisible()
+  await page.getByRole('button', { name: '删除第 2 张' }).click()
+  await expect(page.getByRole('img', { name: '第 2 张照片' })).toHaveCount(0)
+  const kept = page.getByRole('img', { name: '第 1 张照片' })
+  expect(await kept.evaluate(async (img: HTMLImageElement) => (await fetch(img.src)).ok)).toBe(true)
+  await page.getByRole('button', { name: '放大第 1 张照片' }).click()
+  const zoom = page.getByRole('dialog', { name: '检查照片' })
+  await expect(zoom).toBeVisible()
+  await zoom.getByRole('button', { name: '关闭' }).click()
+  await expect(zoom).toBeHidden()
+  await shot(page, `${info.project.name}-4-photos`)
 
-  await page.getByRole('link', { name: '去确认' }).first().click()
-  await expect(page.getByText('1 个需要你看一下')).toBeVisible()
-  const publish = page.getByRole('button', { name: /还有 1 个要确认/ })
-  await expect(publish).toBeDisabled()
-  await page.waitForTimeout(1200)
-  await shot(page, `${info.project.name}-9-teacher-review`)
-  await expect(page.getByText('等级待确认')).toBeVisible()
-  await page.getByRole('combobox', { name: '判断' }).first().selectOption('correct')
-  await expect(page.getByText(/拼写 9 \/ 12/)).toBeVisible()
-  await expect(page.getByText('B 良好', { exact: true })).toBeVisible() // 9/12 = exactly 75%
-  await page.getByRole('button', { name: '确认并发布' }).click()
-  await expect(page.getByRole('button', { name: '已发布给学生' })).toBeVisible()
+  const url = '**/me/dictations/*/submit'
+  await page.route(url, route => route.abort())
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText('重新提交')
+  await expect(kept).toBeVisible()
+  await page.unroute(url)
+  await page.getByRole('button', { name: '重新提交' }).click()
+  await expect(page.getByRole('heading', { name: '已交给老师' })).toBeVisible()
+  await page.reload()
+  await unlock(page)
+  await expect(page.getByRole('heading', { name: '已交给老师' })).toBeVisible()
+  await expect(page.locator('.result-score')).toHaveCount(0)
+  await shot(page, `${info.project.name}-10-received`)
+
+  await t.bringToFront()
+  await t.getByRole('button', { name: '刷新' }).click()
+  await expect(row).toContainText('待复核')
+  const today = await (await t.request.get('/api/v1/daily')).json()
+  const submitted = today.students.find((s: {studentNumber: string}) => s.studentNumber === num)
+  expect(submitted.tasks).toContainEqual(expect.objectContaining({kind:'dictation', done:true, pendingReview:true}))
+  await row.getByRole('link', { name: '去复核' }).click()
+  const image = t.getByRole('img', { name: '作业照片 1', exact: true })
+  await expect(image).toBeVisible()
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await t.getByLabel('第 1 题拼写').selectOption('wrong')
+  await t.getByRole('button', { name: '跳到待复核处' }).click()
+  await expect(t.getByLabel('第 1 题中文')).toBeFocused()
+  await t.getByRole('button', { name: '其余全对' }).click()
+  await expect(t.getByText('已完成复核')).toBeVisible()
+  await expect(t.getByLabel('第 1 题拼写')).toHaveValue('wrong')
+  await t.getByLabel('给学生的评语').fill('留意第一个单词的结尾。')
+  await t.evaluate(() => window.scrollTo(0, 0))
+  await shot(t, `${info.project.name}-11-grade`)
+  await t.getByRole('button', { name: '发布结果' }).click()
+  await t.getByRole('dialog').getByRole('button', { name: '确认发布' }).click()
+  await expect(t.getByText(/已发布给学生/).first()).toBeVisible()
+  await t.goto('/teacher/dictation')
+  await expect(row).toContainText('拼写 3 / 4')
+  await row.getByRole('link', { name: '查看结果' }).click()
+  await t.getByRole('button', { name: '错词再听写' }).click()
+  await t.getByRole('dialog').getByRole('button', { name: '确认布置' }).click()
+  await expect(t.getByText(/已布置错词听写/).first()).toBeVisible()
+  await t.close()
+
+  await page.bringToFront()
+  const refresh = page.getByRole('button', { name: '刷新结果' })
+  if (await refresh.isVisible()) await refresh.click()
+  await expect(page.getByLabel('拼写 3 / 4')).toBeVisible()
+  await expect(page.getByText('留意第一个单词的结尾。')).toBeVisible()
+  await expect(page.locator('.result-row[data-state="wrong"]')).toHaveCount(1)
+  await expect(page.locator('.result-row[data-state="wrong"]')).toContainText(task.words[0].text)
+  await shot(page, `${info.project.name}-12-result`)
+  await page.getByRole('link', { name: '回到首页' }).click()
+  await expect(homework.locator('[data-dictation="published"]')).toContainText('查看听写结果')
+  await expect(homework.locator('[data-dictation="assigned"]')).toContainText('1 个词')
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(page.locator('.garden-action')).toBeInViewport()
+  await expect(homework.locator('[data-dictation="assigned"]')).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  await shot(page, `${info.project.name}-13-phone`)
+  expect((await (await page.request.get('/api/v1/me/home')).json()).relearnCount).toBe(1)
+  expect(errors).toEqual([])
 })
