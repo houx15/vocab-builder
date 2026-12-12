@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { stopAudio } from '../lib/audio'
 import { useSession } from '../lib/session'
 import { hasTextbookPreview } from './available'
+import { matchingUnit, previewStatus, savePreview, sectionKey, type Edition } from './intro'
 import { StudentShell } from '../student/StudentShell'
 import {
   loadPreview,
@@ -12,14 +13,16 @@ import {
 } from './content'
 import './preview.css'
 
-type Edition = Awaited<ReturnType<typeof loadPreview>>
-
 export function PreviewPage() {
   const { bookId } = useParams()
+  const [params] = useSearchParams()
+  const unitId = params.get('unit')
   const home = useSession((s) => s.home)
   const studentId = useSession((s) => s.student?.id)
   const granted = home?.books.filter((book) => hasTextbookPreview(book.bookId))
   const selected = bookId ?? granted?.find((book) => book.bookId === home?.currentBookId)?.bookId ?? granted?.[0]?.bookId
+  const canRead = granted?.some((book) => book.bookId === selected)
+  const target = unitId?.startsWith(`${selected}-`) ? home?.units.find((u) => u.unitId === unitId) : undefined
   return (
     <StudentShell>
       <main className="dashboard preview">
@@ -34,22 +37,27 @@ export function PreviewPage() {
             ))}
           </nav>
         )}
-        {home && selected && !granted?.some((book) => book.bookId === selected) && (
+        {home && selected && !canRead && (
           <p role="alert">这本书的点读预习尚未开通。 <Link to="/preview">查看我的教材</Link></p>
         )}
-        {selected && studentId && granted?.some((book) => book.bookId === selected) && (
-          <PreviewBook key={selected} bookId={selected} studentId={studentId} />
+        {selected && studentId && canRead && (
+          unitId && !target
+            ? <p role="alert">这本书里找不到指定的单元。 <Link to="/home">回到学习首页</Link></p>
+            : <PreviewBook key={`${studentId}:${selected}:${unitId}`} bookId={selected} studentId={studentId} target={target} />
         )}
       </main>
     </StudentShell>
   )
 }
 
-function PreviewBook({ bookId, studentId }: { bookId: string; studentId: string }) {
+function PreviewBook({ bookId, studentId, target }: {
+  bookId: string; studentId: string; target?: { unitId: string; unitTitle?: string }
+}) {
+  const navigate = useNavigate()
   const [edition, setEdition] = useState<Edition>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
-  const [unitIndex, setUnitIndex] = useState(0)
+  const [pickedIndex, setUnitIndex] = useState<number>()
   const [sectionIndex, setSectionIndex] = useState(0)
 
   useEffect(() => {
@@ -62,15 +70,31 @@ function PreviewBook({ bookId, studentId }: { bookId: string; studentId: string 
     return () => controller.abort()
   }, [bookId, retry])
 
-  if (error) return <div role="alert">{error} <button className="btn bg-white" onClick={() => { setError(''); setRetry((n) => n + 1) }}>重试</button></div>
+  const start = target ? `/unit/${target.unitId}` : null
+  if (error) return <div role="alert" className="preview-controls">{error}
+    <button className="btn bg-white" onClick={() => { setError(''); setRetry((n) => n + 1) }}>重试</button>
+    {start && <Link className="btn preview-learn" to={start}>直接学单词</Link>}
+  </div>
   if (!edition) return <p role="status">正在加载点读内容…</p>
+  const intro = target && matchingUnit(edition.book, bookId, target.unitId, target.unitTitle ?? '')
+  if (start && !intro) return <div className="preview-controls" role="alert">这节课暂无对应的点读内容。<Link className="btn preview-learn" to={start}>直接学单词</Link></div>
+  const unitIndex = pickedIndex ?? (intro ? edition.book.units.indexOf(intro) : 0)
   const unit = edition.book.units[unitIndex]
   const section = unit.sections[sectionIndex]
-  const progressKey = `vb.preview.${studentId}.${bookId}.${edition.version}.${section.id}`
+  const progressKey = sectionKey(studentId, bookId, edition, unit, section)
+  const guided = start && intro === unit && sectionIndex === 0 ? start : null
 
   return (
     <>
       <h2 className="preview-book-title">{edition.book.book.title}</h2>
+      {guided && (
+        <div className="preview-intro">
+          <p>点句子听一听，再自己读一遍。读完就去学单词！</p>
+          <Link className="preview-skip" replace to={guided} onClick={() => savePreview(progressKey, 'skipped')}>
+            {previewStatus(progressKey) === 'done' ? '去学单词' : '跳过预习，直接学习'}
+          </Link>
+        </div>
+      )}
       <div className="preview-controls">
         <label>单元
           <select value={unitIndex} onChange={(e) => { setUnitIndex(Number(e.target.value)); setSectionIndex(0) }}>
@@ -83,7 +107,8 @@ function PreviewBook({ bookId, studentId }: { bookId: string; studentId: string 
           </select>
         </label>
       </div>
-      <ReadingSection key={progressKey} unit={unit} section={section} edition={edition} progressKey={progressKey} />
+      <ReadingSection key={progressKey} unit={unit} section={section} edition={edition} progressKey={progressKey}
+        onDone={guided ? () => navigate(guided, { replace: true }) : undefined} />
     </>
   )
 }
@@ -222,8 +247,8 @@ function WordCard({ word, base, play }: { word: PreviewWord; base: string; play:
   )
 }
 
-function ReadingSection({ unit, section, edition: { base, book }, progressKey }: {
-  unit: PreviewUnit; section: PreviewSection; edition: Edition; progressKey: string;
+function ReadingSection({ unit, section, edition: { base, book }, progressKey, onDone }: {
+  unit: PreviewUnit; section: PreviewSection; edition: Edition; progressKey: string; onDone?: () => void
 }) {
   const [selected, setSelected] = useState('')
   const [word, setWord] = useState<PreviewWord>()
@@ -287,15 +312,13 @@ function ReadingSection({ unit, section, edition: { base, book }, progressKey }:
             playSentence={playSentence} openWord={openWord} base={base} />
         </div>
       </div>
-      <ReadTimer seconds={seconds} progressKey={progressKey} pause={() => { audio.current?.pause(); setSelected('') }} />
+      <ReadTimer seconds={seconds} progressKey={progressKey} onDone={onDone} pause={() => { audio.current?.pause(); setSelected('') }} />
     </>
   )
 }
 
-function ReadTimer({ seconds, progressKey, pause }: { seconds: number; progressKey: string; pause: () => void }) {
-  const [finished, setFinished] = useState(() => {
-    try { return localStorage.getItem(progressKey) === 'done' } catch { return false }
-  })
+function ReadTimer({ seconds, progressKey, pause, onDone }: { seconds: number; progressKey: string; pause: () => void; onDone?: () => void }) {
+  const [finished, setFinished] = useState(() => previewStatus(progressKey) === 'done')
   const [deadline, setDeadline] = useState<number>()
   const [remaining, setRemaining] = useState(seconds)
   useEffect(() => {
@@ -305,7 +328,7 @@ function ReadTimer({ seconds, progressKey, pause }: { seconds: number; progressK
     return () => window.clearInterval(timer)
   }, [deadline, finished])
   return (
-    <section className="dashboard-section preview-timer" aria-label="自己读一遍">
+    <section className="dashboard-section preview-timer" data-guided={!!onDone} aria-label="自己读一遍">
       <div>
         <h3>自己读一遍</h3>
         {finished
@@ -321,8 +344,9 @@ function ReadTimer({ seconds, progressKey, pause }: { seconds: number; progressK
         }}>{finished ? '再读一次' : '开始自己读'}</button>
       ) : (
         <button type="button" className="btn bg-sun" disabled={remaining > 0} onClick={() => {
-          try { localStorage.setItem(progressKey, 'done') } catch { /* progress stays in this tab */ }
+          savePreview(progressKey, 'done')
           setFinished(true)
+          onDone?.()
         }}>完成预习</button>
       )}
     </section>

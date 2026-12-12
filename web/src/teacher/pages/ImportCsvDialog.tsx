@@ -161,7 +161,7 @@ export function ImportCsvDialog({
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-semibold">开通的册</span>
               <BookChips idx={idx} value={bookIds} onChange={setBookIds} />
-              <span className="text-xs text-ink-soft">导入的学生都开通这些册（开通后一直有效）；第一册是当前册。</span>
+              <span className="text-xs text-ink-soft">导入的学生都开通这些册，第一册为当前册。未选择时自动开通教材的第一册。</span>
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-semibold">加入分组（可选）</span>

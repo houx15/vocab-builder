@@ -97,16 +97,36 @@ export function Modal({
   wide?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const titleId = useId()
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    const t = window.setTimeout(() => ref.current?.querySelector<HTMLElement>('input, textarea, select, button[data-autofocus]')?.focus(), 30)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.clearTimeout(t)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Tab' || !ref.current) return
+      const controls = Array.from(ref.current.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled, select:enabled, a[href], [tabindex]'))
+        .filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0)
+      const first = controls[0]
+      const last = controls.at(-1)
+      if (!ref.current.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault()
+        const target = e.shiftKey ? last : first
+        target?.focus()
+      }
     }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
+  useEffect(() => {
+    if (!open) return
+    const opener = document.activeElement
+    const initial = ref.current?.querySelector<HTMLElement>('button[data-autofocus]') ??
+      ref.current?.querySelector<HTMLElement>('input:enabled:not([hidden]), textarea:enabled, select:enabled') ??
+      ref.current?.querySelector('button')
+    initial?.focus()
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [open])
   return (
     <AnimatePresence>
       {open && (
@@ -122,10 +142,11 @@ export function Modal({
             ref={ref}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={titleId}
             className={`flex max-h-[90vh] w-full flex-col rounded-[20px] border border-[var(--line)] bg-card shadow-[var(--shadow-pop)] ${wide ? 'max-w-4xl' : 'max-w-md'}`}
           >
             <header className="flex items-center justify-between gap-3 border-b-2 border-ink/10 px-5 py-3">
-              <h2 className="font-display text-xl font-semibold">{title}</h2>
+              <h2 id={titleId} className="font-display text-xl font-semibold">{title}</h2>
               <button type="button" aria-label="关闭" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-2xl text-ink-soft hover:bg-ink/5">
                 ×
               </button>

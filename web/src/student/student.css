@@ -19,7 +19,7 @@
 
 .student-rail > .brand { padding-inline: 8px; }
 .student-nav, .student-account { display: grid; gap: 8px; }
-.student-account { margin-top: auto; }
+.student-account { grid-template-columns: minmax(0, 1fr); margin-top: auto; }
 .student-nav a {
   display: flex;
   align-items: center;
@@ -96,11 +96,12 @@
 }
 .garden-copy h2 { color: var(--brand); font-size: clamp(2rem, 3.35vw, 3.625rem); line-height: 1.2; overflow-wrap: anywhere; }
 .garden-copy p { margin-top: 12px; color: #4c6354; font-size: clamp(1rem, 1.5vw, 1.1875rem); }
+.garden-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 24px; }
+.garden-direct { display: inline-flex; align-items: center; min-height: 48px; font-weight: 650; color: var(--brand); text-decoration: underline; text-underline-offset: 4px; }
 .garden-action {
   display: inline-flex;
   align-items: center;
   gap: 14px;
-  margin-top: 24px;
   padding: 10px 20px;
   background: var(--brand);
   color: white;
@@ -109,7 +110,7 @@
 .garden-image {
   width: 100%;
   height: 100%;
-  min-height: 270px;
+  min-height: clamp(220px, 23vw, 270px);
   max-height: 340px;
   object-fit: contain;
   mask-image: radial-gradient(ellipse farthest-side, black 85%, transparent 100%);
@@ -187,12 +188,47 @@
 .review-panel { background: #eef0f7; border-color: #e2e4ef; }
 .review-panel .heading-icon { background: #e2e6f3; color: #54567a; }
 .review-summary { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.garden-copy p, .review-summary strong, .review-summary p { text-wrap: balance; }
+.refresh-homework {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -6px 0 -6px auto;
+  padding: 0 4px;
+  color: var(--brand);
+  font-weight: 650;
+  border-radius: 10px;
+}
+.refresh-homework:hover { background: #e7ede0; }
+.refresh-homework:disabled { color: var(--ink-soft); }
 .review-summary strong { font-size: 1.12rem; }
 .review-summary p { margin-top: 4px; color: var(--ink-soft); font-size: .9rem; }
 .review-action { display: flex; align-items: center; justify-content: space-between; gap: 9px; padding: 7px 14px; background: #fff; color: #454c72; }
 .review-action:hover { background: #f8f8fd; }
 .assignment-card { display: flex; min-height: 56px; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 13px; }
-.assignment-card small { display: block; color: var(--ink-soft); }
+.assignment-card > span, .practice-link > span { min-width: 0; overflow-wrap: anywhere; }
+.assignment-card small, .practice-link small { display: block; color: var(--ink-soft); font-size: .88rem; }
+.homework-status { display: block; font-weight: 650; color: var(--brand); margin-top: 4px; }
+.assignment-card[data-dictation="assigned"] { background: #f6f8f2; border-color: #dbe4cd; }
+.dashboard-grid[data-tasks-first] .homework-panel { order: -1; }
+.history-toggle { padding: 12px 0; cursor: pointer; color: var(--brand); }
+.practice-link {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+}
+.practice-link > svg { margin-inline-start: auto; }
+.practice-link:hover, .home-book-progress:hover { border-color: #a1b8a5; background: #f3f6ee; }
+.student-rail { overflow-y: auto; }
+@media (max-height: 720px) and (min-width: 851px) {
+  .student-rail { gap: 14px; padding-block: 14px; }
+  .student-nav, .student-account { gap: 4px; }
+  .student-nav a { min-height: 48px; }
+  .rail-companion { padding-block: 3px; }
+}
 
 @media (max-width: 1050px) {
   .student-shell { grid-template-columns: 186px minmax(0, 1fr); }
@@ -220,14 +256,14 @@
   .student-nav a { padding: 0 9px; gap: 6px; }
   .student-account { display: flex; margin: 0; gap: 4px; }
   .rail-companion { justify-content: center; width: 56px; padding: 0; }
-  .rail-companion > :not(.yaya), .student-profile > :not(button) { display: none; }
+  .rail-companion > :not(.yaya, .rail-book-icon), .student-profile > :not(button) { display: none; }
   .student-profile { border: 0; margin: 0; padding: 0; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .student-rail { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 14px; gap: 4px 12px; }
   .student-nav { grid-row: 2; grid-column: 1 / -1; justify-content: stretch; }
-  .student-nav a { flex: 1; justify-content: center; font-size: .91rem; }
+  .student-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 3px; padding: 3px 0; font-size: .88rem; white-space: nowrap; }
   .student-nav a svg { width: 18px; }
   .student-account { grid-column: 2; grid-row: 1; }
   .dashboard { padding: 19px 14px 32px; }
@@ -235,11 +271,22 @@
   .garden-hero { grid-template-columns: minmax(0, 1fr); }
   .garden-copy { padding: 22px 20px 0; }
   .garden-copy p { margin-top: 7px; }
-  .garden-action { margin-top: 14px; }
+  .garden-actions { margin-top: 14px; }
   .garden-image { min-height: 0; height: auto; max-height: 215px; margin-top: -4px; }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); margin-top: 15px; }
+  .dashboard-grid[data-tasks-first] .dashboard-aside { display: contents; }
   .unit-illustration { width: 61px; height: 61px; }
   .unit-card { min-height: 78px; gap: 10px; }
+}
+
+@media (max-width: 359px) {
+  .student-rail { padding-inline: 8px; gap: 4px; }
+  .student-account { gap: 1px; }
+  .student-account .rail-companion, .student-account .logout-button { width: 50px; }
+}
+
+@media (min-width: 851px) and (max-height: 660px) {
+  .student-rail { overflow-y: auto; gap: 16px; padding-block: 12px; }
 }
 
 /* Login, welcome and companion selection */
@@ -304,7 +351,9 @@
 
 /* ---------------------------------------------------------------- books (decisions.md #75) */
 .rail-book-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: #e8eee0; color: var(--brand); flex: none; }
-.home-book-progress { margin-bottom: 14px; padding: 10px 12px; border: 1px solid #ede8da; border-radius: 14px; background: #fbf9f2; }
+.progress-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .9rem; color: var(--ink-soft); margin-bottom: 6px; }
+.progress-title > span { color: var(--brand); font-weight: 700; }
+.home-book-progress { cursor: pointer; width: 100%; margin-bottom: 14px; padding: 10px 12px; border: 1px solid #ede8da; border-radius: 14px; background: #fbf9f2; }
 .book-list { display: grid; gap: 16px; }
 .book-card .book-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .book-card .book-actions .btn { min-height: 52px; padding-inline: 18px; }
@@ -313,6 +362,7 @@
 .test-card.done { opacity: .8; }
 
 .book-test { min-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 16px; background: var(--bg); }
+.book-test a.btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 18px; }
 .book-test-top { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 860px; }
 .book-test-progress { height: 10px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: var(--status-not-started); }
 .book-test-progress span { display: block; height: 100%; border-radius: 999px; background: var(--status-mastered); transition: width .3s; }

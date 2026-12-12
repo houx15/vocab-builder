@@ -63,7 +63,7 @@ export function MyBooksPage() {
                     {current && <small>正在学</small>}
                   </h2>
                 </div>
-                <BookProgressBar counts={b.wordCounts} label={b.bookName} size="lg" onClick={() => nav(`/books/${b.bookId}/words`)} />
+                <BookProgressBar counts={b.wordCounts} label={b.bookName} size="lg" onClick={() => nav(`/books/${b.bookId}/words`, { state: { from: '/books' } })} />
                 <div className="book-actions">
                   {!current && (
                     <button type="button" className="btn bg-sun font-display" disabled={busy !== null} onClick={() => void choose(b.bookId)}>
@@ -73,7 +73,7 @@ export function MyBooksPage() {
                   {hasTextbookPreview(b.bookId) && (
                     <Link className="btn bg-white font-display" to={`/books/${b.bookId}/preview`}>点读预习</Link>
                   )}
-                  <Link className="btn bg-white font-display" to={`/books/${b.bookId}/words`}>
+                  <Link className="btn bg-white font-display" to={`/books/${b.bookId}/words`} state={{ from: '/books' }}>
                     看单词表
                   </Link>
                   <Link className="btn bg-white font-display" to={`/print?book=${b.bookId}`}>

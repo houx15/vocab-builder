@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Icon } from '../components/Icon'
+import { Mascot } from '../components/Mascot'
+import { play, stopAudio } from '../lib/audio'
+import { scoreDictation } from './grade'
+import { readingsFor } from './practice'
+import type { Activity } from './assignment'
+
+/** Same numbered answer key for self-check and teacher feedback. A self-check has no score. */
+export function AnswerList({ d }: { d: Activity }) {
+  const [mistakesOnly, setMistakesOnly] = useState(false)
+  const [audioError, setAudioError] = useState(false)
+  const request = useRef(0)
+  useEffect(() => () => { request.current++; stopAudio() }, [])
+
+  const verdicts = d.status === 'published' ? d.verdicts : null
+  if (verdicts && verdicts.length !== d.words.length) return <p role="alert">听写结果没有加载完整，请刷新页面再试。</p>
+  const score = verdicts && scoreDictation(verdicts.map((v) => v.spelling))
+  const listen = async (i: number) => {
+    setAudioError(false)
+    stopAudio()
+    const current = ++request.current
+    try {
+      const [reading] = await readingsFor([d.words[i]])
+      if (current === request.current) await play(reading.audio)
+    } catch {
+      if (current === request.current) setAudioError(true)
+    }
+  }
+  return (
+    <section className="dictation-result">
+      <div className="sticker result-head">
+        <Mascot size={96} mood={score?.grade?.letter === 'A+' ? 'celebrate' : 'happy'} />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-display font-semibold">{score ? '听写结果' : '对照答案，自己检查'}</h1>
+          {score && verdicts ? (
+            <>
+              <p className="result-score font-display" aria-label={`拼写 ${score.correct} / ${score.total}`}>拼写 <strong>{score.correct}</strong> / {score.total}</p>
+              <p className="result-sub">中文意思写对了 {verdicts.filter((v) => v.meaning === 'correct').length} 个 · 词性写对了 {verdicts.filter((v) => v.pos === 'correct').length} 个</p>
+            </>
+          ) : <p className="result-sub">按编号核对英文、中文和词性。点播放，再听一遍。自练不会交给老师。</p>}
+        </div>
+        {score?.grade && (
+          <div className="result-grade" data-letter={score.grade.letter || 'none'} aria-label={`等级 ${score.grade.letter} ${score.grade.label}`}>
+            {score.grade.letter && <strong>{score.grade.letter}</strong>}
+            <span>{score.grade.label}</span>
+          </div>
+        )}
+      </div>
+      {d.status === 'published' && d.comment && (
+        <div className="sticker result-comment">
+          <Icon name="chat" size={22} className="shrink-0 text-[var(--brand)]" />
+          <div><h2 className="text-base font-semibold">老师评语</h2><p className="whitespace-pre-wrap">{d.comment}</p></div>
+        </div>
+      )}
+      {score && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="result-legend">只有拼写计分。{verdicts?.some((v) => v.meaning !== 'correct' || v.pos !== 'correct') && '圈起来的地方，照着书上的写法再看一遍。'}</p>
+          {score.correct < score.total && (
+            <button type="button" className="btn bg-white px-4" aria-pressed={mistakesOnly} onClick={() => setMistakesOnly(!mistakesOnly)}>
+              {mistakesOnly ? '查看所有词' : `只看拼错或没写的词（${score.total - score.correct}）`}
+            </button>
+          )}
+        </div>
+      )}
+      {audioError && <p role="alert" className="entry-error">读音没有加载成功，请检查网络后再听。</p>}
+      <ol className="result-list" aria-label="听写答案">
+        {d.words.map((w, i) => {
+          const v = verdicts?.[i]
+          const right = v?.spelling === 'correct'
+          if (mistakesOnly && right) return null
+          return (
+            <li key={w.wordId} className="result-row" data-state={v ? (right ? 'right' : 'wrong') : 'practice'} value={i + 1}>
+              <span className="result-n">{i + 1}</span>
+              {v && <span className="result-mark" aria-label={right ? '拼写对' : v.spelling === 'blank' ? '没写' : '拼写错'}>{right ? '✓' : '✗'}</span>}
+              <span className="result-word">
+                {v && !right && <span className="text-base text-ink-soft">{v.spelling === 'blank' ? '没写' : '正确拼法'}</span>}
+                <strong className="font-word" lang="en">{w.text}</strong>
+              </span>
+              <span className="result-extra">
+                <Answer value={w.zh} label="中文" revisit={!!v && v.meaning !== 'correct'} />
+                <Answer value={w.pos} label="词性" revisit={!!v && v.pos !== 'correct'} />
+              </span>
+              <button type="button" className="result-play" aria-label={`听 ${w.text}`} onClick={() => void listen(i)}><Icon name="play" size={16} /></button>
+            </li>
+          )
+        })}
+      </ol>
+      <Link to="/home" className="btn bg-white self-center inline-flex items-center px-6">回到首页</Link>
+    </section>
+  )
+}
+
+function Answer({ value, label, revisit }: { value: string; label: string; revisit: boolean }) {
+  if (!value) return null
+  return <span className={revisit ? 'circled' : ''}>{revisit && <span className="sr-only">再看一遍{label}，</span>}{value}</span>
+}

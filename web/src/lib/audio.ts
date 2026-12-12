@@ -41,7 +41,7 @@ export function isAudioUnlocked(): boolean {
 }
 
 /** Preload all URLs; resolves when all loaded (or failed). onProgress gets 0..1. */
-export function preload(urls: string[], onProgress?: (p: number) => void): Promise<void> {
+export function preload(urls: string[], onProgress?: (p: number) => void, onError?: (url: string) => void): Promise<void> {
   const unique = [...new Set(urls)]
   if (unique.length === 0) return Promise.resolve()
   let done = 0
@@ -56,7 +56,7 @@ export function preload(urls: string[], onProgress?: (p: number) => void): Promi
       if (h.state() === 'loaded') tick()
       else {
         h.once('load', tick)
-        h.once('loaderror', tick)
+        h.once('loaderror', () => { onError?.(u); tick() })
       }
     }
   })

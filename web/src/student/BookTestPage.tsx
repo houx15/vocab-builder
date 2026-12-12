@@ -24,20 +24,27 @@ const MAX_WORD_MS = 3 * 60 * 1000 // a word left open for longer counts as a bre
 function message(p: number) {
   if (p >= 90) return '太棒了！这一册的单词你记得真牢！'
   if (p >= 70) return '很不错！大部分单词你都会写了。'
-  if (p >= 50) return '已经会写一半多啦，继续加油！'
+  if (p > 50) return '已经会写一半多啦，继续加油！'
+  if (p === 50) return '已经会写一半啦，继续加油！'
   return '没关系，多复习几次，下次会更好！'
 }
 
 export function BookTestPage() {
   const { testId = '' } = useParams()
+  return <BookTestSession key={testId} testId={testId} />
+}
+
+type Packs = Record<string, Pack | null | undefined>
+
+function BookTestSession({ testId }: { testId: string }) {
   const [test, setTest] = useState<StudentBookTest | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [answered, setAnswered] = useState<Set<string>>(new Set())
-  const [packs, setPacks] = useState<Record<string, Pack>>({})
+  const [packs, setPacks] = useState<Packs>({})
   const [typed, setTyped] = useState('')
-  const [saving, setSaving] = useState<'idle' | 'pending' | 'completing'>('idle')
-  const shownAt = useRef(Date.now())
-  const lastTick = useRef(Date.now())
+  const [pending, setPending] = useState(false)
+  const [retrySubmission, setRetrySubmission] = useState(0)
+  const shownAt = useRef(0)
 
   // load: send anything left from last time, then take the server's position
   useEffect(() => {
@@ -45,6 +52,7 @@ export function BookTestPage() {
     void (async () => {
       try {
         await sendAnswer(testId, null)
+        if (!live) return
         const t = await getBookTest(testId)
         if (!live) return
         const done = new Set(t.items.slice(0, t.test.position).map((i) => i.wordId))
@@ -63,9 +71,21 @@ export function BookTestPage() {
 
   // packs of every unit in the test (words, audio, pictures)
   const unitKey = test ? [...new Set(test.items.map((i) => i.unitId))].join(',') : ''
+  // undefined = loading, null = failed. A failed prefetch must not block other units.
+  const prepare = useCallback((id: string) => {
+    void loadPack(id).then(
+      (pack) => setPacks((x) => ({ ...x, [id]: pack })),
+      () => setPacks((x) => ({ ...x, [id]: null })),
+    )
+  }, [])
   useEffect(() => {
-    for (const id of unitKey ? unitKey.split(',') : []) void loadPack(id).then((p) => setPacks((x) => ({ ...x, [id]: p })))
-  }, [unitKey])
+    for (const id of unitKey ? unitKey.split(',') : []) prepare(id)
+  }, [unitKey, prepare])
+
+  const retry = (id: string) => {
+    setPacks((x) => ({ ...x, [id]: undefined }))
+    prepare(id)
+  }
 
   const items = test?.items ?? []
   const idx = items.findIndex((i) => !answered.has(i.wordId))
@@ -88,35 +108,16 @@ export function BookTestPage() {
     return () => {
       live = false
     }
-  }, [audio, test?.result])
-
-  const finish = useCallback(async () => {
-    setSaving('completing')
-    const pos = await sendAnswer(testId, null)
-    if (loadPending(testId).length > 0 && pos === null) {
-      setSaving('pending')
-      return
-    }
-    try {
-      const t = await completeBookTest(testId)
-      setTest(t)
-      setSaving('idle')
-      void useSession.getState().loadHome()
-    } catch {
-      setSaving('pending')
-    }
-  }, [testId])
+  }, [audio, word?.id, test?.result])
 
   const submit = useCallback(
     (answer: string) => {
       if (!item) return
-      const now = Date.now()
-      const delta = Math.min(MAX_WORD_MS, now - lastTick.current)
-      lastTick.current = now
+      const delta = Math.max(0, Math.min(MAX_WORD_MS, Date.now() - shownAt.current))
       stopAudio()
       void sendAnswer(
         testId,
-        { id: uuid(), wordId: item.wordId, answer: answer.trim(), clientTs: new Date().toISOString(), responseMs: Math.min(MAX_WORD_MS, now - shownAt.current) },
+        { id: uuid(), wordId: item.wordId, answer: answer.trim(), clientTs: new Date().toISOString(), responseMs: delta },
         delta,
       )
       setAnswered((s) => new Set([...s, item.wordId]))
@@ -128,8 +129,27 @@ export function BookTestPage() {
   // the last word answered: hand in
   const allDone = !!test && !test.result && items.length > 0 && idx < 0
   useEffect(() => {
-    if (allDone && saving === 'idle') void finish()
-  }, [allDone, saving, finish])
+    if (!allDone) return
+    let live = true
+    const finish = async () => {
+      await sendAnswer(testId, null)
+      if (!live) return
+      if (loadPending(testId).length > 0) {
+        setPending(true)
+        return
+      }
+      try {
+        const result = await completeBookTest(testId)
+        if (!live) return
+        setTest(result)
+        void useSession.getState().loadHome()
+      } catch {
+        if (live) setPending(true)
+      }
+    }
+    void finish()
+    return () => { live = false }
+  }, [allDone, testId, retrySubmission])
 
   const onKey = useCallback((ch: string) => setTyped((t) => (t.length < 40 ? t + ch : t)), [])
   const onBackspace = useCallback(() => setTyped((t) => t.slice(0, -1)), [])
@@ -169,12 +189,19 @@ export function BookTestPage() {
       {allDone ? (
         <section className="welcome-card">
           <Mascot size={140} mood="think" />
-          <h1 className="font-display">{saving === 'pending' ? '网络有点慢，答案还没保存好' : '正在交卷…'}</h1>
-          {saving === 'pending' && (
-            <Button tone="grass" onClick={() => void finish()}>
+          <h1 className="font-display">{pending ? '网络有点慢，答案还没保存好' : '正在交卷…'}</h1>
+          {pending && (
+            <Button tone="grass" onClick={() => { setPending(false); setRetrySubmission((n) => n + 1) }}>
               再试一次
             </Button>
           )}
+        </section>
+      ) : item && !word && packs[item.unitId] !== undefined ? (
+        <section className="welcome-card">
+          <p role="alert" className="entry-error">
+            {packs[item.unitId] === null ? '测试内容没有加载成功，请检查网络后再试。' : '找不到这个词，请联系老师。'}
+          </p>
+          {packs[item.unitId] === null && <Button tone="grass" onClick={() => retry(item.unitId)}>再试一次</Button>}
         </section>
       ) : !word ? (
         <p className="dashboard-empty p-8" role="status">正在准备…</p>
@@ -185,33 +212,28 @@ export function BookTestPage() {
             <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6">
               {!word.imageless && word.image && <WordImage word={word} size={110} />}
               <div className="text-2xl sm:text-3xl">{word.zh}</div>
-              <SpeakerButton url={audio} />
+              <button type="button" className="btn bg-sky inline-flex items-center gap-2 px-4" onClick={() => audio && void play(audio)}>
+                <Icon name="review" size={20} />再听一遍
+              </button>
             </div>
             <div className="spell-answer w-full max-w-[540px] min-h-[86px] rounded-2xl border border-[var(--line)] bg-white flex items-center justify-center px-3 py-1 font-word text-3xl sm:text-5xl font-bold" data-testid="test-answer">
-              {typed}
-              <motion.span animate={{ opacity: [1, 0, 1] }} transition={{ repeat: Infinity, duration: 1 }} className="w-[3px] h-[1em] bg-ink/60 rounded ml-1" />
+              <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typed}</span>
+              <motion.span animate={{ opacity: [1, 0, 1] }} transition={{ repeat: Infinity, duration: 1 }} className="shrink-0 w-[3px] h-[1em] bg-ink/60 rounded ml-1" />
             </div>
-            <div className="flex flex-wrap justify-center gap-3">
-              <button type="button" className="btn bg-white font-display" onClick={() => audio && void play(audio)}>
-                <span className="inline-flex items-center gap-1"><Icon name="review" size={20} />再听一遍</span>
-              </button>
-              <button type="button" className="btn bg-white font-display text-ink-soft" onClick={() => submit('')}>
-                不会写，跳过
-              </button>
-              <Button tone="grass" disabled={!typed.trim()} onClick={() => submit(typed)}>
-                下一个 →
-              </Button>
-            </div>
+            <button type="button" className="btn bg-white px-5 font-display text-ink-soft" onClick={() => submit('')}>
+              不会写，跳过
+            </button>
           </div>
           {/* every key is always there (space, apostrophe): the keyboard must not give the word away */}
-          <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter} allowSpace allowApostrophe />
+          <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter} allowSpace allowApostrophe
+            enterDisabled={!typed.trim()} enterLabel={done === total - 1 ? '交卷 ✓' : '下一个 →'} />
         </div>
       )}
     </main>
   )
 }
 
-function BookTestResult({ test, packs }: { test: StudentBookTest; packs: Record<string, Pack> }) {
+function BookTestResult({ test, packs }: { test: StudentBookTest; packs: Packs }) {
   const r = test.result!
   const unitOf = new Map(test.items.map((i) => [i.wordId, i.unitId]))
   return (
@@ -240,7 +262,7 @@ function BookTestResult({ test, packs }: { test: StudentBookTest; packs: Record<
                   <span className="block font-word text-2xl font-bold">{w?.text ?? a.wordId}</span>
                   <span className="block text-sm text-ink-soft">
                     {w?.zh}
-                    {!a.correct && <> · 你写的：<b className="font-word">{a.answer || '（没写）'}</b></>}
+                    {!a.correct && <> · 你写的：<b className="font-word [overflow-wrap:anywhere]">{a.answer || '（没写）'}</b></>}
                   </span>
                 </span>
                 {w && <SpeakerButton url={assetUrl(w.audio)} size={48} />}

@@ -33,7 +33,7 @@ class FakeHowl {
 }
 vi.mock('howler', () => ({ Howl: FakeHowl, Howler: { ctx: null } }))
 
-const { play } = await import('./audio')
+const { play, preload } = await import('./audio')
 
 afterEach(() => {
   vi.useRealTimers()
@@ -70,4 +70,19 @@ describe('play', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect(done).toBe(true)
   })
+})
+
+it('reports unavailable audio once and retries the failed URL on the next preload', async () => {
+  const failed = vi.fn()
+  const progress = vi.fn()
+  const pending = preload(['/broken.mp3', '/working.mp3', '/broken.mp3'], progress, failed)
+  howls[0].emit('loaderror')
+  howls[1].emit('load')
+  await pending
+  expect(failed).toHaveBeenCalledExactlyOnceWith('/broken.mp3')
+  expect(progress).toHaveBeenLastCalledWith(1)
+  const retry = preload(['/broken.mp3'], progress, failed)
+  howls[2].emit('load')
+  await retry
+  expect(failed).toHaveBeenCalledTimes(1)
 })

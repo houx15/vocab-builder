@@ -8,9 +8,11 @@ import { AssignmentsPage } from './pages/AssignmentsPage'
 import { ContentPage } from './pages/ContentPage'
 import { CredentialSheetPage } from './pages/CredentialSheetPage'
 import { BookTestPage } from './pages/BookTests'
+import { TodayPage } from './pages/TodayPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { TeacherPrintPage } from './pages/TeacherPrintPage'
-import { DictationListPage, DictationReviewPage } from './pages/DictationPages'
+import { DictationListPage } from './pages/DictationPages'
+import { DictationReviewPage } from './pages/DictationReviewPage'
 import { StudentDetailPage } from './pages/StudentDetailPage'
 import { StudentsPage } from './pages/StudentsPage'
 import { Field, Spinner, TButton, TextInput } from './ui'
@@ -42,16 +44,17 @@ export function TeacherApp() {
             <Route path="credentials/:batchId?" element={<CredentialSheetPage />} />
             <Route path="print" element={<TeacherPrintPage />} />
             <Route element={<TeacherLayout />}>
-              <Route index element={<Navigate to={`${base}/students`} replace />} />
+              <Route index element={<Navigate to={`${base}/today`} replace />} />
+              <Route path="today" element={<TodayPage />} />
               <Route path="students" element={<StudentsPage />} />
               <Route path="students/:studentId" element={<StudentDetailPage />} />
               <Route path="assign" element={<AssignmentsPage />} />
               <Route path="dictation" element={<DictationListPage />} />
-              <Route path="dictation/review/:studentId" element={<DictationReviewPage />} />
+              <Route path="dictation/review/:id" element={<DictationReviewPage />} />
               <Route path="content" element={<ContentPage />} />
               <Route path="data" element={<DashboardPage />} />
               <Route path="tests/:testId" element={<BookTestPage />} />
-              <Route path="*" element={<Navigate to={`${base}/students`} replace />} />
+              <Route path="*" element={<Navigate to={`${base}/today`} replace />} />
             </Route>
           </Route>
         </Routes>
@@ -66,7 +69,7 @@ function RequireAuth() {
   const base = useTeacherBase()
   const loc = useLocation()
   if (status === 'unknown') return <div className="paper min-h-screen pt-24"><Spinner /></div>
-  if (!session) return <Navigate to={`${base}/login`} replace state={{ from: loc.pathname }} />
+  if (!session) return <Navigate to={`${base}/login`} replace state={{ from: loc.pathname + loc.search + loc.hash }} />
   return <Outlet />
 }
 
@@ -82,7 +85,7 @@ function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const from = (loc.state as { from?: string } | null)?.from ?? `${base}/students`
+  const from = (loc.state as { from?: string } | null)?.from ?? `${base}/today`
 
   if (session) return <Navigate to={from} replace />
 
@@ -137,6 +140,7 @@ function LoginPage() {
 // ---------------------------------------------------------------- layout
 
 const SECTIONS = [
+  { key: 'today', label: '今日任务' },
   { key: 'students', label: '学生' },
   { key: 'assign', label: '布置任务' },
   { key: 'dictation', label: '听写' },
@@ -172,7 +176,7 @@ function SectionNav({ className = '' }: { className?: string }) {
 }
 
 const navCls = ({ isActive }: { isActive: boolean }) =>
-  `flex min-h-11 items-center rounded-xl px-3 font-display text-base transition-colors ${isActive ? 'bg-[#e6eddf] text-[var(--brand)] border-2 border-transparent' : 'text-ink-soft hover:bg-ink/5 hover:text-ink border-2 border-transparent'}`
+  `flex min-h-11 items-center shrink-0 rounded-xl px-3 font-display text-base transition-colors ${isActive ? 'bg-[#e6eddf] text-[var(--brand)] border-2 border-transparent' : 'text-ink-soft hover:bg-ink/5 hover:text-ink border-2 border-transparent'}`
 
 function UserBox() {
   const session = useTeacherAuth((s) => s.session)
@@ -207,14 +211,14 @@ function TopBar() {
   return (
     <header className="sticky top-0 z-30 border-b-2 border-ink/10 bg-card/95 px-4 py-2 lg:hidden print:hidden">
       <div className="flex flex-wrap items-center gap-3">
-        <NavLink to={`${base}/students`} end>
+        <NavLink to={`${base}/today`} end>
           <Brand />
         </NavLink>
         <div className="ml-auto">
           <UserBox />
         </div>
       </div>
-      <SectionNav className="mt-2 flex gap-1 overflow-x-auto" />
+      <SectionNav className="mt-2 grid grid-cols-3 gap-1 [&>a]:justify-center [&>a]:px-1 [&>a]:text-sm sm:flex sm:[&>a]:px-3" />
     </header>
   )
 }

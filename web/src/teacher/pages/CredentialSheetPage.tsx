@@ -66,7 +66,7 @@ export function CredentialSheetPage() {
         <p className="mb-3 text-sm text-ink-soft print:hidden">沿虚线剪开，每位学生一张。打印预览中建议选择 A4、缩放 100%。</p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 print:grid-cols-3 print:gap-2">
           {sheet.items.map((c) => (
-            <div key={c.studentId} className="vb-cred-card rounded-2xl border-2 border-dashed border-ink/50 p-4 print:rounded-lg print:p-3">
+            <div key={c.studentId} className="vb-cred-card rounded-2xl border-2 border-dashed border-ink/50 p-4 [overflow-wrap:anywhere] print:rounded-lg print:p-3">
               <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
                 <span className="truncate">芽芽单词 · {sheet.teacherName}</span>
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 border-ink bg-sky font-word text-[10px] font-bold text-ink print:bg-white">Aa</span>
@@ -74,11 +74,11 @@ export function CredentialSheetPage() {
               <div className="mt-1 font-display text-xl font-semibold">{c.displayName}</div>
               <dl className="mt-2 space-y-1">
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-xs text-ink-soft">学号</dt>
+                  <dt className="shrink-0 text-xs text-ink-soft">学号</dt>
                   <dd className="font-word text-lg font-bold">{c.studentNumber}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-xs text-ink-soft">密码</dt>
+                  <dt className="shrink-0 text-xs text-ink-soft">密码</dt>
                   <dd className="font-word text-lg font-bold tracking-[0.15em]">{c.password}</dd>
                 </div>
               </dl>

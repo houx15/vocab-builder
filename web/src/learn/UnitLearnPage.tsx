@@ -6,7 +6,7 @@ import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
 import { assetTiers, enforceCacheLimit, protectedUnitDirs, touchUnit, warm } from '../lib/prefetch'
 import { flushAttempts } from '../lib/attempts'
-import { progressStore, useSession } from '../lib/session'
+import { collectionStore, progressStore, useSession } from '../lib/session'
 import { Mascot } from '../components/Mascot'
 import { TextStep } from '../text/TextStep'
 import { buildPlan, groupsOf, partOf, PART_LABEL, type Step } from './plan'
@@ -35,12 +35,24 @@ function stepLabel(s: Step, pack: Pack): string {
 
 export function UnitLearnPage() {
   const { unitId = '' } = useParams()
+  return <UnitSession key={unitId} unitId={unitId} />
+}
+
+function resumeIndex(unitId: string, plan: Step[]): number {
+  const index = progressStore.load(unitId)?.stepIndex ?? 0
+  if (!Number.isInteger(index) || index < 0 || index >= plan.length) return 0
+  // A completed unit opens from the beginning for 再学一遍. A locally saved
+  // DONE with no server confirmation should retry the upload on return.
+  if (plan[index].k === 'DONE' && useSession.getState().home?.units.some((u) => u.unitId === unitId && u.status === 'completed')) return 0
+  return index
+}
+
+function UnitSession({ unitId }: { unitId: string }) {
   const nav = useNavigate()
   const cfg = useSession((s) => s.config)
   const [pack, setPack] = useState<Pack | null>(null)
   const [loadPct, setLoadPct] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [ready, setReady] = useState(false)
   const home = useSession((s) => s.home)
   const [idx, setIdx] = useState<number | null>(null)
   const [jumpOpen, setJumpOpen] = useState(false)
@@ -49,8 +61,6 @@ export function UnitLearnPage() {
 
   useEffect(() => {
     let alive = true
-    setReady(false)
-    setLoadError(null)
     loadPack(unitId).then(
       (p) => alive && setPack(p),
       (e: unknown) => {
@@ -72,16 +82,17 @@ export function UnitLearnPage() {
   // Loading (decisions.md #67): only the group or text where the child resumes must be ready
   // before the unit opens; the rest of the unit follows in the background.
   useEffect(() => {
-    if (!pack || plan.length === 0) return
+    // Wait for /me/home before choosing the first assets so progress from another device is honoured.
+    if (!pack || !home || plan.length === 0) return
     let alive = true
-    const resume = plan[Math.min(progressStore.load(unitId)?.stepIndex ?? 0, plan.length - 1)]
-    const [first, rest] = assetTiers(pack, groups, resume)
+    const start = resumeIndex(unitId, plan)
+    const [first, rest] = assetTiers(pack, groups, plan[start])
     void (async () => {
       await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
       // decode the first audio into memory and paint the first pictures (both now come from the cache)
       await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
       if (!alive) return
-      setReady(true)
+      setIdx((i) => i ?? start)
       touchUnit(pack)
       await warm(rest)
       await enforceCacheLimit(protectedUnitDirs(pack.textbook.id, unitId))
@@ -89,29 +100,13 @@ export function UnitLearnPage() {
     return () => {
       alive = false
     }
-  }, [pack, plan, groups, unitId])
-
-  // resume position: wait for /me/home (server copy) so another device's progress is honoured
-  useEffect(() => {
-    if (idx !== null || !pack || !home) return
-    setIdx(Math.min(progressStore.load(unitId)?.stepIndex ?? 0, Math.max(0, plan.length - 2)))
-  }, [idx, pack, home, plan.length, unitId])
+  }, [pack, plan, groups, unitId, home])
 
   const step = idx === null ? undefined : plan[Math.min(idx, plan.length - 1)]
 
   useEffect(() => {
-    if (!pack || !step || idx === null) return
-    if (step.k === 'DONE') {
-      // make sure every attempt (incl. the last S5s) reached the server before claiming completion
-      void (async () => {
-        await flushAttempts()
-        await progressStore.save(unitId, idx, { completed: true })
-        progressStore.clear(unitId)
-        await useSession.getState().loadHome()
-        nav(`/unit/${unitId}/complete`, { replace: true })
-      })()
-    } else void progressStore.save(unitId, idx)
-  }, [idx, pack, step, unitId, nav])
+    if (step && step.k !== 'DONE' && idx !== null) void progressStore.save(unitId, idx)
+  }, [idx, step, unitId])
 
   // A step that is animating out still has its buttons on screen; a late tap there must not
   // advance a second time (that skipped the whole next step, e.g. the unit quiz after S6).
@@ -138,7 +133,7 @@ export function UnitLearnPage() {
       </div>
     )
   }
-  if (!pack || !ready || idx === null) {
+  if (!pack || idx === null) {
     return (
       <div className="paper h-full flex flex-col items-center justify-center gap-6">
         <Mascot size={140} mood="think" />
@@ -150,6 +145,7 @@ export function UnitLearnPage() {
     )
   }
   if (!step) return null
+  if (step.k === 'DONE') return <CompleteUnit unitId={unitId} index={idx} onRestart={() => setIdx(0)} />
 
   const part = partOf(step)
   const g = 'g' in step ? step.g : null
@@ -248,5 +244,46 @@ export function UnitLearnPage() {
         )}
       </AnimatePresence>
     </div>
+  )
+}
+
+function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: number; onRestart: () => void }) {
+  const nav = useNavigate()
+  const [retry, setRetry] = useState(0)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    const save = async () => {
+      // The server verifies that all spellings have arrived before awarding the sticker.
+      await flushAttempts()
+      if (!active) return
+      const saved = await progressStore.save(unitId, index, { completed: true })
+      if (!active) return
+      if (saved?.status !== 'completed') {
+        setFailed(true)
+        return
+      }
+      collectionStore.add('stickers', unitId)
+      progressStore.clear(unitId)
+      await useSession.getState().loadHome()
+      if (active) nav(`/unit/${unitId}/complete`, { replace: true })
+    }
+    void save()
+    return () => { active = false }
+  }, [index, unitId, nav, retry])
+
+  return (
+    <main className="paper min-h-full flex flex-col items-center justify-center gap-5 p-6 text-center">
+      <Mascot size={140} mood={failed ? 'encourage' : 'think'} />
+      {failed ? (
+        <>
+          <p role="alert" className="text-xl">进度还没保存好，请检查网络后再试。还有单词没拼写的话，可以从头练习。</p>
+          <Button tone="grass" onClick={() => { setFailed(false); setRetry((n) => n + 1) }}>再试一次</Button>
+          <Button tone="white" onClick={onRestart}>从头练习</Button>
+        </>
+      ) : <p role="status" className="text-xl">正在保存学习进度…</p>}
+      <Button tone="white" onClick={() => nav('/home')}>回到首页</Button>
+    </main>
   )
 }

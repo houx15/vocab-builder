@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api, call } from '../lib/api'
+import { forgetStudent } from '../lib/session'
 import { clearContentCache } from '../lib/content'
 import { clearTeacherCache } from './data'
 import type { SessionInfo, TeacherLoginRequest } from './types'
@@ -46,7 +47,8 @@ export const useTeacherAuth = create<TeacherAuth>()((set, get) => ({
   },
   login: async (body) => {
     const session = await call(api.POST('/auth/teacher/login', { body }))
-    forget()
+    forgetStudent()
+    clearTeacherCache()
     set({ status: 'in', session })
     return session
   },

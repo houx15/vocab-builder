@@ -30,7 +30,7 @@ export const DEFAULT_CONFIG: LearningConfig = {
 export const MOCK_CONFIG = DEFAULT_CONFIG
 
 /** Device storage is shared by every child who uses the tablet: scope per-child data to the student. */
-const mineKey = (k: string) => `${k}.${useSession.getState().student?.id ?? 'anon'}`
+const mineKey = (k: string): string => `${k}.${useSession.getState().student?.id ?? 'anon'}`
 
 function readJSON<T>(key: string, fallback: T): T {
   try {
@@ -61,6 +61,7 @@ interface SessionState {
   status: AuthStatus
   student: CurrentUser | null
   home: StudentHome | null
+  homeError: boolean
   config: LearningConfig
   errorStats: ErrorStats
   /** latest server word states seen (wordId → state) */
@@ -72,43 +73,65 @@ interface SessionState {
   record: (a: Omit<Attempt, 'id' | 'clientTs'>) => void
 }
 
-export const useSession = create<SessionState>((set, get) => ({
-  status: 'unknown',
-  student: null,
+const emptyProgress = {
   home: null,
+  homeError: false,
   config: DEFAULT_CONFIG,
   errorStats: { byGrapheme: {}, byType: {} },
   wordStates: {},
+}
+
+let sessionVersion = 0
+let homeRequest = 0
+
+function enterStudent(student: CurrentUser) {
+  sessionVersion++
+  writeJSON('vb.student', student)
+  clearContentCache(student.id)
+  setAttemptOwner(student.id)
+  useSession.setState({ ...emptyProgress, status: 'student', student })
+  startAttemptSync()
+}
+
+/** Expiry and a switch to a teacher session must invalidate the same state as logout. */
+export function forgetStudent() {
+  sessionVersion++
+  try {
+    localStorage.removeItem('vb.student')
+    localStorage.removeItem('vb.home')
+  } catch {
+    /* storage unavailable */
+  }
+  clearContentCache()
+  setAttemptOwner(null)
+  lastSave.clear()
+  useSession.setState({ ...emptyProgress, status: 'anon', student: null })
+}
+
+export const useSession = create<SessionState>((set, get) => ({
+  ...emptyProgress,
+  status: 'unknown',
+  student: null,
 
   restore: async () => {
+    const version = ++sessionVersion
     try {
       const me = await call(api.GET('/auth/me'))
-      if (me.user.userType !== 'student') {
-        set({ status: 'anon', student: null })
-        return
-      }
-      setAttemptOwner(me.user.id)
-      set({ status: 'student', student: me.user })
-      startAttemptSync()
-      void get().loadHome()
+      if (version !== sessionVersion) return
+      if (me.user.userType !== 'student') return forgetStudent()
+      enterStudent(me.user)
     } catch (e) {
-      // offline with a previous session: keep learning from cache (spec 10.12)
+      if (version !== sessionVersion) return
       const cached = readJSON<CurrentUser | null>('vb.student', null)
-      if (e instanceof ApiFailure && e.status === 0 && cached) {
-        setAttemptOwner(cached.id)
-        set({ status: 'student', student: cached })
-        startAttemptSync()
-        void get().loadHome() // falls back to the cached home
-      } else set({ status: 'anon', student: null })
+      if (!(e instanceof ApiFailure && e.status === 0 && cached)) return forgetStudent()
+      enterStudent(cached)
     }
+    void get().loadHome()
   },
 
   login: async (studentNumber, password) => {
     const s = await call(api.POST('/auth/student/login', { body: { studentNumber, password } }))
-    writeJSON('vb.student', s.user)
-    setAttemptOwner(s.user.id)
-    set({ status: 'student', student: s.user })
-    startAttemptSync()
+    enterStudent(s.user)
     await get().loadHome()
   },
 
@@ -119,29 +142,29 @@ export const useSession = create<SessionState>((set, get) => ({
     } catch {
       /* already logged out */
     }
-    try {
-      localStorage.removeItem('vb.student')
-      localStorage.removeItem('vb.home')
-    } catch {
-      /* ignore */
-    }
-    clearContentCache()
-    setAttemptOwner(null)
-    set({ status: 'anon', student: null, home: null })
+    forgetStudent()
   },
 
   loadHome: async () => {
+    const student = get().student
+    if (!student) return null
+    const request = ++homeRequest
+    const current = () => request === homeRequest && student === get().student
+    const key = mineKey('vb.home')
     try {
       const home = await call(api.GET('/me/home'))
-      writeJSON('vb.home', home)
+      if (!current()) return null
+      writeJSON(key, home)
       applyHome(home)
       return home
     } catch (e) {
-      const cached = readJSON<StudentHome | null>('vb.home', null)
+      if (!current()) return null
+      const cached = readJSON<StudentHome | null>(key, null)
       if (e instanceof ApiFailure && e.status === 0 && cached) {
-        applyHome(cached) // offline: last known home (spec 10.12)
+        applyHome(cached)
         return cached
       }
+      set({ homeError: true })
       return null
     }
   },
@@ -157,6 +180,7 @@ function applyHome(home: StudentHome) {
   configureAttempts({ flushCount: lc.attemptsFlushCount, batchMax: lc.attemptsBatchMax })
   useSession.setState({
     home,
+    homeError: false,
     config: {
       groupSize: lc.groupSize,
       blankRounds: lc.blankRounds,
@@ -177,7 +201,7 @@ onWordStates((states) => {
 })
 
 setUnauthorizedHandler(() => {
-  if (useSession.getState().status === 'student') useSession.setState({ status: 'anon', student: null })
+  if (useSession.getState().status === 'student') forgetStudent()
 })
 
 // ---------------------------------------------------------------- progress (resume)
@@ -206,10 +230,11 @@ export const progressStore = {
     const updatedAt = new Date().toISOString()
     writeJSON(mineKey(`vb.progress.${unitId}`), { stepIndex, updatedAt })
     const now = Date.now()
-    const prev = lastSave.get(unitId) ?? now
-    lastSave.set(unitId, now)
+    const key = mineKey(unitId)
+    const prev = lastSave.get(key) ?? now
+    lastSave.set(key, now)
     // time actually spent on this screen; long idle gaps (tab left open) count at most 5 min
-    const delta = Math.min(now - prev, 5 * 60_000)
+    const delta = Math.max(0, Math.min(now - prev, 5 * 60_000))
     return call(
       api.PUT('/me/units/{unitId}/progress', {
         params: { path: { unitId } },

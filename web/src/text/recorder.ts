@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSession } from '../lib/session'
 import { stopAudio } from '../lib/audio'
 import { uploadRecording, type RecordingMeta } from '../lib/recordings'
 
@@ -16,13 +17,6 @@ export function micSupported(): boolean {
     typeof MediaRecorder !== 'undefined'
   )
 }
-
-/**
- * Kid's read-aloud recordings: object URLs for instant playback here, and uploaded to the
- * server (signed URL) so teachers can replay them in 学生详情 (spec 8.4).
- */
-const recordings = new Map<string, string>()
-export const recordingFor = (sentenceId: string) => recordings.get(sentenceId) ?? null
 
 let currentEl: HTMLAudioElement | null = null
 
@@ -48,24 +42,34 @@ export function stopRecordingPlayback(): void {
 
 export function useMicRecorder(maxMs = 10000) {
   const [status, setStatus] = useState<MicStatus>(() => (micSupported() ? 'idle' : 'unsupported'))
-  const streamRef = useRef<MediaStream | null>(null)
   const mrRef = useRef<MediaRecorder | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const generation = useRef(0)
+  const playback = useRef<string | null>(null)
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const release = () => {
+      generation.current++
       clearTimeout(timer.current)
       const mr = mrRef.current
-      if (mr && mr.state === 'recording') {
+      if (mr) {
         mr.onstop = null
-        mr.stop()
+        if (mr.state === 'recording') mr.stop()
+        mr.stream.getTracks().forEach((t) => t.stop())
+        mrRef.current = null
       }
-      streamRef.current?.getTracks().forEach((t) => t.stop())
-      streamRef.current = null
       stopRecordingPlayback()
-    },
-    [],
-  )
+      if (playback.current) URL.revokeObjectURL(playback.current)
+      playback.current = null
+    }
+    const unsubscribe = useSession.subscribe((now, prev) => {
+      if (now.student?.id !== prev.student?.id) release()
+    })
+    return () => {
+      unsubscribe()
+      release()
+    }
+  }, [])
 
   /** Starts recording; `onRecorded` fires with the object URL when stopped (manually or after maxMs). */
   const start = useCallback(
@@ -74,22 +78,29 @@ export function useMicRecorder(maxMs = 10000) {
         setStatus('unsupported')
         return false
       }
+      if (mrRef.current) return false
+      const request = ++generation.current
       stopAudio()
       stopRecordingPlayback()
-      let stream = streamRef.current
-      if (!stream) {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-          streamRef.current = stream
-        } catch {
-          setStatus('denied')
-          return false
-        }
+      let stream: MediaStream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      } catch {
+        if (request === generation.current) setStatus('denied')
+        return false
+      }
+      // The permission dialog can outlive this exercise or even the student's session.
+      const releaseTracks = () => stream.getTracks().forEach((t) => t.stop())
+      if (request !== generation.current) {
+        releaseTracks()
+        return false
       }
       let mr: MediaRecorder
       try {
         mr = new MediaRecorder(stream)
+        mr.start()
       } catch {
+        releaseTracks()
         setStatus('unsupported')
         return false
       }
@@ -98,12 +109,14 @@ export function useMicRecorder(maxMs = 10000) {
         if (e.data.size > 0) chunks.push(e.data)
       }
       mr.onstop = () => {
+        if (request !== generation.current) return
         clearTimeout(timer.current)
+        mrRef.current = null
+        releaseTracks()
         const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' })
         const url = URL.createObjectURL(blob)
-        const old = recordings.get(sentenceId)
-        if (old) URL.revokeObjectURL(old)
-        recordings.set(sentenceId, url)
+        if (playback.current) URL.revokeObjectURL(playback.current)
+        playback.current = url
         // keep the teacher's copy (spec 8.4); local playback uses the object URL right away
         if (meta && blob.size > 0) uploadRecording(blob, { ...meta, sentenceId, durationMs: Math.round(performance.now() - startedAt) })
         setStatus('idle')
@@ -111,7 +124,6 @@ export function useMicRecorder(maxMs = 10000) {
       }
       mrRef.current = mr
       const startedAt = performance.now()
-      mr.start()
       setStatus('recording')
       timer.current = setTimeout(() => {
         if (mr.state === 'recording') mr.stop()

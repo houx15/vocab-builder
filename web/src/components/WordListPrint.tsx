@@ -173,7 +173,7 @@ export function WordListPrintPage({
   const [version, setVersion] = useState<PrintVersion>('full')
   const [options, setOptions] = useState<PrintOptions>({ ipa: true, color: true, pictures: false, examples: false })
   const [packs, setPacks] = useState<Record<string, Pack>>({})
-  const [error, setError] = useState<string | null>(null)
+  const [failedSelection, setFailedSelection] = useState<string[] | null>(null)
 
   const chooseBook = (id: string) => {
     setBookId(id)
@@ -186,7 +186,7 @@ export function WordListPrintPage({
     if (missing.length === 0) return
     Promise.all(missing.map((id) => loadPack(id).then((p) => [id, p] as const))).then(
       (rows) => live && setPacks((cur) => ({ ...cur, ...Object.fromEntries(rows) })),
-      (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
+      () => live && setFailedSelection(unitIds),
     )
     return () => {
       live = false
@@ -273,8 +273,11 @@ export function WordListPrintPage({
             </div>
           </fieldset>
         </div>
-        {error && <p className="mb-3 text-[#c2410c] print:hidden">{error}</p>}
-        {selected.length === 0 ? (
+        {failedSelection === unitIds ? (
+          <p role="alert" className="mb-3 text-[#c2410c] print:hidden">
+            词表加载失败，请检查网络后重试。 <button type="button" className="btn bg-white" onClick={() => setUnitIds([...unitIds])}>重试</button>
+          </p>
+        ) : selected.length === 0 ? (
           <p className="text-center text-ink-soft print:hidden">请至少选一个单元。</p>
         ) : !ready ? (
           <p className="text-center text-ink-soft print:hidden">加载中…</p>

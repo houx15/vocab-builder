@@ -12,6 +12,8 @@ export function LetterKeyboard({
   onKey,
   onBackspace,
   onEnter,
+  enterLabel = '写好了 ✓',
+  enterDisabled = false,
   disabled,
   allowShift = true,
   allowSpace = false,
@@ -20,6 +22,8 @@ export function LetterKeyboard({
   onKey: (ch: string) => void
   onBackspace: () => void
   onEnter: () => void
+  enterLabel?: string
+  enterDisabled?: boolean
   disabled?: boolean
   allowShift?: boolean
   allowSpace?: boolean
@@ -37,13 +41,13 @@ export function LetterKeyboard({
       } else if (e.key === "'") onKey("'")
       else if (e.key === ' ' && allowSpace) onKey(' ')
       else if (e.key === 'Backspace') onBackspace()
-      else if (e.key === 'Enter') onEnter()
+      else if (e.key === 'Enter' && !enterDisabled) onEnter()
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [onKey, onBackspace, onEnter, disabled, allowSpace])
+  }, [onKey, onBackspace, onEnter, enterDisabled, disabled, allowSpace])
 
   const press = (ch: string) => {
     if (disabled) return
@@ -81,8 +85,8 @@ export function LetterKeyboard({
         {allowSpace && (
           <button type="button" className="btn bg-white h-[60px] px-4 sm:px-6" onClick={() => press(' ')}>空格</button>
         )}
-        <motion.button whileTap={{ scale: 0.95 }} type="button" className="btn bg-grass text-white text-xl sm:text-2xl h-[60px] px-6 sm:px-16" onClick={() => !disabled && onEnter()}>
-          写好了 ✓
+        <motion.button whileTap={{ scale: 0.95 }} type="button" disabled={disabled || enterDisabled} className="btn bg-grass text-white text-xl sm:text-2xl h-[60px] px-6 sm:px-16" onClick={() => !disabled && onEnter()}>
+          {enterLabel}
         </motion.button>
       </div>
     </div>

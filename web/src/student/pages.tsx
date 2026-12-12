@@ -8,7 +8,10 @@ import { Icon, StarShape } from '../components/Icon'
 import { Brand } from '../components/Brand'
 import { StudentShell } from './StudentShell'
 import './student.css'
-import { DEMO_ID, loadDemoState } from '../dictation/mock'
+import { DEMO_ID, loadDemoState, readProgress, type Assignment } from '../dictation/practice'
+import { hasTextbookPreview } from '../preview/available'
+import { loadPreview } from '../preview/content'
+import { matchingUnit, previewStatus, savePreview, sectionKey, type CatalogUnit } from '../preview/intro'
 import { prefetchReview } from '../lib/prefetch'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
@@ -26,6 +29,7 @@ export function RequireStudent({ children }: { children: ReactNode }) {
   const student = useSession((s) => s.student)
   const status = useSession((s) => s.status)
   const loc = useLocation()
+  const missingHome = useSession((s) => !s.home && s.homeError)
   if (status === 'unknown')
     return (
       <div className="paper h-full flex items-center justify-center">
@@ -33,7 +37,15 @@ export function RequireStudent({ children }: { children: ReactNode }) {
       </div>
     )
   if (!student) return <Navigate to="/login" replace />
-  if (!isAudioUnlocked() && loc.pathname !== '/start') return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname)}`} replace />
+  if (!isAudioUnlocked() && loc.pathname !== '/start') return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
+  if (missingHome && loc.pathname !== '/start') return (
+    <StudentShell>
+      <main className="dashboard">
+        <p role="alert">暂时无法加载学习进度，请检查网络后重试。</p>
+        <Button tone="grass" onClick={() => void useSession.getState().loadHome()}>重试</Button>
+      </main>
+    </StudentShell>
+  )
   return <>{children}</>
 }
 
@@ -75,7 +87,7 @@ export function LoginPage() {
           <p>用老师给你的学号和密码登录。</p>
           <label>
             <span>学号</span>
-            <input inputMode="numeric" autoComplete="username" value={num} onChange={(e) => setNum(e.target.value)} />
+            <input autoCapitalize="none" spellCheck={false} autoComplete="username" value={num} onChange={(e) => setNum(e.target.value)} />
           </label>
           <label>
             <span>密码</span>
@@ -99,7 +111,8 @@ export function StartPage() {
   const loc = useLocation()
   const student = useSession((s) => s.student)
   const params = new URLSearchParams(loc.search)
-  const next = params.get('next') || '/home'
+  const target = params.get('next') ?? ''
+  const next = /^\/(?![/\\])/.test(target) ? target : '/home'
   const [picking, setPicking] = useState(() => params.get('pick') === '1' || !chosenCompanion(student?.id))
   const companion = useCompanion()
   if (!student) return <Navigate to="/login" replace />
@@ -108,9 +121,10 @@ export function StartPage() {
       <CompanionPicker
         initial={chosenCompanion(student.id)}
         onDone={(id) => {
+          unlockAudio()
           chooseCompanion(student.id, id)
           sfx('win')
-          setPicking(false)
+          nav(next, { replace: true })
         }}
       />
     )
@@ -162,7 +176,7 @@ function CompanionPicker({ initial, onDone }: { initial: CompanionId | null; onD
           ))}
         </fieldset>
         <Button tone="grass" className="px-10" disabled={!sel} onClick={() => sel && onDone(sel)}>
-          {sel ? `就选${companionName(sel)}！` : '点一个伙伴'}
+          {sel ? `就选${companionName(sel)}，出发！` : '点一个伙伴'}
         </Button>
       </section>
     </main>
@@ -211,37 +225,59 @@ function useUnitCards(unitIds: string[]) {
   return { progressOf, packs }
 }
 
+/** Preview is optional. A missing, slow, inaccessible or mismatched book never blocks learning. */
+function useIntro(student: string, unit?: CatalogUnit) {
+  const [intro, setIntro] = useState<{ student: string; unit: CatalogUnit; key: string }>()
+  useEffect(() => {
+    if (!unit || !hasTextbookPreview(unit.book.id)) return
+    const controller = new AbortController()
+    void loadPreview(unit.book.id, controller.signal).then((edition) => {
+      if (controller.signal.aborted) return
+      const lesson = matchingUnit(edition.book, unit.book.id, unit.unit.id, unit.unit.title)
+      if (!lesson) return
+      const key = sectionKey(student, unit.book.id, edition, lesson, lesson.sections[0])
+      setIntro({ student, unit, key })
+    }).catch(() => { /* fall back to the regular unit link */ })
+    return () => controller.abort()
+  }, [student, unit])
+  return intro && intro.student === student && intro.unit === unit && !previewStatus(intro.key) ? intro : null
+}
+
 export function HomePage() {
   const student = useSession((s) => s.student)!
   const navigate = useNavigate()
   const [index, setIndex] = useState<ContentIndex | null>(null)
   const [catalogError, setCatalogError] = useState(false)
   const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    let active = true
-    void loadIndex().then((data) => { if (active) setIndex(data) }).catch(() => { if (active) setCatalogError(true) })
-    return () => { active = false }
-  }, [retry])
   const home = useSession((s) => s.home)
   useEffect(() => void useSession.getState().loadHome(), [])
-  // the catalog lists only the books granted to the child (decisions.md #75); when home reports
-  // other books (a book was just granted), read the catalog again
-  const grantedKey = (home?.books ?? []).map((b) => b.bookId).sort().join(',')
-  const refreshedFor = useRef<string | null>(null)
+  const grantedKey = home?.books.map((b) => b.bookId).sort().join(',')
   useEffect(() => {
-    if (!index || !home || refreshedFor.current === grantedKey) return
-    const catalogKey = booksOf(index).map((b) => b.id).sort().join(',')
-    if (catalogKey !== grantedKey) {
-      refreshedFor.current = grantedKey // once per change, never a loop
-      clearIndexCache()
-      setRetry((n) => n + 1)
+    let active = true
+    async function loadCatalog() {
+      let catalog = await loadIndex()
+      if (!active) return
+      // Grants can change since the catalog was cached. Refresh once per change
+      // before choosing a lesson, so a stale book never becomes the recommendation.
+      const catalogKey = booksOf(catalog).map((b) => b.id).sort().join(',')
+      if (grantedKey !== undefined && catalogKey !== grantedKey) {
+        clearIndexCache()
+        catalog = await loadIndex()
+      }
+      if (active) {
+        setIndex(catalog)
+        setCatalogError(false)
+      }
     }
-  }, [index, grantedKey, home])
+    void loadCatalog().catch(() => { if (active) setCatalogError(true) })
+    return () => { active = false }
+  }, [grantedKey, retry])
   // words due for review: fetch their packs, audio and pictures in the background (decisions.md #67)
   const dueCount = home?.review.dueCount ?? 0
+  const relearnCount = home?.relearnCount ?? 0
   useEffect(() => {
-    if (dueCount > 0) void prefetchReview()
-  }, [dueCount])
+    if (dueCount > 0 || relearnCount > 0) void prefetchReview()
+  }, [dueCount, relearnCount])
   // 单元地图 opens on the student's current book; every granted book stays reachable
   const books = booksOf(index)
   const [bookPick, setBookPick] = useState<string | null>(null)
@@ -272,9 +308,12 @@ export function HomePage() {
   const review = home?.review
   const reviewCount = review?.remainingCount ?? 0
   const minutes = review?.estimatedMinutes ?? 0
-  const relearnCount = home?.relearnCount ?? 0
 
   const hasReview = reviewCount > 0 || relearnCount > 0
+  const { items: dictations, failed, loading, retry: retryDictations } = useDictations(student.id)
+  const waiting = dictations?.filter((d) => d.status === 'assigned') ?? []
+  const submitted = dictations?.filter((d) => d.status === 'submitted') ?? []
+  const marked = dictations?.filter((d) => d.status === 'published') ?? []
   const currentBook = home?.books.find((b) => b.bookId === home.currentBookId)
   const tests = home?.bookTests ?? []
   const openTests = tests.filter((t) => t.status !== 'completed')
@@ -283,8 +322,51 @@ export function HomePage() {
     ?? bookUnits.find((u) => progressOf(u.unit.id) < 1)
     ?? bookUnits[0]
   const nextProgress = nextUnit ? progressOf(nextUnit.unit.id) : 0
-  const nextLabel = nextProgress >= 1 ? '再学一遍' : nextProgress > 0 ? '继续学习' : '开始学习'
+  const unitState = nextUnit && home?.units.find((u) => u.unitId === nextUnit.unit.id)
+  const started = !!nextUnit && (nextProgress > 0 || !!progressStore.load(nextUnit.unit.id)
+    || unitState?.status === 'in_progress' || (!!unitState?.wordCounts && unitState.wordCounts.notStarted < unitState.wordCounts.total))
+  const nextLabel = nextProgress >= 1 ? '再学一遍' : started ? '继续学习' : '开始学习'
 
+  const homework = assignments.filter((a) => a.progressStatus !== 'completed').length + openTests.length + waiting.length
+  const homeError = useSession((s) => s.homeError)
+  const caughtUp = !hasReview && !homework && home && !homeError && !failed && dictations
+    && assignments.length === home.assignments.length
+    && (assignments.length + tests.length + dictations.length > 0 || review?.allDone)
+  const unfinished = waiting.find((d) => readProgress(student.id, d.id, d).stage !== 'start')
+  const resume = unfinished && readProgress(student.id, unfinished.id, unfinished)
+  const firstTest = openTests.find((t) => t.status === 'in_progress') ?? openTests[0]
+  const intro = useIntro(student.id, home?.previewFirst !== false && !started && !hasReview && !firstTest && !waiting.length && dictations && nextUnit
+    && home?.books.some((b) => b.bookId === nextUnit.book.id) ? nextUnit : undefined)
+  const companion = useCompanion()
+  // Resume work on paper first. Review takes priority over starting new assignments.
+  const action = unfinished && resume ? {
+    to: `/dictation/${unfinished.id}`,
+    label: resume.stage === 'photos' ? '拍照交作业' : '继续听写',
+    prompt: resume.stage === 'photos' ? '听写完成啦，拍下写好的纸。' : `上次听到第 ${resume.pos + 1} 个，共 ${unfinished.words.length} 个词。`,
+  } : hasReview ? {
+    to: '/review', label: reviewCount ? '先复习一下' : '再学一次',
+    prompt: reviewCount ? `先温习 ${reviewCount} 个单词，大约 ${Math.max(1, minutes)} 分钟。` : `还有 ${relearnCount} 个词，和${companionName(companion)}一起再练练。`,
+  } : waiting.length ? {
+    to: `/dictation/${waiting[0].id}`, label: '去做听写', prompt: `准备好纸笔，听写 ${waiting[0].words.length} 个词。`,
+  } : firstTest ? {
+    to: `/test/${firstTest.id}`, label: firstTest.status === 'in_progress' ? '继续测试' : '去做测试',
+    prompt: `${firstTest.bookName}的毕业测试，共 ${firstTest.wordCount} 个词。`,
+  } : intro ? {
+    to: `/books/${intro.unit.book.id}/preview?unit=${encodeURIComponent(intro.unit.unit.id)}`,
+    label: '先读课文', prompt: `先听一听课文，再学这单元的 ${intro.unit.wordCount} 个单词。`,
+  } : nextUnit ? {
+    to: `/unit/${nextUnit.unit.id}`, label: nextLabel, prompt: `这次和${companionName(companion)}一起学 ${nextUnit.wordCount} 个单词。`,
+  } : null
+  const unitPath = (id: string) => intro?.unit.unit.id === id && action ? action.to : '/unit/' + id
+  const [refreshingHome, setRefreshingHome] = useState(false)
+  const refreshHomework = () => {
+    retryDictations()
+    setRefreshingHome(true)
+    void useSession.getState().loadHome().finally(() => setRefreshingHome(false))
+  }
+  // Keep new assignments within reach on phones, even when the hero recommends review.
+  const showTasksFirst = homework > 0 || submitted.length > 0
+  const practice = loadDemoState()
   return (
     <StudentShell>
       <main className="dashboard">
@@ -294,26 +376,29 @@ export function HomePage() {
         <section className="garden-hero" aria-labelledby="garden-greeting">
           <div className="garden-copy">
             <h2 id="garden-greeting" className="font-display">{student.displayName}，你好！</h2>
-            <p>和伙伴一起，学会新的英语单词。</p>
-            {nextUnit && (
-              <Link className="btn garden-action" to={`/unit/${nextUnit.unit.id}`}>
-                {nextLabel} <Icon name="arrow-right" size={21} />
-              </Link>
-            )}
+            <p>{caughtUp
+              ? (submitted.length ? '听写已交给老师，任务都完成啦！还想学的话，可以自己预习。' : '任务都完成啦！可以休息一下，也可以自己多学一点。')
+              : action?.prompt ?? '和伙伴一起，学会新的英语单词。'}</p>
+            {action && <div className="garden-actions">
+              <Link className="btn garden-action" to={action.to}>{action.label} <Icon name="arrow-right" size={21} /></Link>
+              {intro && <Link className="garden-direct" to={`/unit/${intro.unit.unit.id}`} onClick={() => savePreview(intro.key, 'skipped')}>直接学单词</Link>}
+            </div>}
           </div>
           <img className="garden-image" src="/art/reading-garden.webp" alt="" width={1080} height={551} fetchPriority="high" />
         </section>
 
-        <div className="dashboard-grid">
+        <div className="dashboard-grid" data-tasks-first={showTasksFirst || undefined}>
           <section className="dashboard-section" aria-labelledby="units-heading">
             <div className="dashboard-heading">
               <span className="heading-icon"><Icon name="map" size={22} /></span>
               <h2 id="units-heading">单元地图{book && <small>{book.name}</small>}</h2>
             </div>
             {currentBook && book?.id === currentBook.bookId && (
-              <div className="home-book-progress" data-testid="home-book-progress">
-                <BookProgressBar counts={currentBook.wordCounts} label={currentBook.bookName} onClick={() => navigate(`/books/${currentBook.bookId}/words`, { state: { from: '/home' } })} />
-              </div>
+              <button type="button" className="home-book-progress" data-testid="home-book-progress"
+                onClick={() => navigate(`/books/${currentBook.bookId}/words`, { state: { from: '/home' } })}>
+                <span className="progress-title">已掌握的单词<span>查看单词表 <Icon name="arrow-right" size={16} /></span></span>
+                <BookProgressBar counts={currentBook.wordCounts} label={currentBook.bookName} />
+              </button>
             )}
             {books.length > 1 && (
               <div className="book-switch">
@@ -337,7 +422,7 @@ export function HomePage() {
                 const art = pack?.words.find((w) => w.image)?.image ?? pack?.unit.sticker
                 const n = starsFor(home?.units.find((x) => x.unitId === id)?.wordCounts)
                 return (
-                  <Link key={id} to={`/unit/${id}`} className="unit-card" data-tone={i % 3}>
+                  <Link key={id} to={unitPath(id)} className="unit-card" data-tone={i % 3}>
                     <span className="unit-illustration">
                       {art ? <img src={assetUrl(art)} alt="" width={80} height={80} loading="lazy" /> : <Icon name="book" size={30} />}
                     </span>
@@ -361,7 +446,7 @@ export function HomePage() {
               </div>
               <div className="review-summary">
                 <div>
-                  <strong>{!home ? '正在加载' : reviewCount > 0 ? `${reviewCount} 个词待复习` : relearnCount > 0 ? `${relearnCount} 个词要再学一次` : review?.allDone ? '今天的复习完成啦！' : '今天没有要复习的词'}</strong>
+                  <strong>{!home ? '正在加载' : reviewCount > 0 ? `${reviewCount} 个词待复习` : relearnCount > 0 ? `${relearnCount} 个词要再学一次` : review?.allDone ? '今天的复习完成啦！' : '今天不用复习'}</strong>
                   {reviewCount > 0 && <p>大约 {Math.max(1, minutes)} 分钟{relearnCount > 0 && ` · ${relearnCount} 个词要再学一次`}</p>}
                   {home && !hasReview && <p>可以去学习新单元啦。</p>}
                 </div>
@@ -369,12 +454,21 @@ export function HomePage() {
               </div>
               {hasReview && <Link className="btn review-action" to="/review">开始复习 <Icon name="arrow-right" size={19} /></Link>}
             </section>
-            <section className="dashboard-section" aria-labelledby="assignments-heading">
+            <section className="dashboard-section homework-panel" aria-labelledby="assignments-heading">
               <div className="dashboard-heading">
                 <span className="heading-icon assignment-icon"><Icon name="pin" size={21} /></span>
                 <h2 id="assignments-heading">老师布置的</h2>
+                <button type="button" className="refresh-homework" aria-label="刷新作业"
+                  disabled={loading || refreshingHome} onClick={refreshHomework}>
+                  {loading || refreshingHome ? '刷新中' : '刷新'}
+                </button>
               </div>
-              <DictationCard />
+              {home && homeError && <p role="alert" className="dashboard-empty">单元和测试可能有更新，请再刷新一次。</p>}
+              {failed ? <p role="alert" className="dashboard-empty">听写作业暂时没加载好。<button type="button" className="entry-link" onClick={retryDictations}>重试</button></p>
+                : !dictations && <p role="status" className="dashboard-empty">正在查看听写作业…</p>}
+              {home && !homeError && index && dictations && !failed && !assignments.length && !tests.length && !dictations.length &&
+                <p className="dashboard-empty">老师还没有布置作业。</p>}
+              {waiting.map((d) => <DictationCard key={d.id} item={d} now={now} />)}
               {openTests.map((t) => {
                 const overdue = !!t.dueAt && new Date(t.dueAt).getTime() < now
                 return (
@@ -389,6 +483,24 @@ export function HomePage() {
                   </Link>
                 )
               })}
+              {assignments.map((a) => {
+                const pct = Math.round(progressOf(a.unitId) * 100)
+                return (
+                  <Link key={a.id} to={unitPath(a.unitId)} className="assignment-card">
+                    <span>
+                      <strong>{a.unit.unit.title}</strong>
+                      <small className={a.overdue ? 'entry-error' : ''}>{a.dueLabel} · {a.progressStatus === 'completed' ? '已完成' : pct > 0 ? `进行中 ${Math.min(99,pct)}%` : intro?.unit.unit.id === a.unitId ? '先读课文' : '未开始'}</small>
+                    </span>
+                    <Icon name="arrow-right" size={18} />
+                  </Link>
+                )
+              })}
+              {submitted.map((d) => <DictationCard key={d.id} item={d} now={now} />)}
+              {marked.slice(0, 2).map((d) => <DictationCard key={d.id} item={d} now={now} />)}
+              {marked.length > 2 && <details>
+                <summary className="history-toggle">以前的听写（{marked.length - 2}）</summary>
+                {marked.slice(2).map((d) => <DictationCard key={d.id} item={d} now={now} />)}
+              </details>}
               {doneTests.map((t) => (
                 <Link key={t.id} to={`/test/${t.id}`} className="assignment-card test-card done" data-test-id={t.id}>
                   <span>
@@ -398,19 +510,15 @@ export function HomePage() {
                   <Icon name="arrow-right" size={18} />
                 </Link>
               ))}
-              {assignments.map((a) => {
-                const pct = Math.round(progressOf(a.unitId) * 100)
-                return (
-                  <Link key={a.id} to={`/unit/${a.unitId}`} className="assignment-card">
-                    <span>
-                      <strong>{a.unit.unit.title}</strong>
-                      <small className={a.overdue ? 'entry-error' : ''}>{a.dueLabel} · {pct >= 100 ? '已完成' : pct > 0 ? `进行中 ${pct}%` : '未开始'}</small>
-                    </span>
-                    <Icon name="arrow-right" size={18} />
-                  </Link>
-                )
-              })}
             </section>
+            <Link to={`/dictation/${DEMO_ID}`} className="practice-link">
+              <span className="heading-icon"><Icon name="headphones" size={22} /></span>
+              <span>
+                <strong>自己练听写</strong>
+                <small>{practice.stage === 'listen' ? `听写中 · 第 ${practice.pos + 1} 个` : practice.stage === 'result' ? '查看答案' : '自己对答案'} · 不交给老师</small>
+              </span>
+              <Icon name="arrow-right" size={18} />
+            </Link>
           </div>
         </div>
       </main>
@@ -418,15 +526,58 @@ export function HomePage() {
   )
 }
 
-/** 听写 card (docs/dictation-design.md §4.1). Layout round: one demo dictation, status from the device. */
-function DictationCard() {
-  const st = loadDemoState()
-  const label = { start: '未开始', listen: `听写中 · 第 ${st.pos + 1} 个`, photos: '待拍照', grading: '批改中', result: '已批改' }[st.stage]
+/** Refresh on return from another tab and after reconnection. Keep any visible work on failure. */
+function useDictations(studentId: string) {
+  const [data, setData] = useState<{ owner: string; items?: Assignment[]; failed: boolean }>()
+  const [loading, setLoading] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    let version = 0
+    const load = () => {
+      setLoading(true)
+      const request = ++version
+      void call(api.GET('/me/dictations')).then(
+        ({ items }) => { if (version === request) setData({ owner: studentId, items, failed: false }) },
+        () => {
+          if (version === request) setData((last) => ({
+            owner: studentId, items: last?.owner === studentId ? last.items : undefined, failed: true,
+          }))
+        },
+      ).finally(() => { if (version === request) setLoading(false) })
+    }
+    load()
+    // The teacher can check a child in and assign work while this tablet is
+    // already on the home page. Refresh both kinds of assignments together.
+    const refreshAll = () => {
+      if (document.hidden || !navigator.onLine) return
+      load()
+      void useSession.getState().loadHome()
+    }
+    const timer = window.setInterval(refreshAll, 30_000)
+    window.addEventListener('online', refreshAll)
+    window.addEventListener('focus', refreshAll)
+    return () => {
+      version++
+      window.clearInterval(timer)
+      window.removeEventListener('online', refreshAll)
+      window.removeEventListener('focus', refreshAll)
+    }
+  }, [studentId, refresh])
+  const mine = data?.owner === studentId ? data : undefined
+  return { items: mine?.items, failed: mine?.failed, loading, retry: () => setRefresh((n) => n + 1) }
+}
+
+function DictationCard({ item, now }: { item: Assignment; now: number }) {
+  const saved = readProgress(item.studentId, item.id, item)
+  const label = item.status === 'published' ? '查看听写结果' : item.status === 'submitted' ? '已交给老师，等结果'
+    : saved.stage === 'photos' ? '拍照交作业' : saved.stage === 'listen' ? `继续第 ${saved.pos + 1} 个` : '开始听写'
+  const due = item.status === 'assigned' && item.dueAt
   return (
-    <Link to={`/dictation/${DEMO_ID}`} className="assignment-card dictation-home-card">
+    <Link to={`/dictation/${item.id}`} className="assignment-card" data-dictation={item.status}>
       <span>
-        <strong>听写 · 12 个词</strong>
-        <small>截止 12月14日（周日） · {label}</small>
+        <strong>{item.title}</strong>
+        <small>听写 · {item.words.length} 个词{due && ` · ${Date.parse(due) < now ? '已过截止时间' : '截止'} ${formatDue(due)}`}</small>
+        <span className="homework-status">{label}</span>
       </span>
       <Icon name="arrow-right" size={18} />
     </Link>
@@ -452,11 +603,17 @@ export function UnitCompletePage() {
   const { unitId = '' } = useParams()
   const nav = useNavigate()
   const [pack, setPack] = useState<Pack | null>(null)
+  const home = useSession((s) => s.home)
+  const completed = home?.units.some((u) => u.unitId === unitId && u.status === 'completed')
+    || collectionStore.load().stickers.includes(unitId)
   useEffect(() => {
-    collectionStore.add('stickers', unitId)
-    void loadPack(unitId).then(setPack)
+    if (!completed) return
+    let active = true
+    void loadPack(unitId).then((p) => { if (active) setPack(p) }).catch(() => undefined)
     sfx('win')
-  }, [unitId])
+    return () => { active = false }
+  }, [unitId, completed])
+  if (!completed) return home ? <Navigate to="/home" replace /> : <p role="status">正在加载学习进度…</p>
   return (
     <main className="entry-screen">
       <section className="welcome-card relative overflow-hidden">
@@ -507,18 +664,26 @@ export function CollectionPage() {
   const home = useSession((s) => s.home)
   const [packs, setPacks] = useState<Pack[]>([])
   const [mastered, setMastered] = useState<Set<string>>(() => new Set(collectionStore.load().exceptionWords))
-  // every unit of the granted books; special-word characters unlock when the server says the
-  // word was mastered once (spec 9.5)
+  const [retry, setRetry] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const [loading, setLoading] = useState(true)
+  // Keep already loaded stickers visible if another pack or its mastery data is unavailable.
   useEffect(() => {
-    void loadIndex().then((idx) => {
-      for (const u of idx.units) {
-        void loadPack(u.unit.id).then((p) => setPacks((ps) => (ps.some((x) => x.unit.id === p.unit.id) ? ps : [...ps, p].sort((x, y) => x.unit.order - y.unit.order))))
-        void call(api.GET('/me/word-states', { params: { query: { unitId: u.unit.id } } }))
-          .then((r) => setMastered((m) => new Set([...m, ...r.items.filter((w) => w.hasMasteredOnce).map((w) => w.wordId)])))
-          .catch(() => undefined)
-      }
-    })
-  }, [])
+    let active = true
+    const fail = () => { if (active) setFailed(true) }
+    void loadIndex().then(async (idx) => {
+      if (!active) return
+      await Promise.all(idx.units.flatMap(({ unit }) => [
+        loadPack(unit.id).then((pack) => {
+          if (active) setPacks((ps) => ps.some((x) => x.unit.id === unit.id) ? ps : [...ps, pack].sort((x, y) => x.unit.order - y.unit.order))
+        }).catch(fail),
+        call(api.GET('/me/word-states', { params: { query: { unitId: unit.id } } })).then((r) => {
+          if (active) setMastered((m) => new Set([...m, ...r.items.filter((w) => w.hasMasteredOnce).map((w) => w.wordId)]))
+        }).catch(fail),
+      ]))
+    }).catch(fail).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [retry])
   const completedUnits = new Set([...collectionStore.load().stickers, ...(home?.units.filter((u) => u.status === 'completed').map((u) => u.unitId) ?? [])])
   const collected = { exceptionWords: [...mastered] }
   const exceptionWords = packs.flatMap((p) => p.words.filter((w) => w.isException))
@@ -526,6 +691,8 @@ export function CollectionPage() {
     <StudentShell>
       <main className="dashboard">
         <header className="page-top"><h1>我的收集册</h1></header>
+        {failed && <p role="alert" className="entry-error">收集册有些内容没加载成功。 <button type="button" className="entry-link" onClick={() => { setLoading(true); setFailed(false); setRetry((n) => n + 1) }}>重试</button></p>}
+        {loading && <p role="status" className="dashboard-empty">正在加载收集册…</p>}
         <div className="collection-sections">
           <section className="sticker p-6">
             <h2 className="font-display text-2xl mb-4">贴纸（完成单元获得）</h2>
@@ -535,7 +702,7 @@ export function CollectionPage() {
                   <StickerArt pack={p} size={110} />
                 </div>
               ))}
-              {!packs.length && <p className="text-ink-soft">完成单元后，贴纸会出现在这里。</p>}
+              {!loading && !failed && !packs.length && <p className="text-ink-soft">完成单元后，贴纸会出现在这里。</p>}
             </div>
           </section>
           <section className="sticker p-6">

@@ -7,7 +7,7 @@ import { mascotHappy } from '../components/Mascot'
 import { useRecorder } from '../learn/common'
 import { Avatar, PlainToken, TOKEN_CLS, TextView, TokenLine } from './TextView'
 import { isDialogue, speakerIndex, speakerOf, tokensFor } from './tokens'
-import { playRecording, recordingFor, stopRecordingPlayback, useMicRecorder } from './recorder'
+import { playRecording, stopRecordingPlayback, useMicRecorder } from './recorder'
 import { Icon } from '../components/Icon'
 
 type Mode = 'listen' | 'shadow'
@@ -141,7 +141,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
   }, [s.audio])
 
   useEffect(() => {
-    setMyUrl(recordingFor(s.id))
+    setMyUrl(null)
     void listen()
     return () => {
       runId.current++
@@ -150,19 +150,21 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
   }, [s.id, listen])
 
   const startRec = async () => {
-    runId.current++
+    const my = ++runId.current
     const ok = await mic.start(s.id, async (url) => {
       setMyUrl(url)
       setStep('review')
       sfx('pop')
       await sleep(200)
-      await playRecording(url)
+      if (my === runId.current) await playRecording(url)
     }, { unitId: pack.unit.id, textId: text.id, activity: 'T3_readalong' })
+    if (my !== runId.current) return
     if (ok) setStep('recording')
     else setStep('ready')
   }
 
   const next = () => {
+    runId.current++
     stopRecordingPlayback()
     if (k + 1 >= text.sentences.length) {
       setFinished(true)

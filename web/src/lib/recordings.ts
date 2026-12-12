@@ -1,4 +1,5 @@
 import { api, call, type Schemas } from './api'
+import { useSession } from './session'
 import { uuid } from './rng'
 
 /**
@@ -17,9 +18,11 @@ export interface RecordingMeta {
 type ContentType = Schemas['RecordingContentType']
 const ALLOWED: ContentType[] = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav']
 
-const pending: { id: string; blob: Blob; meta: RecordingMeta; clientTs: string }[] = []
+interface PendingRecording { owner: string; id: string; blob: Blob; meta: RecordingMeta; clientTs: string }
+const pending: PendingRecording[] = []
+const currentOwner = () => useSession.getState().student?.id
 
-async function send(id: string, blob: Blob, meta: RecordingMeta, clientTs: string) {
+async function send({ owner, id, blob, meta, clientTs }: PendingRecording) {
   const base = (blob.type.split(';')[0] || 'audio/webm') as ContentType
   const contentType = ALLOWED.includes(base) ? base : 'audio/webm'
   const up = await call(
@@ -27,8 +30,10 @@ async function send(id: string, blob: Blob, meta: RecordingMeta, clientTs: strin
       body: { recordingId: id, unitId: meta.unitId, textId: meta.textId, sentenceId: meta.sentenceId, activity: meta.activity, contentType, sizeBytes: blob.size },
     }),
   )
+  if (owner !== currentOwner()) throw new Error('student changed')
   const put = await fetch(up.uploadUrl, { method: up.method, headers: up.headers, body: blob, credentials: 'same-origin' })
   if (!put.ok) throw new Error(`upload ${put.status}`)
+  if (owner !== currentOwner()) throw new Error('student changed')
   await call(
     api.POST('/me/recordings', {
       body: { id, unitId: meta.unitId, textId: meta.textId, sentenceId: meta.sentenceId, activity: meta.activity, storageKey: up.storageKey, durationMs: meta.durationMs ?? null, clientTs },
@@ -37,12 +42,22 @@ async function send(id: string, blob: Blob, meta: RecordingMeta, clientTs: strin
 }
 
 export function uploadRecording(blob: Blob, meta: RecordingMeta): void {
-  const item = { id: uuid(), blob, meta, clientTs: new Date().toISOString() }
-  void send(item.id, item.blob, item.meta, item.clientTs).catch(() => pending.push(item))
+  const owner = currentOwner()
+  if (!owner) return
+  const item = { owner, id: uuid(), blob, meta, clientTs: new Date().toISOString() }
+  void send(item).catch(() => pending.push(item))
+}
+
+function retryRecordings() {
+  for (const item of pending.splice(0)) {
+    if (item.owner === currentOwner()) void send(item).catch(() => pending.push(item))
+    else pending.push(item)
+  }
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    for (const item of pending.splice(0)) void send(item.id, item.blob, item.meta, item.clientTs).catch(() => pending.push(item))
+  window.addEventListener('online', retryRecordings)
+  useSession.subscribe((now, prev) => {
+    if (now.student && prev.student?.id !== now.student.id) retryRecordings()
   })
 }

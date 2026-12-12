@@ -174,7 +174,15 @@ export async function enforceCacheLimit(protect: Set<string>, limit = OFFLINE_CA
   return dropped
 }
 
-const REVIEW_UNITS_KEY = 'vb.offline.reviewUnits'
+const reviewUnitsKey = (studentId: string) => `vb.offline.reviewUnits.${studentId}`
+
+/** Both lists are needed to start a review offline. Never share them across children. */
+export function loadReviewLists(studentId: string) {
+  return Promise.all([
+    withOfflineCache(`review.today.${studentId}`, () => call(api.GET('/me/review/today'))),
+    withOfflineCache(`relearn.${studentId}`, () => call(api.GET('/me/relearn'))),
+  ])
+}
 
 /** Units that must stay cached: the current one, assigned ones and those with words due for review. */
 export function protectedUnitDirs(textbookId: string, currentUnitId?: string): Set<string> {
@@ -182,7 +190,9 @@ export function protectedUnitDirs(textbookId: string, currentUnitId?: string): S
   if (currentUnitId) out.add(unitDir(textbookId, currentUnitId))
   for (const a of useSession.getState().home?.assignments ?? []) out.add(unitDir(textbookId, a.unitId))
   try {
-    for (const u of JSON.parse(localStorage.getItem(REVIEW_UNITS_KEY) ?? '[]') as string[]) out.add(unitDir(textbookId, u))
+    const studentId = useSession.getState().student?.id
+    if (!studentId) return out
+    for (const u of JSON.parse(localStorage.getItem(reviewUnitsKey(studentId)) ?? '[]') as string[]) out.add(unitDir(textbookId, u))
   } catch {
     /* ignore */
   }
@@ -196,19 +206,23 @@ let reviewPrefetchedOn = ''
  * audio and pictures, so review works offline and without waiting.
  */
 export async function prefetchReview(): Promise<void> {
-  const today = new Date().toDateString()
+  const studentId = useSession.getState().student?.id
+  if (!studentId) return
+  const today = studentId + new Date().toDateString()
   if (reviewPrefetchedOn === today) return
   reviewPrefetchedOn = today
   try {
-    const list = await withOfflineCache('review.today', () => call(api.GET('/me/review/today')))
-    const units = [...new Set(list.items.map((i) => i.unitId))]
+    const [review, relearn] = await loadReviewLists(studentId)
+    const items = [...review.items, ...relearn.items]
+    const units = [...new Set(items.map((i) => i.unitId))]
     try {
-      localStorage.setItem(REVIEW_UNITS_KEY, JSON.stringify(units))
+      localStorage.setItem(reviewUnitsKey(studentId), JSON.stringify(units))
     } catch {
       /* ignore */
     }
-    const due = new Set(list.items.map((i) => i.wordId))
+    const due = new Set(items.map((i) => i.wordId))
     for (const u of units) {
+      if (studentId !== useSession.getState().student?.id) return
       const pack = await loadPack(u).catch(() => null)
       if (pack) await warm(wordAssets(pack, due))
     }

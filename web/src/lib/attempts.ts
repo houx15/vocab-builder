@@ -28,7 +28,7 @@ export function setAttemptOwner(studentId: string | null) {
 
 // records written before owners existed were plain attempts
 const asQueued = (r: Queued | Attempt): Queued => ('attempt' in r ? r : { id: r.id, owner: null, attempt: r })
-const mine = (q: Queued) => q.owner === null || q.owner === owner
+const mine = (q: Queued) => owner !== null && q.owner === owner
 
 function db(): Promise<IDBPDatabase> | null {
   if (typeof indexedDB === 'undefined') return null
@@ -65,7 +65,8 @@ async function readAll(limit: number): Promise<Attempt[]> {
   const d = db()
   if (!d) return pick(memoryQueue)
   try {
-    return pick(((await (await d).getAll('attempts')) as (Queued | Attempt)[]).map(asQueued))
+    const records = (await (await d).getAll('attempts')) as (Queued | Attempt)[]
+    return pick([...records.map(asQueued), ...memoryQueue])
   } catch {
     return pick(memoryQueue)
   }
@@ -88,7 +89,8 @@ export async function pendingCount(): Promise<number> {
   const d = db()
   if (!d) return memoryQueue.filter(mine).length
   try {
-    return ((await (await d).getAll('attempts')) as (Queued | Attempt)[]).map(asQueued).filter(mine).length
+    const records = (await (await d).getAll('attempts')) as (Queued | Attempt)[]
+    return records.map(asQueued).filter(mine).length + memoryQueue.filter(mine).length
   } catch {
     return memoryQueue.filter(mine).length
   }
@@ -117,8 +119,9 @@ export function flushAttempts(): Promise<void> {
   flushing ??= (async () => {
     try {
       for (;;) {
+        const student = owner
         const batch = await readAll(batchMax)
-        if (batch.length === 0) return
+        if (student !== owner || batch.length === 0) return
         let res: Schemas['AttemptBatchResponse']
         try {
           res = await call(api.POST('/me/attempts:batch', { body: { attempts: batch } }))
@@ -131,6 +134,7 @@ export function flushAttempts(): Promise<void> {
           return
         }
         await remove([...res.acceptedIds, ...res.duplicateIds, ...res.rejected.map((r) => r.id)])
+        if (owner !== student) return
         if (res.wordStates.length) listeners.forEach((fn) => fn(res.wordStates))
         if (batch.length < batchMax) return
       }
@@ -144,12 +148,13 @@ export function flushAttempts(): Promise<void> {
 let started = false
 /** Install the background flush triggers once per page load. */
 export function startAttemptSync() {
-  if (started || typeof window === 'undefined') return
+  if (typeof window === 'undefined') return
+  void flushAttempts()
+  if (started) return
   started = true
   window.addEventListener('online', () => void flushAttempts())
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') void flushAttempts()
   })
   setInterval(() => void flushAttempts(), 30_000)
-  void flushAttempts()
 }

@@ -32,6 +32,12 @@
 .preview-key-box { border-color: #957011; background: #fff0a731; }
 .preview-word-box, .preview-word-box:hover { border-color: #966b03; border-radius: 999px; background: #ffe27b5c; z-index: 2; }
 .preview-timer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.preview-intro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin-top: 12px; padding: 8px 16px; background: #ebf0e0; border-radius: 16px; color: var(--brand); }
+.preview-skip, .preview-learn { display: inline-flex; align-items: center; min-height: 44px; font-weight: 650; }
+.preview-skip { text-decoration: underline; text-underline-offset: 4px; }
+.preview-learn { background: var(--brand); color: white; padding-inline: 16px; }
+.preview-timer[data-guided="true"] { position: sticky; bottom: 8px; z-index: 3; box-shadow: 0 4px 22px rgb(49 86 72 / .15); }
+.preview-timer .btn { padding-inline: 16px; }
 .preview :focus-visible { outline: 2px solid #285b8f; outline-offset: 2px; }
 @media (max-width: 790px) {
   .preview-grid { grid-template-columns: minmax(0, 1fr); }

@@ -49,6 +49,11 @@ export function StudentsPage() {
   const listQ = useStudents(groupId)
   const idx = useContentIndex().data
   const latest = useLatestBatch().data
+  const latestCount = useMemo(() => {
+    if (!latest || !allQ.data) return 0
+    const active = new Set(allQ.data.items.map((s) => s.id))
+    return latest.items.filter((c) => active.has(c.studentId)).length
+  }, [latest, allQ.data])
   const students = listQ.data?.items
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [adding, setAdding] = useState(false)
@@ -99,10 +104,10 @@ export function StudentsPage() {
         }
       />
 
-      {latest && (
+      {latest && latestCount > 0 && (
         <Notice tone="success" className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <span>
-            最近一批账号信息（{latest.items.length} 人，{fmtTime(latest.createdAt)} 生成）可在 {fmtTime(latest.expiresAt)} 前查看和打印，之后只能重置密码。
+            最近一批账号信息（{latestCount} 人，{fmtTime(latest.createdAt)} 生成）可在 {fmtTime(latest.expiresAt)} 前查看和打印，之后只能重置密码。
           </span>
           <Link to={sheetUrl(latest.batchId)} className="font-display font-semibold underline underline-offset-4">
             打印账号信息表 →
@@ -182,7 +187,7 @@ export function StudentsPage() {
           )
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
+            <table className="w-full min-w-[740px] text-sm max-xl:[&_td]:px-2 max-xl:[&_th]:px-2">
               <thead className="border-b-2 border-ink/10">
                 <tr>
                   <th className={`${thCls} w-10`}>
@@ -208,12 +213,12 @@ export function StudentsPage() {
                     <td className={tdCls}>
                       <input type="checkbox" aria-label={`选择 ${s.displayName}`} className="h-5 w-5 accent-[var(--ink)]" checked={sel.has(s.id)} onChange={() => toggle(s.id)} />
                     </td>
-                    <td className={tdCls}>
+                    <td className={`${tdCls} [overflow-wrap:anywhere]`}>
                       <Link to={`${base}/students/${s.id}`} className="font-display text-base hover:underline">
                         {s.displayName}
                       </Link>
                     </td>
-                    <td className={`${tdCls} font-word`}>{s.studentNumber}</td>
+                    <td className={`${tdCls} max-w-48 break-all font-word`}>{s.studentNumber}</td>
                     <td className={tdCls}>
                       <BookTags idx={idx} ids={s.books.map((b) => b.bookId)} current={effectiveBookOf(idx, s)} />
                     </td>
@@ -521,7 +526,7 @@ function PasswordChoice({ mode, setMode, value, setValue }: { mode: PwMode; setM
 
 function CredentialResult({ credential, note }: { credential: Credential; note?: string }) {
   return (
-    <div className="rounded-2xl border-2 border-dashed border-ink/40 bg-bg p-4 text-center">
+    <div className="rounded-2xl border-2 border-dashed border-ink/40 bg-bg p-4 text-center [overflow-wrap:anywhere]">
       <div className="font-display text-lg">{credential.displayName}</div>
       <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
         <div>
@@ -569,7 +574,7 @@ function AddStudentDialog({
   const [name, setName] = useState('')
   const [mode, setMode] = useState<PwMode>('auto')
   const [pw, setPw] = useState('')
-  const [err, setErr] = useState<{ field: 'sn' | 'name' | 'pw' | 'books'; msg: string } | null>(null)
+  const [err, setErr] = useState<{ field: 'sn' | 'name' | 'pw'; msg: string } | null>(null)
   const [result, setResult] = useState<{ credential: Credential; batchId: string } | null>(null)
 
   const submit = async () => {
@@ -578,10 +583,9 @@ function AddStudentDialog({
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(sn.trim())) return setErr({ field: 'sn', msg: '学号只能包含字母、数字、- 和 _（不能有空格，最多 32 位）' })
     if (!name.trim()) return setErr({ field: 'name', msg: '请填写显示名' })
     if (mode === 'manual' && pw.length < 4) return setErr({ field: 'pw', msg: '密码至少 4 位' })
-    const books = bookIds
-    if (books.length === 0) return setErr({ field: 'books', msg: '请选择要开通的册（至少一册）' })
     setErr(null)
-    const ordered = booksOf(idx).filter((b) => books.includes(b.id)).map((b) => b.id)
+    // As in CSV import, the server defaults an empty selection to the first book (spec 8.2).
+    const ordered = booksOf(idx).filter((b) => bookIds.includes(b.id)).map((b) => b.id)
     const r = await run(() =>
       createStudent({ studentNumber: sn.trim(), displayName: name.trim(), password: mode === 'manual' ? pw : undefined, bookIds: ordered, currentBookId: ordered[0], groupIds }).catch((e: unknown) => {
         const body = e instanceof ApiFailure ? e.body : undefined
@@ -646,8 +650,7 @@ function AddStudentDialog({
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold">开通的册</span>
             <BookChips idx={idx} value={bookIds} onChange={setBookIds} />
-            <span className="text-xs text-ink-soft">学生只能看到、学习开通的册；开通后一直有效。选中的第一册是当前册（学生首页默认打开）。</span>
-            {err?.field === 'books' && <span className="text-sm text-[#c2410c]">{err.msg}</span>}
+            <span className="text-xs text-ink-soft">学生只能学习开通的册。首页默认打开所选的第一册。未选择时自动开通教材的第一册。</span>
           </div>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold">分组（可选）</span>

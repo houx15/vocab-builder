@@ -37,6 +37,7 @@ const CONTENT_BASE = '/content/'
 
 export const assetUrl = (path: string) => CONTENT_BASE + path
 
+let contentOwner = 'teacher'
 const packCache = new Map<string, Pack>()
 const indexCache = new Map<string, Promise<ContentIndex>>()
 
@@ -48,14 +49,14 @@ export function loadIndex(textbookId?: string): Promise<ContentIndex> {
   const key = textbookId ?? 'me'
   let hit = indexCache.get(key)
   if (!hit) {
-    hit = withOfflineCache('units.' + key, () => call(api.GET('/content/units', { params: { query: textbookId ? { textbookId } : {} } }))).then((cat) => ({
+    hit = withOfflineCache(`units.${contentOwner}.${key}`, () => call(api.GET('/content/units', { params: { query: textbookId ? { textbookId } : {} } }))).then((cat) => ({
       schemaVersion: '1.0' as const,
       textbook: cat.textbook,
       units: cat.books.flatMap((b) =>
         b.units.map((u) => ({ unit: { id: u.id, title: u.title, order: u.order, sticker: null }, book: { id: b.id, name: b.name }, wordCount: u.wordCount, pack: '' })),
       ),
     }))
-    hit.catch(() => indexCache.delete(key))
+    hit.catch(() => { if (indexCache.get(key) === hit) indexCache.delete(key) })
     indexCache.set(key, hit)
   }
   return hit
@@ -65,11 +66,12 @@ export function loadIndex(textbookId?: string): Promise<ContentIndex> {
 export async function loadPack(unitId: string): Promise<Pack> {
   const hit = packCache.get(unitId)
   if (hit) return hit
-  const manifest = await withOfflineCache('manifest.' + unitId, () => call(api.GET('/content/units/{unitId}/manifest', { params: { path: { unitId } } })))
+  const owner = contentOwner
+  const manifest = await withOfflineCache(`manifest.${owner}.${unitId}`, () => call(api.GET('/content/units/{unitId}/manifest', { params: { path: { unitId } } })))
   const res = await fetch(manifest.packUrl, { credentials: 'same-origin' })
   if (!res.ok) throw new Error(`pack ${unitId}: ${res.status}`)
   const pack = ContentPackSchema.parse(await res.json())
-  packCache.set(unitId, pack)
+  if (owner === contentOwner) packCache.set(unitId, pack)
   return pack
 }
 
@@ -82,7 +84,8 @@ export function clearIndexCache() {
 }
 
 /** Forget cached catalogs (e.g. on logout). */
-export function clearContentCache() {
+export function clearContentCache(owner = 'teacher') {
+  contentOwner = owner
   indexCache.clear()
   packCache.clear()
 }

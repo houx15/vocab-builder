@@ -27,6 +27,7 @@ const ACTIVITY: Record<AttemptActivity, string> = {
   T4_cloze: '课文填空',
   T4_roleplay: '角色扮演',
   BT_spell: '听写',
+  D_spell: '拼写',
 }
 
 /** Where the answer was given: the same question type means different things in learning vs review. */
@@ -37,12 +38,13 @@ const CONTEXT: Record<AttemptRecord['context'], string> = {
   review: '复习：',
   relearn: '再学一次：',
   book_test: '毕业测试：',
+  dictation: '听写：',
 }
 
 function activityLabel(a: AttemptRecord): string {
   const ctx = CONTEXT[a.context] ?? ''
   // learning stages are self-explanatory; prefix quizzes / review / relearn so a miss is not read as a failed review
-  return a.activity.startsWith('MC_') || a.activity.startsWith('FLASHCARD') || a.context === 'review' || a.context === 'relearn' || a.context === 'book_test' ? ctx + ACTIVITY[a.activity] : ACTIVITY[a.activity]
+  return a.activity.startsWith('MC_') || a.activity.startsWith('FLASHCARD') || a.context === 'review' || a.context === 'relearn' || a.context === 'book_test' || a.context === 'dictation' ? ctx + ACTIVITY[a.activity] : ACTIVITY[a.activity]
 }
 
 const NO_SCORE: ReadonlySet<AttemptActivity> = new Set(['S1_view', 'T2_view', 'T3_complete'])
@@ -65,6 +67,7 @@ export function StudentDetailPage() {
       </Link>
       <PageHeader
         title={student.displayName}
+        actions={<Link className="btn bg-grass inline-flex items-center px-4 text-white" to={`${base}/today?student=${student.id}`}>今日任务与家长卡片</Link>}
         subtitle={
           <>
             学号 <span className="font-word text-ink">{student.studentNumber}</span> · 最近活跃 {fmtRelative(student.lastActiveAt)}

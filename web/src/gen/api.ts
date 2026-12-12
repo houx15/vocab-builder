@@ -297,6 +297,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 今日学生任务、签到、学习情况和近七天易错词 */
+        get: operations["getDaily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/daily/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置本教师名下学生的预习和听写推荐 */
+        put: operations["updateDailyDefaults"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students/{studentId}/checkin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 签到或撤销今天的签到 */
+        put: operations["setCheckin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/students": {
         parameters: {
             query?: never;
@@ -792,10 +843,289 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dictations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 教师查看自己布置的听写 */
+        get: operations["listDictations"];
+        put?: never;
+        /** 按学生当前教材的已学词预览或布置纸笔听写 */
+        post: operations["createDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dictations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 教师查看听写及提交的照片 */
+        get: operations["getDictation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dictations/{id}/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 教师确认匿名后生成听写复核建议 */
+        post: operations["suggestDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dictations/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 教师确认并发布整份听写的人工批改结果 */
+        post: operations["publishDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dictations/{id}/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按拼写错误和未写的题目再次布置听写 */
+        post: operations["redoDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/dictations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 学生自己的纸笔听写 */
+        get: operations["listMyDictations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/dictations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 学生查看听写或已发布的结果 */
+        get: operations["getMyDictation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/dictations/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 提交纸笔听写照片以供教师批改 */
+        post: operations["submitDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        DictationPace: "slow" | "normal" | "fast";
+        /** @enum {string} */
+        DictationStatus: "assigned" | "submitted" | "published";
+        DailyDefaults: {
+            /** @description 新单元优先推荐配套课文点读 */
+            previewFirst: boolean;
+            /** @description 课后听写推荐上限，0（关闭）、5 或 10 */
+            dictationSize: number;
+        };
+        DailyDashboard: {
+            defaults: components["schemas"]["DailyDefaults"];
+            day: string;
+            timezone: string;
+            /** Format: date-time */
+            generatedAt: string;
+            students: components["schemas"]["DailyStudent"][];
+            weakWords: components["schemas"]["WeakWord"][];
+        };
+        DailyStudent: {
+            /** Format: uuid */
+            studentId: string;
+            displayName: string;
+            studentNumber: string;
+            groupIds: string[];
+            /** Format: date-time */
+            checkedInAt?: string;
+            checkinDays: string[];
+            reviewRemaining: number;
+            reviewDone: number;
+            relearnCount: number;
+            dictationEligible: number;
+            /** Format: int64 */
+            studyMs: number;
+            words: string[];
+            tasks: components["schemas"]["DailyTask"][];
+            laterTasks: components["schemas"]["DailyTask"][];
+            recommendation?: components["schemas"]["DailyRecommendation"];
+        };
+        DailyRecommendation: {
+            unitId: string;
+            title: string;
+            reason: string;
+        };
+        DailyTask: {
+            kind: string;
+            id: string;
+            title: string;
+            done: boolean;
+            started: boolean;
+            pendingReview: boolean;
+            overdue: boolean;
+            /** Format: date-time */
+            dueAt?: string;
+        };
+        WeakWord: {
+            text: string;
+            zh: string;
+            missed: number;
+            attempted: number;
+        };
+        CheckinInput: {
+            day: string;
+            checkedIn: boolean;
+        };
+        SuggestInput: {
+            anonymousConfirmed: boolean;
+        };
+        DictationSuggestions: {
+            items: components["schemas"]["DictationSuggestion"][];
+        };
+        DictationSuggestion: {
+            en: string;
+            zh: string;
+            pos: string;
+            unclear: boolean;
+            /** @enum {string} */
+            spelling?: "correct" | "wrong" | "blank";
+            /** @enum {string} */
+            meaning?: "correct" | "close" | "wrong" | "blank";
+            /** @enum {string} */
+            wordClass?: "correct" | "wrong" | "blank";
+        };
+        DictationItem: {
+            unitId: string;
+            wordId: string;
+            text: string;
+            zh: string;
+            pos: string;
+        };
+        DictationVerdict: {
+            /** @enum {string} */
+            spelling: "correct" | "wrong" | "blank";
+            /** @enum {string} */
+            meaning: "correct" | "close" | "wrong" | "blank";
+            /** @enum {string} */
+            pos: "correct" | "wrong" | "blank";
+        };
+        /** @description 每条对应一名学生。词表顺序固定，只有教师详情含照片。未发布时 verdicts 为空数组。 */
+        Dictation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            studentId: string;
+            studentNumber: string;
+            displayName: string;
+            title: string;
+            pace: components["schemas"]["DictationPace"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            dueAt?: string;
+            status: components["schemas"]["DictationStatus"];
+            words: components["schemas"]["DictationItem"][];
+            suggestionsEnabled?: boolean;
+            photoCount: number;
+            photos?: string[];
+            verdicts: components["schemas"]["DictationVerdict"][];
+            comment: string;
+        };
+        DictationList: {
+            items: components["schemas"]["Dictation"][];
+        };
+        DictationCreate: {
+            studentIds: string[];
+            title: string;
+            pace: components["schemas"]["DictationPace"];
+            count: number;
+            shuffle: boolean;
+            /** @description 只返回候选词，不写入任务 */
+            preview: boolean;
+            /** Format: date-time */
+            dueAt?: string;
+        };
+        DictationSubmission: {
+            /** @description 按顺序排列的 JPEG 图片，每张最多 2 MiB，使用标准 Base64 编码（无 data URL 前缀） */
+            photos: string[];
+        };
+        DictationGrade: {
+            verdicts: components["schemas"]["DictationVerdict"][];
+            comment: string;
+        };
         Error: {
             /**
              * @description 机器可读的错误码。常见值：validation_failed, invalid_credentials, unauthorized, forbidden,
@@ -948,14 +1278,15 @@ export interface components {
             graduated: number;
         };
         /** @enum {string} */
-        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn" | "book_test";
+        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn" | "book_test" | "dictation";
         /**
          * @description 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
          *     `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
          *     `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
+         *     `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
          * @enum {string}
          */
-        AttemptActivity: "S1_view" | "S2_tap" | "S3_blank" | "S4_assemble" | "S5_spell" | "S6_discriminate" | "FLASHCARD_self" | "MC_listen_spelling" | "MC_meaning_word" | "MC_word_meaning" | "T1_find" | "T2_view" | "T3_complete" | "T4_order" | "T4_cloze" | "T4_roleplay" | "BT_spell";
+        AttemptActivity: "S1_view" | "S2_tap" | "S3_blank" | "S4_assemble" | "S5_spell" | "S6_discriminate" | "FLASHCARD_self" | "MC_listen_spelling" | "MC_meaning_word" | "MC_word_meaning" | "T1_find" | "T2_view" | "T3_complete" | "T4_order" | "T4_cloze" | "T4_roleplay" | "BT_spell" | "D_spell";
         /** @description 一次作答的原始记录，与 `attempts` 表对应。 */
         Attempt: {
             /**
@@ -1044,6 +1375,7 @@ export interface components {
             wordCounts?: components["schemas"]["WordStatusCounts"];
         };
         StudentHome: {
+            previewFirst: boolean;
             today: components["schemas"]["LocalDate"];
             /** @description 学生的当前册（必须是已开通的册；没有设置时为第一本开通的册）。单元地图默认打开这一册。 */
             currentBookId: string;
@@ -2268,6 +2600,77 @@ export interface operations {
             default: components["responses"]["DefaultError"];
         };
     };
+    getDaily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按应用时区统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyDashboard"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    updateDailyDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyDefaults"];
+            };
+        };
+        responses: {
+            /** @description 已保存的设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyDefaults"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    setCheckin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["parameters"]["StudentIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckinInput"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
     listStudents: {
         parameters: {
             query?: {
@@ -3137,6 +3540,223 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    listDictations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationList"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    createDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DictationCreate"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationList"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    suggestDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationSuggestions"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    publishDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DictationGrade"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    redoDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    listMyDictations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationList"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getMyDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    submitDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DictationSubmission"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
             default: components["responses"]["DefaultError"];
         };
     };

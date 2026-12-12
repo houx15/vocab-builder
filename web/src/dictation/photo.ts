@@ -6,6 +6,7 @@
 
 export const MAX_EDGE = 1600
 export const MAX_PHOTOS = 6
+export const MAX_BYTES = 2 * 1024 * 1024
 
 export interface PreparedPhoto {
   id: string
@@ -19,16 +20,36 @@ export interface PreparedPhoto {
 export async function preparePhoto(file: File): Promise<PreparedPhoto> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
-  const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale)
+  const width = Math.max(1, Math.round(bitmap.width * scale)), height = Math.max(1, Math.round(bitmap.height * scale))
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const g = canvas.getContext('2d')!
-  g.drawImage(bitmap, 0, 0, width, height)
-  bitmap.close()
+  try {
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, width, height)
+    g.drawImage(bitmap, 0, 0, width, height)
+  } finally {
+    bitmap.close()
+  }
   const problem = checkQuality(g, width, height)
-  const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('encode'))), 'image/jpeg', 0.85))
-  return { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), width, height, problem }
+  for (const quality of [0.85, 0.7, 0.55]) {
+    const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('encode'))), 'image/jpeg', quality))
+    if (blob.size <= MAX_BYTES && blob.type === 'image/jpeg') {
+      return { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), width, height, problem }
+    }
+  }
+  throw new Error('照片太大，请重新拍照。')
+}
+
+export function photoBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (blob.type !== 'image/jpeg' || !blob.size || blob.size > MAX_BYTES) return reject(new Error('照片格式或大小不合适。'))
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1])
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
 }
 
 /** Mean luminance and the variance of a Laplacian on a 320 px grey copy. Thresholds are first guesses, tuned with real photos. */

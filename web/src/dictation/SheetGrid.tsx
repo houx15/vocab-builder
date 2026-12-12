@@ -3,8 +3,7 @@ import type { ReactNode } from 'react'
 /**
  * The 听写 sheet layout (docs/dictation-design.md §4.1, decided 2026-12-10): numbered boxes, 3 per
  * row; in each box the English word on top, 中文 and 词性 underneath. Used for the printable
- * template, the start-screen sample, the writing hint while listening and the teacher's stand-in
- * photo, so all four always look the same.
+ * template, the start-screen sample and the writing hint while listening.
  */
 
 export interface SheetBox { n: number; en?: ReactNode; zh?: ReactNode; pos?: ReactNode }

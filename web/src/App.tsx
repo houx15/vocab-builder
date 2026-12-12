@@ -24,7 +24,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/start" element={<StartPage />} />
+          <Route path="/start" element={<RequireStudent><StartPage /></RequireStudent>} />
           <Route path="/home" element={<RequireStudent><HomePage /></RequireStudent>} />
           <Route path="/review" element={<RequireStudent><ReviewPage /></RequireStudent>} />
           <Route path="/unit/:unitId" element={<RequireStudent><UnitLearnPage /></RequireStudent>} />

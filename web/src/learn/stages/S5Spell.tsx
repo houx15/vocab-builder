@@ -1,13 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { assetUrl, spellingMatches, type Word } from '../../lib/content'
-import { play, sfx, sleep } from '../../lib/audio'
+import { play, sfx } from '../../lib/audio'
 import { collectionStore } from '../../lib/session'
 import { BLOCK_COLOR, JoinedWord } from '../../components/Block'
 import { LetterKeyboard } from '../../components/Keyboard'
 import { Button, Prompt, Shake, SpeakerButton, StarBurst } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
-import { WordImage, useOnce, useRecorder, type StageProps } from '../common'
+import { WordImage, useRecorder, type StageProps } from '../common'
 import { Icon } from '../../components/Icon'
 
 /** Map a letter position in the word to its phonics block index. */
@@ -51,22 +51,45 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
   const submitted = useRef(0)
   const firstError = useRef<{ idx: number; g: string; answer: string } | null>(null)
 
-  useOnce(() => void play(audio), 400)
+  useEffect(() => {
+    const timer = setTimeout(() => void play(audio), result ? 200 : 400)
+    return () => clearTimeout(timer)
+  }, [audio, result])
 
-  const onKey = useCallback((ch: string) => !result && setTyped((t) => (t.length < word.text.length + 3 ? t + ch : t)), [result, word.text.length])
-  const onBackspace = useCallback(() => !result && setTyped((t) => t.slice(0, -1)), [result])
+  // Keep the last attempt visible briefly, but let the next keystroke start a new one immediately.
+  const [feedback, setFeedback] = useState('')
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => setFeedback(''), 450)
+    return () => clearTimeout(timer)
+  }, [feedback])
 
-  const onEnter = useCallback(async () => {
-    if (result || typed.length === 0) return
-    if (!spellingMatches(word, typed) && typed.toLowerCase() === word.text.toLowerCase()) {
+  const onKey = useCallback((ch: string) => {
+    if (result) return
+    setFeedback('')
+    setTyped((t) => (t.length < word.text.length + 3 ? t + ch : t))
+  }, [result, word.text.length])
+  const onBackspace = useCallback(() => {
+    if (result) return
+    setFeedback('')
+    setTyped((t) => t.slice(0, -1))
+  }, [result])
+
+  const onEnter = useCallback(() => {
+    if (result || !typed.trim()) return
+    const matches = spellingMatches(word, typed)
+    if (!matches) {
+      setFeedback(typed)
+      setTyped('')
+    }
+    if (!matches && typed.trim().toLowerCase() === word.text.toLowerCase()) {
       // letters all right, only capitals differ (e.g. "i" for "I"): not a spelling mistake — just say so
       setCaseNote(true)
       sfx('soft')
-      setTimeout(() => setTyped(''), 450)
       return
     }
     submitted.current++
-    if (spellingMatches(word, typed)) {
+    if (matches) {
       const perfect = submitted.current === 1 && hint === 0
       const fe = firstError.current
       rec('S5_spell', word.id, perfect, {
@@ -79,8 +102,6 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
       if (perfect && word.isException) collectionStore.add('exceptionWords', word.id)
       sfx(perfect ? 'win' : 'good')
       mascotHappy()
-      await sleep(200)
-      await play(audio)
     } else {
       if (!firstError.current) {
         const t = typed.toLowerCase()
@@ -94,9 +115,8 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
       mascotEncourage()
       setWrong((n) => n + 1)
       setHint((h) => Math.min(3, h + 1))
-      setTimeout(() => setTyped(''), 450)
     }
-  }, [result, typed, word, hint, rec, audio])
+  }, [result, typed, word, hint, rec])
 
   return (
     <div className="flex flex-col items-center gap-4 w-full" data-qa-type={result ? undefined : word.text}>
@@ -121,11 +141,11 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
                   <JoinedWord word={word} size="lg" />
                 </motion.div>
               ) : (
-                [...typed].map((ch, i) => {
+                [...(feedback || typed)].map((ch, i) => {
                   const bi = blockAt(word, i)
                   const t = bi >= 0 ? word.phonics[bi].type : 'consonant'
                   return (
-                    <motion.span key={i} initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} style={{ color: bi >= 0 && t !== 'magic_e' && t !== 'silent' ? BLOCK_COLOR[t] : 'var(--ink-soft)' }}>
+                    <motion.span key={i} className="whitespace-pre" initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} style={{ color: bi >= 0 && t !== 'magic_e' && t !== 'silent' ? BLOCK_COLOR[t] : 'var(--ink-soft)' }}>
                       {ch}
                     </motion.span>
                   )

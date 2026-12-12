@@ -1,8 +1,7 @@
 /**
  * 听写 score and grade (docs/dictation-design.md §3.4). Score = spelling only, exact, over the
- * number of words dictated; 中文 / 词性 never count. In the full build the server computes this
- * (bands from DICTATION_GRADE_BANDS) and the page only shows it; the rule is kept here for the
- * layout round and as the reference the server tests mirror.
+ * number of words dictated; 中文 / 词性 never count. The teacher and student pages share this rule
+ * and calculate the grade from the same spelling verdicts.
  */
 
 export interface GradeBand { minPct: number; letter: string; label: string }

@@ -153,9 +153,34 @@ function getSheet(batchId?: string): Promise<CredentialSheet> {
   return call(api.GET('/students:credentials', { params: { query: batchId ? { batchId } : {} } })) as Promise<CredentialSheet>
 }
 
-/** One credential batch. `errorStatus` 410 = expired, 404 = unknown batch. */
-export function useCredentialSheet(batchId: string | undefined) {
-  return useQuery<CredentialSheet>(`sheet:${batchId ?? 'latest'}`, () => getSheet(batchId))
+/** Plaintext cards must not survive navigation in the stale-while-revalidate cache.
+ * undefined requests the latest batch; null skips the request. */
+export function useCredentialSheet(batchId: string | undefined | null): Query<CredentialSheet> {
+  const [result, setResult] = useState<{ id?: string; query: Query<CredentialSheet> }>()
+  useEffect(() => {
+    if (batchId === null) return
+    let cancelled = false
+    let timer: number | undefined
+    const expire = () => setResult({ id: batchId, query: { ...IDLE, errorStatus: 410 } })
+    getSheet(batchId).then(
+      (sheet) => {
+        if (cancelled) return
+        const remaining = Date.parse(sheet.expiresAt) - Date.now()
+        if (remaining <= 0) return expire()
+        setResult({ id: batchId, query: { ...IDLE, data: sheet } })
+        timer = window.setTimeout(expire, remaining)
+      },
+      (e: unknown) => {
+        if (!cancelled) setResult({ id: batchId, query: { ...IDLE, error: errMessage(e), errorStatus: e instanceof ApiFailure ? e.status : null } })
+      },
+    )
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [batchId])
+  if (batchId === null) return IDLE
+  return result && result.id === batchId ? result.query : { ...IDLE, loading: true }
 }
 
 // The credential batch created in this browser session. We don't probe the server for "latest"
@@ -169,12 +194,7 @@ function rememberBatch(batchId: string) {
 /** The most recent credential batch created in this session (null if none / expired). */
 export function useLatestBatch() {
   const batchId = useSyncExternalStore(subscribe, () => knownBatch.get('latest'))
-  return useQuery<CredentialSheet | null>(batchId ? `latestBatch:${batchId}` : null, () =>
-    getSheet(batchId).catch((e: unknown) => {
-      if (e instanceof ApiFailure && (e.status === 404 || e.status === 410)) return null
-      throw e
-    }),
-  )
+  return useCredentialSheet(batchId ?? null)
 }
 
 export function useStudentProgress(studentId: string | undefined) {
