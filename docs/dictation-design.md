@@ -1,6 +1,11 @@
 # 听写 (Dictation) — Design and Verification Standard
 
-Status: **signed off** (2026-12-10). Layouts round in progress; second round of feedback applied.
+Status: **signed off** (2026-12-10). The original design below covers the full target.
+The [teacher workflow](teacher-today.md) supports optional, teacher-initiated OCR drafts for anonymous papers. A teacher reviews and publishes the result.
+[OSS and the standalone Qwen benchmark](dictation-integration-2026-12-12.md) have been tested on kookat.
+The reader measures transcription and spelling. The automatic grading pipeline and the
+remaining §9.2 metrics are still planned. No automatic grades are published.
+The deployed version has not been changed by this local work.
 Decision points are marked **[DP-n]** with a recommendation; everything else is a proposal that
 becomes binding once signed off and is then logged in `decisions.md`.
 
