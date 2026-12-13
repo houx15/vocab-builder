@@ -217,6 +217,34 @@ test('teacher assigns learned words, child hands in photos, teacher grades, chil
   const today = await (await t.request.get('/api/v1/daily')).json()
   const submitted = today.students.find((s: {studentNumber: string}) => s.studentNumber === num)
   expect(submitted.tasks).toContainEqual(expect.objectContaining({kind:'dictation', done:true, pendingReview:true}))
+  // Exercise the review UI on the submitted paper without sending the photo
+  // to a provider. Simulate a missed typo and one uncertain transcription.
+  const draft = await browser.newPage({ viewport: page.viewportSize(), storageState: await t.context().storageState() })
+  const endpoint = '**/api/v1/dictations/' + task.id
+  await draft.route(endpoint, async route => {
+    const response = await route.fetch()
+    await route.fulfill({response, json:{...await response.json(), suggestionsEnabled:true}})
+  })
+  await draft.route(endpoint + '/suggest', async route => {
+    expect(route.request().postDataJSON()).toEqual({anonymousConfirmed:true})
+    await route.fulfill({json:{items:task.words.map((w:{text:string}, i:number) =>
+      i===1 ? {unclear:true} : {en:w.text, spelling:'correct', meaning:'correct', wordClass:'correct', unclear:false})}})
+  })
+  await draft.goto('/teacher/dictation/review/' + task.id)
+  await draft.getByRole('button', { name:'生成复核建议' }).click()
+  const confirmDraft = draft.getByRole('button', {name:'确认发送并生成'})
+  await expect(confirmDraft).toBeDisabled()
+  await draft.getByRole('checkbox',{name:/我已核对每张照片/}).check()
+  await confirmDraft.click()
+  await expect(draft.getByText(/AI 草稿/)).toBeVisible()
+  await expect(draft.getByText('其余全对',{exact:true})).toHaveCount(0)
+  await expect(draft.getByRole('button',{name:'发布结果'})).toBeDisabled()
+  await draft.getByLabel('第 1 题拼写').selectOption('wrong')
+  await draft.getByRole('button',{name:'第 2 题未填项都对'}).click()
+  await expect(draft.getByLabel('第 1 题拼写')).toHaveValue('wrong')
+  await expect(draft.getByRole('button',{name:'发布结果'})).toBeEnabled()
+  await draft.close()
+  expect((await (await t.request.get('/api/v1/dictations/'+task.id)).json()).status).toBe('submitted')
   await row.getByRole('link', { name: '去复核' }).click()
   const image = t.getByRole('img', { name: '作业照片 1', exact: true })
   await expect(image).toBeVisible()

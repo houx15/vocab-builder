@@ -29,7 +29,7 @@
 
 ## 复测与交样
 
-无需提前整理成技术格式。首批可用 3 至 5 张成年人模拟的匿名手写卷，附题目顺序、实际写法及老师判断。保留错别字、漏空格、漏撇号、空白和涂改。避免姓名、人脸、学校、班级及其他识别信息。若涉及真实学生，请先确认获准处理的范围。完整标注和样本量见[设计第 9.2 节](dictation-design.md#92-grader-quality-your-benchmark)。
+可以直接照抄[12 题匿名手写样卷](dictation-handwriting-pilot.md)。无需提前整理成技术格式。首批可用 3 至 5 张成年人模拟的匿名手写卷，附题目顺序、实际写法及老师判断。保留错别字、漏空格、漏撇号、空白和涂改。避免姓名、人脸、学校、班级及其他识别信息。若涉及真实学生，请先确认获准处理的范围。完整标注和样本量见[设计第 9.2 节](dictation-design.md#92-grader-quality-your-benchmark)。
 
 本地生成测试夹具并检查故意加入的一次误判和一次待复核，不会调用云服务。
 
@@ -38,7 +38,7 @@ node web/scripts/dictation-fixture.cjs
 (cd server && go run ./cmd/vbadmin dictation-bench ../data/dictation-fixture)
 ```
 
-评测目录每份卷一个子目录。放入 photo-1.jpg 至 photo-6.jpg，逐页连续命名，每张不超过 2 MiB，最长边 1600 像素。key.json 和 truth.json 使用从 1 开始的连续题号。可参考夹具，key 的 variants 表示可接受拼写，truth 的 en 为空字符串表示空题。可选 spelling 为 correct、wrong 或 blank。离线模式读同目录 reader.json。
+评测目录每份卷一个子目录。放入 photo-1.jpg 至 photo-6.jpg，逐页连续命名，每张不超过 2 MiB，最长边 1600 像素。key.json 和 truth.json 使用从 1 开始的连续题号。可参考夹具，key 的 variants 可补充人工参考答案的可接受拼写，系统建议只额外接受 colour 对应 color、mum 对应 mom，truth 的 en 为空字符串表示空题。可选 spelling 为 correct、wrong 或 blank。离线模式读同目录 reader.json。每题显式提供 n、en、unclear，缺 en 或 unclear 时留给老师复核。
 
 仅对专门准备、允许发往百炼的匿名目录运行下列命令。需要新版 vbadmin 和服务器端环境变量 DASHSCOPE_API_KEY。每张图每个模型单独计费。
 
@@ -47,4 +47,13 @@ vbadmin dictation-bench -live -model qwen3.5-ocr ./bench
 vbadmin dictation-bench -live -model qwen3-vl-plus ./bench
 ```
 
-Differences 是卷序号和题号，FalseAccepts 是错判为对的数量，FalseRejects 是对判为错的数量。缺题、重号、无法辨认、涂改进入 Reviewed，额外题号触发整卷复核。报告不打印学生答案。尚无自动中文判分、位置圈注、双厂商一致性、批量重试或自动发布。
+Differences 是卷序号和题号，FalseAccepts 是错判为对的数量，FalseRejects 是对判为错的数量。Reviewed 只统计系统实际留给老师的拼写题。缺题、重号、模型标记不清的题进入复核，卷内出现超出试卷范围的题号则整卷复核。报告不打印学生答案。尚无自动中文判分、位置圈注、双厂商一致性、批量重试或自动发布。
+
+## 2026-12-13 离线回归
+
+网站和评测共用拼写与题号校验。AI 草稿里未填项需逐题确认，普通手动复核仍可批量补全。保留老师已经做出的判断，未经确认不会发布。
+
+- FalseAccepts / Incorrect 只衡量错拼判对。FalseRejects / Correct 衡量正确答案被否定。BlankAccepted / Blank 单列空题被判对。
+- Agreements / Scored 是能确定人工标准、且系统给出拼写建议的题里，正确、错误和没写三种判断与人工一致的比例。VerdictDifferences 记录不一致的卷号与题号。Reviewed / Lines 反映系统没有预填拼写的比例。
+- MissedReviews / Ambiguous 单列人工认为有涂改或难辨认、系统仍给出拼写建议的题，具体位置见 UnflaggedAmbiguities。分母为零时不报告比例。
+- 本机 10 题合成回放预设第 1 题误读为正确拼写，第 5 题标记不清。实际结果为逐字一致 9/10，系统给出 9 个建议，其中 8 个与预期一致，第 1 题错判为对，第 5 题待复核。另有单测模拟漏报疑难题。这些结果只验证工具和界面行为，未调用云模型，尚无真实手写准确率。

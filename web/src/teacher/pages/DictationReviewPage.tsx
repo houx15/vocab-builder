@@ -136,7 +136,7 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
         actions={published && !!missed.length && !redo && <TButton onClick={() => setConfirm('redo')}>错词再听写</TButton>}
       />
       {status === 'assigned' && <Notice className="mb-4">待交卷。学生提交照片后就可以复核。</Notice>}
-      {editing && work.suggestionsEnabled && !draft && (
+      {editing && work.suggestionsEnabled && !draft && pending > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-grass/20 bg-grass/10 p-4">
           <div className="min-w-48 flex-1">
             <h2 className="mb-1 font-display font-semibold">AI 辅助复核</h2>
@@ -164,7 +164,7 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
         {photos.length > 0 && <Photos photos={photos} />}
         <Panel
           title={editing ? (pending ? `待复核 ${pending} / ${words.length} 题` : draft ? '建议已填好，请核对' : '已完成复核') : published ? '复核结果' : '听写词表'}
-          actions={editing && (
+          actions={editing && !draft && (
             <>
               {undo && <TButton variant="quiet" onClick={() => { setMarks(undo); setUndo(undefined) }}>撤销补全</TButton>}
               <TButton size="sm" disabled={!pending} onClick={() => { setUndo(marks); setMarks(marks.map(completeMark)) }}>其余全对</TButton>
@@ -174,7 +174,9 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
           {editing && (
             <div className="space-y-2 border-b border-ink/10 bg-bg/60 px-4 py-3 text-sm text-ink-soft">
               {draft && <p role="status" className="font-semibold text-ink">AI 草稿 · 请对照原图核对识别内容，修改有误的判断。</p>}
-              <p>只计拼写分。{pending ? '先标出错题和空题，确认其余项目无误后，点「其余全对」。' : '请核对分数，在下方写评语并发布。'}离开后草稿不会保存。</p>
+              <p>只计拼写分。{!pending ? '请核对分数，在下方写评语并发布。'
+                : draft ? '请逐题核对待复核项。看清原图后，可以一次确认本题剩余项。'
+                : '先标出错题和空题，确认其余项目无误后，点「其余全对」。'}离开后草稿不会保存。</p>
               <div role="progressbar" aria-label="已填写题数" aria-valuenow={completed.length} aria-valuemax={words.length}
                 className="h-1.5 overflow-hidden rounded-full bg-ink/10">
                 <div className="h-full rounded-full bg-grass" style={{ width: `${completed.length / words.length * 100}%` }} />
@@ -195,6 +197,13 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
                   {editing && !graded(marks[i]) && <span className="shrink-0 rounded-full bg-sun/50 px-2 py-1 text-xs">待复核</span>}
                 </div>
                 {editing && draft && <Transcription item={draft[i]} />}
+                {editing && draft && !graded(marks[i]) && (
+                  <button type="button" className="mt-1 min-h-11 font-semibold text-sm text-grass underline cursor-pointer"
+                    aria-label={`第 ${i + 1} 题未填项都对`}
+                    onClick={() => setMarks(current => current.map((mark, j) => i === j ? completeMark(mark) : mark))}>
+                    已核对，本题未填项都对
+                  </button>
+                )}
                 {(editing || published) && (
                   <div className="mt-2 grid grid-cols-3 gap-2">
                     {(['spelling', 'meaning', 'pos'] as const).map((field) => (
@@ -265,7 +274,7 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
 
 function Transcription({ item }: { item: Suggestion }) {
   if (item.unclear) {
-    return <p className="mt-2 rounded-lg bg-sun/20 px-2 py-1 text-sm">题号缺失、重复或字迹不清，请看原图。</p>
+    return <p className="mt-2 rounded-lg bg-sun/20 px-2 py-1 text-sm">题号有疑问或字迹不清，请对照原图。</p>
   }
   return (
     <p className="mt-2 rounded-lg bg-bg px-2 py-1 text-sm text-ink-soft">
