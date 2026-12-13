@@ -14,13 +14,13 @@ import (
 func TestParse(t *testing.T) {
 	data := `[{"n":1,"en":"sheap","unclear":false},{"n":2,"en":"","unclear":false},{"n":3,"unclear":false},{"n":4,"en":"ship"}]`
 	for _, raw := range []string{data, `{"lines":` + data + "}"} {
-		got, err := parse(raw)
+		got, err := ParseTranscript(raw)
 		if err != nil || len(got) != 4 || got[0].EN != "sheap" || got[1].Unclear || !got[2].Unclear || !got[3].Unclear {
 			t.Fatal(got, err)
 		}
 	}
 	for _, raw := range []string{"", "{}", "null", `[{"n":51}]`, `[{"n":0}]`, `{"lines":null}`} {
-		if _, err := parse(raw); err == nil {
+		if _, err := ParseTranscript(raw); err == nil {
 			t.Errorf("invalid response accepted: %s", raw)
 		}
 	}

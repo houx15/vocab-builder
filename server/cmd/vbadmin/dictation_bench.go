@@ -10,8 +10,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/houx15/vocab-builder/server/internal/api"
+	"github.com/houx15/vocab-builder/server/internal/dictationgrade"
 	"github.com/houx15/vocab-builder/server/internal/dictationreader"
 	"github.com/houx15/vocab-builder/server/internal/spelling"
 )
@@ -29,6 +32,9 @@ type benchTruth struct {
 }
 type benchMetrics struct {
 	Model                                          string
+	Scored, Agreements, Blank, BlankAccepted       int
+	Ambiguous, MissedReviews                       int
+	VerdictDifferences, UnflaggedAmbiguities       []string
 	Pages, Lines, LiteralMatches, Reviewed         int
 	Incorrect, FalseAccepts, Correct, FalseRejects int
 	InputTokens, OutputTokens                      int
@@ -53,7 +59,7 @@ func readLabels(dir string) (map[int]benchKey, []benchTruth, error) {
 	}
 	keys := make(map[int]benchKey)
 	for _, a := range answers {
-		if a.N < 1 || a.N > len(answers) || a.Text == "" || keys[a.N].Text != "" {
+		if a.N < 1 || a.N > len(answers) || spelling.Normalize(a.Text) == "" || keys[a.N].Text != "" {
 			return nil, nil, errors.New("invalid key numbering or word")
 		}
 		keys[a.N] = a
@@ -76,49 +82,76 @@ func readLabels(dir string) (map[int]benchKey, []benchTruth, error) {
 	return keys, truth, nil
 }
 
-// Missing, duplicate, uncertain or crossed-out lines need teacher review.
-// Keep the literal reading metric separate from the spelling rules.
+// Only the prediction and answer key go into Suggest. Human labels are used
+// afterwards, so an annotation cannot make an unflagged reading look safe.
 func (m *benchMetrics) compare(sheet int, keys map[int]benchKey, truth []benchTruth, lines []dictationreader.Line) {
+	words := make([]api.DictationItem, len(keys))
+	for n, k := range keys {
+		words[n-1].Text = k.Text
+	}
+	draft := dictationgrade.Suggest(words, lines)
 	grouped := map[int][]dictationreader.Line{}
-	unexpected := false
-	for _, l := range lines {
-		if _, ok := keys[l.N]; !ok {
-			unexpected = true
-		}
-		grouped[l.N] = append(grouped[l.N], l)
+	for _, line := range lines {
+		grouped[line.N] = append(grouped[line.N], line)
 	}
 	for _, t := range truth {
 		m.Lines++
+		ref := fmt.Sprintf("%d/%d", sheet, t.N)
 		candidates := grouped[t.N]
 		if len(candidates) == 1 && candidates[0].EN == *t.EN {
 			m.LiteralMatches++
 		} else {
-			m.Differences = append(m.Differences, fmt.Sprintf("%d/%d", sheet, t.N))
+			m.Differences = append(m.Differences, ref)
+		}
+		item := draft.Items[t.N-1]
+		if item.Spelling == nil {
+			m.Reviewed++
 		}
 		if t.Illegible || t.CrossedOut {
-			m.Reviewed++
+			m.Ambiguous++
+			if item.Spelling != nil {
+				m.MissedReviews++
+				m.UnflaggedAmbiguities = append(m.UnflaggedAmbiguities, ref)
+			}
 			continue
 		}
-		key := keys[t.N]
-		correct := spelling.Correct(*t.EN, key.Text, key.Variants...)
-		if t.Spelling != "" {
-			correct = t.Spelling == "correct"
+		want := t.Spelling
+		if want == "" {
+			key := keys[t.N]
+			switch {
+			case strings.TrimSpace(*t.EN) == "":
+				want = "blank"
+			case dictationgrade.Correct(*t.EN, key.Text) || spelling.Correct(*t.EN, key.Text, key.Variants...):
+				want = "correct"
+			default:
+				want = "wrong"
+			}
 		}
-		if correct {
+		switch want {
+		case "correct":
 			m.Correct++
-		} else {
+		case "blank":
+			m.Blank++
+		default:
 			m.Incorrect++
 		}
-		if unexpected || len(candidates) != 1 || candidates[0].Unclear {
-			m.Reviewed++
+		if item.Spelling == nil {
 			continue
 		}
-		accepted := spelling.Correct(candidates[0].EN, key.Text, key.Variants...)
-		if accepted && !correct {
-			m.FalseAccepts++
+		m.Scored++
+		got := string(*item.Spelling)
+		if got == want {
+			m.Agreements++
+			continue
 		}
-		if !accepted && correct {
+		m.VerdictDifferences = append(m.VerdictDifferences, ref)
+		switch {
+		case want == "correct":
 			m.FalseRejects++
+		case want == "blank" && got == "correct":
+			m.BlankAccepted++
+		case want == "wrong" && got == "correct":
+			m.FalseAccepts++
 		}
 	}
 }
@@ -164,7 +197,7 @@ func dictationBench(args []string, out io.Writer) error {
 			if err != nil {
 				return err
 			}
-			if err = json.Unmarshal(raw, &lines); err != nil {
+			if lines, err = dictationreader.ParseTranscript(string(raw)); err != nil {
 				return errors.New("invalid offline reader.json")
 			}
 		} else {

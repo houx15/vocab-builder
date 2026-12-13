@@ -90,7 +90,7 @@ func TestOfflineBench(t *testing.T) {
 	for name, s := range map[string]string{
 		"key.json":    `[{"n":1,"text":"colour","variants":["color"]},{"n":2,"text":"ship"}]`,
 		"truth.json":  `[{"n":1,"en":"color"},{"n":2,"en":"shipp"}]`,
-		"reader.json": `[{"n":1,"en":"color"},{"n":2,"en":"ship"}]`,
+		"reader.json": `[{"n":1,"en":"color","unclear":false},{"n":2,"en":"ship","unclear":false}]`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0600); err != nil {
 			t.Fatal(err)
@@ -106,5 +106,24 @@ func TestOfflineBench(t *testing.T) {
 	}
 	if err := dictationBench([]string{"-live", root}, &out); err == nil {
 		t.Fatal("live mode requires the server credential")
+	}
+}
+
+func TestBenchmarkChecksActualDraftAgainstIndependentLabels(t *testing.T) {
+	keys := map[int]benchKey{}
+	var truth []benchTruth
+	for i, en := range []string{"sheap", "sheep", "", "sheap", "sheep", "sheep", "sheap"} {
+		keys[i+1] = benchKey{N: i + 1, Text: "sheep"}
+		truth = append(truth, benchTruth{N: i + 1, EN: &en, Illegible: i == 3, CrossedOut: i == 4})
+	}
+	var m benchMetrics
+	m.compare(2, keys, truth, []dictationreader.Line{
+		{N: 1, EN: "sheep"}, {N: 2, EN: "sheap"}, {N: 3, EN: "sheep"},
+		{N: 4, EN: "sheep"}, {N: 5, EN: "sheep", Unclear: true}, {N: 6, EN: "sheep"},
+	})
+	if m.Reviewed != 2 || m.Ambiguous != 2 || m.MissedReviews != 1 || m.UnflaggedAmbiguities[0] != "2/4" ||
+		m.FalseAccepts != 1 || m.FalseRejects != 1 || m.BlankAccepted != 1 || m.Blank != 1 ||
+		m.Incorrect != 2 || m.Correct != 2 || m.Scored != 4 || m.Agreements != 1 || len(m.VerdictDifferences) != 3 {
+		t.Fatalf("%+v", m)
 	}
 }

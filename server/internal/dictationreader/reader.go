@@ -95,11 +95,12 @@ func (r *Reader) Read(ctx context.Context, photo []byte) ([]Line, Usage, error) 
 	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&response) != nil || len(response.Choices) != 1 || response.Choices[0].Finish != "stop" {
 		return nil, response.Usage, errors.New("incomplete or invalid model reply")
 	}
-	lines, err := parse(response.Choices[0].Message.Content)
+	lines, err := ParseTranscript(response.Choices[0].Message.Content)
 	return lines, response.Usage, err
 }
 
-func parse(raw string) ([]Line, error) {
+// ParseTranscript validates both live replies and saved offline readings.
+func ParseTranscript(raw string) ([]Line, error) {
 	// OCR can return a bare array. The general vision model uses a lines object.
 	raw = strings.TrimSpace(raw)
 	if strings.HasPrefix(raw, "[") {

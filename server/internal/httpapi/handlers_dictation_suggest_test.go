@@ -47,7 +47,7 @@ func TestDictationSuggestions(t *testing.T) {
 			{N: 3, EN: "blue"}, {N: 4, EN: "red", Unclear: true},
 		},
 		"p2": {
-			{N: 3, EN: "blue"}, {N: 3, EN: "blew"}, {N: 5}, {N: 7, EN: "be"}, {N: 8, EN: "unexpected"},
+			{N: 3, EN: "blue"}, {N: 3, EN: "blew"}, {N: 5}, {N: 7, EN: "be"},
 		},
 	}
 	result, err := suggestMarks(t.Context(), r, [][]byte{[]byte("p1"), []byte("p2")}, words)

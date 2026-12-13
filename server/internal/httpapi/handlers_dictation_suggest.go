@@ -8,8 +8,8 @@ import (
 
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/db"
+	"github.com/houx15/vocab-builder/server/internal/dictationgrade"
 	"github.com/houx15/vocab-builder/server/internal/dictationreader"
-	"github.com/houx15/vocab-builder/server/internal/spelling"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -89,46 +89,5 @@ func suggestMarks(ctx context.Context, reader pageReader, pages [][]byte, words 
 	if group.Wait() != nil {
 		return api.DictationSuggestions{}, &HTTPError{Status: 502, Code: "reader_failed", Message: "未能读完整份听写。请重试，或对照照片直接复核。"}
 	}
-	out := api.DictationSuggestions{Items: make([]api.DictationSuggestion, len(words))}
-	seen := make([]bool, len(words))
-	for i := range out.Items {
-		out.Items[i].Unclear = true
-	}
-	for _, page := range lines {
-		for _, line := range page {
-			i := line.N - 1
-			if i < 0 || i >= len(words) {
-				continue
-			}
-			if seen[i] {
-				out.Items[i] = api.DictationSuggestion{Unclear: true}
-				continue
-			}
-			seen[i] = true
-			out.Items[i] = suggestLine(line, words[i])
-		}
-	}
-	return out, nil
-}
-
-func suggestLine(line dictationreader.Line, word api.DictationItem) api.DictationSuggestion {
-	item := api.DictationSuggestion{En: line.EN, Zh: line.ZH, Pos: line.POS, Unclear: line.Unclear}
-	if line.Unclear {
-		return item
-	}
-	switch {
-	case strings.TrimSpace(line.EN) == "":
-		item.Spelling = new(api.DictationSuggestionSpellingBlank)
-	case spelling.Correct(line.EN, word.Text):
-		item.Spelling = new(api.DictationSuggestionSpellingCorrect)
-	default:
-		item.Spelling = new(api.DictationSuggestionSpellingWrong)
-	}
-	if line.ZH != "" && line.ZH == word.Zh {
-		item.Meaning = new(api.DictationSuggestionMeaningCorrect)
-	}
-	if line.POS != "" && line.POS == word.Pos {
-		item.WordClass = new(api.DictationSuggestionWordClassCorrect)
-	}
-	return item
+	return dictationgrade.Suggest(words, lines...), nil
 }
