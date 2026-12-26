@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { GradeGroupedBookOptions } from '../../components/BookPicker'
 import { BookProgressBar } from '../../components/BookProgress'
 import { BookWordList } from '../../components/BookWordList'
 import { booksOf, errMessage, grantBooks, useContentIndex, useGroups, useStudentBookWords, useTeacherBase } from '../data'
@@ -69,16 +70,12 @@ export function BooksPanel({ student, books, tests, currentBookId }: { student: 
         more.length > 0 && (
           <select
             aria-label="开通更多册"
-            className="h-10 rounded-xl border-2 border-ink/15 bg-white px-3 text-sm"
+            className="h-10 max-w-full rounded-xl border-2 border-ink/15 bg-white px-3 text-sm"
             value=""
             onChange={(e) => e.target.value && void grant(e.target.value)}
           >
             <option value="">＋ 开通更多册…</option>
-            {more.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
+            <GradeGroupedBookOptions books={more} />
           </select>
         )
       }

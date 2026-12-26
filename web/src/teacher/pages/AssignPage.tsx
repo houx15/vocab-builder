@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { BookPicker, recommendBooksForStudents } from '../../components/BookPicker'
 import {
   ActionButton,
   EmptyState,
@@ -214,8 +215,10 @@ function UnitTaskComposer({
   const [studentQuery, setStudentQuery] = useState('')
 
   // Finding 6: explicit bookTouched flag so ?unit= ALWAYS takes priority over remembered prefs.bookId!
+  // Also track lockedBookId when teacher manually selects units so switching classes NEVER silently drops chosen units.
   const [bookTouched, setBookTouched] = useState(false)
   const [chosenBookId, setChosenBookId] = useState<string>(() => (paramUnit ? '' : prefs.bookId || ''))
+  const [lockedBookId, setLockedBookId] = useState<string>('')
   const [chosenUnits, setChosenUnits] = useState<Set<string>>(() =>
     paramUnit ? new Set([paramUnit]) : new Set(),
   )
@@ -244,18 +247,42 @@ function UnitTaskComposer({
     return groups[0].id
   }, [groups, chosenGroupId])
 
+  const activeGroup = groups.find((g) => g.id === activeGroupId)
+  const targetStudents = useMemo(() => {
+    if (effectiveTargetMode === 'class') {
+      return activeGroupId ? students.filter((s) => s.groupIds.includes(activeGroupId)) : []
+    }
+    return students.filter((s) => chosenStudentIds.has(s.id))
+  }, [effectiveTargetMode, activeGroupId, students, chosenStudentIds])
+
+  const targetBookRec = useMemo(
+    () => recommendBooksForStudents(targetStudents, books),
+    [targetStudents, books],
+  )
+
   const unitBookId = useMemo(() => {
     if (!paramUnit || !idx) return ''
     return idx.units.find((u) => u.unit.id === paramUnit)?.book.id ?? ''
   }, [paramUnit, idx])
 
-  // Finding 6: URL ?unit= book wins over saved prefs unless teacher explicitly switched books
+  // Book selection priority:
+  // 1. ?unit= book (unless teacher explicitly switched books)
+  // 2. Teacher's explicit book pick during this session
+  // 3. Book of units the teacher manually ticked (never silently discarded on class switch!)
+  // 4. Primary book used by the selected class or pupil(s) (e.g. 三年级演示班 -> 三年级上册)
+  // 5. Saved prefs.bookId fallback when target students have no granted books yet
+  // 6. First catalog book
   const activeBookId = useMemo(() => {
     if (books.length === 0) return ''
     if (!bookTouched && unitBookId && books.some((b) => b.id === unitBookId)) return unitBookId
+    if (bookTouched && chosenBookId && books.some((b) => b.id === chosenBookId)) return chosenBookId
+    if (unitsTouched && lockedBookId && books.some((b) => b.id === lockedBookId)) return lockedBookId
+    if (targetBookRec.primaryBookId && books.some((b) => b.id === targetBookRec.primaryBookId)) {
+      return targetBookRec.primaryBookId
+    }
     if (chosenBookId && books.some((b) => b.id === chosenBookId)) return chosenBookId
     return books[0].id
-  }, [books, bookTouched, unitBookId, chosenBookId])
+  }, [books, bookTouched, unitBookId, chosenBookId, unitsTouched, lockedBookId, targetBookRec.primaryBookId])
 
   const bookUnits = useMemo(
     () => (idx?.units ?? []).filter((u) => u.book.id === activeBookId).sort((a, b) => a.unit.order - b.unit.order),
@@ -287,14 +314,6 @@ function UnitTaskComposer({
     return customDue || addDays(todayYmd, 7)
   }, [duePreset, todayYmd, customDue])
 
-  const activeGroup = groups.find((g) => g.id === activeGroupId)
-  const targetStudents = useMemo(() => {
-    if (effectiveTargetMode === 'class') {
-      return activeGroupId ? students.filter((s) => s.groupIds.includes(activeGroupId)) : []
-    }
-    return students.filter((s) => chosenStudentIds.has(s.id))
-  }, [effectiveTargetMode, activeGroupId, students, chosenStudentIds])
-
   const filteredStudents = useMemo(() => {
     const q = studentQuery.trim().toLowerCase()
     if (!q) return students
@@ -311,6 +330,7 @@ function UnitTaskComposer({
   const toggleUnit = (uid: string) => {
     markEditedAfterConflict()
     setUnitsTouched(true)
+    setLockedBookId(activeBookId)
     setChosenUnits((prev) => {
       const baseSet = unitsTouched ? [...prev].filter((id) => visibleUnitIdSet.has(id)) : selectedUnitIds
       const next = new Set(baseSet)
@@ -318,6 +338,15 @@ function UnitTaskComposer({
       else next.add(uid)
       return next
     })
+  }
+
+  const switchBook = (bid: string) => {
+    markEditedAfterConflict()
+    setBookTouched(true)
+    setChosenBookId(bid)
+    setLockedBookId(bid)
+    setUnitsTouched(false)
+    setChosenUnits(new Set())
   }
 
   const toggleModule = (m: ModuleKey) => {
@@ -442,7 +471,7 @@ function UnitTaskComposer({
   return (
     <div className="grid grid-cols-1 items-start gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_348px] lg:pb-0">
       {/* Left: 4 smooth steps */}
-      <div className="flex flex-col gap-3.5">
+      <div className="flex min-w-0 flex-col gap-3.5">
         {/* Finding 1 / Cause C conflict banner */}
         {publishConflict && (
           <div role="alert" className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-4 text-sm text-[var(--terra-ink)]">
@@ -538,15 +567,15 @@ function UnitTaskComposer({
                       markEditedAfterConflict()
                       setChosenGroupId(g.id)
                     }}
-                    className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
+                    className={`inline-flex h-10 max-w-full items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
                       active
                         ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
                         : 'border-[var(--line-strong)] bg-card text-ink hover:bg-[var(--bg-deep)]'
                     }`}
                   >
-                    {active && <Icon name="check-circle" size={16} />}
-                    <span>{g.name}</span>
-                    <span className="text-xs font-normal text-[var(--ink-soft)] tabular-nums">{g.memberCount} 人</span>
+                    {active && <Icon name="check-circle" size={16} className="shrink-0" />}
+                    <span className="min-w-0 truncate">{g.name}</span>
+                    <span className="shrink-0 text-xs font-normal text-[var(--ink-soft)] tabular-nums">{g.memberCount} 人</span>
                   </button>
                 )
               })}
@@ -571,9 +600,9 @@ function UnitTaskComposer({
                       const ids = students.filter((s) => s.groupIds.includes(g.id)).map((s) => s.id)
                       setChosenStudentIds((prev) => new Set([...prev, ...ids]))
                     }}
-                    className="y-btn y-btn-secondary y-btn-sm"
+                    className="y-btn y-btn-secondary y-btn-sm max-w-full"
                   >
-                    + {g.name}
+                    <span className="truncate">+ {g.name}</span>
                   </button>
                 ))}
                 {chosenStudentIds.size > 0 && (
@@ -618,26 +647,68 @@ function UnitTaskComposer({
         <section className="y-card p-4" aria-labelledby="step-units">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">2</span>
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">2</span>
               <h2 id="step-units" className="text-[15.5px] font-bold text-ink">
                 选择单元
               </h2>
             </div>
-            {books.length > 1 && (
-              <Segmented
-                label="切换教材"
-                value={activeBookId}
-                onChange={(bid) => {
-                  markEditedAfterConflict()
-                  setBookTouched(true)
-                  setChosenBookId(bid)
-                  setUnitsTouched(false)
-                  setChosenUnits(new Set())
-                }}
-                options={books.map((b) => ({ value: b.id, label: b.name }))}
-              />
+            {books.length === 1 && books[0] && (
+              <span className="text-xs font-semibold text-[var(--ink-soft)]">{books[0].name}</span>
             )}
           </div>
+
+          {books.length > 1 && (
+            <BookPicker
+              books={books}
+              value={activeBookId}
+              onChange={switchBook}
+              label="切换教材"
+              preferredBookIds={targetBookRec.bookIds}
+              preferredLabel={
+                effectiveTargetMode === 'class'
+                  ? '本班教材'
+                  : targetStudents.length === 1
+                    ? '该生教材'
+                    : '已选学生教材'
+              }
+              preferredBadge={effectiveTargetMode === 'class' ? '本班在用' : '在用'}
+              collapsible
+              defaultOpen={false}
+              className="mb-3"
+            />
+          )}
+
+          {/* Non-destructive class/target switch notice when manual book/unit choice differs from target's book */}
+          {(bookTouched || unitsTouched) &&
+            targetBookRec.primaryBookId &&
+            targetBookRec.primaryBookId !== activeBookId && (() => {
+              const activeBookName = books.find((b) => b.id === activeBookId)?.name ?? ''
+              const recBookName = books.find((b) => b.id === targetBookRec.primaryBookId)?.name ?? ''
+              const whoLabel =
+                effectiveTargetMode === 'class' && activeGroup
+                  ? activeGroup.name
+                  : targetStudents.length === 1
+                    ? targetStudents[0].displayName
+                    : '已选学生'
+              return (
+                <div
+                  role="status"
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ebd7a4] bg-[var(--sun-soft)]/75 px-3.5 py-2.5 text-xs text-[var(--sun-ink)]"
+                >
+                  <span className="min-w-0 leading-relaxed">
+                    已保留当前所选《{activeBookName}》{selectedUnitIds.length > 0 ? `（${selectedUnitIds.length} 个单元）` : ''}；
+                    {whoLabel}常用《{recBookName}》
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => switchBook(targetBookRec.primaryBookId)}
+                    className="y-btn y-btn-secondary y-btn-sm shrink-0"
+                  >
+                    切换到《{recBookName}》
+                  </button>
+                </div>
+              )
+            })()}
 
           <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
             {bookUnits.map((u) => {
@@ -852,7 +923,7 @@ function UnitTaskComposer({
       </div>
 
       {/* Right: Sticky Live Pupil Home Preview (shows ALL selected units cleanly — Finding 6!) + Publish CTA */}
-      <aside className="rounded-[24px] border border-[#d7e2cb] bg-[var(--meadow)] p-4 lg:sticky lg:top-6">
+      <aside className="min-w-0 rounded-[24px] border border-[#d7e2cb] bg-[var(--meadow)] p-4 lg:sticky lg:top-6">
         <div className="mb-3 flex items-center justify-between text-xs">
           <span className="font-bold text-[var(--brand)]">学生首页预览</span>
           <span className="text-[var(--ink-soft)] tabular-nums">{targetLabel}</span>
@@ -921,7 +992,7 @@ function UnitTaskComposer({
           onClick={() => void handlePublish()}
           className="mt-3.5 h-12 w-full text-[15px]"
         >
-          {act.busy ? '发布中…' : publishLabel}
+          <span className="truncate">{act.busy ? '发布中…' : publishLabel}</span>
         </ActionButton>
       </aside>
 
@@ -1118,9 +1189,9 @@ function WordDictationComposer() {
                     const ids = students.filter((s) => s.groupIds.includes(g.id)).map((s) => s.id)
                     setSelected((prev) => new Set([...prev, ...ids]))
                   }}
-                  className="y-btn y-btn-secondary y-btn-sm"
+                  className="y-btn y-btn-secondary y-btn-sm max-w-full"
                 >
-                  + {g.name}
+                  <span className="truncate">+ {g.name}</span>
                 </button>
               ))}
               {selected.size > 0 && (
@@ -1173,8 +1244,12 @@ function BookTestComposer() {
   const groups = useMemo(() => groupsQ.data?.items ?? [], [groupsQ.data])
   const tests = testsQ.data?.items ?? []
 
+  const activeBookRec = useMemo(() => recommendBooksForStudents(students, books), [students, books])
   const [bookPick, setBookPick] = useState('')
-  const bookId = bookPick && books.some((b) => b.id === bookPick) ? bookPick : (books[0]?.id ?? '')
+  const bookId =
+    bookPick && books.some((b) => b.id === bookPick)
+      ? bookPick
+      : activeBookRec.primaryBookId || (books[0]?.id ?? '')
   const book = books.find((b) => b.id === bookId)
   const bookWords = useMemo(
     () => (idx?.units ?? []).filter((u) => u.book.id === bookId).reduce((n, u) => n + u.wordCount, 0),
@@ -1227,30 +1302,31 @@ function BookTestComposer() {
           </div>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-            <span>选择教材</span>
-            <select
-              value={bookId}
-              onChange={(e) => {
-                setBookPick(e.target.value)
-                setSel(new Set())
-              }}
-              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
-            >
-              {books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="mb-3">
+          <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">选择教材</div>
+          <BookPicker
+            books={books}
+            value={bookId}
+            onChange={(bid) => {
+              setBookPick(bid)
+              setSel(new Set())
+            }}
+            label="选择毕业测试教材"
+            preferredBookIds={activeBookRec.bookIds}
+            preferredLabel="学生已开通"
+            preferredBadge="有学生"
+            collapsible
+            defaultOpen={false}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
             <span>抽词数（本册共 {bookWords} 词）</span>
             <select
               value={size}
               onChange={(e) => setSize(Number(e.target.value))}
-              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
+              className="h-10 w-full max-w-full rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
             >
               {[30, 35, 40, 45, 50].map((n) => (
                 <option key={n} value={n}>
@@ -1266,7 +1342,7 @@ function BookTestComposer() {
               min={todayYmd}
               value={due}
               onChange={(e) => setDue(e.target.value)}
-              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
+              className="h-10 w-full max-w-full rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
             />
           </label>
         </div>
@@ -1275,8 +1351,8 @@ function BookTestComposer() {
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-ink">已开通此册学生（{eligible.length} 人）</span>
             {groups.map((g) => (
-              <button key={g.id} type="button" onClick={() => addGroup(g.id)} className="y-btn y-btn-secondary y-btn-sm">
-                + {g.name}
+              <button key={g.id} type="button" onClick={() => addGroup(g.id)} className="y-btn y-btn-secondary y-btn-sm max-w-full">
+                <span className="truncate">+ {g.name}</span>
               </button>
             ))}
             <button

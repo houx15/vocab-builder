@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { JoinedWord } from '../components/Block'
+import { BookPicker } from '../components/BookPicker'
 import { Icon } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { api, call, type Schemas } from '../lib/api'
@@ -74,6 +75,7 @@ export function WordBankTab({
   const studentId = useSession((s) => s.student?.id)
   const resume = useMemo(() => loadBankPracticeQueue(studentId), [studentId])
   const garden = useSession((s) => s.garden)
+  const home = useSession((s) => s.home)
   const kind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
 
   const [scopedBank, setScopedBank] = useState<ScopedBank | null>(null)
@@ -530,46 +532,67 @@ export function WordBankTab({
 
         {/* Book & Unit filter strip */}
         {availableBooks.length > 0 && (
-          <div className="mb-3 flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setBookFilter('all')
-                setUnitFilter('all')
-              }}
-              className={`bank-bchip ${bookFilter === 'all' ? 'active' : ''}`}
-            >
-              全部教材
-            </button>
-            {availableBooks.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => {
-                  setBookFilter(b.id)
+          <div className="mb-3 flex flex-col gap-2">
+            {availableBooks.length <= 4 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBookFilter('all')
+                    setUnitFilter('all')
+                  }}
+                  className={`bank-bchip ${bookFilter === 'all' ? 'active' : ''}`}
+                >
+                  全部教材
+                </button>
+                {availableBooks.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      setBookFilter(b.id)
+                      setUnitFilter('all')
+                    }}
+                    className={`bank-bchip max-w-full truncate ${bookFilter === b.id ? 'active' : ''}`}
+                  >
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <BookPicker
+                books={availableBooks}
+                value={bookFilter === 'all' ? '' : bookFilter}
+                onChange={(bid) => {
+                  setBookFilter(bid || 'all')
                   setUnitFilter('all')
                 }}
-                className={`bank-bchip ${bookFilter === b.id ? 'active' : ''}`}
-              >
-                {b.name}
-              </button>
-            ))}
+                label="按教材筛选"
+                allOptionLabel="全部教材"
+                preferredBookIds={
+                  home?.currentBookId && availableBooks.some((b) => b.id === home.currentBookId)
+                    ? [home.currentBookId]
+                    : []
+                }
+                preferredLabel="当前教材"
+                preferredBadge="当前"
+                collapsible
+                defaultOpen={false}
+              />
+            )}
             {availableUnits.length > 1 && (
-              <>
-                <span className="mx-1 text-[var(--line-strong)]" aria-hidden="true">
-                  |
-                </span>
+              <div className="flex flex-wrap items-center gap-1.5">
                 {availableUnits.map((u) => (
                   <button
                     key={u.id}
                     type="button"
                     onClick={() => setUnitFilter((cur) => (cur === u.id ? 'all' : u.id))}
-                    className={`bank-bchip ${unitFilter === u.id ? 'active' : ''}`}
+                    className={`bank-bchip max-w-full truncate ${unitFilter === u.id ? 'active' : ''}`}
                   >
                     {u.title.split(/\s+/).slice(0, 2).join(' ')}
                   </button>
                 ))}
-              </>
+              </div>
             )}
           </div>
         )}

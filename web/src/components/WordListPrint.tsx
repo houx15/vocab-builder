@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ContentIndex } from '../gen/content.zod'
 import { assetUrl, exampleOf, loadPack, type Pack, type Word } from '../lib/content'
+import { GradeGroupedBookOptions } from './BookPicker'
 import { BLOCK_COLOR } from './Block'
 
 /**
@@ -105,7 +106,7 @@ export function WordListSheet({
         </span>
       </header>
       {units.map((u) => (
-        <section key={u.id} className="vb-print-unit mb-5" data-unit={u.id}>
+        <section key={u.id} className="vb-print-unit mb-5 overflow-x-auto" data-unit={u.id}>
           <h2 className="mb-1 font-display text-base font-semibold">{u.title}</h2>
           <table className="w-full border-collapse text-[15px]">
             <tbody>
@@ -211,14 +212,10 @@ export function WordListPrintPage({
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 font-display">
+            <label className="flex max-w-full items-center gap-2 font-display">
               册
-              <select className="rounded-xl border-2 border-ink/15 bg-white px-3 py-2" value={bookId} onChange={(e) => chooseBook(e.target.value)} aria-label="选择册">
-                {books.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
+              <select className="max-w-full rounded-xl border-2 border-ink/15 bg-white px-3 py-2" value={bookId} onChange={(e) => chooseBook(e.target.value)} aria-label="选择册">
+                <GradeGroupedBookOptions books={books} />
               </select>
             </label>
             <span className="text-sm text-ink-soft">

@@ -2,6 +2,7 @@ import { ReturnLink } from './pupilBack'
 import { useOutboxSummary } from '../lib/outbox'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { BookPicker } from '../components/BookPicker'
 import { Icon } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { api, ApiFailure, call } from '../lib/api'
@@ -119,26 +120,43 @@ export function SelfStudyPage() {
           </p>
         )}
 
-        {/* Book switcher pills (replaces old 我的书 screen) */}
+        {/* Book switcher: flat pills for 1..4 books; grade-first BookPicker when pupil has many books */}
         {books.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="我的教材">
-            {books.map((b) => {
-              const active = b.bookId === activeBookId
-              return (
-                <button
-                  key={b.bookId}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  disabled={switchingBook !== null}
-                  onClick={() => void selectBook(b.bookId)}
-                  className={`book-pill ${active ? 'active' : ''}`}
-                >
-                  <span>{b.bookName}</span>
-                </button>
-              )
-            })}
-          </div>
+          books.length <= 4 ? (
+            <div className="mb-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="我的教材">
+              {books.map((b) => {
+                const active = b.bookId === activeBookId
+                return (
+                  <button
+                    key={b.bookId}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    disabled={switchingBook !== null}
+                    onClick={() => void selectBook(b.bookId)}
+                    className={`book-pill max-w-full ${active ? 'active' : ''}`}
+                  >
+                    <span className="truncate">{b.bookName}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="mb-4 rounded-2xl border border-[var(--line)] bg-card p-3.5">
+              <BookPicker
+                books={books.map((b) => ({ id: b.bookId, name: b.bookName }))}
+                value={activeBookId ?? ''}
+                onChange={(bid) => void selectBook(bid)}
+                label="我的教材"
+                preferredBookIds={home?.currentBookId ? [home.currentBookId] : []}
+                preferredLabel="当前教材"
+                preferredBadge="当前"
+                disabled={switchingBook !== null}
+                collapsible
+                defaultOpen={false}
+              />
+            </div>
+          )
         )}
 
         {/* Book progress summary bar — single count + fresh green bar */}

@@ -201,7 +201,7 @@ export function OverviewPage() {
           </ActionButton>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 max-w-full items-center gap-2.5">
           <Segmented
             label="切换时段"
             value={period}
@@ -222,7 +222,7 @@ export function OverviewPage() {
 
       {/* Class filter pills — single horizontal row on phone */}
       {groups.length > 0 && (
-        <div className="mb-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="toolbar" aria-label="按班级筛选">
+        <div className="mb-3 flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="toolbar" aria-label="按班级筛选">
           <FilterChip active={!groupId} onClick={() => setGroupId('')} count={students.length}>
             全部班级
           </FilterChip>
@@ -375,7 +375,7 @@ export function OverviewPage() {
 
           {/* Main 2-column grid */}
           <section className="t-overview-grid">
-            <div>
+            <div className="min-w-0">
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="text-[15px] font-bold text-ink">
                   {period === 'active' ? '进行中的任务' : period === 'last7' ? '上周任务' : period === 'last30' ? '近 30 天任务' : '全部任务'}
@@ -409,7 +409,7 @@ export function OverviewPage() {
             </div>
 
             {/* Right column: weak words (scoped by class & period) + 好几天没学 */}
-            <aside className="flex flex-col gap-3.5">
+            <aside className="flex min-w-0 flex-col gap-3.5">
               <div className="y-card p-4">
                 <div className="mb-2 flex items-center justify-between">
                   <h2 className="text-[14.5px] font-bold text-ink">高频错词</h2>
@@ -605,10 +605,10 @@ function TaskOverviewCard({
       <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Link to={`${base}/tasks/${task.id}`} className="font-word text-[16px] font-bold text-ink hover:text-[var(--brand)]">
+            <Link to={`${base}/tasks/${task.id}`} className="min-w-0 break-words font-word text-[16px] font-bold text-ink hover:text-[var(--brand)]">
               {title}
             </Link>
-            <span className="rounded-full bg-[var(--bg-deep)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ink-soft)] tabular-nums">
+            <span className="max-w-full truncate rounded-full bg-[var(--bg-deep)] px-2.5 py-0.5 text-xs font-semibold text-[var(--ink-soft)] tabular-nums">
               {task.groupName ? `${task.groupName} · ${task.total} 人` : `指定 ${task.total} 人`}
             </span>
             {mods.map((m) => (

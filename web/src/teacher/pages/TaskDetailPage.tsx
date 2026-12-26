@@ -349,8 +349,8 @@ export function TaskDetailPage() {
             </div>
 
             {viewMode === 'students' && lateJoiners.length > 0 && (
-              <div className="flex items-center gap-2 rounded-full bg-[var(--sun-soft)] px-3 py-1 text-xs font-semibold text-[var(--sun-ink)]">
-                <span>
+              <div className="flex max-w-full flex-wrap items-center gap-2 rounded-2xl bg-[var(--sun-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--sun-ink)]">
+                <span className="min-w-0 break-words">
                   新入班 {lateJoiners.length} 人（{lateJoiners.slice(0, 2).map((s) => s.displayName).join('、')}
                   {lateJoiners.length > 2 ? '…' : ''}）未含此任务
                 </span>
@@ -358,7 +358,7 @@ export function TaskDetailPage() {
                   type="button"
                   disabled={act.busy}
                   onClick={() => void onAddLate()}
-                  className="rounded-full bg-[var(--brand)] px-2.5 py-0.5 text-[#fffdf8] hover:opacity-90"
+                  className="shrink-0 rounded-full bg-[var(--brand)] px-2.5 py-0.5 text-[#fffdf8] hover:opacity-90"
                 >
                   补发
                 </button>

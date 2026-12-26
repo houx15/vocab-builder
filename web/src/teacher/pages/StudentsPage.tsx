@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { GradeGroupedBookOptions, groupBooksByGrade } from '../../components/BookPicker'
 import {
   ActionButton,
   DataTable,
@@ -309,7 +310,7 @@ export function StudentsPage() {
 
       {/* Class filter pills row */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="toolbar" aria-label="按班级筛选">
+        <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="toolbar" aria-label="按班级筛选">
           <FilterChip active={!groupId} onClick={() => pickGroup(null)} count={allStudents.length}>
             全部
           </FilterChip>
@@ -365,7 +366,7 @@ export function StudentsPage() {
             ))}
 
           {books.some((b) => !classGrantedBookIds.has(b.id)) && (
-            <label className="inline-flex items-center">
+            <label className="inline-flex max-w-full items-center">
               <span className="sr-only">给整班再开一册</span>
               <select
                 aria-label="给整班再开一册"
@@ -374,16 +375,12 @@ export function StudentsPage() {
                 onChange={(e) => {
                   if (e.target.value) void onClassBookChange(e.target.value, 'grant')
                 }}
-                className="h-8 cursor-pointer rounded-full border border-dashed border-[var(--brand)]/50 bg-transparent px-3 text-xs font-semibold text-[var(--brand)] outline-none hover:bg-card"
+                className="h-8 max-w-full cursor-pointer rounded-full border border-dashed border-[var(--brand)]/50 bg-transparent px-3 text-xs font-semibold text-[var(--brand)] outline-none hover:bg-card"
               >
                 <option value="">+ 给整班再开一册</option>
-                {books
-                  .filter((b) => !classGrantedBookIds.has(b.id))
-                  .map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
+                <GradeGroupedBookOptions
+                  books={books.filter((b) => !classGrantedBookIds.has(b.id))}
+                />
               </select>
             </label>
           )}
@@ -465,7 +462,7 @@ export function StudentsPage() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索姓名或学号"
                 aria-label="搜索姓名或学号"
-                className="h-9 w-56 rounded-xl border border-[var(--line-strong)] bg-[#faf7ef] px-3 text-sm text-ink outline-none focus:border-[var(--brand)]"
+                className="h-9 w-full rounded-xl border border-[var(--line-strong)] bg-[#faf7ef] px-3 text-sm text-ink outline-none focus:border-[var(--brand)] sm:w-56"
               />
               <span className="text-xs text-[var(--ink-muted)] tabular-nums">
                 显示{currentGroup ? currentGroup.name : '全部'} {filtered.length} 人
@@ -905,6 +902,77 @@ function StudentInspectorBody({
   onDelete: () => void
 }) {
   const grantedSet = new Set(grantedIds)
+  const { hasGrades, groups: gradeGroups } = useMemo(() => groupBooksByGrade(books), [books])
+  const defaultGradeKey = useMemo(() => {
+    const cur = currentBookId ?? grantedIds[0]
+    if (cur) {
+      const hit = gradeGroups.find((g) => g.books.some((b) => b.id === cur))
+      if (hit) return hit.key
+    }
+    return gradeGroups[0]?.key ?? ''
+  }, [currentBookId, grantedIds, gradeGroups])
+  const [pickedGradeKey, setPickedGradeKey] = useState<string>('')
+  const activeGradeKey =
+    pickedGradeKey && gradeGroups.some((g) => g.key === pickedGradeKey) ? pickedGradeKey : defaultGradeKey
+  const grantedBooks = books.filter((b) => grantedSet.has(b.id))
+  const ungrantedInGrade =
+    (gradeGroups.find((g) => g.key === activeGradeKey)?.books ?? []).filter((b) => !grantedSet.has(b.id))
+  const useGradeSplit = books.length > 6 && hasGrades
+
+  const renderBookRow = (b: { id: string; name: string }) => {
+    const has = grantedSet.has(b.id)
+    const isCurrent = currentBookId === b.id
+    const isClassWide = classGrantedBookIds.has(b.id)
+    const statusText = !has
+      ? '未授权'
+      : isCurrent
+        ? '当前册'
+        : isClassWide
+          ? '全班开通'
+          : '单独授权'
+    return (
+      <div
+        key={b.id}
+        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+          has ? 'border-[#d6e2cd] bg-[#f4f8ee]' : 'border-[var(--line)] bg-[#faf7ef]'
+        }`}
+      >
+        <div className="min-w-0">
+          <div className="truncate text-[13.5px] font-bold text-ink">{b.name}</div>
+          <div className="flex items-center gap-2 text-[11.5px] text-[var(--ink-soft)]">
+            <span className={!isClassWide && has && !isCurrent ? 'font-semibold text-[var(--sun-ink)]' : ''}>
+              {statusText}
+            </span>
+            {has && !isCurrent && (
+              <button
+                type="button"
+                onClick={() => onSetCurrentBook(b.id)}
+                className="font-semibold text-[var(--brand)] hover:underline"
+              >
+                设为当前册
+              </button>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={has}
+          aria-label={`${has ? '收回' : '开通'} ${student.displayName} 的 ${b.name}`}
+          onClick={() => onToggleBook(b.id, has)}
+          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+            has ? 'bg-[var(--brand)]' : 'bg-[#d0d6cc]'
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 h-4 w-4 rounded-full bg-[#fffdf8] transition-all ${
+              has ? 'right-0.5' : 'left-0.5'
+            }`}
+          />
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -968,62 +1036,49 @@ function StudentInspectorBody({
       {/* Per-book toggles */}
       <div>
         <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">已授权教材（单人开关）</div>
-        <div className="flex flex-col gap-2">
-          {books.map((b) => {
-            const has = grantedSet.has(b.id)
-            const isCurrent = currentBookId === b.id
-            const isClassWide = classGrantedBookIds.has(b.id)
-            const statusText = !has
-              ? '未授权'
-              : isCurrent
-                ? '当前册'
-                : isClassWide
-                  ? '全班开通'
-                  : '单独授权'
-            return (
-              <div
-                key={b.id}
-                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
-                  has ? 'border-[#d6e2cd] bg-[#f4f8ee]' : 'border-[var(--line)] bg-[#faf7ef]'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-[13.5px] font-bold text-ink">{b.name}</div>
-                  <div className="flex items-center gap-2 text-[11.5px] text-[var(--ink-soft)]">
-                    <span className={!isClassWide && has && !isCurrent ? 'font-semibold text-[var(--sun-ink)]' : ''}>
-                      {statusText}
-                    </span>
-                    {has && !isCurrent && (
-                      <button
-                        type="button"
-                        onClick={() => onSetCurrentBook(b.id)}
-                        className="font-semibold text-[var(--brand)] hover:underline"
-                      >
-                        设为当前册
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={has}
-                  aria-label={`${has ? '收回' : '开通'} ${student.displayName} 的 ${b.name}`}
-                  onClick={() => onToggleBook(b.id, has)}
-                  className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-                    has ? 'bg-[var(--brand)]' : 'bg-[#d0d6cc]'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 h-4 w-4 rounded-full bg-[#fffdf8] transition-all ${
-                      has ? 'right-0.5' : 'left-0.5'
-                    }`}
-                  />
-                </button>
+        {!useGradeSplit ? (
+          <div className="flex flex-col gap-2">{books.map(renderBookRow)}</div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {grantedBooks.length > 0 ? (
+              <div className="flex flex-col gap-2">{grantedBooks.map(renderBookRow)}</div>
+            ) : (
+              <p className="rounded-xl border border-dashed border-[var(--line)] bg-[#faf7ef] px-3 py-2 text-xs text-[var(--ink-muted)]">
+                暂未开通教材，可在下方按年级开通
+              </p>
+            )}
+
+            <div className="rounded-xl border border-[var(--line)] bg-[#faf7ef] p-2.5">
+              <div className="mb-2 text-[11.5px] font-semibold text-[var(--ink-muted)]">按年级开通更多册</div>
+              <div className="mb-2 grid grid-cols-3 gap-1" role="radiogroup" aria-label="选择年级">
+                {gradeGroups.map((g) => {
+                  const active = g.key === activeGradeKey
+                  return (
+                    <button
+                      key={g.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setPickedGradeKey(g.key)}
+                      className={`h-7 rounded-lg border text-[11.5px] font-semibold transition-colors ${
+                        active
+                          ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                          : 'border-[var(--line)] bg-card text-[var(--ink-soft)] hover:text-ink'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  )
+                })}
               </div>
-            )
-          })}
-        </div>
+              {ungrantedInGrade.length === 0 ? (
+                <p className="py-1 text-center text-xs text-[var(--ink-muted)]">该年级教材已全部开通</p>
+              ) : (
+                <div className="flex flex-col gap-1.5">{ungrantedInGrade.map(renderBookRow)}</div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Footer secondary actions */}
@@ -1059,13 +1114,9 @@ function BulkBookModal({
           <select
             value={bookId}
             onChange={(e) => setBookId(e.target.value)}
-            className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
+            className="h-10 w-full max-w-full rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
           >
-            {books.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
+            <GradeGroupedBookOptions books={books} />
           </select>
         </label>
         <div className="mt-2 flex flex-wrap justify-end gap-2">
@@ -1102,8 +1153,8 @@ function BulkGroupModal({
       <ul className="divide-y divide-[#f0eadc]">
         {groups.map((g) => (
           <li key={g.id} className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-            <span className="font-semibold text-ink">{g.name}</span>
-            <div className="flex gap-2">
+            <span className="min-w-0 truncate font-semibold text-ink">{g.name}</span>
+            <div className="flex shrink-0 gap-2">
               <ActionButton variant="secondary" size="sm" onClick={() => void onRemove(g)}>
                 移出
               </ActionButton>

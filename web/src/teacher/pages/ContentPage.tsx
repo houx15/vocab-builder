@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BLOCK_LABEL, blockStyle } from '../../components/Block'
+import { BookPicker, recommendBooksForStudents } from '../../components/BookPicker'
 import {
   ActionButton,
   Drawer,
   EmptyState,
   ErrorState,
-  FilterChip,
   LoadingState,
   MODULE_META,
   type ModuleKey,
@@ -42,12 +42,18 @@ export function ContentPage() {
   const base = useTeacherBase()
   const [params, setParams] = useSearchParams()
   const idxQ = useContentIndex()
+  const studentsQ = useStudents()
   const idx = idxQ.data
   const books = useMemo(() => booksOf(idx), [idx])
+  const usedBookRec = useMemo(
+    () => recommendBooksForStudents(studentsQ.data?.items ?? [], books),
+    [studentsQ.data, books],
+  )
 
   const unitParam = params.get('unit')
   const unitEntry = idx?.units.find((u) => u.unit.id === unitParam)
-  const bookId = params.get('book') ?? unitEntry?.book.id ?? books[0]?.id ?? null
+  const bookId =
+    params.get('book') ?? unitEntry?.book.id ?? (usedBookRec.primaryBookId || books[0]?.id || null)
   const bookUnits = useMemo(
     () => (idx?.units ?? []).filter((u) => u.book.id === bookId).sort((a, b) => a.unit.order - b.unit.order),
     [idx, bookId],
@@ -103,17 +109,19 @@ export function ContentPage() {
         </div>
       )}
 
-      {/* Book pills */}
-      <div className="mb-2.5 flex flex-wrap gap-2" role="tablist" aria-label="教材册别">
-        {books.map((b) => (
-          <FilterChip
-            key={b.id}
-            active={b.id === bookId}
-            onClick={() => setParams({ book: b.id }, { replace: true })}
-          >
-            {b.name}
-          </FilterChip>
-        ))}
+      {/* Book picker (commonly used books first, then grade -> 上册/下册) */}
+      <div className="y-card mb-3 p-3.5">
+        <BookPicker
+          books={books}
+          value={bookId ?? ''}
+          onChange={(bid) => setParams({ book: bid }, { replace: true })}
+          label="教材册别"
+          preferredBookIds={usedBookRec.bookIds}
+          preferredLabel="班级在用"
+          preferredBadge="在用"
+          collapsible
+          defaultOpen={usedBookRec.bookIds.length === 0}
+        />
       </div>
 
       {/* Unit pills */}
@@ -127,14 +135,14 @@ export function ContentPage() {
               role="tab"
               aria-selected={active}
               onClick={() => setParams({ book: u.book.id, unit: u.unit.id }, { replace: true })}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors tabular-nums ${
+              className={`inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors tabular-nums ${
                 active
                   ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
                   : 'border-transparent bg-[#ece7da] text-[var(--ink-soft)] hover:bg-[#e4decb] hover:text-ink'
               }`}
             >
-              <span className="font-word">{u.unit.title}</span>
-              <span className="opacity-75">{u.wordCount} 词</span>
+              <span className="min-w-0 truncate font-word">{u.unit.title}</span>
+              <span className="shrink-0 opacity-75">{u.wordCount} 词</span>
             </button>
           )
         })}
