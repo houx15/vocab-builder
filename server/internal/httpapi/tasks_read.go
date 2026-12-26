@@ -13,7 +13,10 @@ import (
 
 // Both dashboards use the same roster and cutoffs. First answers are ordered by
 // occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
-var selectedTasks = `
+var selectedTasks = taskSelection("")
+
+func taskSelection(filter string) string {
+	return `
 WITH selected AS (
  SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled AND (NOT $8 OR ` + eligibleRoster + `) AS rank_enabled,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
  r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
@@ -21,13 +24,15 @@ WITH selected AS (
  FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id
  JOIN students s ON s.id=r.student_id AND s.teacher_id=t.teacher_id AND s.deleted_at IS NULL
  JOIN task_modules m ON m.task_id=t.id
- WHERE t.teacher_id=$1 AND ($2::uuid IS NULL OR t.id=$2) AND ($3::uuid IS NULL OR r.student_id=$3)
+ WHERE t.teacher_id=$1 ` + filter + ` AND ($2::uuid IS NULL OR t.id=$2) AND ($3::uuid IS NULL OR r.student_id=$3)
  AND ($4::timestamptz IS NULL OR coalesce(t.due_at,'infinity')>$4 AND coalesce(t.cancelled_at,'infinity')>$4)
  AND ($5::timestamptz IS NULL OR r.assigned_at<$5)
  AND (NOT $6 OR t.cancelled_at IS NULL AND (t.due_at IS NULL OR t.due_at>$7))
  AND (NOT $8 OR t.cancelled_at IS NULL) AND ($9::uuid IS NULL OR t.group_id=$9)
 )
 `
+
+}
 
 const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
   FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
@@ -89,6 +94,7 @@ LEFT JOIN LATERAL (
 ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
 
 type taskFilter struct {
+	ids                  []uuid.UUID
 	teacher              uuid.UUID
 	task, student, group *uuid.UUID
 	from, to             *string
@@ -316,6 +322,10 @@ func (s *Server) ListTasks(ctx context.Context, req api.ListTasksRequestObject) 
 			return nil, err
 		}
 	}
+	if p.View != nil || p.Limit != nil || p.Cursor != nil || p.StudentId != nil || p.AssignedFrom != nil || p.AssignedTo != nil || p.DueFrom != nil || p.DueTo != nil || p.Incomplete != nil {
+		board, err := s.desk(ctx, p)
+		return api.ListTasks200JSONResponse(board), err
+	}
 	board, err := s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), group: p.GroupId, from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
 	if err == nil {
 		err = s.attendance(ctx, &board)
@@ -330,6 +340,9 @@ func (s *Server) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api
 
 func (s *Server) TaskReport(ctx context.Context, req api.TaskReportRequestObject) (api.TaskReportResponseObject, error) {
 	t, err := s.teacherTask(ctx, req.Id, req.Params.StudentId)
+	if err == nil && req.Params.StudentId != nil && len(t.Recipients) == 1 {
+		err = s.personalSummary(ctx, &t)
+	}
 	return api.TaskReport200JSONResponse(t), err
 }
 

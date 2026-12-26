@@ -23,6 +23,7 @@ type Payload = (Paper & { dictationId: string })
   | { kind: 'reading'; unitId: string; clientTs: string }
   | { kind: 'progress'; unitId: string; body: Schemas['UnitProgressUpdate'] }
   | { kind: 'attempt'; attempt: Attempt }
+  | { kind: 'study_time'; slice: Schemas['StudySlice'] }
   | { kind: 'notice' }
 export type OutboxEntry = Payload & {
   id: string; studentId: string; taskId?: string; version: string; createdAt: number
@@ -247,6 +248,9 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
         if (currentOwner() === e.studentId && r.wordStates.length) wordListeners.forEach(fn => fn(r.wordStates))
         return acceptedAny ? 'delivered' : 'rejected'
       }
+      case 'study_time':
+        await call(api.POST('/me/study-time', { headers, body: e.slice }))
+        break
       case 'reading':
         await call(api.POST('/me/readings', { headers, body: { id: e.id, unitId: e.unitId, clientTs: e.clientTs } }))
         break
@@ -301,7 +305,7 @@ export async function flushOutbox(studentId = currentOwner()): Promise<boolean> 
           }
           const outcome = await send(e, batch)
           if (outcome === 'retry') return false
-          if (outcome === 'delivered') {
+          if (outcome === 'delivered' && e.kind !== 'study_time') {
             deliveredKinds.add(e.kind)
             if (e.kind !== 'attempt' && (e.kind !== 'progress' || e.body.readingComplete)) refresh = true
           }
@@ -335,6 +339,9 @@ async function deliver(e: OutboxEntry) {
     await flushOutbox(e.studentId)
     return result
   } finally { waiting.delete(e.version) }
+}
+export function enqueueStudyTime(studentId: string, slice: Schemas['StudySlice']) {
+  return deliver({ ...entry(studentId, uuid(), { kind: 'study_time', slice }), taskId: slice.taskId })
 }
 export function storeAttempt(studentId: string, attempt: Attempt) {
   return persist(entry(studentId, attempt.id, { kind: 'attempt', attempt }))

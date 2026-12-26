@@ -272,7 +272,7 @@ func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequest
 		return nil, err
 	}
 	var out api.StudentCreated
-	err = s.tx(ctx, func(q *db.Queries) error {
+	err = s.membershipTx(ctx, func(q *db.Queries) error {
 		st, err := q.CreateStudent(ctx, db.CreateStudentParams{ID: uuid.New(), TeacherID: teacher, TextbookID: textbookID, CurrentBookID: book, StudentNumber: num, DisplayName: name, PasswordHash: hash})
 		if isUniqueViolation(err) {
 			return errNumberTaken("学号 " + num + " 已经被使用了。")
@@ -385,7 +385,7 @@ func (s *Server) UpdateStudent(ctx context.Context, req api.UpdateStudentRequest
 	groupIDs := derefIDs(b.GroupIds)
 	teacher := mustTeacher(ctx)
 	var updated db.Student
-	err = s.tx(ctx, func(q *db.Queries) error {
+	err = s.membershipTx(ctx, func(q *db.Queries) error {
 		if b.CurrentBookId != nil {
 			if book != nil {
 				// choosing a book the student doesn't have grants it (decisions.md #75)
@@ -614,6 +614,18 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 	if err != nil {
 		return nil, err
 	}
+	if len(groupIDs) > 0 {
+		groups, err := classBooks(ctx, s.pool)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range groupIDs {
+			common := bookSet(append(groups[g], readerBooks{Name: "导入学生", Textbook: textbookID, Books: books}))
+			if len(common.BookIds) == 0 {
+				return nil, gapError(common.Missing)
+			}
+		}
+	}
 	rows, err := parseImportCSV(req.Body.Csv, s.cfg.CSVImportMaxRows)
 	if err != nil {
 		return nil, err
@@ -660,7 +672,7 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 	}
 	created := []api.Student{}
 	creds := []api.Credential{}
-	err = s.tx(ctx, func(q *db.Queries) error {
+	err = s.membershipTx(ctx, func(q *db.Queries) error {
 		for _, r := range rows {
 			if r.row.Status != api.ImportRowStatusValid {
 				continue

@@ -11,7 +11,10 @@ import (
 
 // The overview never loads handwriting, answer text, leaf history or detailed
 // reports. Keep event IDs only while de-duplicating overlapping assignments.
-var overviewSQL = selectedTasks + `
+var overviewSQL = selectedTasks + overviewBody
+var pagedOverviewSQL = taskSelection("AND t.id=ANY($10::uuid[])") + overviewBody
+
+const overviewBody = `
 SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,
  b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.word_ids),
  CASE WHEN b.legacy AND (b.until IS NULL OR up.completed_at<b.until) THEN up.completed_at ELSE rr.at END,
@@ -40,13 +43,20 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, overviewSQL, f.teacher, nil, nil, from, to, f.active, s.now(), false, f.group)
+	query := overviewSQL
+	args := []any{f.teacher, nil, f.student, from, to, f.active, s.now(), false, f.group}
+	if f.ids != nil {
+		query = pagedOverviewSQL
+		args = append(args, f.ids)
+	}
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	var card *api.TaskCard
 	var pupil api.TaskAttention
+	var progress api.DeskPupil
 	wrongWords := make(map[[2]string]struct{})
 	var complete, onTime bool
 	var attempts, errors int
@@ -58,6 +68,12 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		}
 		pupil.WrongWordCount = len(wrongWords)
 		clear(wrongWords)
+		if !complete {
+			progress.CompletedAt = nil
+		}
+		if card.Pupils != nil {
+			*card.Pupils = append(*card.Pupils, progress)
+		}
 		card.Total++
 		switch {
 		case complete:
@@ -114,6 +130,9 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 			finishPupil()
 			finishTask()
 			c.Attention = []api.TaskAttention{}
+			if f.ids != nil || f.student != nil {
+				c.Pupils = &[]api.DeskPupil{}
+			}
 			out.Tasks = append(out.Tasks, c)
 			card = &out.Tasks[len(out.Tasks)-1]
 			attempts, errors = 0, 0
@@ -122,6 +141,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		if pupil.StudentId != who.StudentId {
 			finishPupil()
 			pupil = who
+			progress = api.DeskPupil{StudentId: who.StudentId, Name: who.Nickname}
 			pupil.NotStarted = true
 			complete, onTime = true, true
 		}
@@ -140,6 +160,13 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		}
 		if module == "dictate" && total > 0 && submitted == total {
 			finished = handed
+		}
+		progress.Total++
+		if finished != nil {
+			progress.Done++
+			if progress.CompletedAt == nil || finished.After(*progress.CompletedAt) {
+				progress.CompletedAt = finished
+			}
 		}
 		if finished == nil {
 			complete = false

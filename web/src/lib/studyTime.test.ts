@@ -1,0 +1,31 @@
+import { expect, it, vi } from 'vitest'
+import { observeActivity, studyPart } from './studyTime'
+
+it('measures only visible use, excludes idle gaps and flushes a short last interval', () => {
+  vi.useFakeTimers()
+  const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  let ms = 0
+  const stop = observeActivity((start, end) => { ms += end - start })
+  try {
+    vi.advanceTimersByTime(40_000)
+    expect(ms).toBe(0)
+    document.dispatchEvent(new Event('keydown'))
+    vi.advanceTimersByTime(45_000)
+    expect(ms).toBe(30_000)
+    document.dispatchEvent(new Event('pointerdown'))
+    vi.advanceTimersByTime(1_000)
+    visible.mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    document.dispatchEvent(new Event('keydown'))
+    vi.advanceTimersByTime(60_000)
+    expect(ms).toBe(31_000)
+    visible.mockReturnValue('visible')
+    document.dispatchEvent(new Event('input'))
+    vi.advanceTimersByTime(2_000)
+  } finally { stop(); visible.mockRestore(); vi.useRealTimers() }
+  expect(ms).toBe(33_000)
+})
+it('leaves teacher previews, printing and results untimed', () => {
+  expect(['/teacher/content', '/dictation/sheet', '/unit/u/complete', '/home'].map(studyPart)).toEqual(Array(4).fill(undefined))
+  expect(['/read/u', '/books/b/preview', '/unit/u', '/dictation/d', '/test/t', '/review'].map(studyPart)).toEqual(['read','read','learn','dictate','test','review'])
+})

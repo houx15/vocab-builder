@@ -70,6 +70,10 @@ const (
 // operationRoles is the single place where access per operation is declared
 // (SPEC 10.9: permission checks are centralised in server middleware + SQL scoping).
 var operationRoles = map[string]role{
+	"CommonBooks":        roleTeacher,
+	"RecordStudyTime":    roleStudent,
+	"StudentOverview":    roleTeacher,
+	"ClassOverview":      roleTeacher,
 	"GetStudyLog":        roleStudent,
 	"GetWordBank":        roleStudent,
 	"GetWordHistory":     roleStudent,

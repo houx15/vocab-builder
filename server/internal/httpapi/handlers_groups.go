@@ -95,7 +95,7 @@ func (s *Server) UpdateGroupMembers(ctx context.Context, req api.UpdateGroupMemb
 	if _, err := s.ownStudents(ctx, append(append([]uuid.UUID{}, add...), remove...)); err != nil {
 		return nil, err
 	}
-	err = s.tx(ctx, func(q *db.Queries) error {
+	err = s.membershipTx(ctx, func(q *db.Queries) error {
 		for _, id := range remove {
 			if err := q.RemoveGroupMember(ctx, db.RemoveGroupMemberParams{GroupID: g.ID, StudentID: id}); err != nil {
 				return err

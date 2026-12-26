@@ -1,3 +1,4 @@
+import { useStudyTime } from './lib/studyTime'
 import { useStorageWarning } from './lib/outbox'
 import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useEffect } from 'react'
@@ -22,6 +23,7 @@ const UnitReadPage = lazy(() => import('./student/UnitReadPage').then((m) => ({ 
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
 
 function StudentAccountGate() {
+  useStudyTime()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const isTeacher = pathname.startsWith('/teacher')

@@ -333,3 +333,19 @@ func (Unimplemented) GetWordHistory(context.Context, api.GetWordHistoryRequestOb
 func (Unimplemented) GetWeeklyRanking(context.Context, api.GetWeeklyRankingRequestObject) (api.GetWeeklyRankingResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) ClassOverview(context.Context, api.ClassOverviewRequestObject) (api.ClassOverviewResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) StudentOverview(context.Context, api.StudentOverviewRequestObject) (api.StudentOverviewResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) RecordStudyTime(context.Context, api.RecordStudyTimeRequestObject) (api.RecordStudyTimeResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CommonBooks(context.Context, api.CommonBooksRequestObject) (api.CommonBooksResponseObject, error) {
+	return nil, ErrNotImplemented
+}

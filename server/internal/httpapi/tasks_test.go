@@ -263,6 +263,7 @@ func TestTaskSplitSubmissionAndMarking(t *testing.T) {
 	}
 	e := setupContent(t, dir)
 	w := makeWorld(e)
+	want(t, w.t1.post(v1+"students:grantBooks", map[string]any{"studentIds": []string{w.s1id}, "bookIds": []string{bookB}}), 200, "explicit grant")
 	st := e.client()
 	st.loginStudent(w.s1num, w.s1pw)
 	b := map[string]any{"requestId": uuid.NewString(), "studentIds": []string{w.s1id}, "groupId": w.group1, "pace": "slow", "shuffle": true, "units": []any{map[string]any{"unitId": unitB1, "modules": []string{"dictate"}}}}

@@ -120,7 +120,7 @@ func (s *Server) CreateBookTest(ctx context.Context, req api.CreateBookTestReque
 		wordIDs[i], unitIDs[i] = it.WordID, it.UnitID
 	}
 	var t db.BookTest
-	err = s.tx(ctx, func(q *db.Queries) error {
+	err = s.withBookAccess(ctx, sts, b.BookId, func(q *db.Queries) error {
 		var err error
 		t, err = q.CreateBookTest(ctx, db.CreateBookTestParams{
 			ID: uuid.New(), TeacherID: teacher, TextbookID: textbookID, BookID: b.BookId, WordIds: wordIDs, UnitIds: unitIDs,

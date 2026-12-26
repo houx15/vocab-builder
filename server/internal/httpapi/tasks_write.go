@@ -91,6 +91,13 @@ func previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.
 		conflict.Message = strings.Join(missing, "、") + " 已不在" + name + "，请核对名单。"
 		return nil, nil, conflict
 	}
+	groups, err := classBooks(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c := bookSet(groups[*group]); len(c.BookIds) == 0 {
+		return nil, nil, gapError(c.Missing)
+	}
 	return students, &name, nil
 }
 
@@ -128,6 +135,9 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 	var existingConflictCode string
 	var existingConflictMsg string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := teacherLock(ctx, tx); err != nil {
+			return err
+		}
 		// The unique key serializes concurrent retries. Failed validations roll back
 		// the reservation, so the same form can still be corrected and sent.
 		tag, err := tx.Exec(ctx, `INSERT INTO task_publications(teacher_id,request_id,task_id,input_digest)
@@ -252,7 +262,25 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		return err
 	}
 	q := db.New(tx)
-	teacher := mustTeacher(ctx)
+	readers, err := readBooks(ctx, q, students)
+	if err != nil {
+		return err
+	}
+	var books []string
+	seen := map[string]bool{}
+	for _, m := range modules {
+		u, ok := s.content.Unit(m.Unit)
+		if !ok {
+			return errNotFound("单元")
+		}
+		if !seen[u.BookID] {
+			books = append(books, u.BookID)
+			seen[u.BookID] = true
+		}
+	}
+	if gaps := missingBooks(readers, books); len(gaps) > 0 {
+		return gapError(gaps)
+	}
 	for _, st := range students {
 		tag, err := tx.Exec(ctx, "INSERT INTO task_recipients(task_id,student_id,assigned_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", id, st.ID, now)
 		if err != nil {
@@ -261,17 +289,11 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		if tag.RowsAffected() == 0 {
 			continue
 		}
-		granted := map[string]bool{}
+
 		for _, m := range modules {
 			u, ok := s.content.Unit(m.Unit)
 			if !ok || u.TextbookID != st.TextbookID || u.PackVersion != m.Version {
 				return errConflict("edition_changed", "请核对学生的教材和单元版本。")
-			}
-			if !granted[u.BookID] {
-				if _, err = s.grantBooks(ctx, q, st.ID, teacher, []string{u.BookID}, "assignment", nil); err != nil {
-					return err
-				}
-				granted[u.BookID] = true
 			}
 			if m.Module != "dictate" {
 				continue
@@ -286,6 +308,9 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 
 func (s *Server) AddTaskRecipients(ctx context.Context, req api.AddTaskRecipientsRequestObject) (api.AddTaskRecipientsResponseObject, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := teacherLock(ctx, tx); err != nil {
+			return err
+		}
 		var due *time.Time
 		var group *uuid.UUID
 		var wasClass bool

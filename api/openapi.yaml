@@ -35,11 +35,28 @@ security:
   - cookieAuth: []
 
 paths:
+  /books/common:
+    post: {"tags": ["teacher"], "operationId": "commonBooks", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CommonResult"}}}}, "default": {"$ref": "#/components/responses/DefaultError"}}, "security": [{"cookieAuth": [], "csrfHeader": []}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CommonSelection"}}}}}
+  /groups/{id}/overview:
+    get: {"tags": ["teacher"], "operationId": "classOverview", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClassOverview"}}}}, "default": {"$ref": "#/components/responses/DefaultError"}}, "parameters": [{"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}]}
+  /me/study-time:
+    post: {"tags": ["student"], "operationId": "recordStudyTime", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Recorded"}}}}, "default": {"$ref": "#/components/responses/DefaultError"}}, "security": [{"cookieAuth": [], "csrfHeader": []}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StudySlice"}}}}}
+  /students/{id}/overview:
+    get: {"tags": ["teacher"], "operationId": "studentOverview", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PupilOverview"}}}}, "default": {"$ref": "#/components/responses/DefaultError"}}, "parameters": [{"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}]}
   /tasks:
     get:
       tags: ["teacher"]
       operationId: "listTasks"
       parameters:
+        - {"in": "query", "name": "view", "schema": {"type": "string", "enum": ["desk", "history", "latest"]}}
+        - {"in": "query", "name": "studentId", "schema": {"type": "string", "format": "uuid"}}
+        - {"in": "query", "name": "incomplete", "schema": {"type": "boolean"}}
+        - {"in": "query", "name": "cursor", "schema": {"type": "string", "format": "uuid"}}
+        - {"in": "query", "name": "limit", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+        - {"in": "query", "name": "assignedFrom", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
+        - {"in": "query", "name": "assignedTo", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
+        - {"in": "query", "name": "dueFrom", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
+        - {"in": "query", "name": "dueTo", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
         - {in: query, name: groupId, schema: {type: string, format: uuid}}
         - {"in": "query", "name": "scope", "schema": {"type": "string", "enum": ["active", "all"]}}
         - {"in": "query", "name": "from", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
@@ -1712,6 +1729,19 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    PersonalSummary: {"type": "object", "required": ["newWords", "reviewed", "readUnits", "dictationTotal", "dictationCorrect"], "properties": {"newWords": {"type": "array", "items": {"$ref": "#/components/schemas/ReportWord"}}, "reviewed": {"type": "integer"}, "readUnits": {"type": "integer"}, "dictationTotal": {"type": "integer"}, "dictationCorrect": {"type": "integer"}, "dictationAccuracy": {"type": "number", "format": "double"}, "seconds": {"type": "integer"}, "completedAt": {"type": "string", "format": "date-time"}}}
+    ReportWord: {"type": "object", "additionalProperties": false, "properties": {"text": {"type": "string"}, "meaning": {"type": "string"}}, "required": ["text", "meaning"]}
+    PupilOverview: {"type": "object", "additionalProperties": false, "properties": {"calendar": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarMark"}}, "daysLearned": {"type": "integer"}, "words": {"$ref": "#/components/schemas/BankSummary"}, "time": {"type": "array", "items": {"$ref": "#/components/schemas/StudyDuration"}}, "tasks": {"type": "array", "items": {"$ref": "#/components/schemas/TaskCard"}}}, "required": ["calendar", "daysLearned", "words", "time", "tasks"]}
+    StudyDuration: {"type": "object", "required": ["day", "part", "seconds"], "properties": {"day": {"type": "string"}, "part": {"type": "string"}, "seconds": {"type": "integer"}, "taskId": {"type": "string", "format": "uuid"}}}
+    CalendarMark: {"type": "object", "additionalProperties": false, "properties": {"day": {"type": "string"}, "learned": {"type": "boolean"}, "completed": {"type": "array", "items": {"type": "string", "format": "uuid"}}}, "required": ["day", "learned", "completed"]}
+    Recorded: {"type": "object", "additionalProperties": false, "properties": {"accepted": {"type": "boolean"}}, "required": ["accepted"]}
+    StudySlice: {"type": "object", "additionalProperties": false, "required": ["start", "end", "part"], "properties": {"start": {"type": "string", "format": "date-time"}, "end": {"type": "string", "format": "date-time"}, "part": {"type": "string", "enum": ["learn", "read", "dictate", "review", "test"]}, "taskId": {"type": "string", "format": "uuid"}}}
+    ClassOverview: {"type": "object", "additionalProperties": false, "properties": {"members": {"type": "array", "items": {"$ref": "#/components/schemas/ClassMember"}}, "rankingOpen": {"type": "boolean"}, "weakWords": {"type": "array", "items": {"$ref": "#/components/schemas/TaskMistake"}}, "latest": {"type": "array", "items": {"$ref": "#/components/schemas/TaskCard"}}, "common": {"$ref": "#/components/schemas/CommonResult"}}, "required": ["members", "rankingOpen", "weakWords", "latest", "common"]}
+    ClassMember: {"type": "object", "additionalProperties": false, "properties": {"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "newWords": {"type": "integer"}, "place": {"type": "integer"}}, "required": ["studentId", "name", "newWords", "place"]}
+    CommonResult: {"type": "object", "additionalProperties": false, "properties": {"bookIds": {"type": "array", "items": {"type": "string"}}, "missing": {"type": "array", "items": {"$ref": "#/components/schemas/BookGap"}}}, "required": ["bookIds", "missing"]}
+    BookGap: {"type": "object", "additionalProperties": false, "properties": {"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "bookIds": {"type": "array", "items": {"type": "string"}}}, "required": ["studentId", "name", "bookIds"]}
+    CommonSelection: {"type": "object", "additionalProperties": false, "properties": {"studentIds": {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1, "uniqueItems": true}}, "required": ["studentIds"]}
+    DeskPupil: {"type": "object", "additionalProperties": false, "properties": {"completedAt":{"type":"string","format":"date-time"},"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "done": {"type": "integer"}, "total": {"type": "integer"}}, "required": ["studentId", "name", "done", "total"]}
     TaskUnitInput:
       type: "object"
       properties:
@@ -1792,6 +1822,7 @@ components:
     TaskRecipient:
       type: "object"
       properties:
+        summary: {"$ref": "#/components/schemas/PersonalSummary"}
         studentId: {"type": "string", "format": "uuid"}
         nickname: {"type": "string"}
         assignedAt: {"type": "string", "format": "date-time"}
@@ -1840,6 +1871,7 @@ components:
       type: object
       required: [rankThreshold, timezone, tasks, weakWords, checkedIn, inactive, pendingMark]
       properties:
+        nextCursor: {"type": "string", "format": "uuid"}
         rankThreshold: {type: integer, minimum: 1}
         timezone: {type: string}
         tasks: {type: array, items: {$ref: '#/components/schemas/TaskCard'}}
@@ -1878,6 +1910,8 @@ components:
       type: object
       required: [id, groupId, groupName, assignedAt, dueAt, cancelledAt, rankEnabled, units, total, done, inProgress, notStarted, accuracy, attention, pendingMark, onTime]
       properties:
+        pupils: {"type": "array", "items": {"$ref": "#/components/schemas/DeskPupil"}}
+        period: {"type": "string"}
         id: {type: string, format: uuid}
         groupId: {type: string, format: uuid, nullable: true}
         groupName: {type: string, nullable: true}

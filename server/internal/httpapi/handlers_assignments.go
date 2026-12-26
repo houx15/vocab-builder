@@ -30,7 +30,7 @@ func (s *Server) CreateAssignment(ctx context.Context, req api.CreateAssignmentR
 		}
 	}
 	var out api.AssignmentCreateResult
-	err = s.tx(ctx, func(q *db.Queries) error {
+	err = s.withBookAccess(ctx, sts, u.BookID, func(q *db.Queries) error {
 		for _, st := range sts {
 			id := uuid.New()
 			n, err := q.CreateStudentAssignment(ctx, db.CreateStudentAssignmentParams{ID: id, StudentID: st.ID, UnitID: u.ID, DueAt: req.Body.DueAt, AssignedBy: teacher})
@@ -42,16 +42,7 @@ func (s *Server) CreateAssignment(ctx context.Context, req api.CreateAssignmentR
 			} else {
 				out.Skipped++
 			}
-			// assigning a unit of a book the student doesn't have grants the book (decisions.md #75)
-			var asg *uuid.UUID
-			if n == 1 {
-				asg = &id
-			}
-			g, err := s.grantBooks(ctx, q, st.ID, teacher, []string{u.BookID}, "assignment", asg)
-			if err != nil {
-				return err
-			}
-			out.Granted += g
+
 		}
 		return nil
 	})

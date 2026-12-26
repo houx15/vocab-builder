@@ -23,6 +23,9 @@ func (s *Server) bank(ctx context.Context, detail string) ([]*bankRecord, error)
 	if err != nil {
 		return nil, err
 	}
+	return s.studentBank(ctx, st, detail)
+}
+func (s *Server) studentBank(ctx context.Context, st db.Student, detail string) ([]*bankRecord, error) {
 	grants, err := s.grantsOf(ctx, s.q, st.ID)
 	if err != nil {
 		return nil, err
@@ -140,17 +143,9 @@ func (s *Server) GetWordBank(ctx context.Context, _ api.GetWordBankRequestObject
 		return nil, err
 	}
 	out := api.WordBank{Items: make([]api.BankWord, 0, len(records))}
-	out.Summary.Total = len(records)
+	out.Summary = bankSummary(records)
 	for _, r := range records {
 		out.Items = append(out.Items, r.BankWord)
-		switch r.Status {
-		case "tricky":
-			out.Summary.Tricky++
-		case "mastered":
-			out.Summary.Mastered++
-		default:
-			out.Summary.Consolidating++
-		}
 	}
 	sort.Slice(out.Items, func(i, j int) bool {
 		a, b := out.Items[i], out.Items[j]
@@ -169,4 +164,20 @@ func (s *Server) GetWordHistory(ctx context.Context, req api.GetWordHistoryReque
 	}
 	r := records[0]
 	return api.GetWordHistory200JSONResponse{FirstLearnedAt: r.FirstLearnedAt, NextReviewAt: r.NextReviewAt, TotalAttempts: r.TotalCount, CorrectCount: r.TotalCount - r.WrongCount, WrongCount: r.WrongCount, Events: r.events}, nil
+}
+
+func bankSummary(records []*bankRecord) (summary api.BankSummary) {
+	summary.Total = len(records)
+	for _, r := range records {
+
+		switch r.Status {
+		case "tricky":
+			summary.Tricky++
+		case "mastered":
+			summary.Mastered++
+		default:
+			summary.Consolidating++
+		}
+	}
+	return summary
 }

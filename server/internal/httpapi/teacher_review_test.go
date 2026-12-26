@@ -74,7 +74,7 @@ func TestMigratedWithdrawalEitherEntry(t *testing.T) {
 	w := makeWorld(e)
 	second, _ := studentWithBooks(e, w.t1, "legacy002", bookA)
 	ctx := t.Context()
-	if err := migrate.DownTo(ctx, e.pool, 8); err != nil {
+	if err := fixtureDownTo(ctx, e.pool, 8); err != nil {
 		t.Fatal(err)
 	}
 

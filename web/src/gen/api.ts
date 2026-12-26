@@ -4,6 +4,70 @@
  */
 
 export interface paths {
+    "/books/common": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["commonBooks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["classOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/study-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordStudyTime"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students/{id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["studentOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -1283,6 +1347,90 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PersonalSummary: {
+            newWords: components["schemas"]["ReportWord"][];
+            reviewed: number;
+            readUnits: number;
+            dictationTotal: number;
+            dictationCorrect: number;
+            /** Format: double */
+            dictationAccuracy?: number;
+            seconds?: number;
+            /** Format: date-time */
+            completedAt?: string;
+        };
+        ReportWord: {
+            text: string;
+            meaning: string;
+        };
+        PupilOverview: {
+            calendar: components["schemas"]["CalendarMark"][];
+            daysLearned: number;
+            words: components["schemas"]["BankSummary"];
+            time: components["schemas"]["StudyDuration"][];
+            tasks: components["schemas"]["TaskCard"][];
+        };
+        StudyDuration: {
+            day: string;
+            part: string;
+            seconds: number;
+            /** Format: uuid */
+            taskId?: string;
+        };
+        CalendarMark: {
+            day: string;
+            learned: boolean;
+            completed: string[];
+        };
+        Recorded: {
+            accepted: boolean;
+        };
+        StudySlice: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+            /** @enum {string} */
+            part: "learn" | "read" | "dictate" | "review" | "test";
+            /** Format: uuid */
+            taskId?: string;
+        };
+        ClassOverview: {
+            members: components["schemas"]["ClassMember"][];
+            rankingOpen: boolean;
+            weakWords: components["schemas"]["TaskMistake"][];
+            latest: components["schemas"]["TaskCard"][];
+            common: components["schemas"]["CommonResult"];
+        };
+        ClassMember: {
+            /** Format: uuid */
+            studentId: string;
+            name: string;
+            newWords: number;
+            place: number;
+        };
+        CommonResult: {
+            bookIds: string[];
+            missing: components["schemas"]["BookGap"][];
+        };
+        BookGap: {
+            /** Format: uuid */
+            studentId: string;
+            name: string;
+            bookIds: string[];
+        };
+        CommonSelection: {
+            studentIds: string[];
+        };
+        DeskPupil: {
+            /** Format: date-time */
+            completedAt?: string;
+            /** Format: uuid */
+            studentId: string;
+            name: string;
+            done: number;
+            total: number;
+        };
         TaskUnitInput: {
             unitId: string;
             modules: ("read" | "learn" | "dictate")[];
@@ -1335,6 +1483,7 @@ export interface components {
             stats: components["schemas"]["StudyStats"];
         };
         TaskRecipient: {
+            summary?: components["schemas"]["PersonalSummary"];
             /** Format: uuid */
             studentId: string;
             nickname: string;
@@ -1381,6 +1530,8 @@ export interface components {
             stats: components["schemas"]["StudyStats"];
         };
         TaskOverview: {
+            /** Format: uuid */
+            nextCursor?: string;
             rankThreshold: number;
             timezone: string;
             tasks: components["schemas"]["TaskCard"][];
@@ -1416,6 +1567,8 @@ export interface components {
             notStarted: boolean;
         };
         TaskCard: {
+            pupils?: components["schemas"]["DeskPupil"][];
+            period?: string;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2867,9 +3020,114 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    commonBooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommonSelection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommonResult"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    classOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassOverview"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    recordStudyTime: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudySlice"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recorded"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    studentOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PupilOverview"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
     listTasks: {
         parameters: {
             query?: {
+                view?: "desk" | "history" | "latest";
+                studentId?: string;
+                incomplete?: boolean;
+                cursor?: string;
+                limit?: number;
+                assignedFrom?: string;
+                assignedTo?: string;
+                dueFrom?: string;
+                dueTo?: string;
                 groupId?: string;
                 scope?: "active" | "all";
                 from?: string;

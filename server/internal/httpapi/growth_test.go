@@ -400,7 +400,7 @@ func TestExistingPaperCreditMigration(t *testing.T) {
 	d := objAt(r.body, "items", 0)
 	want(t, p.post(v1+"me/dictations/"+d["id"].(string)+"/check", gradeSheet(13)), 200, "check")
 	ctx := t.Context()
-	if err := migrate.DownTo(ctx, e.pool, 12); err != nil {
+	if err := fixtureDownTo(ctx, e.pool, 12); err != nil {
 		t.Fatal(err)
 	}
 	// Recreate the previous convention with an award stamped at marking,
@@ -493,7 +493,7 @@ func TestProofWeekIsIndependentOfLeaf(t *testing.T) {
 	want(t, w.t1.post(v1+"dictations/"+id+"/publish", grade), 200, "grade")
 	score(12)
 	// Database 13 already had these self-checks and the later evidence.
-	if err := migrate.DownTo(t.Context(), e.pool, 13); err != nil {
+	if err := fixtureDownTo(t.Context(), e.pool, 13); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Up(t.Context(), e.pool); err != nil {
@@ -513,7 +513,7 @@ func TestPaperCollisionMigration(t *testing.T) {
 	e := setup(t)
 	w := makeWorld(e)
 	ctx := t.Context()
-	if err := migrate.DownTo(ctx, e.pool, 12); err != nil {
+	if err := fixtureDownTo(ctx, e.pool, 12); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
