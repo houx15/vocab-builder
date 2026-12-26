@@ -703,12 +703,12 @@
   .seed-art-wrap {
     display: grid;
     place-items: end center;
-    height: 132px;
+    height: 172px;
   }
 
   .seed-art {
-    width: 124px;
-    height: 124px;
+    width: 168px;
+    height: 168px;
     object-fit: contain;
   }
 
@@ -832,13 +832,13 @@
     min-width: 0;
   }
 
-  /* Solo Sprout Habitat Card — ONE continuous full-width meadow ground */
+  /* Solo Sprout Habitat Card — ONE continuous full-width meadow ground to card bottom */
   .habitat-card {
     position: relative;
     overflow: hidden;
     border-radius: 24px;
     border: 1px solid #d6e2c9;
-    background: linear-gradient(180deg, #eff5e7 0%, #e7f0dc 56%, #d4e4bf 100%);
+    background: linear-gradient(180deg, #eff5e7 0%, #e9f2de 100%);
     padding: 14px 16px 16px;
     display: flex;
     flex-direction: column;
@@ -848,7 +848,7 @@
   .habitat-card[data-mood="thirsty"],
   .habitat-card[data-mood="wilting"] {
     border-color: #e4d8b8;
-    background: linear-gradient(180deg, #f7f1df 0%, #f1e7cc 56%, #e4d7b2 100%);
+    background: linear-gradient(180deg, #f7f1df 0%, #f1e7cc 100%);
   }
 
   .habitat-topbar {
@@ -889,44 +889,50 @@
     background: #fffdf8;
   }
 
-  .habitat-stage {
-    position: relative;
-    margin: 6px -16px 0;
-    height: 224px;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    padding-bottom: 14px;
-    overflow: hidden;
-  }
-
   .habitat-ground-svg {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
     width: 100%;
-    height: 112px;
+    height: 62%;
     pointer-events: none;
     z-index: 1;
+  }
+
+  .habitat-stage {
+    position: relative;
+    z-index: 2;
+    margin: 4px -16px 0;
+    height: 244px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 6px;
   }
 
   .habitat-sprout-img {
     position: relative;
     z-index: 2;
-    width: 196px;
-    height: 196px;
+    width: 248px;
+    height: 248px;
     object-fit: contain;
     transform-origin: bottom center;
+  }
+
+  .habitat-sprout-img.stage-seed {
+    width: 264px;
+    height: 264px;
+    margin-bottom: -10px;
   }
 
   .habitat-can-img {
     position: absolute;
     right: 22px;
-    bottom: 16px;
+    bottom: 10px;
     z-index: 2;
-    width: 58px;
-    height: 48px;
+    width: 60px;
+    height: 50px;
     object-fit: contain;
     pointer-events: none;
   }
@@ -935,8 +941,8 @@
     position: absolute;
     z-index: 1;
     bottom: 24px;
-    width: 210px;
-    height: 210px;
+    width: 240px;
+    height: 240px;
     border-radius: 999px;
     background: radial-gradient(circle, rgba(255, 232, 145, 0.75) 0%, rgba(255, 232, 145, 0) 70%);
     pointer-events: none;
@@ -971,7 +977,7 @@
   .habitat-flying-leaf {
     position: absolute;
     z-index: 5;
-    bottom: 100px;
+    bottom: 112px;
     left: 50%;
     margin-left: -17px;
     pointer-events: none;
@@ -980,13 +986,13 @@
   .habitat-footer {
     position: relative;
     z-index: 3;
-    margin-top: -4px;
-    padding-top: 8px;
+    margin-top: 2px;
+    padding-top: 6px;
     text-align: center;
   }
 
   .habitat-status-title {
-    font-size: 14px;
+    font-size: 14.5px;
     font-weight: 700;
     color: var(--ink);
   }
@@ -1002,7 +1008,7 @@
     height: 6px;
     width: 100%;
     border-radius: 999px;
-    background: rgba(255, 253, 248, 0.72);
+    background: rgba(255, 253, 248, 0.78);
     overflow: hidden;
   }
 
@@ -1010,7 +1016,7 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: var(--brand);
+    background: var(--meadow-green);
     transition: width 0.5s ease;
   }
 
@@ -1054,6 +1060,10 @@
   .pupil-note-card.done {
     background: #faf8f2;
     border-color: #e9e2d2;
+  }
+
+  .pupil-note-card.urgent {
+    border-left: 3.5px solid #d46b4b;
   }
 
   .pupil-due-badge {
@@ -1273,26 +1283,32 @@
       border-radius: 20px;
     }
 
-    .habitat-stage {
-      height: 152px;
-      margin: 2px -14px 0;
-      padding-bottom: 10px;
+    .habitat-ground-svg {
+      height: 64%;
     }
 
-    .habitat-ground-svg {
-      height: 80px;
+    .habitat-stage {
+      height: 168px;
+      margin: 2px -14px 0;
+      padding-bottom: 4px;
     }
 
     .habitat-sprout-img {
-      width: 142px;
-      height: 142px;
+      width: 176px;
+      height: 176px;
+    }
+
+    .habitat-sprout-img.stage-seed {
+      width: 190px;
+      height: 190px;
+      margin-bottom: -8px;
     }
 
     .habitat-can-img {
-      width: 44px;
-      height: 38px;
+      width: 46px;
+      height: 39px;
       right: 16px;
-      bottom: 10px;
+      bottom: 8px;
     }
 
     .habitat-footer {
@@ -1372,6 +1388,34 @@
     border: 1px solid var(--line);
     background: var(--card);
     padding: 14px 16px;
+  }
+
+  .self-study-progress-track {
+    height: 8px;
+    width: 100%;
+    border-radius: 999px;
+    background: #ece8dc;
+    overflow: hidden;
+  }
+
+  .self-study-progress-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--meadow-green);
+    transition: width 0.35s ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .habitat-card,
+    .habitat-progress-track > span,
+    .self-study-progress-track > span,
+    .pupil-note-card,
+    .pupil-note-btn,
+    .seed-option,
+    .seed-cta {
+      transition: none !important;
+    }
   }
 
   .self-study-unit-grid {

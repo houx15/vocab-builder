@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { BookProgressBar } from '../components/BookProgress'
 import { Icon } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { api, ApiFailure, call } from '../lib/api'
@@ -129,27 +128,38 @@ export function SelfStudyPage() {
                   className={`book-pill ${active ? 'active' : ''}`}
                 >
                   <span>{b.bookName}</span>
-                  <span className="text-[11px] opacity-75 tabular-nums">
-                    {b.wordCounts.mastered + b.wordCounts.graduated}/{b.wordCounts.total}
-                  </span>
                 </button>
               )
             })}
           </div>
         )}
 
-        {/* Book progress summary bar */}
-        {activeBook && (
-          <section className="self-study-book-bar mb-4" aria-label={`${activeBook.bookName}掌握进度`}>
-            <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-soft)]">
-              <span>{activeBook.bookName}</span>
-              <span className="tabular-nums">
-                已掌握 {activeBook.wordCounts.mastered + activeBook.wordCounts.graduated} / {activeBook.wordCounts.total} 词
-              </span>
-            </div>
-            <BookProgressBar counts={activeBook.wordCounts} label={activeBook.bookName} />
-          </section>
-        )}
+        {/* Book progress summary bar — single count + fresh green bar */}
+        {activeBook && (() => {
+          const masteredCount = activeBook.wordCounts.mastered + activeBook.wordCounts.graduated
+          const totalCount = activeBook.wordCounts.total
+          const pct = totalCount > 0 ? Math.round((masteredCount / totalCount) * 100) : 0
+          return (
+            <section className="self-study-book-bar mb-4" aria-label={`${activeBook.bookName}掌握进度`}>
+              <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-soft)]">
+                <span>{activeBook.bookName}</span>
+                <span className="tabular-nums">
+                  已掌握 {masteredCount} / {totalCount} 词
+                </span>
+              </div>
+              <div
+                className="self-study-progress-track"
+                role="progressbar"
+                aria-valuenow={pct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`${activeBook.bookName}：已掌握 ${masteredCount} / ${totalCount} 词`}
+              >
+                <span style={{ width: `${masteredCount <= 0 ? 0 : pct}%` }} />
+              </div>
+            </section>
+          )
+        })()}
 
         {!home ? (
           <p role="status" className="py-6 text-sm text-[var(--ink-soft)]">
@@ -194,7 +204,7 @@ export function SelfStudyPage() {
                       <span className="truncate font-display text-[16px] font-bold text-ink">{u.unit.title}</span>
                     </div>
                     <div className="mt-1 text-xs text-[var(--ink-soft)] tabular-nums">
-                      {u.wordCount} 词 · 已掌握 {mastered}/{total}
+                      {mastered > 0 ? `已掌握 ${mastered} / ${total} 词` : `${total} 词`}
                     </div>
                     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                       <span className={`pupil-mod-chip ${readDone ? 'done' : 'empty'}`}>
@@ -263,7 +273,7 @@ export function UnitHubPage() {
   const readDone = hasFinishedReading(unitState?.position?.reading)
   const mastered = (unitState?.wordCounts?.mastered ?? 0) + (unitState?.wordCounts?.graduated ?? 0)
   const total = unitState?.wordCounts?.total ?? pack?.words.length ?? 0
-  const learnDone = unitState?.status === 'completed'
+  const learnDone = unitState?.status === 'completed' || (total > 0 && mastered >= total)
   const returnPath = `/books/${encodeURIComponent(bookId)}/units/${encodeURIComponent(unitId)}`
 
   const openRead = () => {
@@ -343,10 +353,10 @@ export function UnitHubPage() {
             <div className="min-w-0 flex-1 text-left">
               <div className="text-[16px] font-bold text-ink">点读</div>
               <div className="mt-0.5 text-xs text-[var(--ink-soft)]">
-                {readDone ? '已完整跟读一遍 · 可再听' : '听读课文和例句'}
+                {readDone ? '已完成跟读' : '听读课文和例句'}
               </div>
             </div>
-            <span className="pupil-note-btn soft">{readDone ? '再听' : '开始'}</span>
+            <span className="pupil-note-btn secondary">{readDone ? '再听一遍' : '开始'}</span>
           </button>
 
           <button type="button" onClick={openLearn} className="unit-hub-mod-card">
@@ -356,10 +366,12 @@ export function UnitHubPage() {
             <div className="min-w-0 flex-1 text-left">
               <div className="text-[16px] font-bold text-ink">单词</div>
               <div className="mt-0.5 text-xs text-[var(--ink-soft)]">
-                {learnDone ? '本单元已学完 · 可巩固' : mastered > 0 ? `已掌握 ${mastered}/${total} 词` : '认读、拼读到拼写过关'}
+                {learnDone ? `已掌握 ${mastered}/${total} 词` : mastered > 0 ? `已掌握 ${mastered}/${total} 词` : '认读、拼读与拼写'}
               </div>
             </div>
-            <span className="pupil-note-btn primary">{learnDone ? '再练' : mastered > 0 ? '继续' : '开始'}</span>
+            <span className={`pupil-note-btn ${learnDone ? 'secondary' : 'primary'}`}>
+              {learnDone ? '再练一遍' : mastered > 0 ? '继续' : '开始'}
+            </span>
           </button>
 
           <button type="button" disabled={dictBusy} onClick={() => void openDictation()} className="unit-hub-mod-card">
@@ -369,7 +381,7 @@ export function UnitHubPage() {
             <div className="min-w-0 flex-1 text-left">
               <div className="text-[16px] font-bold text-ink">听写</div>
               <div className="mt-0.5 text-xs text-[var(--ink-soft)]">
-                听读默写，写完自查对答案
+                听读默写，自查对答案
               </div>
             </div>
             <span className="pupil-note-btn secondary">{dictBusy ? '准备中…' : '开始'}</span>

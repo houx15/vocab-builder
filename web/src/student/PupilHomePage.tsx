@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { clearIndexCache, loadIndex } from '../lib/content'
@@ -49,14 +49,15 @@ function formatDueBadge(dueAt: string | null | undefined, tz: string): { label: 
   return { label: `${dm}月${dd}日`, tone: 'normal' }
 }
 
-function unitTitleOf(idx: ContentIndex | null, unitId: string): { title: string; bookId: string; bookName: string } {
+function unitMetaOf(idx: ContentIndex | null, unitId: string): { title: string; bookId: string; bookName: string; wordCount: number } {
   const hit = idx?.units.find((u) => u.unit.id === unitId)
-  if (!hit) return { title: unitId, bookId: '', bookName: '' }
-  return { title: hit.unit.title, bookId: hit.book.id, bookName: hit.book.name }
+  if (!hit) return { title: unitId, bookId: '', bookName: '', wordCount: 0 }
+  return { title: hit.unit.title, bookId: hit.book.id, bookName: hit.book.name, wordCount: hit.wordCount }
 }
 
 function moduleChipState(
   item: LearningTask['recipients'][number]['items'][number],
+  unitWordCount: number,
 ): { state: 'done' | 'prog' | 'empty'; icon: IconName; label: string } {
   const mod = item.module as ModuleKey
   const base = MODULE_LABELS[mod] ?? item.module
@@ -71,6 +72,14 @@ function moduleChipState(
     return { state: 'done', icon: 'check-circle', label: base }
   }
   if (item.done > 0 && item.total > 0) {
+    if (mod === 'learn') {
+      // Server counts S5_spell + unit_quiz = 2 * wordCount; only show real words of this unit.
+      const wordsTotal = unitWordCount > 0 ? unitWordCount : item.total % 2 === 0 ? item.total / 2 : item.total
+      if (item.done < wordsTotal) {
+        return { state: 'prog', icon: 'prog-circle', label: `${base} ${item.done}/${wordsTotal}` }
+      }
+      return { state: 'prog', icon: 'prog-circle', label: `${base} · 待小测` }
+    }
     return { state: 'prog', icon: 'prog-circle', label: `${base} ${item.done}/${item.total}` }
   }
   return { state: 'empty', icon: 'empty-circle', label: base }
@@ -82,6 +91,7 @@ export function PupilHomePage() {
   const garden = useSession((s) => s.garden)
   const logout = useSession((s) => s.logout)
   const navigate = useNavigate()
+  const location = useLocation()
 
   const { tasksState, dictState, allReady, anyLoading, anyError, refresh: refreshHomeData } = usePupilHomeData(student.id)
   const board = tasksState.data
@@ -122,6 +132,16 @@ export function PupilHomePage() {
   useEffect(() => {
     if (dueCount > 0 || relearnCount > 0) void prefetchReview()
   }, [dueCount, relearnCount])
+
+  // Dev-only query hook (?moment=planting|leaf|evolve|recover) for motion-strip verification
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const q = new URLSearchParams(location.search).get('moment')
+    if (q === 'planting') setMoment({ type: 'planting' })
+    else if (q === 'leaf') setMoment({ type: 'leaf', gained: 3 })
+    else if (q === 'evolve') setMoment({ type: 'evolve', fromStage: 1, toStage: 2 })
+    else if (q === 'recover') setMoment({ type: 'recover' })
+  }, [location.search])
 
   // Trigger each living moment ONCE when garden advances (never repeats on reload!)
   useEffect(() => {
@@ -229,7 +249,7 @@ export function PupilHomePage() {
 
     const mod = target.module as ModuleKey
     if (mod === 'read') {
-      const meta = unitTitleOf(index, target.unitId)
+      const meta = unitMetaOf(index, target.unitId)
       if (meta.bookId && hasTextbookPreview(meta.bookId)) {
         navigate(`/books/${meta.bookId}/preview?unit=${encodeURIComponent(target.unitId)}&from=home`)
       } else {
@@ -261,7 +281,7 @@ export function PupilHomePage() {
     }
   }
 
-  const rankUnitTitle = rankTarget ? unitTitleOf(index, rankTarget.unitId).title : ''
+  const rankUnitTitle = rankTarget ? unitMetaOf(index, rankTarget.unitId).title : ''
 
   return (
     <StudentShell>
@@ -290,20 +310,9 @@ export function PupilHomePage() {
                 <h1 id="pupil-tasks-heading" className="text-[16px] font-bold text-ink">
                   老师布置的
                 </h1>
-                <div className="flex items-center gap-2.5 text-xs text-[var(--ink-muted)]">
-                  {totalTaskNotes > 0 && <span className="tabular-nums">{totalTaskNotes} 项</span>}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void refreshHomeData()
-                      void useSession.getState().loadGarden()
-                      void useSession.getState().loadHome()
-                    }}
-                    className="font-semibold text-[var(--ink-soft)] hover:text-[var(--brand)]"
-                  >
-                    {anyLoading ? '刷新中…' : '刷新'}
-                  </button>
-                </div>
+                {totalTaskNotes > 0 && (
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">{totalTaskNotes} 项</span>
+                )}
               </div>
 
               {actionErr && (
@@ -339,7 +348,7 @@ export function PupilHomePage() {
                   const rec = task.recipients[0]
                   const items = rec?.items ?? []
                   const unitIds = [...new Set(items.map((it) => it.unitId))]
-                  const firstMeta = unitIds[0] ? unitTitleOf(index, unitIds[0]) : { title: '学习任务', bookId: '', bookName: '' }
+                  const firstMeta = unitIds[0] ? unitMetaOf(index, unitIds[0]) : { title: '学习任务', bookId: '', bookName: '', wordCount: 0 }
                   const title = unitIds.length > 1 ? `${firstMeta.title} 等 ${unitIds.length} 单元` : firstMeta.title
                   const allDone = items.length > 0 && items.every((it) => !!it.completedAt)
                   const anyStarted = items.some((it) => !!it.completedAt || it.done > 0)
@@ -360,7 +369,7 @@ export function PupilHomePage() {
                     <article
                       key={task.id}
                       data-task-id={task.id}
-                      className={`pupil-note-card ${allDone ? 'done' : ''}`}
+                      className={`pupil-note-card ${allDone ? 'done' : ''} ${due?.tone === 'urgent' ? 'urgent' : ''}`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -371,7 +380,10 @@ export function PupilHomePage() {
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {items.map((it) => {
-                            const chip = moduleChipState(it)
+                            const itemWordCount =
+                              home?.units.find((u) => u.unitId === it.unitId)?.wordCounts?.total ??
+                              unitMetaOf(index, it.unitId).wordCount
+                            const chip = moduleChipState(it, itemWordCount)
                             return (
                               <button
                                 key={`${it.unitId}-${it.module}`}

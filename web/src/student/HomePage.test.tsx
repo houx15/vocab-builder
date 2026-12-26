@@ -6,7 +6,9 @@ import * as content from '../lib/content'
 import { useSession } from '../lib/session'
 import { effectiveMood, stageFromLeaves } from '../lib/sprout'
 import { StartPage } from './pages'
+import { CollectionPage } from './CollectionPage'
 import { PupilHomePage } from './PupilHomePage'
+import { SelfStudyPage, UnitHubPage } from './SelfStudyPage'
 
 vi.mock('../lib/audio', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/audio')>()),
@@ -23,6 +25,23 @@ vi.mock('../lib/content', async (importOriginal) => ({
       { unit: { id: 'u1', title: 'Unit 1 On the Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' },
       { unit: { id: 'u2', title: 'Unit 2 In the Garden', order: 2, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 14, pack: '' },
     ],
+  }),
+  loadPack: async (unitId: string) => ({
+    schemaVersion: '1.0',
+    book: { id: 'b1', name: '三上' },
+    unit: { id: unitId, title: unitId === 'u1' ? 'Unit 1 On the Farm' : 'Unit 2 In the Garden', order: 1, sticker: '' },
+    words: Array.from({ length: 13 }, (_, i) => ({
+      id: `${unitId}-w${i + 1}`,
+      text: `word${i + 1}`,
+      zh: `词${i + 1}`,
+      pos: 'n.',
+      ipa: '/w/',
+      audio: '',
+      image: '',
+      isException: false,
+      chunks: [],
+      sentences: [],
+    })),
   }),
 }))
 
@@ -430,5 +449,167 @@ describe('PupilHomePage (P2)', () => {
 
     await screen.findByText('老师今天没有布置新任务')
     expect(clearSpy).toHaveBeenCalled()
+  })
+
+  it('never displays doubled 13/26 learn count, renders 0% empty bar at 0 leaves, and fires living moments once only', async () => {
+    useSession.setState({
+      garden: {
+        leaves: 0,
+        days: 0,
+        streak: 0,
+        stage: 0,
+        drooping: false,
+        lastDay: null,
+        sproutKind: 'sprout1',
+        companion: 'peach',
+        mood: 'well',
+      },
+    })
+    mockGetRoutes({
+      '/me/tasks': {
+        timezone: 'Asia/Shanghai',
+        reviewCount: 0,
+        checkedIn: [],
+        inactive: [],
+        weakWords: [],
+        stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+        tasks: [
+          {
+            id: 't-26',
+            groupId: 'g1',
+            groupName: '三(1)班',
+            assignedAt: '2026-12-25T08:00:00+08:00',
+            dueAt: null,
+            cancelledAt: null,
+            rankEnabled: false,
+            pace: 'normal',
+            shuffle: false,
+            note: '',
+            total: 1,
+            done: 0,
+            behind: [],
+            pendingMark: [],
+            mistakes: [],
+            stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+            recipients: [
+              {
+                studentId: 'child',
+                nickname: '林知夏',
+                assignedAt: '2026-12-25T08:00:00+08:00',
+                note: '',
+                stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+                items: [
+                  { unitId: 'u1', module: 'learn', done: 13, total: 26, completedAt: null, dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      '/me/dictations': { items: [] },
+    })
+
+    const { container, unmount } = render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('单词 · 待小测')).toBeTruthy()
+    expect(screen.queryByText(/13\/26/)).toBeNull()
+    const fill = container.querySelector('.habitat-progress-track > span') as HTMLElement
+    expect(fill.style.width).toBe('0%')
+
+    // Gain leaves -> fires leaf moment ONCE
+    act(() => {
+      useSession.setState({
+        garden: {
+          leaves: 5,
+          days: 1,
+          streak: 1,
+          stage: 0,
+          drooping: false,
+          lastDay: '2026-12-26',
+          sproutKind: 'sprout1',
+          companion: 'peach',
+          mood: 'well',
+        },
+      })
+    })
+    expect(container.querySelector('.habitat-card')?.getAttribute('data-moment')).toBe('leaf')
+
+    // Reloading with same garden state NEVER replays the moment
+    unmount()
+    const second = render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+    expect(second.container.querySelector('.habitat-card')?.getAttribute('data-moment')).toBe('idle')
+  })
+})
+
+describe('CollectionPage & SelfStudyPage (P5)', () => {
+  it('shows all 6 growth stages and allows switching sprout while keeping leaves and stage', async () => {
+    const chooseMock = vi.fn().mockImplementation(async (nextKind: string) => {
+      useSession.setState((s) => ({
+        garden: s.garden ? { ...s.garden, sproutKind: nextKind } : s.garden,
+      }))
+    })
+    useSession.setState({ chooseSprout: chooseMock as never })
+    mockGetRoutes({ '/me/word-states': { items: [] } })
+
+    render(
+      <MemoryRouter initialEntries={['/collection']}>
+        <CollectionPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('已解锁 2 / 6 个形态')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /换一颗芽/ }))
+    fireEvent.click(screen.getByRole('button', { name: /叶荚小芽/ }))
+    expect(chooseMock).toHaveBeenCalledWith('sprout3')
+    expect(await screen.findByText(/142 片叶子和当前成长阶段都原样保留/)).toBeTruthy()
+  })
+
+  it('deduplicates book progress numbers on SelfStudyPage and shows 再练一遍 (secondary) when unit mastered', async () => {
+    useSession.setState({
+      home: {
+        ...useSession.getState().home!,
+        currentBookId: 'b1',
+        units: [
+          {
+            unitId: 'u1',
+            unitTitle: 'Unit 1 On the Farm',
+            status: 'in_progress',
+            wordCounts: { total: 13, notStarted: 0, learning: 0, mastered: 13, dormant: 0, graduated: 0 },
+          },
+        ],
+      } as unknown as NonNullable<typeof initial.home>,
+    })
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/books']}>
+        <SelfStudyPage />
+      </MemoryRouter>,
+    )
+
+    // Book tab shows only book name, not duplicate count; bar shows count once
+    const tab = await screen.findByRole('tab', { name: '三上' })
+    expect(tab.textContent).toBe('三上')
+    expect(screen.getByText('已掌握 2 / 27 词')).toBeTruthy()
+    unmount()
+
+    render(
+      <MemoryRouter initialEntries={['/books/b1/units/u1']}>
+        <Routes>
+          <Route path="/books/:bookId/units/:unitId" element={<UnitHubPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const retryLabel = await screen.findByText('再练一遍')
+    expect(retryLabel.className).toContain('secondary')
+    expect(retryLabel.className).not.toContain('primary')
   })
 })

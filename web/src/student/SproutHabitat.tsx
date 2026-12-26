@@ -112,7 +112,55 @@ export function SproutHabitat({
         </div>
       </div>
 
-      {/* Grounded Meadow Stage — ONE continuous full-width ground */}
+      {/* Continuous full-card meadow ground running seamlessly to the bottom edge */}
+      <svg
+        className="habitat-ground-svg"
+        viewBox="0 0 640 240"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M0 54 Q180 18 360 44 T640 36 L640 240 L0 240 Z"
+          fill={dry ? '#eae0c2' : '#dce9ca'}
+        />
+        <path
+          d="M0 86 Q210 60 420 78 T640 68 L640 240 L0 240 Z"
+          fill={dry ? '#e1d5b0' : '#cfe2b7'}
+        />
+        {/* Subtle grounded meadow daisies that grow richer with stage */}
+        {!dry && (
+          <>
+            <circle cx="92" cy="116" r="4" fill="#fffdf6" />
+            <circle cx="92" cy="116" r="1.6" fill="#e9bd4e" />
+            <circle cx="542" cy="110" r="3.6" fill="#fffdf6" />
+            <circle cx="542" cy="110" r="1.4" fill="#e9bd4e" />
+          </>
+        )}
+        {!dry && stage >= 1 && (
+          <>
+            <circle cx="152" cy="102" r="4.5" fill="#fffdf6" />
+            <circle cx="152" cy="102" r="1.8" fill="#f1c453" />
+            <circle cx="484" cy="126" r="4" fill="#fffdf6" />
+            <circle cx="484" cy="126" r="1.6" fill="#f1c453" />
+          </>
+        )}
+        {!dry && stage >= 2 && (
+          <>
+            <circle cx="64" cy="152" r="3.6" fill="#fffdf6" />
+            <circle cx="64" cy="152" r="1.4" fill="#f1c453" />
+            <circle cx="566" cy="148" r="4" fill="#fffdf6" />
+            <circle cx="566" cy="148" r="1.5" fill="#f1c453" />
+          </>
+        )}
+        {!dry && stage >= 4 && (
+          <>
+            <path d="M96 34 l2.5 5 5.5 2.5 -5.5 2.5 -2.5 5 -2.5-5 -5.5-2.5 5.5-2.5z" fill="#e9c153" opacity="0.85" />
+            <path d="M548 30 l2 4 4.5 2 -4.5 2 -2 4 -2-4 -4.5-2 4.5-2z" fill="#e9c153" opacity="0.85" />
+          </>
+        )}
+      </svg>
+
+      {/* Grounded Meadow Stage */}
       <div className="habitat-stage">
         {/* Soft golden glow for stage evolution */}
         {isEvolve && (
@@ -165,53 +213,13 @@ export function SproutHabitat({
           />
         )}
 
-        {/* Continuous full-width soft meadow hills */}
-        <svg
-          className="habitat-ground-svg"
-          viewBox="0 0 640 120"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M0 36 Q180 8 360 28 T640 22 L640 120 L0 120 Z"
-            fill={dry ? '#e8dfc0' : '#dae7c7'}
-          />
-          <path
-            d="M0 58 Q210 38 420 52 T640 44 L640 120 L0 120 Z"
-            fill={dry ? '#dfd3ae' : '#cce0b4'}
-          />
-          {/* Subtle grounded daisies/clover that grow richer with stage */}
-          {!dry && stage >= 1 && (
-            <>
-              <circle cx="88" cy="78" r="4" fill="#fffdf6" />
-              <circle cx="88" cy="78" r="1.6" fill="#e9bd4e" />
-              <circle cx="536" cy="72" r="3.5" fill="#fffdf6" />
-              <circle cx="536" cy="72" r="1.4" fill="#e9bd4e" />
-            </>
-          )}
-          {!dry && stage >= 2 && (
-            <>
-              <circle cx="144" cy="68" r="4.5" fill="#fffdf6" />
-              <circle cx="144" cy="68" r="1.8" fill="#f1c453" />
-              <circle cx="486" cy="84" r="4" fill="#fffdf6" />
-              <circle cx="486" cy="84" r="1.6" fill="#f1c453" />
-            </>
-          )}
-          {!dry && stage >= 4 && (
-            <>
-              <path d="M96 34 l2.5 5 5.5 2.5 -5.5 2.5 -2.5 5 -2.5-5 -5.5-2.5 5.5-2.5z" fill="#e9c153" opacity="0.85" />
-              <path d="M548 30 l2 4 4.5 2 -4.5 2 -2 4 -2-4 -4.5-2 4.5-2z" fill="#e9c153" opacity="0.85" />
-            </>
-          )}
-        </svg>
-
         {/* Hero solo sprout standing firmly on the meadow */}
         <motion.img
           key={`${kind}-${stage}-${mood}`}
           src={sproutImageUrl(kind, stage, mood)}
           alt={`${info.name} · ${info.stageNames[stage]}`}
-          width={220}
-          height={220}
+          width={260}
+          height={260}
           fetchPriority="high"
           initial={
             isPlanting
@@ -232,7 +240,7 @@ export function SproutHabitat({
                     : { y: 0, scale: 1 }
           }
           transition={{ duration: isEvolve ? 0.85 : 0.65, ease: 'easeOut' }}
-          className="habitat-sprout-img"
+          className={`habitat-sprout-img ${stage === 0 ? 'stage-seed' : ''}`}
           draggable={false}
         />
 
@@ -255,7 +263,7 @@ export function SproutHabitat({
         />
       </div>
 
-      {/* Caption & progress bar */}
+      {/* Caption & progress bar resting directly on the continuous meadow */}
       <div className="habitat-footer">
         <div className="habitat-status-title">{copy.title}</div>
         <div className="habitat-status-sub">{copy.sub}</div>
@@ -267,7 +275,7 @@ export function SproutHabitat({
           aria-valuemax={100}
           aria-label="当前成长进度"
         >
-          <span style={{ width: `${Math.max(4, Math.round(next.progress * 100))}%` }} />
+          <span style={{ width: `${leaves <= 0 ? 0 : Math.round(next.progress * 100)}%` }} />
         </div>
       </div>
     </section>
