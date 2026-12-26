@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api } from '../lib/api'
+import * as content from '../lib/content'
 import { useSession } from '../lib/session'
 import { effectiveMood, stageFromLeaves } from '../lib/sprout'
 import { StartPage } from './pages'
@@ -265,5 +266,169 @@ describe('PupilHomePage (P2)', () => {
     expect(screen.getByText(/叶片一片都没少/)).toBeTruthy()
     const sproutImg = screen.getByAltText(/草地小芽 · 双叶小芽/) as HTMLImageElement
     expect(sproutImg.getAttribute('src')).toBe('/art/sprouts/s2-100-wilting.webp')
+  })
+
+  it('distinguishes failed dictations from an empty task list, shows 再试一次, and recovers on retry', async () => {
+    let failDict = true
+    vi.spyOn(api, 'GET').mockImplementation((path: string) => {
+      if (path === '/me/tasks') {
+        return Promise.resolve({
+          data: { timezone: 'Asia/Shanghai', reviewCount: 0, checkedIn: [], inactive: [], weakWords: [], stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 }, tasks: [] },
+          response: new Response(),
+        }) as never
+      }
+      if (path === '/me/dictations') {
+        if (failDict) return Promise.reject(new Error('offline')) as never
+        return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+      }
+      return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('听写任务暂时没加载出来')
+    expect(screen.queryByText('老师今天没有布置新任务')).toBeNull()
+
+    failDict = false
+    fireEvent.click(screen.getByRole('button', { name: '再试一次' }))
+    expect(await screen.findByText('老师今天没有布置新任务')).toBeTruthy()
+  })
+
+  it('stays in loading and never shows empty state while dictations are still in flight', async () => {
+    let resolveDict!: (v: unknown) => void
+    vi.spyOn(api, 'GET').mockImplementation((path: string) => {
+      if (path === '/me/tasks') {
+        return Promise.resolve({
+          data: { timezone: 'Asia/Shanghai', reviewCount: 0, checkedIn: [], inactive: [], weakWords: [], stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 }, tasks: [] },
+          response: new Response(),
+        }) as never
+      }
+      if (path === '/me/dictations') {
+        return new Promise((res) => {
+          resolveDict = res
+        }) as never
+      }
+      return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('正在查看老师布置的任务…')).toBeTruthy()
+    expect(screen.queryByText('老师今天没有布置新任务')).toBeNull()
+
+    await act(async () => {
+      resolveDict({ data: { items: [] }, response: new Response() })
+    })
+    expect(await screen.findByText('老师今天没有布置新任务')).toBeTruthy()
+  })
+
+  it('keeps selfCheck self-study dictations out of teacher assignments and keeps finished no-due tasks open', async () => {
+    mockGetRoutes({
+      '/me/tasks': {
+        timezone: 'Asia/Shanghai',
+        reviewCount: 0,
+        checkedIn: [],
+        inactive: [],
+        weakWords: [],
+        stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+        tasks: [
+          {
+            id: 't-done-nodue',
+            groupId: null,
+            groupName: null,
+            assignedAt: '2026-12-25T08:00:00+08:00',
+            dueAt: null,
+            cancelledAt: null,
+            rankEnabled: false,
+            pace: 'normal',
+            shuffle: false,
+            note: '',
+            total: 1,
+            done: 1,
+            behind: [],
+            pendingMark: [],
+            mistakes: [],
+            stats: { words: [], wrongWords: [], accuracy: 1, responseMs: 60_000, leaves: 13 },
+            recipients: [
+              {
+                studentId: 'child',
+                nickname: '林知夏',
+                assignedAt: '2026-12-25T08:00:00+08:00',
+                note: '',
+                stats: { words: [], wrongWords: [], accuracy: 1, responseMs: 60_000, leaves: 13 },
+                items: [
+                  { unitId: 'u1', module: 'learn', done: 13, total: 13, completedAt: '2026-12-25T09:00:00+08:00', dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: 1, responseMs: 60_000, leaves: 13 } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      '/me/dictations': {
+        items: [
+          {
+            id: 'self-dict-1',
+            studentId: 'child',
+            studentNumber: '260301',
+            displayName: '林知夏',
+            title: '自学听写',
+            pace: 'normal',
+            createdAt: '',
+            status: 'assigned',
+            selfCheck: true,
+            words: [{ wordId: 'w1', unitId: 'u2', text: 'leaf', zh: '叶子', pos: 'n.' }],
+            photoCount: 0,
+            verdicts: [],
+            comment: '',
+          },
+        ],
+      },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Unit 1 On the Farm')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '已完成' })).toBeTruthy()
+    // Self-study selfCheck dictation must NEVER appear in 老师布置的
+    expect(screen.queryByText('自学听写')).toBeNull()
+  })
+
+  it('refreshes the cached catalog when a newly granted book appears in home.books', async () => {
+    const clearSpy = vi.spyOn(content, 'clearIndexCache')
+    useSession.setState({
+      home: {
+        ...useSession.getState().home!,
+        books: [
+          { bookId: 'b1', bookName: '三上', grantedAt: '', wordCounts: { total: 27, notStarted: 20, learning: 5, mastered: 2, dormant: 0, graduated: 0 } },
+          { bookId: 'b2', bookName: '三下', grantedAt: '', wordCounts: { total: 10, notStarted: 10, learning: 0, mastered: 0, dormant: 0, graduated: 0 } },
+        ],
+      },
+    })
+    mockGetRoutes({
+      '/me/tasks': { timezone: 'Asia/Shanghai', reviewCount: 0, checkedIn: [], inactive: [], weakWords: [], stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 }, tasks: [] },
+      '/me/dictations': { items: [] },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    await screen.findByText('老师今天没有布置新任务')
+    expect(clearSpy).toHaveBeenCalled()
   })
 })

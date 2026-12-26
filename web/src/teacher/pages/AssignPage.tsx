@@ -107,8 +107,9 @@ export function AssignPage() {
         ? 'dictation'
         : 'unit'
   const [mode, setMode] = useState<Mode>(initialMode)
-  // Cause C: keep requestId across mode switches (e.g. to 按词听写 and back) until server gives a definite answer or teacher explicitly chooses to publish a second task.
+  // Cause C: keep requestId & allowDuplicate across mode switches and retries until server gives a definite answer.
   const [unitRequestId, setUnitRequestId] = useState<string>(() => makeUuid())
+  const [unitAllowDuplicate, setUnitAllowDuplicate] = useState(false)
   const [unitConflict, setUnitConflict] = useState<PublishConflict | null>(null)
 
   return (
@@ -150,6 +151,8 @@ export function AssignPage() {
         <UnitTaskComposer
           requestId={unitRequestId}
           setRequestId={setUnitRequestId}
+          allowDuplicate={unitAllowDuplicate}
+          setAllowDuplicate={setUnitAllowDuplicate}
           publishConflict={unitConflict}
           setPublishConflict={setUnitConflict}
         />
@@ -163,11 +166,15 @@ export function AssignPage() {
 function UnitTaskComposer({
   requestId,
   setRequestId,
+  allowDuplicate,
+  setAllowDuplicate,
   publishConflict,
   setPublishConflict,
 }: {
   requestId: string
   setRequestId: (id: string) => void
+  allowDuplicate: boolean
+  setAllowDuplicate: (v: boolean) => void
   publishConflict: PublishConflict | null
   setPublishConflict: (c: PublishConflict | null) => void
 }) {
@@ -380,6 +387,7 @@ function UnitTaskComposer({
     )
     if (created) {
       setRequestId(makeUuid())
+      setAllowDuplicate(false)
       savePrefs({
         groupId: effectiveTargetMode === 'class' ? activeGroupId : prefs.groupId,
         bookId: activeBookId,
@@ -389,11 +397,12 @@ function UnitTaskComposer({
     }
   }
 
-  const handlePublish = () => submitWithRequestId(requestId, false)
+  const handlePublish = () => submitWithRequestId(requestId, allowDuplicate)
 
   const handlePublishAsSecondTask = () => {
     const freshId = makeUuid()
     setRequestId(freshId)
+    setAllowDuplicate(true)
     void submitWithRequestId(freshId, true)
   }
 

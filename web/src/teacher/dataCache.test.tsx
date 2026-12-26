@@ -233,4 +233,45 @@ describe('teacher data cache, 404/403 eviction & X-Auth-User gate (Cause A + Gat
     expect(screen.queryByText(/groups:1/)).toBeNull()
     view.unmount()
   })
+
+  it('visibility check ignores transient network/5xx errors and only signs out on 401 or different account', async () => {
+    const { TeacherApp } = await import('./TeacherApp')
+    const { MemoryRouter, Route, Routes } = await import('react-router-dom')
+    useTeacherAuth.setState({
+      status: 'in',
+      session: { csrfToken: 'c1', expiresAt: '', user: { id: 'teacher-A', displayName: '甲老师', userType: 'teacher' } },
+    })
+    mockGet.mockImplementation(async (path: string) => {
+      if (path === '/auth/me') return errRes(503, 'unavailable', '服务忙')
+      return okRes({ items: [], tasks: [], timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [] })
+    })
+
+    const view = render(
+      <MemoryRouter initialEntries={['/teacher/data']}>
+        <Routes>
+          <Route path="/teacher/*" element={<TeacherApp />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // Simulate returning to tab while server returns 503
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    // Teacher stays signed in (session NOT cleared!)
+    expect(useTeacherAuth.getState().status).toBe('in')
+    expect(useTeacherAuth.getState().session?.user.id).toBe('teacher-A')
+
+    // Now returning to tab gets explicit 401 -> signs out cleanly
+    mockGet.mockImplementation(async (path: string) => {
+      if (path === '/auth/me') return errRes(401, 'unauthorized', '请先登录。')
+      return okRes({})
+    })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(useTeacherAuth.getState().status).toBe('out')
+    view.unmount()
+  })
 })

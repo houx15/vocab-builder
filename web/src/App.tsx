@@ -1,7 +1,7 @@
 import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { ACCOUNT_EVENT_KEY, api, call, parseAccountEvent, setAccountMismatchHandler } from './lib/api'
+import { ACCOUNT_EVENT_KEY, api, ApiFailure, call, parseAccountEvent, setAccountMismatchHandler } from './lib/api'
 import { forgetStudent, useSession } from './lib/session'
 import { CollectionPage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
 import { PupilHomePage } from './student/PupilHomePage'
@@ -52,7 +52,12 @@ function StudentAccountGate() {
       if (!cur) return
       void call(api.GET('/auth/me')).then(
         (me) => handleSwitch(`${me.user.userType}:${me.user.id}`),
-        () => handleSwitch(null),
+        (err: unknown) => {
+          // Only a clear 401 ends the student session; network/5xx errors keep it intact.
+          if (err instanceof ApiFailure && err.status === 401) {
+            handleSwitch(null)
+          }
+        },
       )
     }
 

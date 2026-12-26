@@ -67,6 +67,9 @@ export function setAccountMismatchHandler(fn: (actual: string) => void): () => v
   return () => accountMismatchHandlers.delete(fn)
 }
 
+/** Remember which expectedAccount each outgoing request was started under so late 401s from a prior account are ignored. */
+const requestAccount = new WeakMap<Request, string | null>()
+
 function checkResponseAccount(response: Response, url: string): boolean {
   if (url.includes('/auth/')) return true
   const actual = response.headers?.get?.('X-Auth-User')
@@ -79,6 +82,7 @@ function checkResponseAccount(response: Response, url: string): boolean {
 
 const auth: Middleware = {
   onRequest({ request }) {
+    requestAccount.set(request, expectedAccount)
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       const t = csrfFromCookie()
       if (t) request.headers.set('X-CSRF-Token', t)
@@ -87,7 +91,11 @@ const auth: Middleware = {
   },
   onResponse({ response, request }) {
     if (response.status === 401 && !request.url.includes('/auth/')) {
-      unauthorizedHandlers.forEach((fn) => fn())
+      const startedUnder = requestAccount.get(request)
+      // Ignore late 401s belonging to an earlier account after switching accounts.
+      if (startedUnder === expectedAccount) {
+        unauthorizedHandlers.forEach((fn) => fn())
+      }
     } else {
       checkResponseAccount(response, request.url)
     }

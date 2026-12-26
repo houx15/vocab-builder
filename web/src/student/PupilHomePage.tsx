@@ -17,8 +17,7 @@ import { hasTextbookPreview } from '../preview/available'
 import { dateInTz } from '../teacher/taskFormat'
 import {
   startOrResumeUnitDictation,
-  usePupilDictations,
-  usePupilTasks,
+  usePupilHomeData,
   useUnitRanking,
   type DictationItem,
   type LearningTask,
@@ -84,8 +83,9 @@ export function PupilHomePage() {
   const logout = useSession((s) => s.logout)
   const navigate = useNavigate()
 
-  const { board, loading: tasksLoading, error: tasksError, refresh: refreshTasks } = usePupilTasks(student.id)
-  const { items: dictations, refresh: refreshDictations } = usePupilDictations(student.id)
+  const { tasksState, dictState, allReady, anyLoading, anyError, refresh: refreshHomeData } = usePupilHomeData(student.id)
+  const board = tasksState.data
+  const dictations = dictState.data
 
   const [index, setIndex] = useState<ContentIndex | null>(null)
   const [startingId, setStartingId] = useState<string | null>(null)
@@ -295,14 +295,13 @@ export function PupilHomePage() {
                   <button
                     type="button"
                     onClick={() => {
-                      void refreshTasks()
-                      void refreshDictations()
+                      void refreshHomeData()
                       void useSession.getState().loadGarden()
                       void useSession.getState().loadHome()
                     }}
                     className="font-semibold text-[var(--ink-soft)] hover:text-[var(--brand)]"
                   >
-                    {tasksLoading ? '刷新中…' : '刷新'}
+                    {anyLoading ? '刷新中…' : '刷新'}
                   </button>
                 </div>
               </div>
@@ -313,13 +312,25 @@ export function PupilHomePage() {
                 </p>
               )}
 
-              {tasksError && !board && (
-                <div role="alert" className="pupil-note-card flex items-center justify-between gap-2">
-                  <span className="text-sm text-[var(--terra-ink)]">任务暂时没加载出来，检查网络后再试试。</span>
-                  <button type="button" onClick={() => void refreshTasks()} className="pupil-note-btn secondary">
-                    重试
+              {anyError && (
+                <div role="alert" className="pupil-note-card mb-2.5 flex items-center justify-between gap-2">
+                  <span className="text-sm text-[var(--terra-ink)]">
+                    {tasksState.status === 'error' && dictState.status === 'error'
+                      ? '任务和听写暂时没加载出来，检查网络后再试试。'
+                      : dictState.status === 'error'
+                        ? '听写任务暂时没加载出来，先看看其他内容。'
+                        : '部分任务暂时没加载出来，先看看其他内容。'}
+                  </span>
+                  <button type="button" onClick={() => void refreshHomeData()} className="pupil-note-btn secondary">
+                    再试一次
                   </button>
                 </div>
+              )}
+
+              {anyLoading && totalTaskNotes === 0 && !anyError && (
+                <p role="status" className="py-5 text-sm text-[var(--ink-soft)]">
+                  正在查看老师布置的任务…
+                </p>
               )}
 
               <div className="pupil-note-list">
@@ -413,8 +424,8 @@ export function PupilHomePage() {
                   )
                 })}
 
-                {/* 4. Empty state when teacher gave nothing */}
-                {!tasksLoading && !tasksError && totalTaskNotes === 0 && (
+                {/* 4. Empty state ONLY when BOTH tasks AND dictations succeeded and are empty */}
+                {allReady && totalTaskNotes === 0 && (
                   <div className="pupil-empty-note">
                     {hasBooks ? (
                       <>

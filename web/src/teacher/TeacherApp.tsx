@@ -3,7 +3,7 @@ import { Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, use
 import { Brand } from '../components/Brand'
 import { LoadingState } from '../components/DesignPrimitives'
 import { Icon, type IconName } from '../components/Icon'
-import { ACCOUNT_EVENT_KEY, api, call, parseAccountEvent, setAccountMismatchHandler, setUnauthorizedHandler } from '../lib/api'
+import { ACCOUNT_EVENT_KEY, api, ApiFailure, call, parseAccountEvent, setAccountMismatchHandler, setUnauthorizedHandler } from '../lib/api'
 import { useTeacherAuth } from './auth'
 import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useGroups, useStudents, useTasks, useTeacherBase } from './data'
 import { OverviewPage } from './pages/OverviewPage'
@@ -53,12 +53,17 @@ export function TeacherApp() {
     }
 
     // Gate 1: when a teacher tab becomes visible again, verify once who is signed in.
+    // Only a clear 401 (not signed in) or another account ends the session; network/5xx errors keep the current session & drafts.
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return
       if (!useTeacherAuth.getState().session) return
       void call(api.GET('/auth/me')).then(
         (me) => applySwitch(`${me.user.userType}:${me.user.id}`),
-        () => applySwitch(null),
+        (err: unknown) => {
+          if (err instanceof ApiFailure && err.status === 401) {
+            applySwitch(null)
+          }
+        },
       )
     }
 

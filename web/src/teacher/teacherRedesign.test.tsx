@@ -804,8 +804,18 @@ describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', ()
     fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
     const openLink = await screen.findByRole('link', { name: '打开已发布任务' })
     expect(openLink.getAttribute('href')).toBe('/teacher/tasks/dup-existing-1')
+    // Simulate lost response on 另发一份新任务, followed by a plain retry: retry MUST keep both freshId and allowDuplicate: true!
+    createMock.mockReset()
+    createMock.mockRejectedValueOnce(new Error('网络超时'))
+    createMock.mockResolvedValueOnce({ id: 'explicit-dup-2' } as never)
     fireEvent.click(screen.getByRole('button', { name: '另发一份新任务' }))
+    await screen.findByText(/网络超时/)
+    const dupKey = createMock.mock.calls[0][0].requestId
+    expect(createMock.mock.calls[0][0].allowDuplicate).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
     await screen.findByText('dup-second-ok')
+    expect(createMock.mock.calls[1][0].requestId).toBe(dupKey)
     expect(createMock.mock.calls[1][0].allowDuplicate).toBe(true)
   })
 })
