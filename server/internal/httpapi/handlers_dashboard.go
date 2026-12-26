@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
+	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/db"
 	"github.com/houx15/vocab-builder/server/internal/mastery"
 )
@@ -85,40 +87,10 @@ func (s *Server) GetUnitDashboard(ctx context.Context, req api.GetUnitDashboardR
 		out.Students = append(out.Students, row)
 	}
 
-	states, err := s.q.ListWordStatesForTeacherUnit(ctx, db.ListWordStatesForTeacherUnitParams{TeacherID: teacher, UnitID: u.ID})
+	grid, err := s.wordGrid(ctx, u, students, now)
 	if err != nil {
 		return nil, err
 	}
-	type key struct {
-		student [16]byte
-		word    string
-	}
-	byKey := map[key]*db.WordState{}
-	for i := range states {
-		byKey[key{states[i].StudentID, states[i].WordID}] = &states[i]
-	}
-	grid := api.WordGrid{UnitId: u.ID, Words: []api.WordGridColumn{}, Rows: []api.WordGridRow{}}
-	colMastered := make([]int, len(u.Words))
-	for _, st := range students {
-		row := api.WordGridRow{StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, Cells: []api.WordStatus{}}
-		for j, w := range u.Words {
-			status := s.wordStateDTO(byKey[key{st.ID, w.ID}], w.ID, u.ID, now).Status
-			row.Cells = append(row.Cells, status)
-			if countsAsMastered(status) {
-				row.MasteredCount++
-				colMastered[j]++
-			}
-		}
-		row.MasteryRatio = ratio(row.MasteredCount, len(u.Words))
-		grid.Rows = append(grid.Rows, row)
-	}
-	total := 0
-	for j, w := range u.Words {
-		zh := w.Zh
-		grid.Words = append(grid.Words, api.WordGridColumn{WordId: w.ID, Text: w.Text, Zh: &zh, MasteredCount: colMastered[j], MasteryRatio: ratio(colMastered[j], len(students))})
-		total += colMastered[j]
-	}
-	grid.OverallMasteryRatio = ratio(total, len(students)*len(u.Words))
 	out.WordGrid = grid
 	return api.GetUnitDashboard200JSONResponse(out), nil
 }
@@ -238,4 +210,69 @@ func (s *Server) reviewCalendar(ctx context.Context, studentID uuid.UUID, states
 		}
 	}
 	return mastery.ReviewCalendar(items, pending, today, days, loc), nil
+}
+
+func (s *Server) wordGrid(ctx context.Context, u *content.Unit, students []db.Student, now time.Time) (api.WordGrid, error) {
+	states, err := s.q.ListWordStatesForTeacherUnit(ctx, db.ListWordStatesForTeacherUnitParams{TeacherID: mustTeacher(ctx), UnitID: u.ID})
+	if err != nil {
+		return api.WordGrid{}, err
+	}
+	type key struct {
+		student [16]byte
+		word    string
+	}
+	byKey := map[key]*db.WordState{}
+	for i := range states {
+		byKey[key{states[i].StudentID, states[i].WordID}] = &states[i]
+	}
+	grid := api.WordGrid{UnitId: u.ID, Words: []api.WordGridColumn{}, Rows: []api.WordGridRow{}}
+	colMastered := make([]int, len(u.Words))
+	for _, st := range students {
+		row := api.WordGridRow{StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, Cells: []api.WordStatus{}}
+		for j, w := range u.Words {
+			status := s.wordStateDTO(byKey[key{st.ID, w.ID}], w.ID, u.ID, now).Status
+			row.Cells = append(row.Cells, status)
+			if countsAsMastered(status) {
+				row.MasteredCount++
+				colMastered[j]++
+			}
+		}
+		row.MasteryRatio = ratio(row.MasteredCount, len(u.Words))
+		grid.Rows = append(grid.Rows, row)
+	}
+	total := 0
+	for j, w := range u.Words {
+		zh := w.Zh
+		grid.Words = append(grid.Words, api.WordGridColumn{WordId: w.ID, Text: w.Text, Zh: &zh, MasteredCount: colMastered[j], MasteryRatio: ratio(colMastered[j], len(students))})
+		total += colMastered[j]
+	}
+	grid.OverallMasteryRatio = ratio(total, len(students)*len(u.Words))
+
+	return grid, nil
+}
+
+func (s *Server) TaskWordGrid(ctx context.Context, req api.TaskWordGridRequestObject) (api.TaskWordGridResponseObject, error) {
+	teacher := mustTeacher(ctx)
+	rows, err := s.pool.Query(ctx, `SELECT r.student_id FROM task_recipients r JOIN learning_tasks t ON t.id=r.task_id
+ WHERE t.teacher_id=$1 AND t.id=$2 AND EXISTS(SELECT 1 FROM task_modules m WHERE m.task_id=t.id AND m.unit_id=$3)`, teacher, req.Id, req.UnitId)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	u, ok := s.content.Unit(req.UnitId)
+	if !ok || len(ids) == 0 {
+		return nil, errNotFound("任务单元")
+	}
+	students, err := s.q.ListStudentsForTeacherByIDs(ctx, db.ListStudentsForTeacherByIDsParams{TeacherID: teacher, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	if len(students) == 0 {
+		return nil, errNotFound("任务")
+	}
+	grid, err := s.wordGrid(ctx, u, students, s.now())
+	return api.TaskWordGrid200JSONResponse(grid), err
 }

@@ -137,3 +137,10 @@ SELECT * FROM attempts WHERE book_test_id = $1 AND student_id = $2 ORDER BY clie
 -- name: AwardLeaf :exec
 INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
 VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING;
+
+-- name: RecordGrantSource :exec
+INSERT INTO book_grant_sources(student_id,book_id,group_id)
+SELECT @student_id::uuid,@book_id::text,sqlc.narg(group_id)::uuid
+WHERE NOT EXISTS (SELECT 1 FROM book_grant_sources b WHERE b.student_id = @student_id AND b.book_id = @book_id
+ AND b.group_id IS NOT DISTINCT FROM sqlc.narg(group_id)::uuid)
+ON CONFLICT DO NOTHING;

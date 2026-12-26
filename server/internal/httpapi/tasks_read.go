@@ -24,7 +24,7 @@ WITH selected AS (
  AND ($4::timestamptz IS NULL OR coalesce(t.due_at,'infinity')>$4 AND coalesce(t.cancelled_at,'infinity')>$4)
  AND ($5::timestamptz IS NULL OR r.assigned_at<$5)
  AND (NOT $6 OR t.cancelled_at IS NULL AND (t.due_at IS NULL OR t.due_at>$7))
- AND (NOT $8 OR t.cancelled_at IS NULL)
+ AND (NOT $8 OR t.cancelled_at IS NULL) AND ($9::uuid IS NULL OR t.group_id=$9)
 )
 `
 const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
@@ -83,10 +83,10 @@ LEFT JOIN LATERAL (
 ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
 
 type taskFilter struct {
-	teacher             uuid.UUID
-	task, student       *uuid.UUID
-	from, to            *string
-	active, studentView bool
+	teacher              uuid.UUID
+	task, student, group *uuid.UUID
+	from, to             *string
+	active, studentView  bool
 }
 
 func (s *Server) taskDates(f taskFilter) (*time.Time, *time.Time, error) {
@@ -118,7 +118,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView)
+	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView, f.group)
 	if err != nil {
 		return out, err
 	}
@@ -143,7 +143,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 	for rows.Next() {
 		var task api.LearningTask
 		var who api.TaskRecipient
-		item := api.ModuleResult{DictationIds: []uuid.UUID{}}
+		item := api.ModuleResult{PendingMark: []uuid.UUID{}, DictationIds: []uuid.UUID{}}
 		var legacy bool
 		var size, spell, answered, correct, submitted, marked int
 		var prior, read, learned, handed *time.Time
@@ -205,6 +205,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 				item.CompletedAt = handed
 				item.Marked = marked == item.Total
 			}
+			item.PendingMark = append(item.PendingMark, pending...)
 			t.PendingMark = append(t.PendingMark, pending...)
 			for _, raw := range paperAnswers {
 				var paper []answerEvent
@@ -270,7 +271,12 @@ func (s *Server) teacherTask(ctx context.Context, id uuid.UUID, student *uuid.UU
 
 func (s *Server) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
 	p := req.Params
-	board, err := s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
+	if p.GroupId != nil {
+		if _, err := s.ownGroup(ctx, *p.GroupId); err != nil {
+			return nil, err
+		}
+	}
+	board, err := s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), group: p.GroupId, from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
 	if err == nil {
 		err = s.attendance(ctx, &board)
 	}

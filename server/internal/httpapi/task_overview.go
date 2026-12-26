@@ -40,7 +40,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, overviewSQL, f.teacher, nil, nil, from, to, f.active, s.now(), false)
+	rows, err := s.pool.Query(ctx, overviewSQL, f.teacher, nil, nil, from, to, f.active, s.now(), false, f.group)
 	if err != nil {
 		return out, err
 	}
@@ -50,7 +50,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	var complete, onTime bool
 	var attempts, errors int
 	board := newTotals()
-	pending := map[uuid.UUID]bool{}
+
 	finishPupil := func() {
 		if pupil.StudentId == uuid.Nil {
 			return
@@ -148,9 +148,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		}
 		pupil.PendingMark += len(waiting)
 		card.PendingMark += len(waiting)
-		for _, id := range waiting {
-			pending[id] = true
-		}
+
 		add := func(e answerEvent) {
 			attempts++
 			if !e.Correct {
@@ -173,7 +171,10 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	}
 	finishPupil()
 	finishTask()
-	out.PendingMark = len(pending)
+	// The global inbox is independent of the selected task period and class.
+	if err := s.pool.QueryRow(ctx, "SELECT count(*)"+teacherPapers+" AND d.published_at IS NULL", f.teacher).Scan(&out.PendingMark); err != nil {
+		return out, err
+	}
 	for _, w := range board.summary().WrongWords {
 		out.WeakWords = append(out.WeakWords, api.TaskWeakWord{UnitId: w.UnitId, WordId: w.WordId, Word: w.Word, Meaning: w.Meaning, Attempts: w.Attempts, Errors: w.Errors})
 		if len(out.WeakWords) == 10 {

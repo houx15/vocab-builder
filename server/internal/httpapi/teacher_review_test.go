@@ -1,0 +1,189 @@
+package httpapi_test
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/houx15/vocab-builder/server/internal/migrate"
+)
+
+func TestPublishPreviewAndReplay(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	late, _ := studentWithBooks(e, w.t1, "late003", bookA)
+	members := v1 + "groups/" + w.group1 + "/members"
+	want(t, w.t1.post(members, map[string]any{"add": []string{late}}), 200, "new classmate")
+	input := taskInput([]string{w.s1id}, "read", "dictate")
+	input["groupId"] = w.group1
+	pair := doublePost(w.t1, v1+"tasks", input)
+	for _, r := range pair {
+		want(t, r, 200, "publish")
+		if r.body["total"] != float64(1) || objAt(r.body, "recipients", 0)["studentId"] != w.s1id {
+			t.Fatal("unseen pupil added")
+		}
+	}
+	if !reflect.DeepEqual(pair[0].body, pair[1].body) || e.count("SELECT count(*) FROM learning_tasks") != 1 || e.count("SELECT count(*) FROM dictations") != 1 {
+		t.Fatal("duplicate publish")
+	}
+	id := pair[0].body["id"].(string)
+	input["studentIds"] = []string{late}
+	want(t, w.t1.post(v1+"tasks", input), 409, "reused key changed input")
+	other := taskInput([]string{w.s2id}, "read")
+	other["requestId"] = input["requestId"]
+	foreign := w.t2.post(v1+"tasks", other)
+	want(t, foreign, 200, "separate teacher key")
+	if foreign.body["id"] == id {
+		t.Fatal("foreign replay")
+	}
+	want(t, w.t1.post(members, map[string]any{"remove": []string{late}}), 200, "moved away")
+	input["requestId"] = uuid.NewString()
+	for _, r := range []resp{w.t1.post(v1+"tasks", input), w.t1.post(v1+"tasks/"+id+"/recipients", map[string]any{"groupId": w.group1, "studentIds": []string{late}})} {
+		want(t, r, 409, "roster changed")
+		if r.body["code"] != "roster_changed" || !strings.Contains(r.body["message"].(string), "学生late003") || objAt(r.body, "fieldErrors", 0)["code"] != "left_group" {
+			t.Fatal("missing named reason")
+		}
+	}
+	if e.count("SELECT count(*) FROM task_recipients WHERE student_id=$1", late) != 0 {
+		t.Fatal("stale enrollment")
+	}
+	delete(input, "studentIds")
+	want(t, w.t1.post(v1+"tasks", input), 400, "no preview")
+}
+
+func TestMigratedWithdrawalEitherEntry(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	second, _ := studentWithBooks(e, w.t1, "legacy002", bookA)
+	ctx := t.Context()
+	if err := migrate.DownTo(ctx, e.pool, 8); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, sid := range []string{w.s1id, second} {
+		if _, err := e.pool.Exec(ctx, "INSERT INTO student_assignments(student_id,unit_id,assigned_by) SELECT id,$2,teacher_id FROM students WHERE id=$1", sid, unitID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrate.Up(ctx, e.pool); err != nil {
+		t.Fatal(err)
+	}
+	r := w.t1.get(v1 + "tasks")
+	want(t, r, 200, "migrated tasks")
+	if len(r.body["tasks"].([]any)) != 2 {
+		t.Fatal("legacy fixture")
+	}
+	want(t, w.t1.del(v1+"students/"+w.s1id+"/assignments/"+unitID), 204, "withdraw from pupil")
+	r = w.t1.get(v1 + "tasks")
+	if len(r.body["tasks"].([]any)) != 1 {
+		t.Fatal("still active")
+	}
+	task := v1 + "tasks/" + objAt(r.body, "tasks", 0)["id"].(string)
+	want(t, w.t2.patch(task, map[string]bool{"cancel": true}), 404, "foreign")
+	want(t, w.t1.patch(task, map[string]bool{"cancel": true}), 200, "withdraw from overview")
+	if e.count("SELECT count(*) FROM student_assignments") != 0 || e.count("SELECT count(*) FROM learning_tasks WHERE legacy AND cancelled_at IS NOT NULL") != 2 {
+		t.Fatal("views diverged")
+	}
+}
+
+func TestClassGrantPreviewAndSources(t *testing.T) {
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	direct, _ := studentWithBooks(e, w.t1, "extra001", bookA, bookB)
+	only, _ := studentWithBooks(e, w.t1, "extra002", bookA)
+	want(t, w.t1.post(v1+"groups/"+w.group1+"/members", map[string]any{"add": []string{direct, only}}), 200, "join")
+	second := w.t1.post(v1+"groups", map[string]string{"name": "demo-second"}).body["id"].(string)
+	want(t, w.t1.post(v1+"groups/"+second+"/members", map[string]any{"add": []string{w.s1id}}), 200, "overlap")
+	path := v1 + "book-access"
+	b := map[string]any{"action": "grant", "groupId": w.group1, "bookIds": []string{bookB}}
+	want(t, w.t1.post(path, b), 200, "first grant")
+	b["action"] = "revoke"
+	b["preview"] = true
+	p := w.t1.post(path, b)
+	want(t, p, 200, "first preview")
+	want(t, w.t2.post(path, b), 404, "foreign preview")
+	want(t, w.t1.post(path, map[string]any{"action": "grant", "groupId": second, "bookIds": []string{bookB}}), 200, "second source")
+	b["preview"] = false
+	b["confirm"] = p.body["effects"]
+	want(t, w.t1.post(path, b), 409, "stale preview")
+	b["preview"] = true
+	p = w.t1.post(path, b)
+	want(t, p, 200, "preview again")
+	if len(p.body["effects"].([]any)) != 3 {
+		t.Fatal("preview roster")
+	}
+	for _, v := range p.body["effects"].([]any) {
+		x := v.(map[string]any)
+		sid := x["studentId"]
+		if x["losesAccess"] != (sid == only) || x["direct"] != (sid == direct) || (sid == w.s1id && x["otherGroupIds"].([]any)[0] != second) {
+			t.Fatal(x)
+		}
+	}
+	if e.count("SELECT count(*) FROM book_grants WHERE book_id=$1", bookB) != 3 {
+		t.Fatal("preview mutated grants")
+	}
+	b["confirm"] = p.body["effects"]
+	b["preview"] = false
+	want(t, w.t1.post(path, b), 200, "confirm")
+	if e.count("SELECT count(*) FROM book_grants WHERE book_id=$1 AND student_id IN ($2,$3)", bookB, direct, w.s1id) != 2 || e.count("SELECT count(*) FROM book_grants WHERE student_id=$1 AND book_id=$2", only, bookB) != 0 {
+		t.Fatal("wrong access")
+	}
+	b["includeShared"] = true
+	b["preview"] = true
+	p = w.t1.post(path, b)
+	want(t, p, 200, "override preview")
+	b["preview"] = false
+	b["confirm"] = p.body["effects"]
+	want(t, w.t1.post(path, b), 200, "explicit override")
+	if e.count("SELECT count(*) FROM book_grants WHERE book_id=$1", bookB) != 0 {
+		t.Fatal("override failed")
+	}
+}
+
+func TestClassErrorsAndTaskGrid(t *testing.T) {
+	e := setupWithTimezone(t, "../../../content", nil, "Asia/Shanghai")
+	w := makeWorld(e)
+	second := w.t1.post(v1+"groups", map[string]string{"name": "demo-second"}).body["id"].(string)
+	sid, pw := studentWithBooks(e, w.t1, "grid001", bookA)
+	want(t, w.t1.post(v1+"groups/"+second+"/members", map[string]any{"add": []string{sid}}), 200, "second group")
+	assign := func(group, id string) string {
+		b := taskInput([]string{id}, "learn")
+		b["groupId"] = group
+		r := w.t1.post(v1+"tasks", b)
+		want(t, r, 200, "assign")
+		return r.body["id"].(string)
+	}
+	firstID := assign(w.group1, w.s1id)
+	secondID := assign(second, sid)
+	st := e.client()
+	st.loginStudent("grid001", pw)
+	e.setNow(e.clock().AddDate(0, 0, 1))
+	want(t, st.post(v1+"me/attempts:batch", quizBatch(e.clock(), true)), 200, "answers")
+	for _, tc := range []struct {
+		group, day string
+		errors     int
+	}{{w.group1, "2026-12-02", 0}, {second, "2026-12-01", 0}, {second, "2026-12-02", 1}} {
+		path := v1 + "tasks?groupId=" + tc.group + "&to=" + tc.day
+		r := w.t1.get(path)
+		want(t, r, 200, "class summary")
+		if len(r.body["tasks"].([]any)) != 1 || len(r.body["weakWords"].([]any)) != tc.errors {
+			t.Fatal("class/date leak")
+		}
+		want(t, w.t2.get(path), 404, "foreign class")
+	}
+	for _, id := range []string{firstID, secondID} {
+		path := v1 + "tasks/" + id + "/units/" + unitID + "/words"
+		want(t, w.t2.get(path), 404, "foreign grid")
+		want(t, st.get(path), 403, "teacher only")
+		r := w.t1.get(path)
+		want(t, r, 200, "word grid")
+		if len(r.body["rows"].([]any)) != 1 || len(r.body["words"].([]any)) != 13 {
+			t.Fatal("wrong roster or unit")
+		}
+		row := objAt(r.body, "rows", 0)
+		if id == firstID && (row["studentId"] != w.s1id || row["masteredCount"] != float64(0)) || id == secondID && (row["studentId"] != sid || row["masteredCount"] != float64(13)) {
+			t.Fatal("wrong mastery")
+		}
+	}
+}

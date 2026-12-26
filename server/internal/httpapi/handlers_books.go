@@ -107,6 +107,10 @@ func (s *Server) bookUnits(textbookID, bookID string) ([]*content.Unit, string, 
 // A new grant never moves the child's home: a student whose 当前册 is not stored yet (it
 // follows "the first granted book") gets the book they were on pinned first (changed_by system).
 func (s *Server) grantBooks(ctx context.Context, q *db.Queries, studentID, teacherID uuid.UUID, bookIDs []string, source string, assignmentID *uuid.UUID) (int, error) {
+	return s.grantFrom(ctx, q, studentID, teacherID, bookIDs, source, assignmentID, nil)
+}
+
+func (s *Server) grantFrom(ctx context.Context, q *db.Queries, studentID, teacherID uuid.UUID, bookIDs []string, source string, assignmentID, groupID *uuid.UUID) (int, error) {
 	now := s.now()
 	st, stErr := q.GetActiveStudentByID(ctx, studentID)
 	before := ""
@@ -122,6 +126,9 @@ func (s *Server) grantBooks(ctx context.Context, q *db.Queries, studentID, teach
 	for _, b := range bookIDs {
 		rows, err := q.InsertBookGrant(ctx, db.InsertBookGrantParams{StudentID: studentID, BookID: b, GrantedBy: teacherID, GrantedAt: now, Source: source, AssignmentID: assignmentID})
 		if err != nil {
+			return n, err
+		}
+		if err := q.RecordGrantSource(ctx, db.RecordGrantSourceParams{StudentID: studentID, BookID: b, GroupID: groupID}); err != nil {
 			return n, err
 		}
 		if rows == 0 {

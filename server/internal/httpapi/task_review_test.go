@@ -292,7 +292,7 @@ func TestMissingClassTasksForLateJoiner(t *testing.T) {
 	join(second, w.s1id)
 	assign := func(group, day string) string {
 		b := taskInput(nil, "read")
-		delete(b, "studentIds")
+		b["studentIds"] = []string{w.s1id}
 		b["groupId"] = group
 		b["dueDate"] = day
 		r := w.t1.post(v1+"tasks", b)
@@ -338,6 +338,6 @@ func TestMissingClassTasksForLateJoiner(t *testing.T) {
 	}
 	e.setNow(time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC))
 	assertMissing(later)
-	want(t, w.t1.post(v1+"tasks/"+later+"/recipients", map[string]any{"studentIds": []string{late}}), 200, "offer")
+	want(t, w.t1.post(v1+"tasks/"+later+"/recipients", map[string]any{"groupId": second, "studentIds": []string{late}}), 200, "offer")
 	assertMissing()
 }

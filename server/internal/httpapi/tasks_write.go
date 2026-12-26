@@ -2,6 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,6 +51,48 @@ func roster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, explicit *[]uuid.U
 	return students, name, err
 }
 
+// Lock the previewed pupils and their current memberships. Never expand a
+// class ID to its latest roster at publish time.
+func previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.UUID) ([]db.Student, *string, error) {
+	students, _, err := roster(ctx, tx, nil, &ids)
+	if err != nil || group == nil {
+		return students, nil, err
+	}
+	var name string
+	if err := tx.QueryRow(ctx, "SELECT name FROM student_groups WHERE id=$1 AND teacher_id=$2 FOR SHARE", group, mustTeacher(ctx)).Scan(&name); err != nil {
+		return nil, nil, notFoundIfNoRows(err, "班级")
+	}
+	rows, err := tx.Query(ctx, "SELECT student_id FROM student_group_members WHERE group_id=$1 AND student_id=ANY($2::uuid[]) FOR SHARE", group, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	members, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, nil, err
+	}
+	live := map[uuid.UUID]bool{}
+	for _, id := range members {
+		live[id] = true
+	}
+	names := map[uuid.UUID]string{}
+	for _, st := range students {
+		names[st.ID] = st.DisplayName
+	}
+	conflict := &HTTPError{Status: 409, Code: "roster_changed"}
+	var missing []string
+	for i, id := range ids {
+		if !live[id] {
+			missing = append(missing, names[id])
+			conflict.Fields = append(conflict.Fields, api.FieldError{Field: fmt.Sprintf("studentIds[%d]", i), Code: "left_group", Message: names[id] + " 已不在" + name + "。"})
+		}
+	}
+	if len(missing) > 0 {
+		conflict.Message = strings.Join(missing, "、") + " 已不在" + name + "，请核对名单。"
+		return nil, nil, conflict
+	}
+	return students, &name, nil
+}
+
 func localDay(value string, loc *time.Location) (time.Time, error) {
 	d, err := time.ParseInLocation(time.DateOnly, value, loc)
 	if err != nil {
@@ -67,12 +113,38 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 		return nil, err
 	}
 	due := last.AddDate(0, 0, 1)
-	if !due.After(now) {
-		return nil, errBadRequest("截止日期不能早于今天。")
+	if b.RequestId == uuid.Nil {
+		return nil, errBadRequest("请提供发布编号。")
 	}
+	input, err := json.Marshal(b)
+	if err != nil {
+		return nil, err
+	}
+	// Keep only a fingerprint, not a second permanent copy of the pupil list.
+	digest := sha256.Sum256(input)
 	id := uuid.New()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		students, name, err := roster(ctx, tx, b.GroupId, b.StudentIds)
+		// The unique key serializes concurrent retries. Failed validations roll back
+		// the reservation, so the same form can still be corrected and sent.
+		tag, err := tx.Exec(ctx, `INSERT INTO task_publications(teacher_id,request_id,task_id,input_digest)
+  VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, mustTeacher(ctx), b.RequestId, id, digest[:])
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var same bool
+			if err := tx.QueryRow(ctx, "SELECT task_id,input_digest=$3 FROM task_publications WHERE teacher_id=$1 AND request_id=$2", mustTeacher(ctx), b.RequestId, digest[:]).Scan(&id, &same); err != nil {
+				return err
+			}
+			if !same {
+				return errConflict("request_changed", "这次发布已完成，内容已变更，请重新布置。")
+			}
+			return nil
+		}
+		if !due.After(now) {
+			return errBadRequest("截止日期不能早于今天。")
+		}
+		students, name, err := previewRoster(ctx, tx, b.GroupId, b.StudentIds)
 		if err != nil {
 			return err
 		}
@@ -160,14 +232,19 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 func (s *Server) AddTaskRecipients(ctx context.Context, req api.AddTaskRecipientsRequestObject) (api.AddTaskRecipientsResponseObject, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var due *time.Time
+		var group *uuid.UUID
+		var wasClass bool
 		now := s.now()
-		err := tx.QueryRow(ctx, `SELECT due_at FROM learning_tasks WHERE id=$1 AND teacher_id=$2 AND cancelled_at IS NULL AND NOT legacy AND due_at>$3 FOR UPDATE`, req.Id, mustTeacher(ctx), now).Scan(&due)
+		err := tx.QueryRow(ctx, `SELECT due_at,group_id,group_name IS NOT NULL FROM learning_tasks WHERE id=$1 AND teacher_id=$2 AND cancelled_at IS NULL AND NOT legacy AND due_at>$3 FOR UPDATE`, req.Id, mustTeacher(ctx), now).Scan(&due, &group, &wasClass)
 		if err != nil {
 			return notFoundIfNoRows(err, "有效任务")
 		}
-		students, _, err := roster(ctx, tx, nil, &req.Body.StudentIds)
+		students, _, err := previewRoster(ctx, tx, group, req.Body.StudentIds)
 		if err != nil {
 			return err
+		}
+		if (wasClass && group == nil) || (group == nil) != (req.Body.GroupId == nil) || (group != nil && *group != *req.Body.GroupId) {
+			return errConflict("group_changed", "任务班级已变更，请核对名单。")
 		}
 		return s.enrollTask(ctx, tx, req.Id, students, now, due)
 	})
@@ -199,9 +276,11 @@ func (s *Server) ChangeTask(ctx context.Context, req api.ChangeTaskRequestObject
 	if !cancel && b.RankEnabled == nil && b.Note == nil {
 		return nil, errBadRequest("请选择要修改的项目。")
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE learning_tasks SET rank_enabled=coalesce($3,rank_enabled),note=coalesce($6,note),
+	tag, err := s.pool.Exec(ctx, `WITH changed AS (UPDATE learning_tasks SET rank_enabled=coalesce($3,rank_enabled),note=coalesce($6,note),
  cancelled_at=CASE WHEN $4 THEN coalesce(cancelled_at,$5) ELSE cancelled_at END
- WHERE id=$1 AND teacher_id=$2`, req.Id, mustTeacher(ctx), b.RankEnabled, cancel, s.now(), b.Note)
+ WHERE id=$1 AND teacher_id=$2 RETURNING id,legacy),
+ withdrawn AS (DELETE FROM student_assignments a USING changed c WHERE $4 AND c.legacy AND a.id=c.id)
+ SELECT id FROM changed`, req.Id, mustTeacher(ctx), b.RankEnabled, cancel, s.now(), b.Note)
 	if err != nil {
 		return nil, err
 	}

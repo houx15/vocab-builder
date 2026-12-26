@@ -310,3 +310,11 @@ func (Unimplemented) StartUnitDictation(context.Context, api.StartUnitDictationR
 func (Unimplemented) CheckUnitDictation(context.Context, api.CheckUnitDictationRequestObject) (api.CheckUnitDictationResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) TaskWordGrid(context.Context, api.TaskWordGridRequestObject) (api.TaskWordGridResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) MarkingQueue(context.Context, api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {
+	return nil, ErrNotImplemented
+}

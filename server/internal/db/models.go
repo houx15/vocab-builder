@@ -49,6 +49,12 @@ type BookGrantEvent struct {
 	CreatedAt time.Time
 }
 
+type BookGrantSource struct {
+	StudentID uuid.UUID
+	BookID    string
+	GroupID   *uuid.UUID
+}
+
 type BookTest struct {
 	ID             uuid.UUID
 	TeacherID      uuid.UUID
@@ -275,6 +281,13 @@ type TaskPaper struct {
 	UnitID      string
 	Part        int32
 	DictationID uuid.UUID
+}
+
+type TaskPublication struct {
+	TeacherID   uuid.UUID
+	RequestID   uuid.UUID
+	TaskID      uuid.UUID
+	InputDigest []byte
 }
 
 type TaskRecipient struct {

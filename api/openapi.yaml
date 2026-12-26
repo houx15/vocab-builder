@@ -40,6 +40,7 @@ paths:
       tags: ["teacher"]
       operationId: "listTasks"
       parameters:
+        - {in: query, name: groupId, schema: {type: string, format: uuid}}
         - {"in": "query", "name": "scope", "schema": {"type": "string", "enum": ["active", "all"]}}
         - {"in": "query", "name": "from", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
         - {"in": "query", "name": "to", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
@@ -97,6 +98,37 @@ paths:
           description: "OK"
           content: {"application/json": {"schema": {"$ref": "#/components/schemas/LearningTask"}}}
         default: {"$ref": "#/components/responses/DefaultError"}
+  /tasks/{id}/units/{unitId}/words:
+    get:
+      tags: [teacher]
+      operationId: taskWordGrid
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: unitId, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: 本任务收件人当前的单词掌握情况
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WordGrid'}
+        default: {$ref: '#/components/responses/DefaultError'}
+  /dictations/queue:
+    get:
+      tags: [teacher]
+      operationId: markingQueue
+      parameters:
+        - {in: query, name: status, schema: {type: string, enum: [submitted, published], x-enum-varnames: [QueueSubmitted, QueuePublished], default: submitted}}
+      responses:
+        '200':
+          description: 已交听写，按卷去重，含独立卷及重听写
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MarkingPaper'}}
+        default: {$ref: '#/components/responses/DefaultError'}
   /tasks/{id}/report:
     get:
       tags: ["teacher"]
@@ -1669,6 +1701,7 @@ components:
     LearningTaskInput:
       type: "object"
       properties:
+        requestId: {type: string, format: uuid}
         studentIds:
           type: "array"
           items: {"type": "string", "format": "uuid"}
@@ -1685,7 +1718,7 @@ components:
         rankEnabled: {"type": "boolean"}
         pace: {"type": "string", "enum": ["slow", "normal", "fast"]}
         shuffle: {"type": "boolean"}
-      required: ["units"]
+      required: ["requestId", "studentIds", "units"]
       additionalProperties: false
     TaskChange:
       type: "object"
@@ -1699,6 +1732,7 @@ components:
     TaskRecipients:
       type: "object"
       properties:
+        groupId: {type: string, format: uuid}
         studentIds:
           type: "array"
           items: {"type": "string", "format": "uuid"}
@@ -1713,13 +1747,14 @@ components:
         unitId: {"type": "string"}
         module: {"type": "string"}
         completedAt: {"type": "string", "format": "date-time", "nullable": true}
+        pendingMark: {type: array, items: {type: string, format: uuid}}
         dictationIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
         marked: {"type": "boolean"}
         done: {"type": "integer"}
         total: {"type": "integer"}
         accuracy: {"type": "number", "format": "double"}
         stats: {"$ref": "#/components/schemas/StudyStats"}
-      required: ["unitId", "module", "completedAt", "dictationIds", "marked", "done", "total", "stats"]
+      required: ["unitId", "module", "completedAt", "dictationIds", "pendingMark", "marked", "done", "total", "stats"]
       additionalProperties: false
     TaskRecipient:
       type: "object"
@@ -1880,9 +1915,35 @@ components:
         change: {"type": "number", "format": "double", "nullable": true}
       required: ["visible", "top", "place", "accuracy", "change"]
       additionalProperties: false
+    MarkingPaper:
+      type: object
+      required: [id, studentId, displayName, title, submittedAt, publishedAt, redoOf, taskIds]
+      properties:
+        id: {type: string, format: uuid}
+        studentId: {type: string, format: uuid}
+        displayName: {type: string}
+        title: {type: string}
+        submittedAt: {type: string, format: date-time}
+        publishedAt: {type: string, format: date-time, nullable: true}
+        redoOf: {type: string, format: uuid, nullable: true}
+        taskIds: {type: array, items: {type: string, format: uuid}}
+    RevocationEffect:
+      type: object
+      required: [studentId, displayName, bookId, otherGroupIds, direct, losesAccess, blocked]
+      properties:
+        studentId: {type: string, format: uuid}
+        displayName: {type: string}
+        bookId: {type: string}
+        otherGroupIds: {type: array, items: {type: string, format: uuid}}
+        direct: {type: boolean}
+        losesAccess: {type: boolean}
+        blocked: {type: string}
     AccessChange:
       type: "object"
       properties:
+        preview: {type: boolean}
+        includeShared: {type: boolean}
+        confirm: {type: array, items: {$ref: '#/components/schemas/RevocationEffect'}}
         studentIds:
           type: "array"
           items: {"type": "string", "format": "uuid"}
@@ -1904,7 +1965,9 @@ components:
       additionalProperties: false
     AccessMatrix:
       type: "object"
-      properties: {"students": {"type": "array", "items": {"$ref": "#/components/schemas/AccessRow"}}}
+      properties:
+        students: {type: array, items: {$ref: '#/components/schemas/AccessRow'}}
+        effects: {type: array, items: {$ref: '#/components/schemas/RevocationEffect'}}
       required: ["students"]
       additionalProperties: false
     StudyStats:

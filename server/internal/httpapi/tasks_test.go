@@ -16,7 +16,7 @@ import (
 const v1 = "/api/v1/"
 
 func taskInput(ids []string, modules ...string) map[string]any {
-	return map[string]any{"studentIds": ids, "units": []any{map[string]any{"unitId": unitID, "modules": modules}}}
+	return map[string]any{"requestId": uuid.NewString(), "studentIds": ids, "units": []any{map[string]any{"unitId": unitID, "modules": modules}}}
 }
 
 func objAt(m map[string]any, key string, i int) map[string]any {
@@ -31,7 +31,7 @@ func TestTaskBoardAndReading(t *testing.T) {
 	other.loginStudent(w.s2num, w.s2pw)
 	e.setNow(time.Date(2026, 3, 4, 15, 0, 0, 0, time.UTC))
 	b := taskInput(nil, "read", "learn", "dictate")
-	delete(b, "studentIds")
+	b["studentIds"] = []string{w.s1id}
 	b["groupId"] = w.group1
 	want(t, w.t2.post(v1+"tasks", b), 404, "foreign group")
 	created := w.t1.post(v1+"tasks", b)
@@ -45,7 +45,7 @@ func TestTaskBoardAndReading(t *testing.T) {
 	want(t, w.t2.get(task+"/report"), 404, "foreign report")
 	want(t, w.t2.get(v1+"students/"+w.s1id+"/report"), 404, "foreign pupil")
 	want(t, other.get(task), 403, "wrong role")
-	want(t, w.t1.post(task+"/recipients", map[string]any{"studentIds": []string{w.s2id}}), 404, "foreign recipient")
+	want(t, w.t1.post(task+"/recipients", map[string]any{"groupId": w.group1, "studentIds": []string{w.s2id}}), 404, "foreign recipient")
 	if len(other.get(v1 + "me/tasks").body["tasks"].([]any)) != 0 {
 		t.Fatal("foreign work")
 	}
@@ -227,8 +227,17 @@ func TestGardenAndGrants(t *testing.T) {
 		t.Fatal("grant matrix")
 	}
 	b["action"] = "revoke"
+	b["preview"] = true
+	preview := w.t1.post(access, b)
+	want(t, preview, 200, "preview")
+	b["preview"] = false
+	b["confirm"] = preview.body["effects"]
 	want(t, w.t1.post(access, b), 200, "revoke")
 	b["bookIds"] = []string{bookA}
+	b["includeShared"] = true
+	b["preview"] = true
+	b["confirm"] = w.t1.post(access, b).body["effects"]
+	b["preview"] = false
 	want(t, w.t1.post(access, b), 409, "used grant")
 	want(t, st.get(access), 403, "teacher only")
 }
@@ -250,7 +259,7 @@ func TestTaskSplitSubmissionAndMarking(t *testing.T) {
 	w := makeWorld(e)
 	st := e.client()
 	st.loginStudent(w.s1num, w.s1pw)
-	b := map[string]any{"groupId": w.group1, "pace": "slow", "shuffle": true, "units": []any{map[string]any{"unitId": unitB1, "modules": []string{"dictate"}}}}
+	b := map[string]any{"requestId": uuid.NewString(), "studentIds": []string{w.s1id}, "groupId": w.group1, "pace": "slow", "shuffle": true, "units": []any{map[string]any{"unitId": unitB1, "modules": []string{"dictate"}}}}
 	r := w.t1.post(v1+"tasks", b)
 	want(t, r, 200, "create papers")
 	path := v1 + "tasks/" + r.body["id"].(string)
@@ -260,6 +269,7 @@ func TestTaskSplitSubmissionAndMarking(t *testing.T) {
 		t.Fatal("expected two papers")
 	}
 	e.setNow(e.clock().Add(time.Hour))
+	b["requestId"] = uuid.NewString()
 	duplicate := w.t1.post(v1+"tasks", b)
 	want(t, duplicate, 200, "second assignment")
 	for i, id := range ids {
@@ -274,7 +284,7 @@ func TestTaskSplitSubmissionAndMarking(t *testing.T) {
 		want(t, st.post(p+"/submit", map[string]any{"photos": []string{dictationPhoto(t, 20)}}), 200, "submit")
 		view := w.t1.get(path)
 		want(t, view, 200, "submitted")
-		if view.body["done"] != float64(i) || len(view.body["pendingMark"].([]any)) != 1 || item(view)["marked"] != false {
+		if len(item(view)["pendingMark"].([]any)) != 1 || item(view)["pendingMark"].([]any)[0] != id || view.body["done"] != float64(i) || len(view.body["pendingMark"].([]any)) != 1 || item(view)["marked"] != false {
 			t.Fatal("submission state")
 		}
 		verdicts := []any{}
@@ -299,7 +309,7 @@ func TestTaskSplitSubmissionAndMarking(t *testing.T) {
 func TestTaskGroupSnapshotAttendanceAndMidnight(t *testing.T) {
 	e := setupWithTimezone(t, "../../../content", nil, "Asia/Shanghai")
 	w := makeWorld(e)
-	b := map[string]any{"groupId": w.group1, "dueDate": "2026-12-01", "units": []any{map[string]any{"unitId": unitID, "modules": []string{"read", "learn"}}}}
+	b := map[string]any{"requestId": uuid.NewString(), "studentIds": []string{w.s1id}, "groupId": w.group1, "dueDate": "2026-12-01", "units": []any{map[string]any{"unitId": unitID, "modules": []string{"read", "learn"}}}}
 	task := w.t1.post(v1+"tasks", b)
 	want(t, task, 200, "group snapshot")
 	id := task.body["id"].(string)
@@ -311,7 +321,7 @@ func TestTaskGroupSnapshotAttendanceAndMidnight(t *testing.T) {
 	}
 	e.setNow(e.clock().Add(time.Hour))
 	for range 2 {
-		r := w.t1.post(path+"/recipients", map[string]any{"studentIds": []string{lateID}})
+		r := w.t1.post(path+"/recipients", map[string]any{"groupId": w.group1, "studentIds": []string{lateID}})
 		want(t, r, 200, "offer existing task")
 		if r.body["total"] != float64(2) {
 			t.Fatal("repeat recipient")
@@ -336,7 +346,7 @@ func TestTaskGroupSnapshotAttendanceAndMidnight(t *testing.T) {
 	if len(w.t1.get(v1 + "tasks").body["tasks"].([]any)) != 0 {
 		t.Fatal("midnight")
 	}
-	want(t, w.t1.post(path+"/recipients", map[string]any{"studentIds": []string{lateID}}), 404, "closed task")
+	want(t, w.t1.post(path+"/recipients", map[string]any{"groupId": w.group1, "studentIds": []string{lateID}}), 404, "closed task")
 }
 
 func TestTaskRankingChangeAndSproutThresholds(t *testing.T) {
@@ -352,7 +362,7 @@ func TestTaskRankingChangeAndSproutThresholds(t *testing.T) {
 		ids = append(ids, id)
 		pupils = append(pupils, pupil)
 	}
-	input := map[string]any{"studentIds": ids, "units": []any{map[string]any{"unitId": unitB1, "modules": []string{"learn"}}, map[string]any{"unitId": unitB2, "modules": []string{"learn"}}}}
+	input := map[string]any{"requestId": uuid.NewString(), "studentIds": ids, "units": []any{map[string]any{"unitId": unitB1, "modules": []string{"learn"}}, map[string]any{"unitId": unitB2, "modules": []string{"learn"}}}}
 	task := w.t1.post(v1+"tasks", input)
 	want(t, task, 200, "multiple units")
 	for _, u := range []struct {

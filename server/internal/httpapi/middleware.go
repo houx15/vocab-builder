@@ -145,6 +145,8 @@ var operationRoles = map[string]role{
 	"UpdateGroupMembers":      roleTeacher,
 	"ListAssignments":         roleTeacher,
 	"CreateAssignment":        roleTeacher,
+	"TaskWordGrid":            roleTeacher,
+	"MarkingQueue":            roleTeacher,
 	"GetUnitDashboard":        roleTeacher,
 	"GetStudentProgress":      roleTeacher,
 	"ListStudentRecordings":   roleTeacher,

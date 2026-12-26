@@ -334,3 +334,29 @@ func (s *Server) RedoDictation(ctx context.Context, req api.RedoDictationRequest
 	})
 	return api.RedoDictation200JSONResponse(out), err
 }
+
+// Queue membership follows the submitted paper, even after withdrawal. A shared
+// paper has several task links but only one marking action.
+const teacherPapers = ` FROM dictations d JOIN students s ON s.id=d.student_id AND s.teacher_id=d.teacher_id
+ WHERE d.teacher_id=$1 AND s.deleted_at IS NULL AND d.submitted_at IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) `
+
+func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {
+	published := req.Params.Status != nil && *req.Params.Status == "published"
+	rows, err := s.pool.Query(ctx, `SELECT d.id,d.student_id,s.display_name,d.title,d.submitted_at,d.published_at,d.redo_of,
+ ARRAY(SELECT p.task_id FROM task_papers p JOIN learning_tasks t ON t.id=p.task_id WHERE p.dictation_id=d.id AND t.teacher_id=$1 ORDER BY p.task_id)`+teacherPapers+`
+ AND (d.published_at IS NOT NULL)=$2 ORDER BY d.published_at DESC,d.submitted_at,d.id`, mustTeacher(ctx), published)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := api.MarkingQueue200JSONResponse{Items: []api.MarkingPaper{}}
+	for rows.Next() {
+		var d api.MarkingPaper
+		if err := rows.Scan(&d.Id, &d.StudentId, &d.DisplayName, &d.Title, &d.SubmittedAt, &d.PublishedAt, &d.RedoOf, &d.TaskIds); err != nil {
+			return nil, err
+		}
+		out.Items = append(out.Items, d)
+	}
+	return out, rows.Err()
+}

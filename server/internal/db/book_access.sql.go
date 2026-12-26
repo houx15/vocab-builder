@@ -868,6 +868,25 @@ func (q *Queries) MarkBackfillDone(ctx context.Context, arg MarkBackfillDonePara
 	return err
 }
 
+const recordGrantSource = `-- name: RecordGrantSource :exec
+INSERT INTO book_grant_sources(student_id,book_id,group_id)
+SELECT $1::uuid,$2::text,$3::uuid
+WHERE NOT EXISTS (SELECT 1 FROM book_grant_sources b WHERE b.student_id = $1 AND b.book_id = $2
+ AND b.group_id IS NOT DISTINCT FROM $3::uuid)
+ON CONFLICT DO NOTHING
+`
+
+type RecordGrantSourceParams struct {
+	StudentID uuid.UUID
+	BookID    string
+	GroupID   *uuid.UUID
+}
+
+func (q *Queries) RecordGrantSource(ctx context.Context, arg RecordGrantSourceParams) error {
+	_, err := q.db.Exec(ctx, recordGrantSource, arg.StudentID, arg.BookID, arg.GroupID)
+	return err
+}
+
 const setStudentCurrentBook = `-- name: SetStudentCurrentBook :exec
 UPDATE students SET current_book_id = $2 WHERE id = $1 AND deleted_at IS NULL
 `

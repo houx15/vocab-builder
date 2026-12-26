@@ -52,6 +52,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/units/{unitId}/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["taskWordGrid"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dictations/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["markingQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/report": {
         parameters: {
             query?: never;
@@ -1197,7 +1229,9 @@ export interface components {
             modules: ("read" | "learn" | "dictate")[];
         };
         LearningTaskInput: {
-            studentIds?: string[];
+            /** Format: uuid */
+            requestId: string;
+            studentIds: string[];
             /** Format: uuid */
             groupId?: string;
             units: components["schemas"]["TaskUnitInput"][];
@@ -1215,6 +1249,8 @@ export interface components {
             studentId?: string;
         };
         TaskRecipients: {
+            /** Format: uuid */
+            groupId?: string;
             studentIds: string[];
         };
         ModuleResult: {
@@ -1222,6 +1258,7 @@ export interface components {
             module: string;
             /** Format: date-time */
             completedAt: string | null;
+            pendingMark: string[];
             dictationIds: string[];
             marked: boolean;
             done: number;
@@ -1375,7 +1412,35 @@ export interface components {
             /** Format: double */
             change: number | null;
         };
+        MarkingPaper: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            studentId: string;
+            displayName: string;
+            title: string;
+            /** Format: date-time */
+            submittedAt: string;
+            /** Format: date-time */
+            publishedAt: string | null;
+            /** Format: uuid */
+            redoOf: string | null;
+            taskIds: string[];
+        };
+        RevocationEffect: {
+            /** Format: uuid */
+            studentId: string;
+            displayName: string;
+            bookId: string;
+            otherGroupIds: string[];
+            direct: boolean;
+            losesAccess: boolean;
+            blocked: string;
+        };
         AccessChange: {
+            preview?: boolean;
+            includeShared?: boolean;
+            confirm?: components["schemas"]["RevocationEffect"][];
             studentIds?: string[];
             /** Format: uuid */
             groupId?: string;
@@ -1391,6 +1456,7 @@ export interface components {
         };
         AccessMatrix: {
             students: components["schemas"]["AccessRow"][];
+            effects?: components["schemas"]["RevocationEffect"][];
         };
         StudyStats: {
             words: components["schemas"]["TaskMistake"][];
@@ -2622,6 +2688,7 @@ export interface operations {
     listTasks: {
         parameters: {
             query?: {
+                groupId?: string;
                 scope?: "active" | "all";
                 from?: string;
                 to?: string;
@@ -2741,6 +2808,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    taskWordGrid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                unitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本任务收件人当前的单词掌握情况 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordGrid"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    markingQueue: {
+        parameters: {
+            query?: {
+                status?: "submitted" | "published";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已交听写，按卷去重，含独立卷及重听写 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MarkingPaper"][];
+                    };
                 };
             };
             default: components["responses"]["DefaultError"];
