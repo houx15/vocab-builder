@@ -9,10 +9,12 @@ import { AssignmentsPage } from './pages/AssignmentsPage'
 import { BookTestPage } from './pages/BookTests'
 import { ContentPage } from './pages/ContentPage'
 import { CredentialSheetPage } from './pages/CredentialSheetPage'
-import { DashboardPage } from './pages/DashboardPage'
 import { DictationReviewPage } from './pages/DictationReviewPage'
+import { OverviewPage } from './pages/OverviewPage'
 import { StudentDetailPage } from './pages/StudentDetailPage'
 import { StudentsPage } from './pages/StudentsPage'
+import { TaskDetailPage } from './pages/TaskDetailPage'
+import { TaskReportPage } from './pages/TaskReportPage'
 import { TeacherPrintPage } from './pages/TeacherPrintPage'
 import { Field, Spinner, TButton, TextInput } from './ui'
 import './teacher.css'
@@ -44,9 +46,9 @@ export function TeacherApp() {
             <Route element={<TeacherLayout />}>
               <Route index element={<Navigate to={`${base}/data`} replace />} />
               <Route path="today" element={<Navigate to={`${base}/data`} replace />} />
-              <Route path="data" element={<DashboardPage />} />
-              <Route path="tasks/:taskId" element={<DashboardPage />} />
-              <Route path="reports/:taskId" element={<DashboardPage />} />
+              <Route path="data" element={<OverviewPage />} />
+              <Route path="tasks/:taskId" element={<TaskDetailPage />} />
+              <Route path="reports/:taskId" element={<TaskReportPage />} />
               <Route path="assign" element={<AssignmentsPage />} />
               <Route path="content" element={<ContentPage />} />
               <Route path="students" element={<StudentsPage />} />
@@ -263,7 +265,7 @@ function UserBox({ studentCount, groupCount, compact = false }: { studentCount?:
           <div className="truncate text-[13.5px] font-bold text-ink">{name}</div>
           {studentCount != null && (
             <div className="truncate text-[11.5px] text-[var(--ink-muted)] tabular-nums">
-              {studentCount} 名学生{groupCount ? ` · ${groupCount} 个班` : ''}
+              {studentCount} 人{groupCount ? ` · ${groupCount} 班` : ''}
             </div>
           )}
         </div>
