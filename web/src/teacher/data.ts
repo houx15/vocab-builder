@@ -102,11 +102,14 @@ function run(key: string, e: Entry) {
     },
     (err: unknown) => {
       if (epoch !== cacheEpoch || cache.get(key) !== e || e.seq !== seq) return
-      // Keep stale data so open dialogs/pages survive a failed refresh, with error clearly set and fresh=false.
+      const status = err instanceof ApiFailure ? err.status : null
+      // Gate 4: 404 or 403 is a definite answer that the resource is gone or forbidden — clear old data immediately.
+      // Only network errors (0) and 5xx keep stale data alongside the refresh warning.
+      const keepStale = status !== 404 && status !== 403
       e.state = {
-        data: e.state.data,
+        data: keepStale ? e.state.data : null,
         error: errMessage(err),
-        errorStatus: err instanceof ApiFailure ? err.status : null,
+        errorStatus: status,
         loading: false,
         fresh: false,
       }
@@ -364,9 +367,9 @@ export function useStudentProgress(studentId: string | undefined) {
   )
 }
 
-export function useRecordings(studentId: string | undefined, unitId: string | null) {
-  return useQuery<RecordingList>(studentId && unitId ? `recordings:${studentId}:${unitId}` : null, () =>
-    call(api.GET('/students/{studentId}/recordings', { params: { path: { studentId: studentId! }, query: { unitId: unitId! } } })),
+export function useRecordings(studentId: string | undefined, unitId: string | null = null) {
+  return useQuery<RecordingList>(studentId ? `recordings:${studentId}:${unitId ?? 'all'}` : null, () =>
+    call(api.GET('/students/{studentId}/recordings', { params: { path: { studentId: studentId! }, query: unitId ? { unitId } : {} } })),
   )
 }
 
@@ -434,11 +437,6 @@ export async function grantBooks(studentIds: string[], bookIds: string[]): Promi
   const r = await call(api.POST('/students:grantBooks', { body: { studentIds, bookIds } }))
   invalidateAll()
   return r
-}
-
-export async function undoBookGrant(studentId: string, bookId: string): Promise<void> {
-  await call(api.DELETE('/students/{studentId}/books/{bookId}', { params: { path: { studentId, bookId } } }))
-  invalidateAll()
 }
 
 export async function createBookTest(body: BookTestCreate): Promise<BookTestSummary> {

@@ -202,9 +202,25 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 			t.Fatalf("both books should be undoable now: %s", r.raw)
 		}
 	}
-	want(t, w.t2.del(s1+"/books/"+bookB), 404, "other teacher cannot undo")
-	want(t, t1.del(s1+"/books/"+bookB), 204, "undo")
-	want(t, t1.del(s1+"/books/"+bookB), 404, "undo twice")
+	// Old DELETE /students/{id}/books/{bookId} route is removed (Gate 2)
+	if r := t1.del(s1 + "/books/" + bookB); r.status != 404 && r.status != 405 {
+		t.Fatalf("expected old DELETE route removed (404/405), got %d", r.status)
+	}
+	revokeViaAccess := func(c *client, studentID, bookID string, includeShared bool) resp {
+		prev := c.post("/api/v1/book-access", map[string]any{
+			"action": "revoke", "studentIds": []string{studentID}, "bookIds": []string{bookID},
+			"preview": true, "includeShared": includeShared,
+		})
+		if prev.status != 200 {
+			return prev
+		}
+		return c.post("/api/v1/book-access", map[string]any{
+			"action": "revoke", "studentIds": []string{studentID}, "bookIds": []string{bookID},
+			"preview": false, "includeShared": includeShared, "confirm": prev.body["effects"],
+		})
+	}
+	want(t, revokeViaAccess(w.t2, sid, bookB, false), 404, "other teacher cannot undo")
+	want(t, revokeViaAccess(t1, sid, bookB, false), 200, "undo")
 	if e.count("SELECT count(*) FROM book_grant_events WHERE student_id=$1 AND book_id=$2 AND action='undo'", sid, bookB) != 1 {
 		t.Fatal("undo event missing")
 	}
@@ -214,7 +230,7 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 	if sc.get("/api/v1/me/home").body["currentBookId"] != bookA {
 		t.Fatal("falls back to the remaining book")
 	}
-	r = t1.del(s1 + "/books/" + bookA)
+	r = revokeViaAccess(t1, sid, bookA, false)
 	want(t, r, 409, "last book")
 	if r.body["code"] != "last_book" {
 		t.Fatalf("code: %s", r.raw)
@@ -228,7 +244,7 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 	if len(r.body["acceptedIds"].([]any)) != 1 {
 		t.Fatalf("attempt in granted book: %s", r.raw)
 	}
-	r = t1.del(s1 + "/books/" + bookB)
+	r = revokeViaAccess(t1, sid, bookB, false)
 	want(t, r, 409, "locked")
 	if r.body["code"] != "grant_locked" {
 		t.Fatalf("code: %s", r.raw)
@@ -253,7 +269,7 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 		t.Fatal("assignment grant not recorded")
 	}
 	// an assignment alone locks the grant too
-	if r := t1.del("/api/v1/students/" + sid2 + "/books/" + bookB); r.status != 409 {
+	if r := revokeViaAccess(t1, sid2, bookB, false); r.status != 409 {
 		t.Fatalf("assigned book must not be undoable: %d", r.status)
 	}
 
@@ -449,7 +465,14 @@ func TestPendingGraduationTestLocksGrant(t *testing.T) {
 			t.Errorf("only the book with a pending test should be locked: %v", book)
 		}
 	}
-	want(t, w.t1.del(path+"/books/"+bookB), 409, "pending test needs the book's content")
+	prev := w.t1.post("/api/v1/book-access", map[string]any{
+		"action": "revoke", "studentIds": []string{sid}, "bookIds": []string{bookB}, "preview": true,
+	})
+	want(t, prev, 200, "preview pending test lock")
+	want(t, w.t1.post("/api/v1/book-access", map[string]any{
+		"action": "revoke", "studentIds": []string{sid}, "bookIds": []string{bookB},
+		"preview": false, "confirm": prev.body["effects"],
+	}), 409, "pending test needs the book's content")
 }
 
 func TestGraduationTestResumeAfterOutOfOrderUpload(t *testing.T) {

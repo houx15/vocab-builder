@@ -54,16 +54,41 @@ export function StudentDetailPage() {
   const { data: packs, error } = useAllPacks()
   const q = useStudentProgress(studentId)
   const detail = q.data
-
-  if (!detail) return q.error ? <LoadError message={q.errorStatus === 404 ? '找不到这个学生（可能已被删除）。' : q.error} /> : <Spinner />
-  const { student } = detail
   const back = `${base}/students`
+
+  if (!detail) {
+    return q.error ? (
+      <div>
+        <Link to={back} className="mb-3 inline-flex min-h-11 items-center font-display text-ink-soft hover:text-ink">
+          ← 返回学生列表
+        </Link>
+        <LoadError
+          message={
+            q.errorStatus === 404
+              ? '找不到这个学生（可能已被删除）。'
+              : q.errorStatus === 403
+                ? '没有权限查看该学生档案。'
+                : q.error
+          }
+        />
+      </div>
+    ) : (
+      <Spinner />
+    )
+  }
+  const { student } = detail
 
   return (
     <>
       <Link to={back} className="mb-2 inline-flex min-h-11 items-center font-display text-ink-soft hover:text-ink">
         ← 学生列表
       </Link>
+      {q.error && (
+        <Notice tone="warn" className="mb-3 flex items-center justify-between gap-2">
+          <span>刷新失败（{q.error}），以下为上次数据</span>
+          <TButton onClick={() => invalidate(`progress:${student.id}`)}>重试</TButton>
+        </Notice>
+      )}
       <PageHeader
         title={student.displayName}
         actions={<Link className="y-btn y-btn-primary" to={`${base}/assign?students=${student.id}`}>布置任务</Link>}
@@ -91,6 +116,15 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
   const doneDays = reviewDays.filter((d) => d.status === 'done').length
   const missedDays = reviewDays.filter((d) => d.status === 'missed').length
   const startedUnits = detail.units.filter((u) => u.status !== 'not_started').length
+  // Gate 6: one single request for all units' recordings of this student profile
+  const recordingsQ = useRecordings(detail.student.id)
+  const recordingsByUnit = useMemo(() => {
+    const m = new Map<string, Recording[]>()
+    for (const r of recordingsQ.data?.items ?? []) {
+      m.set(r.unitId, [...(m.get(r.unitId) ?? []), r])
+    }
+    return m
+  }, [recordingsQ.data])
 
   return (
     <div className="flex flex-col gap-6">
@@ -157,7 +191,14 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
       </div>
 
       {bookPacks.map((p) => (
-        <RecordingsPanel key={p.unit.id} studentId={detail.student.id} pack={p} />
+        <RecordingsPanel
+          key={p.unit.id}
+          studentId={detail.student.id}
+          pack={p}
+          items={recordingsByUnit.get(p.unit.id) ?? []}
+          loading={!recordingsQ.data && !recordingsQ.error}
+          error={recordingsQ.error}
+        />
       ))}
     </div>
   )
@@ -421,9 +462,19 @@ function ReviewPanel({ days }: { days: ReviewDay[] }) {
   )
 }
 
-function RecordingsPanel({ studentId, pack }: { studentId: string; pack: Pack }) {
-  const q = useRecordings(studentId, pack.unit.id)
-  const items = useMemo(() => q.data?.items ?? [], [q.data])
+function RecordingsPanel({
+  studentId,
+  pack,
+  items,
+  loading,
+  error,
+}: {
+  studentId: string
+  pack: Pack
+  items: Recording[]
+  loading: boolean
+  error: string | null
+}) {
   const [playing, setPlaying] = useState<string | null>(null)
   const [playError, setPlayError] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement>(null)
@@ -444,7 +495,7 @@ function RecordingsPanel({ studentId, pack }: { studentId: string; pack: Pack })
     }
     // Signed URLs expire; refetch the list first if this one is stale.
     if (r.playUrlExpiresAt && new Date(r.playUrlExpiresAt).getTime() < Date.now()) {
-      invalidate(`recordings:${studentId}:${pack.unit.id}`)
+      invalidate(`recordings:${studentId}:all`)
       setPlayError('播放地址已过期，已刷新，请再点一次。')
       return
     }
@@ -464,9 +515,9 @@ function RecordingsPanel({ studentId, pack }: { studentId: string; pack: Pack })
           {playError}
         </Notice>
       )}
-      {q.error && !q.data ? (
-        <LoadError message={q.error} />
-      ) : !q.data ? (
+      {error && items.length === 0 ? (
+        <LoadError message={error} />
+      ) : loading ? (
         <Spinner />
       ) : items.length === 0 ? (
         <Empty>还没有跟读录音（学生完成课文「一起读」后会出现在这里）。</Empty>

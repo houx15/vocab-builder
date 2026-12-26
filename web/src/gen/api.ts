@@ -957,27 +957,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/students/{studentId}/books/{bookId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
-         * @description 学生在这一册已有学习记录或任务时返回 409 `grant_locked`。取消记入 book_grant_events。
-         *     学生的最后一册不能取消（409 `last_book`）。
-         */
-        delete: operations["undoBookGrant"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/students/{studentId}/books/{bookId}/word-states": {
         parameters: {
             query?: never;
@@ -1240,6 +1219,7 @@ export interface components {
             /** @enum {string} */
             pace?: "slow" | "normal" | "fast";
             shuffle?: boolean;
+            allowDuplicate?: boolean;
         };
         TaskChange: {
             cancel?: boolean;
@@ -4254,32 +4234,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            default: components["responses"]["DefaultError"];
-        };
-    };
-    undoBookGrant: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                studentId: components["parameters"]["StudentIdPath"];
-                bookId: components["parameters"]["BookIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 已取消 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             default: components["responses"]["DefaultError"];
         };
     };

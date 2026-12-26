@@ -191,10 +191,6 @@ func (Unimplemented) GrantBooks(context.Context, api.GrantBooksRequestObject) (a
 	return nil, ErrNotImplemented
 }
 
-func (Unimplemented) UndoBookGrant(context.Context, api.UndoBookGrantRequestObject) (api.UndoBookGrantResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (Unimplemented) GetStudentBookWordStates(context.Context, api.GetStudentBookWordStatesRequestObject) (api.GetStudentBookWordStatesResponseObject, error) {
 	return nil, ErrNotImplemented
 }

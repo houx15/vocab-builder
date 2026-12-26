@@ -1,7 +1,8 @@
 import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useEffect } from 'react'
-import { useSession } from './lib/session'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { ACCOUNT_EVENT_KEY, api, call, parseAccountEvent, setAccountMismatchHandler } from './lib/api'
+import { forgetStudent, useSession } from './lib/session'
 import { CollectionPage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
 import { PupilHomePage } from './student/PupilHomePage'
 import { SelfStudyPage, UnitHubPage } from './student/SelfStudyPage'
@@ -16,6 +17,56 @@ const DictationSheetPage = lazy(() => import('./dictation/DictationPage').then((
 const PreviewPage = lazy(() => import('./preview/PreviewPage').then((m) => ({ default: m.PreviewPage })))
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
 
+function StudentAccountGate() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const isTeacher = pathname.startsWith('/teacher')
+
+  useEffect(() => {
+    if (isTeacher) return
+
+    const handleSwitch = (actual: string | null) => {
+      const cur = useSession.getState().student
+      if (!cur && !actual) return
+      if (actual && cur && actual === `student:${cur.id}`) return
+      forgetStudent(false)
+      if (actual?.startsWith('student:')) {
+        void useSession.getState().restore()
+        navigate('/home', { replace: true })
+      } else {
+        navigate('/login', { replace: true })
+      }
+    }
+
+    const offMismatch = setAccountMismatchHandler((actual) => handleSwitch(actual))
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== ACCOUNT_EVENT_KEY) return
+      handleSwitch(e.key === null ? null : parseAccountEvent(e.newValue))
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return
+      const cur = useSession.getState().student
+      if (!cur) return
+      void call(api.GET('/auth/me')).then(
+        (me) => handleSwitch(`${me.user.userType}:${me.user.id}`),
+        () => handleSwitch(null),
+      )
+    }
+
+    window.addEventListener('storage', onStorage)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      offMismatch()
+      window.removeEventListener('storage', onStorage)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [isTeacher, navigate])
+
+  return null
+}
+
 export function App() {
   // Resume remembered student session only outside /teacher/* (TeacherApp restores teacher auth itself)
   useEffect(() => {
@@ -28,6 +79,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <OfflineNotice />
       <BrowserRouter>
+        <StudentAccountGate />
         <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-[var(--ink-soft)]">正在加载…</p>}>
           <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />

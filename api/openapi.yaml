@@ -1234,29 +1234,6 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/DefaultError' }
 
-  /students/{studentId}/books/{bookId}:
-    delete:
-      tags: [teacher]
-      operationId: undoBookGrant
-      summary: 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
-      description: |
-        学生在这一册已有学习记录或任务时返回 409 `grant_locked`。取消记入 book_grant_events。
-        学生的最后一册不能取消（409 `last_book`）。
-      security:
-        - cookieAuth: []
-          csrfHeader: []
-      parameters:
-        - $ref: '#/components/parameters/StudentIdPath'
-        - $ref: '#/components/parameters/BookIdPath'
-      responses:
-        '204':
-          description: 已取消
-        '409': { $ref: '#/components/responses/Conflict' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        default: { $ref: '#/components/responses/DefaultError' }
-
   /students/{studentId}/books/{bookId}/word-states:
     get:
       tags: [teacher]
@@ -1718,6 +1695,7 @@ components:
         rankEnabled: {"type": "boolean"}
         pace: {"type": "string", "enum": ["slow", "normal", "fast"]}
         shuffle: {"type": "boolean"}
+        allowDuplicate: {"type": "boolean"}
       required: ["requestId", "studentIds", "units"]
       additionalProperties: false
     TaskChange:

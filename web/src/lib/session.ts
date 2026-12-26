@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, ApiFailure, call, setUnauthorizedHandler, type Schemas } from './api'
+import { api, ApiFailure, broadcastAccountChange, call, setExpectedAccount, setUnauthorizedHandler, type Schemas } from './api'
 import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, setAttemptOwner, startAttemptSync } from './attempts'
 import { clearContentCache } from './content'
 import { uuid } from './rng'
@@ -94,17 +94,19 @@ let sessionVersion = 0
 let homeRequest = 0
 let gardenRequest = 0
 
-function enterStudent(student: CurrentUser) {
+function enterStudent(student: CurrentUser, broadcast = false) {
   sessionVersion++
   writeJSON('vb.student', student)
   clearContentCache(student.id)
   setAttemptOwner(student.id)
+  setExpectedAccount(`student:${student.id}`)
+  if (broadcast) broadcastAccountChange(`student:${student.id}`)
   useSession.setState({ ...emptyProgress, status: 'student', student })
   startAttemptSync()
 }
 
 /** Expiry and a switch to a teacher session must invalidate the same state as logout. */
-export function forgetStudent() {
+export function forgetStudent(broadcast = false) {
   sessionVersion++
   try {
     localStorage.removeItem('vb.student')
@@ -114,6 +116,8 @@ export function forgetStudent() {
   }
   clearContentCache()
   setAttemptOwner(null)
+  if (useSession.getState().student) setExpectedAccount(null)
+  if (broadcast) broadcastAccountChange(null)
   lastSave.clear()
   useSession.setState({ ...emptyProgress, status: 'anon', student: null })
 }
@@ -142,7 +146,7 @@ export const useSession = create<SessionState>((set, get) => ({
 
   login: async (studentNumber, password) => {
     const s = await call(api.POST('/auth/student/login', { body: { studentNumber, password } }))
-    enterStudent(s.user)
+    enterStudent(s.user, true)
     await Promise.all([get().loadHome(), get().loadGarden()])
   },
 
@@ -153,7 +157,7 @@ export const useSession = create<SessionState>((set, get) => ({
     } catch {
       /* already logged out */
     }
-    forgetStudent()
+    forgetStudent(true)
   },
 
   loadHome: async () => {

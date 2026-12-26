@@ -5,13 +5,52 @@ import type { components, paths } from '../gen/api'
  * Typed API client generated from api/openapi.yaml (spec 10.3/10.6).
  * Sessions are HttpOnly cookies; mutating requests carry the CSRF token
  * (double-submit: the non-HttpOnly `vb_csrf` cookie → `X-CSRF-Token` header).
+ *
+ * Gate 1 (single-gate account isolation): every authenticated server response carries
+ * `X-Auth-User: <teacher|student>:<uuid>`. If it ever differs from `expectedAccount`,
+ * this client drops the answer immediately and notifies mismatch listeners so neither
+ * teacher nor pupil views can ever paint another account's data.
  */
 export type Schemas = components['schemas']
 export type ApiError = Schemas['Error']
 
+export const ACCOUNT_EVENT_KEY = 'vb.account.event'
+
 function csrfFromCookie(): string | null {
   const m = document.cookie.match(/(?:^|;\s*)vb_csrf=([^;]+)/)
   return m ? decodeURIComponent(m[1]) : null
+}
+
+let expectedAccount: string | null = null
+
+/** Set the account ("teacher:<id>" | "student:<id>" | null) that this tab is currently showing. */
+export function setExpectedAccount(account: string | null): void {
+  expectedAccount = account
+}
+
+export function getExpectedAccount(): string | null {
+  return expectedAccount
+}
+
+export function broadcastAccountChange(account: string | null): void {
+  try {
+    localStorage.setItem(
+      ACCOUNT_EVENT_KEY,
+      JSON.stringify({ account, ts: Date.now(), nonce: Math.random().toString(36).slice(2) }),
+    )
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+export function parseAccountEvent(raw: string | null): string | null {
+  if (!raw) return null
+  try {
+    const p = JSON.parse(raw) as { account?: unknown }
+    return typeof p?.account === 'string' && p.account ? p.account : null
+  } catch {
+    return null
+  }
 }
 
 const unauthorizedHandlers = new Set<() => void>()
@@ -19,6 +58,23 @@ const unauthorizedHandlers = new Set<() => void>()
 export function setUnauthorizedHandler(fn: () => void): () => void {
   unauthorizedHandlers.add(fn)
   return () => unauthorizedHandlers.delete(fn)
+}
+
+const accountMismatchHandlers = new Set<(actual: string) => void>()
+/** Register a callback when a server response carries a different X-Auth-User than expectedAccount. */
+export function setAccountMismatchHandler(fn: (actual: string) => void): () => void {
+  accountMismatchHandlers.add(fn)
+  return () => accountMismatchHandlers.delete(fn)
+}
+
+function checkResponseAccount(response: Response, url: string): boolean {
+  if (url.includes('/auth/')) return true
+  const actual = response.headers?.get?.('X-Auth-User')
+  if (expectedAccount && actual && actual !== expectedAccount) {
+    accountMismatchHandlers.forEach((fn) => fn(actual))
+    return false
+  }
+  return true
 }
 
 const auth: Middleware = {
@@ -30,7 +86,11 @@ const auth: Middleware = {
     return request
   },
   onResponse({ response, request }) {
-    if (response.status === 401 && !request.url.includes('/auth/')) unauthorizedHandlers.forEach((fn) => fn())
+    if (response.status === 401 && !request.url.includes('/auth/')) {
+      unauthorizedHandlers.forEach((fn) => fn())
+    } else {
+      checkResponseAccount(response, request.url)
+    }
     return response
   },
 }
@@ -58,6 +118,12 @@ export async function call<T>(p: Promise<{ data?: T; error?: unknown; response: 
     r = await p
   } catch {
     throw new ApiFailure(0, undefined)
+  }
+  const actual = r.response?.headers?.get?.('X-Auth-User')
+  const url = r.response?.url ?? ''
+  if (!url.includes('/auth/') && expectedAccount && actual && actual !== expectedAccount) {
+    accountMismatchHandlers.forEach((fn) => fn(actual))
+    throw new ApiFailure(409, { code: 'account_changed', message: '账号已切换，请重新查看。' })
   }
   if (r.response.ok) return r.data as T
   throw new ApiFailure(r.response.status, r.error as ApiError | undefined)

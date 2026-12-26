@@ -40,7 +40,17 @@ test.describe('Teacher 4-tab redesign walks', () => {
     await page.getByRole('checkbox', { name: /Unit 3 Sunny Days/ }).click()
     // All 3 modules (点读, 单词, 听写) are pre-checked; publish directly
     await page.getByRole('button', { name: /发布给三\(2\) 晴空班/ }).click()
-    await page.waitForURL(/\/teacher\/tasks\/.+\?created=1/, { timeout: 10_000 })
+    // If a prior run in this database already published the exact same task within 24h (Gate 3),
+    // the server returns 409 duplicate_task and offers 另发一份新任务; click it to confirm second task.
+    const dupBtn = page.getByRole('button', { name: '另发一份新任务' })
+    const landed = await Promise.race([
+      page.waitForURL(/\/teacher\/tasks\/.+\?created=1/, { timeout: 10_000 }).then(() => 'created'),
+      dupBtn.waitFor({ state: 'visible', timeout: 10_000 }).then(() => 'dup'),
+    ])
+    if (landed === 'dup') {
+      await dupBtn.click()
+      await page.waitForURL(/\/teacher\/tasks\/.+\?created=1/, { timeout: 10_000 })
+    }
     const elapsedMs = Date.now() - start
     expect(elapsedMs).toBeLessThan(20_000)
     await expect(page.getByText('任务已发布')).toBeVisible()
@@ -154,5 +164,27 @@ test.describe('Teacher 4-tab redesign walks', () => {
     expect(await tab1.getByText('三(1) 芽芽班').count()).toBe(0)
     await tab1.close()
     await tab2.close()
+  })
+
+  test('Gate 1 cross-role: student login in Tab 2 immediately logs out Tab 1 teacher view', async ({ context }) => {
+    const teacherTab = await context.newPage()
+    const studentTab = await context.newPage()
+    await loginTeacher(teacherTab, 'verify-demo')
+    await teacherTab.getByRole('link', { name: '学生' }).first().click()
+    await teacherTab.waitForURL(/\/teacher\/students/)
+    await expect(teacherTab.getByText('三(1) 芽芽班').first()).toBeVisible()
+
+    // Student signs in on Tab 2 via /login (same cookie jar!)
+    await studentTab.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
+    await studentTab.locator('input').first().fill('81001')
+    await studentTab.locator('input[type="password"]').fill('leaf42')
+    await studentTab.locator('button[type="submit"]').click()
+    await studentTab.waitForURL(/\/(start|home)/, { timeout: 10_000 })
+
+    // Teacher Tab 1 must immediately clear teacher cache and leave /teacher/students to /teacher/login!
+    await teacherTab.waitForURL(/\/teacher\/login/, { timeout: 5_000 })
+    expect(await teacherTab.getByText('三(1) 芽芽班').count()).toBe(0)
+    await teacherTab.close()
+    await studentTab.close()
   })
 })

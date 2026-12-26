@@ -313,21 +313,6 @@ func (s *Server) GrantBooks(ctx context.Context, req api.GrantBooksRequestObject
 	return api.GrantBooks200JSONResponse(out), nil
 }
 
-func (s *Server) UndoBookGrant(ctx context.Context, req api.UndoBookGrantRequestObject) (api.UndoBookGrantResponseObject, error) {
-	teacher := mustTeacher(ctx)
-	st, err := s.ownStudent(ctx, req.StudentId)
-	if err != nil {
-		return nil, err
-	}
-	err = s.tx(ctx, func(q *db.Queries) error {
-		return s.revokeBook(ctx, q, teacher, st, req.BookId)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return api.UndoBookGrant204Response{}, nil
-}
-
 // ---------------------------------------------------------------- student: current book
 
 func (s *Server) SetMyCurrentBook(ctx context.Context, req api.SetMyCurrentBookRequestObject) (api.SetMyCurrentBookResponseObject, error) {

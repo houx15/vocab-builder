@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -123,7 +124,9 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 	// Keep only a fingerprint, not a second permanent copy of the pupil list.
 	digest := sha256.Sum256(input)
 	id := uuid.New()
-	var changedExistingID uuid.UUID
+	var existingConflictID uuid.UUID
+	var existingConflictCode string
+	var existingConflictMsg string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The unique key serializes concurrent retries. Failed validations roll back
 		// the reservation, so the same form can still be corrected and sent.
@@ -138,8 +141,10 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 				return err
 			}
 			if !same {
-				changedExistingID = id
-				return errConflict("request_changed", "这份任务已经发布过，修改后的内容与已发布的任务不同。")
+				existingConflictID = id
+				existingConflictCode = "request_changed"
+				existingConflictMsg = "这份任务已经发布过，修改后的内容与已发布的任务不同。"
+				return errConflict(existingConflictCode, existingConflictMsg)
 			}
 			return nil
 		}
@@ -149,6 +154,44 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 		students, name, err := previewRoster(ctx, tx, b.GroupId, b.StudentIds)
 		if err != nil {
 			return err
+		}
+		// Gate 3: detect an identical running task created within the last 24 hours (survives page reload/new tab)
+		// unless the teacher explicitly sent allowDuplicate: true.
+		if b.AllowDuplicate == nil || !*b.AllowDuplicate {
+			wantStudents := make([]uuid.UUID, len(students))
+			for i, st := range students {
+				wantStudents[i] = st.ID
+			}
+			sort.Slice(wantStudents, func(i, j int) bool { return wantStudents[i].String() < wantStudents[j].String() })
+			var wantMods []string
+			for _, u := range b.Units {
+				for _, m := range u.Modules {
+					wantMods = append(wantMods, u.UnitId+":"+string(m))
+				}
+			}
+			sort.Strings(wantMods)
+			var dupID uuid.UUID
+			dupErr := tx.QueryRow(ctx, `
+SELECT lt.id FROM learning_tasks lt
+WHERE lt.teacher_id = $1
+  AND lt.cancelled_at IS NULL
+  AND lt.due_at = $2
+  AND lt.assigned_at >= $3
+  AND (SELECT coalesce(array_agg(r.student_id ORDER BY r.student_id::text), '{}'::uuid[])
+       FROM task_recipients r WHERE r.task_id = lt.id) = $4::uuid[]
+  AND (SELECT coalesce(array_agg(tm.unit_id || ':' || tm.module ORDER BY tm.unit_id, tm.module), '{}'::text[])
+       FROM task_modules tm WHERE tm.task_id = lt.id) = $5::text[]
+ORDER BY lt.assigned_at DESC
+LIMIT 1`, mustTeacher(ctx), due, now.Add(-24*time.Hour), wantStudents, wantMods).Scan(&dupID)
+			if dupErr == nil {
+				existingConflictID = dupID
+				existingConflictCode = "duplicate_task"
+				existingConflictMsg = "近 24 小时内已经发过一份完全相同的进行中任务。"
+				return errConflict(existingConflictCode, existingConflictMsg)
+			}
+			if dupErr != pgx.ErrNoRows {
+				return dupErr
+			}
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO learning_tasks(id,teacher_id,group_id,group_name,assigned_at,due_at,rank_enabled,pace,shuffle) VALUES($1,$2,$3,$4,$5,$6,$7,coalesce($8,'normal'),coalesce($9,false))`, id, mustTeacher(ctx), b.GroupId, name, now, due, b.RankEnabled == nil || *b.RankEnabled, b.Pace, b.Shuffle)
 		if err != nil {
@@ -176,12 +219,12 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 		return s.enrollTask(ctx, tx, id, students, now, &due)
 	})
 	if err != nil {
-		if changedExistingID != uuid.Nil {
-			if existing, loadErr := s.teacherTask(ctx, changedExistingID, nil); loadErr == nil {
+		if existingConflictID != uuid.Nil {
+			if existing, loadErr := s.teacherTask(ctx, existingConflictID, nil); loadErr == nil {
 				return nil, &HTTPError{
 					Status:       409,
-					Code:         "request_changed",
-					Message:      "这份任务已经发布过，修改后的内容与已发布的任务不同。",
+					Code:         existingConflictCode,
+					Message:      existingConflictMsg,
 					ExistingTask: &existing,
 				}
 			}

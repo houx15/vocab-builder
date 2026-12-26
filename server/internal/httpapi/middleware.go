@@ -122,7 +122,6 @@ var operationRoles = map[string]role{
 	"GetMyDictation":      roleStudent,
 
 	"GrantBooks":               roleTeacher,
-	"UndoBookGrant":            roleTeacher,
 	"GetStudentBookWordStates": roleTeacher,
 	"GetBookProgress":          roleTeacher,
 	"ListBookTests":            roleTeacher,
@@ -189,6 +188,9 @@ func (s *Server) StrictMiddleware(f api.StrictHandlerFunc, operationID string) a
 			if p == nil {
 				return nil, errUnauthorized()
 			}
+			// Name the authenticated account on every authenticated response so the client gate
+			// can drop answers and switch/logout immediately if another tab changed accounts.
+			w.Header().Set("X-Auth-User", p.Type+":"+p.ID.String())
 			if (need == roleStudent && p.Type != "student") || (need == roleTeacher && p.Type != "teacher") {
 				return nil, errForbidden()
 			}

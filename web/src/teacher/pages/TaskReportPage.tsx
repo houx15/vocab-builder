@@ -91,7 +91,9 @@ export function TaskReportPage() {
   const [now] = useState(() => new Date())
   // Keep child's name shown initially per Evie's approved drawing, with 隐藏姓名 toggle beside it
   const [anonymous, setAnonymous] = useState(false)
-  const [noteDraft, setNoteDraft] = useState<string | null>(null)
+  // Gate 5: track drafts per studentId so typing while saving or switching pupils never loses text.
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({})
+  const [savingNoteFor, setSavingNoteFor] = useState<string | null>(null)
   const [brand, setBrand] = useState<BrandPrefs>(() => readBrandPrefs(brandKey))
   const [brandOpen, setBrandOpen] = useState(false)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
@@ -109,7 +111,8 @@ export function TaskReportPage() {
   const firstUnit = unitIds[0] ? unitLabel(idx, unitIds[0]) : { title: '学习任务', bookName: '', wordCount: 0 }
   const heading = unitIds.length <= 1 ? firstUnit.title : `${firstUnit.title} 等 ${unitIds.length} 单元`
   const due = fmtDue(task.dueAt)
-  const currentNote = noteDraft ?? recipient?.note ?? ''
+  const rawDraft = recipient ? noteDrafts[recipient.studentId] : undefined
+  const currentNote = rawDraft ?? recipient?.note ?? ''
 
   // Cause A: Report with names (card, export, print, follow-up list) waits until BOTH report and roster arrived fresh.
   const namesReady =
@@ -120,6 +123,8 @@ export function TaskReportPage() {
     !reportQ.error &&
     !studentsQ.error &&
     !!studentsQ.data
+  // Keep card & note textarea mounted during background refresh triggered by saving a note (when roster is already loaded cleanly).
+  const showVerifiedCard = namesReady || (!!savingNoteFor && !!studentsQ.data && !studentsQ.error && !reportQ.error)
 
   const isNumberNickname = (studentId: string, nickname: string): boolean => {
     const num = studentNumById.get(studentId)
@@ -127,7 +132,7 @@ export function TaskReportPage() {
   }
 
   const safeStudentName = (studentId: string, nickname: string, hide = false): string => {
-    if (!namesReady || hide || isNumberNickname(studentId, nickname)) return '小芽同学'
+    if (!showVerifiedCard || hide || isNumberNickname(studentId, nickname)) return '小芽同学'
     return nickname
   }
 
@@ -136,10 +141,23 @@ export function TaskReportPage() {
 
   const saveNote = async () => {
     if (!recipient) return
-    const res = await act.run(() => changeTask(task.id, { note: currentNote.trim(), studentId: recipient.studentId }))
-    if (res) {
-      setNoteDraft(null)
-      setSavedMsg('寄语已保存')
+    const sentStudentId = recipient.studentId
+    const sentDraft = currentNote
+    setSavingNoteFor(sentStudentId)
+    try {
+      const res = await act.run(() => changeTask(task.id, { note: sentDraft.trim(), studentId: sentStudentId }))
+      if (res) {
+        // Gate 5: only clear this pupil's draft if it still equals what was saved; keep any further typing or other pupils' drafts!
+        setNoteDrafts((prev) => {
+          if (prev[sentStudentId] !== sentDraft) return prev
+          const next = { ...prev }
+          delete next[sentStudentId]
+          return next
+        })
+        setSavedMsg('寄语已保存')
+      }
+    } finally {
+      setSavingNoteFor((cur) => (cur === sentStudentId ? null : cur))
     }
   }
 
@@ -223,7 +241,6 @@ export function TaskReportPage() {
                   aria-label="选择学生"
                   value={recipient?.studentId ?? ''}
                   onChange={(e) => {
-                    setNoteDraft(null)
                     setParams({ student: e.target.value }, { replace: true })
                   }}
                   className="h-8 rounded-lg border border-[var(--line-strong)] bg-card px-2 text-xs font-semibold text-ink"
@@ -244,7 +261,7 @@ export function TaskReportPage() {
             </div>
           </div>
 
-          {!namesReady ? (
+          {!showVerifiedCard ? (
             <div className="y-card p-6">
               <LoadingState rows={2} label={studentsQ.error ? '等待学生名册加载完成…' : '正在核对最新报告与名册…'} />
             </div>
@@ -347,10 +364,14 @@ export function TaskReportPage() {
                     maxLength={120}
                     placeholder="写一句给家长的话（可选）"
                     value={currentNote}
-                    onChange={(e) => setNoteDraft(e.target.value)}
+                    onChange={(e) => {
+                      const sid = recipient.studentId
+                      const val = e.target.value
+                      setNoteDrafts((prev) => ({ ...prev, [sid]: val }))
+                    }}
                     className="w-full resize-none bg-transparent text-xs leading-relaxed text-ink outline-none placeholder:text-[var(--ink-muted)]"
                   />
-                  {noteDraft !== null && noteDraft !== recipient.note && (
+                  {rawDraft !== undefined && rawDraft !== recipient.note && (
                     <div className="mt-1 flex justify-end">
                       <ActionButton size="sm" variant="soft" disabled={act.busy} onClick={() => void saveNote()}>
                         保存寄语
@@ -437,7 +458,7 @@ export function TaskReportPage() {
 
               <div>
                 <h3 className="mb-2 text-[13.5px] font-bold text-ink">需跟进学生</h3>
-                {!namesReady ? (
+                {!showVerifiedCard ? (
                   <p className="text-xs text-[var(--ink-muted)]">正在核对最新名册…</p>
                 ) : followUps.length === 0 ? (
                   <p className="text-xs text-[var(--ink-muted)]">全员已完成且无需复核</p>

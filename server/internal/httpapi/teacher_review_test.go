@@ -222,6 +222,59 @@ func TestBulkStudentRevokePreservesOtherClassGrant(t *testing.T) {
 	}
 }
 
+func TestDuplicateTask24hAndAuthUserHeader(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+
+	// Gate 1: Every authenticated response names its account in X-Auth-User (including 200 and 403)
+	me := w.t1.get(v1 + "auth/me")
+	want(t, me, 200, "teacher me")
+	teacherID := me.body["user"].(map[string]any)["id"].(string)
+	tasksRes := w.t1.get(v1 + "tasks")
+	want(t, tasksRes, 200, "teacher tasks")
+	if got := tasksRes.header.Get("X-Auth-User"); got != "teacher:"+teacherID {
+		t.Fatalf("expected X-Auth-User teacher:%s, got %q", teacherID, got)
+	}
+	st := e.client()
+	want(t, st.loginStudent(w.s1num, w.s1pw), 200, "student login")
+	forbidden := st.get(v1 + "tasks")
+	want(t, forbidden, 403, "student cannot read teacher tasks")
+	if got := forbidden.header.Get("X-Auth-User"); got != "student:"+w.s1id {
+		t.Fatalf("expected X-Auth-User student:%s on 403, got %q", w.s1id, got)
+	}
+
+	// Gate 3: Identical task within 24h with a brand-new requestId (simulating page reload) returns 409 duplicate_task + existingTask
+	first := taskInput([]string{w.s1id}, "read", "learn")
+	first["groupId"] = w.group1
+	r1 := w.t1.post(v1+"tasks", first)
+	want(t, r1, 200, "first publish")
+	firstID := r1.body["id"].(string)
+
+	reloaded := taskInput([]string{w.s1id}, "read", "learn")
+	reloaded["groupId"] = w.group1
+	rDup := w.t1.post(v1+"tasks", reloaded)
+	want(t, rDup, 409, "duplicate within 24h")
+	if rDup.body["code"] != "duplicate_task" {
+		t.Fatalf("expected duplicate_task, got %v", rDup.body)
+	}
+	existing, ok := rDup.body["existingTask"].(map[string]any)
+	if !ok || existing["id"] != firstID {
+		t.Fatalf("duplicate_task must return existingTask id=%s, got %v", firstID, rDup.body["existingTask"])
+	}
+	if e.count("SELECT count(*) FROM learning_tasks") != 1 {
+		t.Fatal("duplicate_task created a second task")
+	}
+
+	// Explicit allowDuplicate: true creates a second task cleanly
+	reloaded["requestId"] = uuid.NewString()
+	reloaded["allowDuplicate"] = true
+	rSecond := w.t1.post(v1+"tasks", reloaded)
+	want(t, rSecond, 200, "explicit second task")
+	if rSecond.body["id"] == firstID || e.count("SELECT count(*) FROM learning_tasks") != 2 {
+		t.Fatal("allowDuplicate did not create second task")
+	}
+}
+
 func TestClassErrorsAndTaskGrid(t *testing.T) {
 	e := setupWithTimezone(t, "../../../content", nil, "Asia/Shanghai")
 	w := makeWorld(e)

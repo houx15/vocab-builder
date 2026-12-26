@@ -124,7 +124,9 @@ func TestTaskFirstAnswersPrivacyAndReports(t *testing.T) {
 	outsider.loginStudent(w.s1num, w.s1pw)
 	want(t, outsider.get(rank), 404, "not assigned")
 	e.setNow(start.Add(time.Hour))
-	second := w.t1.post(v1+"tasks", taskInput(ids, "learn"))
+	secondIn := taskInput(ids, "learn")
+	secondIn["allowDuplicate"] = true
+	second := w.t1.post(v1+"tasks", secondIn)
 	want(t, second, 200, "same unit")
 	e.setNow(start.Add(3 * time.Hour))
 	for i, st := range students {
@@ -270,6 +272,7 @@ func TestTaskSplitSubmissionAndMarking(t *testing.T) {
 	}
 	e.setNow(e.clock().Add(time.Hour))
 	b["requestId"] = uuid.NewString()
+	b["allowDuplicate"] = true
 	duplicate := w.t1.post(v1+"tasks", b)
 	want(t, duplicate, 200, "second assignment")
 	for i, id := range ids {

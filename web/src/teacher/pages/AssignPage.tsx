@@ -223,10 +223,9 @@ function UnitTaskComposer({
   const [customDue, setCustomDue] = useState<string>(() => addDays(todayYmd, 7))
   const [rankEnabled, setRankEnabled] = useState(true)
 
-  // Cause C: editing the form after a conflict NEVER rotates requestId automatically!
-  // Only a definite 200 answer or explicitly choosing "另发一份新任务" creates a new requestId.
+  // Cause C + Gate 3: editing the form after a conflict NEVER rotates requestId automatically!
   const markEditedAfterConflict = () => {
-    if (publishConflict && publishConflict.code !== 'request_changed') {
+    if (publishConflict && publishConflict.code !== 'request_changed' && publishConflict.code !== 'duplicate_task') {
       setPublishConflict(null)
     }
   }
@@ -345,7 +344,7 @@ function UnitTaskComposer({
     orderedModules.length > 0 &&
     dueYmd >= todayYmd
 
-  const submitWithRequestId = async (useRequestId: string) => {
+  const submitWithRequestId = async (useRequestId: string, allowDuplicate = false) => {
     if (!canPublish) return
     setPublishConflict(null)
     act.setError(null)
@@ -358,6 +357,7 @@ function UnitTaskComposer({
       dueDate: dueYmd,
       rankEnabled: effectiveTargetMode === 'class' ? rankEnabled : false,
       ...(modules.has('dictate') ? { pace, shuffle } : {}),
+      ...(allowDuplicate ? { allowDuplicate: true } : {}),
     }
     const created = await act.run(() =>
       createTask(body).catch((e: unknown) => {
@@ -389,12 +389,12 @@ function UnitTaskComposer({
     }
   }
 
-  const handlePublish = () => submitWithRequestId(requestId)
+  const handlePublish = () => submitWithRequestId(requestId, false)
 
   const handlePublishAsSecondTask = () => {
     const freshId = makeUuid()
     setRequestId(freshId)
-    void submitWithRequestId(freshId)
+    void submitWithRequestId(freshId, true)
   }
 
   if (idxQ.error && !idx) return <ErrorState message={idxQ.error} />
@@ -439,7 +439,7 @@ function UnitTaskComposer({
           <div role="alert" className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-4 text-sm text-[var(--terra-ink)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold">{publishConflict.message}</span>
-              {publishConflict.code === 'request_changed' ? (
+              {publishConflict.code === 'request_changed' || publishConflict.code === 'duplicate_task' ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {publishConflict.existingTask && (
                     <Link
@@ -471,11 +471,11 @@ function UnitTaskComposer({
                 </ActionButton>
               )}
             </div>
-            {publishConflict.code === 'request_changed' && publishConflict.existingTask && (
+            {(publishConflict.code === 'request_changed' || publishConflict.code === 'duplicate_task') && publishConflict.existingTask && (
               <p className="mt-1.5 text-xs text-[var(--ink-soft)]">
                 原任务已发给 {publishConflict.existingTask.groupName ? `${publishConflict.existingTask.groupName}（` : ''}
                 {publishConflict.existingTask.total} 人
-                {publishConflict.existingTask.groupName ? '）' : ''}。改回原内容再点发布会直接打开原任务，不会重复创建。
+                {publishConflict.existingTask.groupName ? '）' : ''}。可直接打开原任务，或明确另发一份新任务。
               </p>
             )}
             {publishConflict.details.filter((d) => !publishConflict.message.includes(d.replace(/。$/, ''))).length > 0 && (

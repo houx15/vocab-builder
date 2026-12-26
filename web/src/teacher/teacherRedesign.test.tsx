@@ -14,7 +14,11 @@ vi.mock('./data', async (importOriginal) => {
     useContentIndex: vi.fn(),
     useTaskReport: vi.fn(),
     useMarkingQueue: vi.fn(() => ({ loading: false, error: null, errorStatus: null, fresh: true, data: { items: [] } })),
+    useStudentProgress: vi.fn(),
+    useAllPacks: vi.fn(),
+    useRecordings: vi.fn(() => ({ loading: false, error: null, errorStatus: null, fresh: true, data: { items: [] } })),
     createTask: vi.fn(),
+    changeTask: vi.fn(),
     changeBookAccess: vi.fn(),
     useTeacherBase: () => '/teacher',
   }
@@ -23,7 +27,9 @@ vi.mock('./data', async (importOriginal) => {
 import { ApiFailure } from '../lib/api'
 import * as data from './data'
 import { AssignPage } from './pages/AssignPage'
+import { BooksPanel } from './pages/BooksPanel'
 import { OverviewPage } from './pages/OverviewPage'
+import { StudentDetailPage } from './pages/StudentDetailPage'
 import { TaskReportPage } from './pages/TaskReportPage'
 import { RevokeClassBookModal } from './RevokeClassBookModal'
 
@@ -753,5 +759,192 @@ describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', ()
     fireEvent.click(secondBtn)
     await screen.findByText('opened-second')
     expect(createMock.mock.calls[1][0].requestId).not.toBe(firstKey)
+    expect(createMock.mock.calls[1][0].allowDuplicate).toBe(true)
+  })
+
+  it('Gate 3: handles 409 duplicate_task (after page reload) with 打开已发布任务 and 另发一份新任务 (allowDuplicate: true)', async () => {
+    setupAssignMocks()
+    const createMock = vi.mocked(data.createTask)
+    createMock.mockRejectedValueOnce(
+      new ApiFailure(409, {
+        code: 'duplicate_task',
+        message: '近 24 小时内已经发过一份完全相同的进行中任务。',
+        existingTask: {
+          id: 'dup-existing-1',
+          groupId: 'g1',
+          groupName: '三(1)班',
+          assignedAt: '',
+          dueAt: null,
+          cancelledAt: null,
+          rankEnabled: true,
+          pace: 'normal',
+          shuffle: false,
+          note: '',
+          total: 1,
+          done: 0,
+          behind: [],
+          pendingMark: [],
+          mistakes: [],
+          stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+          recipients: [],
+        },
+      }),
+    )
+    createMock.mockResolvedValueOnce({ id: 'explicit-dup-2' } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/assign']}>
+        <Routes>
+          <Route path="/teacher/assign" element={<AssignPage />} />
+          <Route path="/teacher/tasks/:id" element={<div>dup-second-ok</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
+    const openLink = await screen.findByRole('link', { name: '打开已发布任务' })
+    expect(openLink.getAttribute('href')).toBe('/teacher/tasks/dup-existing-1')
+    fireEvent.click(screen.getByRole('button', { name: '另发一份新任务' }))
+    await screen.findByText('dup-second-ok')
+    expect(createMock.mock.calls[1][0].allowDuplicate).toBe(true)
+  })
+})
+
+describe('Gates 2, 5, 6: BooksPanel modal, TaskReport note draft preservation, single recordings fetch', () => {
+  it('Gate 2: BooksPanel 取消开通 opens unified source-aware RevokeClassBookModal via POST /book-access', async () => {
+    vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb1', name: '示例' }, units: [] }))
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'gB', name: '乙班', memberCount: 1, createdAt: '' }] }))
+    vi.mocked(data.changeBookAccess).mockResolvedValue({
+      students: [],
+      effects: [{ studentId: 's1', displayName: '林小禾', bookId: 'b2', direct: false, otherGroupIds: ['gB'], losesAccess: false, blocked: '' }],
+    })
+
+    render(
+      <MemoryRouter>
+        <BooksPanel
+          student={{ id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['gB'], books: [], currentBookId: 'b1', lastActiveAt: null, createdAt: '' }}
+          currentBookId="b1"
+          tests={[]}
+          books={[
+            { bookId: 'b1', bookName: '第一册', grantedAt: '2026-12-01T00:00:00Z', source: 'teacher', undoable: false, wordCounts: { total: 10, notStarted: 10, learning: 0, mastered: 0, dormant: 0, graduated: 0 } },
+            { bookId: 'b2', bookName: '第二册', grantedAt: '2026-12-02T00:00:00Z', source: 'teacher', undoable: true, wordCounts: { total: 10, notStarted: 10, learning: 0, mastered: 0, dormant: 0, graduated: 0 } },
+          ]}
+        />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '取消开通' }))
+    expect(await screen.findByText(/仍保留《第二册》/)).toBeTruthy()
+    expect(screen.getByText('乙班')).toBeTruthy()
+    expect(vi.mocked(data.changeBookAccess)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'revoke', studentIds: ['s1'], bookIds: ['b2'], preview: true, includeShared: false }),
+    )
+  })
+
+  it('Gate 5: keeps further typing while saving a teacher note on TaskReportPage', async () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    vi.mocked(data.useTaskReport).mockReturnValue(
+      ok({
+        id: 't1',
+        groupId: 'g1',
+        groupName: '三(1)班',
+        assignedAt: `${today}T08:00:00+08:00`,
+        dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
+        cancelledAt: null,
+        rankEnabled: true,
+        pace: 'normal',
+        shuffle: false,
+        note: '',
+        total: 1,
+        done: 1,
+        behind: [],
+        pendingMark: [],
+        mistakes: [],
+        stats: emptyStats,
+        recipients: [
+          {
+            studentId: 's1',
+            nickname: '陈雨桐',
+            assignedAt: `${today}T08:00:00+08:00`,
+            note: '',
+            stats: emptyStats,
+            items: [{ unitId: 'u1', module: 'read', done: 1, total: 1, completedAt: `${today}T09:00:00+08:00`, dictationIds: [], pendingMark: [], marked: false, stats: emptyStats }],
+          },
+        ],
+      }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [{ unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' }],
+      }),
+    )
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({ items: [{ id: 's1', studentNumber: '101', displayName: '陈雨桐', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' }] }),
+    )
+
+    let resolveSave!: (v: unknown) => void
+    vi.mocked(data.changeTask).mockReturnValue(new Promise((res) => { resolveSave = res }) as never)
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/reports/t1']}>
+        <Routes>
+          <Route path="/teacher/reports/:taskId" element={<TaskReportPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const textarea = screen.getByPlaceholderText('写一句给家长的话（可选）') as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: '很棒' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存寄语' }))
+
+    // While save is in flight, teacher keeps typing!
+    fireEvent.change(textarea, { target: { value: '很棒，明天继续加油' } })
+    resolveSave({ id: 't1' })
+    await screen.findByText('寄语已保存')
+    expect(textarea.value).toBe('很棒，明天继续加油')
+  })
+
+  it('Gate 6: StudentDetailPage makes ONE recordings query for all units instead of one per unit', () => {
+    const recSpy = vi.mocked(data.useRecordings)
+    vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb1', name: '示例' }, units: [] }))
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [] }))
+    vi.mocked(data.useAllPacks).mockReturnValue(
+      ok([
+        { unit: { id: 'u1', title: 'Unit 1', order: 1, sticker: '' }, words: [], texts: [] },
+        { unit: { id: 'u2', title: 'Unit 2', order: 2, sticker: '' }, words: [], texts: [] },
+        { unit: { id: 'u3', title: 'Unit 3', order: 3, sticker: '' }, words: [], texts: [] },
+      ] as never),
+    )
+    vi.mocked(data.useStudentProgress).mockReturnValue(
+      ok({
+        student: { id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: [], books: [], currentBookId: 'b1', lastActiveAt: null, createdAt: '' },
+        totalTimeSpentMs: 0,
+        books: [],
+        bookTests: [],
+        assignments: [],
+        reviewHistory: [],
+        wordStates: [],
+        recentAttempts: [],
+        units: [
+          { unitId: 'u1', unitTitle: 'Unit 1', status: 'not_started', timeSpentMs: 0, wordCounts: { total: 5, notStarted: 5, learning: 0, mastered: 0, dormant: 0, graduated: 0 } },
+          { unitId: 'u2', unitTitle: 'Unit 2', status: 'not_started', timeSpentMs: 0, wordCounts: { total: 5, notStarted: 5, learning: 0, mastered: 0, dormant: 0, graduated: 0 } },
+          { unitId: 'u3', unitTitle: 'Unit 3', status: 'not_started', timeSpentMs: 0, wordCounts: { total: 5, notStarted: 5, learning: 0, mastered: 0, dormant: 0, graduated: 0 } },
+        ],
+      } as never),
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/students/s1']}>
+        <Routes>
+          <Route path="/teacher/students/:studentId" element={<StudentDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(recSpy).toHaveBeenCalledTimes(1)
+    expect(recSpy).toHaveBeenCalledWith('s1')
   })
 })

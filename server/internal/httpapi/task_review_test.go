@@ -117,15 +117,19 @@ func TestUnitPracticePromotionAndLateGrade(t *testing.T) {
 	}
 	e.setNow(e.clock().Add(time.Hour))
 	id = start()["id"].(string)
-	assign := func() string {
-		r := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "dictate"))
+	assign := func(dup bool) string {
+		in := taskInput([]string{w.s1id}, "dictate")
+		if dup {
+			in["allowDuplicate"] = true
+		}
+		r := w.t1.post(v1+"tasks", in)
 		want(t, r, 200, "assign")
 		if objAt(objAt(r.body, "recipients", 0), "items", 0)["dictationIds"].([]any)[0] != id || r.body["done"] != float64(0) {
 			t.Fatal("paper not reused or prior credit")
 		}
 		return v1 + "tasks/" + r.body["id"].(string)
 	}
-	a, b := assign(), assign()
+	a, b := assign(false), assign(true)
 	if start()["selfCheck"] != false {
 		t.Fatal("teacher must mark")
 	}
@@ -163,8 +167,12 @@ func TestLegacyDuplicatePapers(t *testing.T) {
 	w := makeWorld(e)
 	st := e.client()
 	st.loginStudent(w.s1num, w.s1pw)
-	for range 2 {
-		want(t, w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "dictate")), 200, "assign")
+	for i := range 2 {
+		in := taskInput([]string{w.s1id}, "dictate")
+		if i > 0 {
+			in["allowDuplicate"] = true
+		}
+		want(t, w.t1.post(v1+"tasks", in), 200, "assign")
 	}
 	if err := migrate.DownTo(t.Context(), e.pool, 9); err != nil {
 		t.Fatal(err)

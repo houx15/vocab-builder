@@ -151,6 +151,7 @@ func (e *env) client() *client {
 
 type resp struct {
 	status int
+	header http.Header
 	body   map[string]any
 	raw    []byte
 }
@@ -175,7 +176,7 @@ func (c *client) do(method, path string, body any, withCSRF bool) resp {
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
-	out := resp{status: res.StatusCode, raw: raw}
+	out := resp{status: res.StatusCode, header: res.Header, raw: raw}
 	_ = json.Unmarshal(raw, &out.body)
 	return out
 }

@@ -4,28 +4,31 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const mockGet = vi.fn()
 const mockDelete = vi.fn()
 
-vi.mock('../lib/api', () => ({
-  api: {
-    GET: (...args: unknown[]) => mockGet(...args),
-    POST: vi.fn(),
-    PATCH: vi.fn(),
-    PUT: vi.fn(),
-    DELETE: (...args: unknown[]) => mockDelete(...args),
-  },
-  call: async (p: Promise<{ data?: unknown; error?: unknown }>) => {
-    const r = await p
-    if (r.error) throw r.error
-    return r.data
-  },
-  setUnauthorizedHandler: vi.fn(() => () => {}),
-  ApiFailure: class ApiFailure extends Error {
-    status = 500
-    body?: { code?: string; message?: string }
-  },
-}))
+vi.mock('../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/api')>()
+  return {
+    ...actual,
+    api: {
+      GET: (...args: unknown[]) => mockGet(...args),
+      POST: vi.fn(),
+      PATCH: vi.fn(),
+      PUT: vi.fn(),
+      DELETE: (...args: unknown[]) => mockDelete(...args),
+    },
+  }
+})
 
+import { ApiFailure, call, setAccountMismatchHandler, setExpectedAccount } from '../lib/api'
 import { useTeacherAuth } from './auth'
-import { clearTeacherCache, deleteStudent, invalidateAll, useGroups, useMarkingQueue, useTask, useTaskReport } from './data'
+import { clearTeacherCache, deleteStudent, invalidateAll, useGroups, useMarkingQueue, useStudentProgress, useTask, useTaskReport } from './data'
+
+function okRes<T>(data: T, headers?: Record<string, string>) {
+  return { data, response: new Response(null, { status: 200, headers }) }
+}
+
+function errRes(status: number, code: string, message: string, headers?: Record<string, string>) {
+  return { error: { code, message }, response: new Response(null, { status, headers }) }
+}
 
 function GroupsProbe() {
   const q = useGroups()
@@ -58,20 +61,32 @@ function ReportProbe({ id }: { id: string }) {
   return <div>{q.data ? `recipients:${q.data.recipients.length}` : 'report:loading'}</div>
 }
 
+function ProgressProbe({ id }: { id: string }) {
+  const q = useStudentProgress(id)
+  return (
+    <div>
+      {q.data ? `student:${q.data.student.displayName}` : 'student:none'}
+      {q.errorStatus ? ` status:${q.errorStatus}` : ''}
+      {q.error ? ` err:${q.error}` : ''}
+    </div>
+  )
+}
+
 afterEach(() => {
   cleanup()
   clearTeacherCache()
+  setExpectedAccount(null)
   localStorage.clear()
   useTeacherAuth.setState({ status: 'unknown', session: null })
   vi.clearAllMocks()
 })
 
-describe('teacher data cache & cross-tab auth (Cause A)', () => {
-  it('only refetches mounted queries on invalidateAll() and keeps stale data with error on failure', async () => {
+describe('teacher data cache, 404/403 eviction & X-Auth-User gate (Cause A + Gates 1 & 4)', () => {
+  it('only refetches mounted queries on invalidateAll() and keeps stale data on 5xx failure', async () => {
     mockGet.mockImplementation(async (path: string) => {
-      if (path === '/groups') return { data: { items: [{ id: 'g1', name: '一班', memberCount: 1, createdAt: '' }] } }
-      if (path === '/tasks/{id}') return { data: { id: 't1', units: [], recipients: [] } }
-      return { data: {} }
+      if (path === '/groups') return okRes({ items: [{ id: 'g1', name: '一班', memberCount: 1, createdAt: '' }] })
+      if (path === '/tasks/{id}') return okRes({ id: 't1', units: [], recipients: [] })
+      return okRes({})
     })
 
     const groupsView = render(<GroupsProbe />)
@@ -79,38 +94,63 @@ describe('teacher data cache & cross-tab auth (Cause A)', () => {
     await screen.findByText('groups:1 fresh')
     await screen.findByText('task:t1')
 
-    // Unmount task detail page, then run global write invalidation
     taskView.unmount()
     await act(async () => {
       invalidateAll()
     })
 
-    // Mounted /groups refetches; closed /tasks/{id} is evicted and NOT refetched in background
     expect(mockGet.mock.calls.filter((c) => c[0] === '/groups').length).toBe(2)
     expect(mockGet.mock.calls.filter((c) => c[0] === '/tasks/{id}').length).toBe(1)
 
-    // If refresh fails, stale data remains visible with fresh=false and error set
-    mockGet.mockResolvedValueOnce({ error: new Error('网络中断') })
+    // On 503 failure, stale data remains visible alongside error
+    mockGet.mockResolvedValueOnce(errRes(503, 'unavailable', '服务暂时不可用'))
     await act(async () => {
       invalidateAll()
     })
-    await screen.findByText(/groups:1 stale err:/)
+    await screen.findByText(/groups:1 stale err:服务暂时不可用/)
     groupsView.unmount()
+  })
+
+  it('Gate 4: clears cached data immediately on 404 or 403 (deleted student profile)', async () => {
+    mockGet.mockResolvedValueOnce(okRes({ student: { id: 's1', displayName: '林小禾' } }))
+    const view = render(<ProgressProbe id="s1" />)
+    await screen.findByText('student:林小禾')
+
+    // Student deleted -> refresh returns 404 -> old student data MUST vanish immediately!
+    mockGet.mockResolvedValueOnce(errRes(404, 'not_found', '找不到学生。'))
+    await act(async () => {
+      invalidateAll()
+    })
+    await screen.findByText(/student:none status:404/)
+    expect(screen.queryByText(/林小禾/)).toBeNull()
+
+    // 403 forbidden also clears cached data immediately
+    mockGet.mockResolvedValueOnce(okRes({ student: { id: 's1', displayName: '林小禾' } }))
+    await act(async () => {
+      invalidateAll()
+    })
+    await screen.findByText('student:林小禾')
+    mockGet.mockResolvedValueOnce(errRes(403, 'forbidden', '没有权限。'))
+    await act(async () => {
+      invalidateAll()
+    })
+    await screen.findByText(/student:none status:403/)
+    expect(screen.queryByText(/林小禾/)).toBeNull()
+    view.unmount()
   })
 
   it('re-fetches marking queue when closed and reopened so new papers appear immediately', async () => {
     let papers = 0
     mockGet.mockImplementation(async (path: string) => {
       if (path === '/dictations/queue') {
-        return { data: { items: Array.from({ length: papers }, (_, i) => ({ id: `p${i}` })) } }
+        return okRes({ items: Array.from({ length: papers }, (_, i) => ({ id: `p${i}` })) })
       }
-      return { data: {} }
+      return okRes({})
     })
 
     const view = render(<QueueProbe open />)
     await screen.findByText('queue:0')
 
-    // Close drawer, student submits a new paper, reopen drawer
     view.rerender(<QueueProbe open={false} />)
     papers = 1
     view.rerender(<QueueProbe open />)
@@ -121,27 +161,43 @@ describe('teacher data cache & cross-tab auth (Cause A)', () => {
   it('evicts cached report after deleting a pupil so returning to the report fetches fresh data', async () => {
     let recipients = [{ studentId: 's1', nickname: '林小禾' }, { studentId: 's2', nickname: '周小禾' }]
     mockGet.mockImplementation(async (path: string) => {
-      if (path === '/tasks/{id}/report') return { data: { id: 't1', recipients } }
-      return { data: {} }
+      if (path === '/tasks/{id}/report') return okRes({ id: 't1', recipients })
+      return okRes({})
     })
-    mockDelete.mockResolvedValue({ data: undefined })
+    mockDelete.mockResolvedValue(okRes(undefined))
 
     const view = render(<ReportProbe id="t1" />)
     await screen.findByText('recipients:2')
     view.unmount()
 
-    // Teacher goes to Students page and deletes s2
     recipients = [{ studentId: 's1', nickname: '林小禾' }]
     await deleteStudent({ id: 's2', studentNumber: '102', displayName: '周小禾', textbookId: 'tb1', groupIds: [], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' })
 
-    // Returning to report fetches fresh server data without deleted s2
     const view2 = render(<ReportProbe id="t1" />)
     await screen.findByText('recipients:1')
     expect(mockGet.mock.calls.filter((c) => c[0] === '/tasks/{id}/report').length).toBe(2)
     view2.unmount()
   })
 
-  it('drops in-flight requests from Account A and clears cache on cross-tab account switch/logout', async () => {
+  it('Gate 1: API client drops mismatched X-Auth-User answers (e.g. student logged in another tab) and notifies mismatch handler', async () => {
+    setExpectedAccount('teacher:tA')
+    const onMismatch = vi.fn()
+    const off = setAccountMismatchHandler(onMismatch)
+
+    await expect(
+      call(
+        Promise.resolve({
+          data: { secret: 'wrong-account' },
+          response: new Response(null, { status: 200, headers: { 'X-Auth-User': 'student:s1' } }),
+        }),
+      ),
+    ).rejects.toThrow(ApiFailure)
+
+    expect(onMismatch).toHaveBeenCalledWith('student:s1')
+    off()
+  })
+
+  it('Gate 1: drops in-flight requests from Account A when another tab switches to teacher B or student S1', async () => {
     const resolvers: Array<(v: unknown) => void> = []
     mockGet.mockImplementation((path: string) => {
       if (path === '/groups') {
@@ -149,7 +205,7 @@ describe('teacher data cache & cross-tab auth (Cause A)', () => {
           resolvers.push(res)
         })
       }
-      return Promise.resolve({ data: {} })
+      return Promise.resolve(okRes({}))
     })
 
     useTeacherAuth.setState({
@@ -161,26 +217,20 @@ describe('teacher data cache & cross-tab auth (Cause A)', () => {
     expect(screen.getByText(/loading/)).toBeTruthy()
     expect(resolvers.length).toBe(1)
 
-    // Another tab logs out Account A and logs in Account B
+    // Another tab logs in as a STUDENT -> teacher session must log out and clear cache!
     let outcome = ''
     await act(async () => {
-      outcome = useTeacherAuth.getState().syncFromStorage(JSON.stringify({ userId: 'teacher-B' }))
-    })
-    expect(outcome).toBe('switched')
-    expect(useTeacherAuth.getState().session).toBeNull()
-
-    // Account A's late in-flight response (resolvers[0]) arrives now — must be ignored and never painted!
-    await act(async () => {
-      resolvers[0]({ data: { items: [{ id: 'gA', name: '甲老师秘密班', memberCount: 9, createdAt: '' }] } })
-    })
-    expect(screen.queryByText(/groups:1/)).toBeNull()
-
-    // Another tab signs out completely
-    await act(async () => {
-      outcome = useTeacherAuth.getState().syncFromStorage(JSON.stringify({ userId: null }))
+      outcome = useTeacherAuth.getState().syncAccount('student:s1')
     })
     expect(outcome).toBe('logged_out')
     expect(useTeacherAuth.getState().status).toBe('out')
+    expect(useTeacherAuth.getState().session).toBeNull()
+
+    // Account A's late in-flight response arrives now — must be ignored and never painted!
+    await act(async () => {
+      resolvers[0](okRes({ items: [{ id: 'gA', name: '甲老师秘密班', memberCount: 9, createdAt: '' }] }))
+    })
+    expect(screen.queryByText(/groups:1/)).toBeNull()
     view.unmount()
   })
 })
