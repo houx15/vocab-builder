@@ -560,7 +560,7 @@ export function PupilHomePage() {
               </span>
               <button
                 type="button"
-                onClick={() => void logout().then(() => navigate('/login'))}
+                onClick={() => void logout().then(() => navigate('/login', { replace: true }))}
                 className="font-semibold text-[var(--ink-soft)] hover:text-ink"
               >
                 退出登录

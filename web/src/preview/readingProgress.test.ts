@@ -1,10 +1,22 @@
-import { afterEach, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, render, waitFor } from '@testing-library/react'
+import { api } from '../lib/api'
+import * as outbox from '../lib/outbox'
+import { useSession } from '../lib/session'
 import { hasSpeech } from './speech'
-import { hasFinishedReading, readingKey, readingState, taskSentences } from './readingProgress'
+import { hasFinishedReading, readingKey, readingState, taskSentences, useReadingProgress } from './readingProgress'
 import { bookSpreads } from './spreads'
 import type { PreviewUnit } from './content'
 
-afterEach(() => localStorage.clear())
+const initialSession = useSession.getState()
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  localStorage.clear()
+  useSession.setState(initialSession)
+})
 
 it('keeps the cover single, pairs consecutive pages and never pairs across a gap', () => {
   expect(bookSpreads([1, 2, 3, 4], true, true)).toEqual([[0], [1, 2], [3]])
@@ -48,4 +60,59 @@ it('shows a completion label only after all the unit’s lines are present', () 
   expect(hasFinishedReading({ total: 3, read: [0, 0, 2] })).toBe(false)
   expect(hasFinishedReading({ total: 3, read: [0, 2, 3] })).toBe(false)
   expect(hasFinishedReading(undefined)).toBe(false)
+})
+
+it('auto-saves a locally complete unit even when server position is undefined (PR #4 HOLD 3)', async () => {
+  const ids = ['s1', 's2']
+  const key = readingKey(ids)
+  localStorage.setItem('vb.reading.stu1.u-new', JSON.stringify({ key, total: 2, read: [0, 1] }))
+
+  useSession.setState({
+    student: { id: 'stu1', displayName: '林知夏', studentNumber: '260301', userType: 'student' },
+    home: { units: [], books: [], assignments: [], bookTests: [], review: { remainingCount: 0, dueCount: 0, estimatedMinutes: 0, allDone: false }, relearnCount: 0 } as never,
+  })
+  vi.spyOn(outbox, 'listOutbox').mockResolvedValue([])
+  const saveSpy = vi.spyOn(outbox, 'savePosition').mockResolvedValue({ confirmed: true, volatile: false })
+
+  function Probe() {
+    const p = useReadingProgress('u-new', ids, null, true)
+    return createElement('span', { 'data-testid': 'state' }, p.ready ? (p.saved ? 'saved' : 'saving') : 'loading')
+  }
+
+  const { getByTestId } = render(createElement(Probe))
+  await waitFor(() => expect(getByTestId('state').textContent).toBe('saved'))
+  expect(saveSpy).toHaveBeenCalledWith(
+    'stu1',
+    'u-new',
+    expect.objectContaining({ readingComplete: true }),
+  )
+})
+
+it('auto-saves a locally complete task reading when server task position is undefined (PR #4 HOLD 3)', async () => {
+  const ids = ['s1', 's2']
+  const key = readingKey(ids)
+  localStorage.setItem('vb.reading.task.stu1.t1.u-task', JSON.stringify({ key, total: 2, read: [0, 1] }))
+
+  useSession.setState({
+    student: { id: 'stu1', displayName: '林知夏', studentNumber: '260301', userType: 'student' },
+  })
+  vi.spyOn(api, 'GET').mockResolvedValue({
+    data: { tasks: [{ id: 't1', recipients: [{ items: [{ unitId: 'u-task', module: 'read' }] }] }] },
+    response: new Response(),
+  } as never)
+  vi.spyOn(outbox, 'listOutbox').mockResolvedValue([])
+  const saveSpy = vi.spyOn(outbox, 'savePosition').mockResolvedValue({ confirmed: true, volatile: false })
+
+  function Probe() {
+    const p = useReadingProgress('u-task', ids, 't1', true)
+    return createElement('span', { 'data-testid': 'state' }, p.ready ? (p.saved ? 'saved' : 'saving') : 'loading')
+  }
+
+  const { getByTestId } = render(createElement(Probe))
+  await waitFor(() => expect(getByTestId('state').textContent).toBe('saved'))
+  expect(saveSpy).toHaveBeenCalledWith(
+    'stu1',
+    'u-task',
+    expect.objectContaining({ taskId: 't1', readingComplete: true }),
+  )
 })

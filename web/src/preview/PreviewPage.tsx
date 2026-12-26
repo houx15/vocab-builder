@@ -143,7 +143,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
   const [error, setError] = useState('')
   const [failures, setFailures] = useState<Record<string, number>>({})
   const [heard, setHeard] = useState('')
-  const pending = useRef<{ turn?: string; timer?: number } | null>(null)
+  const pending = useRef<{ turn?: string; partIds?: string[]; timer?: number } | null>(null)
   const [playing, setPlaying] = useState('')
   const [recording, setRecording] = useState(false)
   const audio = useRef<HTMLAudioElement>(null)
@@ -215,13 +215,13 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     stopClip()
     setError('音频暂时无法播放，请重试。')
   }
-  function play(file: string, turn?: string) {
+  function play(file: string, turn?: string, partIds?: string[]) {
     const player = audio.current
     if (!player) return
     stopAudio()
     setError('')
     window.clearTimeout(pending.current?.timer)
-    const request = { turn, timer: window.setTimeout(() => { if (pending.current === request) failClip() }, 8000) }
+    const request = { turn, partIds, timer: window.setTimeout(() => { if (pending.current === request) failClip() }, 8000) }
     pending.current = request
     // A word or phrase is a separate replay. It cannot unlock, reset or finish a turn.
     if (turn) setHeard('')
@@ -236,7 +236,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     setContents(false)
     setIndex(numbers.indexOf(passage.sentence.pdfPage))
     setCard({ ...passage, above: y > window.innerHeight / 2 })
-    play(passage.sentence.audio, passage.sentence.id)
+    play(passage.sentence.audio, passage.sentence.id, passage.sentence.partIds)
   }
   const readCurrent = () => {
     if (!current) return
@@ -317,9 +317,10 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
         onPlaying={() => {
           window.clearTimeout(pending.current?.timer)
           const turn = pending.current?.turn
+          const partIds = pending.current?.partIds
           if (turn) {
             setHeard(turn)
-            if (task && card?.sentence.id === turn) progress.markDone(card.sentence.partIds)
+            if (task && partIds?.length) progress.markDone(partIds)
           }
         }}
         onError={e => {

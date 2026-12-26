@@ -108,7 +108,7 @@ function Session({ id, student }: { id: string; student: string }) {
             <h1 className="font-display text-2xl font-semibold">已保存在本机</h1>
             <p className="text-base text-ink-soft">联网后会自动交上，不会丢，不用重复提交。</p>
             <div className="dictation-start-actions">
-              <Button tone="grass" onClick={close}>回到任务</Button>
+              <Button tone="grass" onClick={close}>返回</Button>
             </div>
           </section>
         )}
@@ -130,7 +130,7 @@ function Session({ id, student }: { id: string; student: string }) {
             {d.photoCount > 0 && version > 0 && !refreshing && !error && <p role="status">老师还没有发布结果。</p>}
           </section>
         )}
-        {d?.status === 'published' && <AnswerList d={d} />}
+        {d?.status === 'published' && <AnswerList d={d} fallback={demo ? '/books' : '/home'} />}
         {!queuedLocal && editable && st && (
           <>
             {(st.stage === 'start' || st.stage === 'listen') && <Reading d={d} st={st} update={update} />}
@@ -166,7 +166,7 @@ function Session({ id, student }: { id: string; student: string }) {
                 }}
               />
             )}
-            {st.stage === 'result' && d.status === 'practice' && <AnswerList d={d} />}
+            {st.stage === 'result' && d.status === 'practice' && <AnswerList d={d} fallback="/books" />}
             {st.stage !== 'start' && (
               <button type="button" className="dictation-reset" onClick={() => {
                 const prompt = st.stage === 'photos' ? '要从第 1 个词重新开始吗？' : '要清空这次的进度，从第 1 个词重新开始吗？'

@@ -61,7 +61,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
             className="student-logout-btn"
             aria-label="退出登录"
             title="退出登录"
-            onClick={() => void logout().then(() => nav('/login'))}
+            onClick={() => void logout().then(() => nav('/login', { replace: true }))}
           >
             <Icon name="logout" size={18} />
           </button>
