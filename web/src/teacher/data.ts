@@ -544,3 +544,13 @@ export function useAction() {
   }, [])
   return { busy, error, setError, run }
 }
+
+export type PersonalInput = import('../lib/api').Schemas['PersonalInput']
+export type PersonalResult = import('../lib/api').Schemas['PersonalResult']
+
+/** Omit the token for a preview. Submit that exact form with its token to publish. */
+export async function personalDictation(body: PersonalInput): Promise<PersonalResult> {
+  const result = await call(api.POST('/personal-dictation', { body }))
+  if (result.taskId) invalidateAll()
+  return result
+}

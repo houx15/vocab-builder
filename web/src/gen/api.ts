@@ -68,6 +68,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personal-dictation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["personalDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -1347,6 +1363,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PersonalResult: {
+            items: components["schemas"]["PersonalPaper"][];
+            previewToken: string;
+            /** Format: uuid */
+            taskId?: string;
+        };
+        PersonalPaper: {
+            /** Format: uuid */
+            studentId: string;
+            name: string;
+            words: components["schemas"]["DictationItem"][];
+        };
+        PersonalInput: {
+            /** Format: uuid */
+            requestId: string;
+            studentIds: string[];
+            count: number;
+            pace: components["schemas"]["DictationPace"];
+            shuffle: boolean;
+            /** Format: uuid */
+            groupId?: string;
+            dueDate?: string;
+            previewToken?: string;
+        };
         PersonalSummary: {
             newWords: components["schemas"]["ReportWord"][];
             reviewed: number;
@@ -1504,6 +1544,7 @@ export interface components {
             spellings: string[];
         };
         LearningTask: {
+            weakWordCount?: number;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -1567,6 +1608,7 @@ export interface components {
             notStarted: boolean;
         };
         TaskCard: {
+            weakWordCount?: number;
             pupils?: components["schemas"]["DeskPupil"][];
             period?: string;
             /** Format: uuid */
@@ -3111,6 +3153,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PupilOverview"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    personalDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonalInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalResult"];
                 };
             };
             default: components["responses"]["DefaultError"];

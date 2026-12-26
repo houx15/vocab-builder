@@ -53,7 +53,7 @@ func (s *Server) ClassOverview(ctx context.Context, req api.ClassOverviewRequest
 		return nil, err
 	}
 	var enabled bool
-	if err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT rank_enabled FROM learning_tasks WHERE group_id=$1 AND teacher_id=$2 AND cancelled_at IS NULL AND NOT legacy ORDER BY assigned_at DESC,id LIMIT 1),false)`, req.Id, mustTeacher(ctx)).Scan(&enabled); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT rank_enabled FROM learning_tasks WHERE group_id=$1 AND teacher_id=$2 AND cancelled_at IS NULL AND NOT legacy AND weak_word_count IS NULL ORDER BY assigned_at DESC,id LIMIT 1),false)`, req.Id, mustTeacher(ctx)).Scan(&enabled); err != nil {
 		return nil, err
 	}
 	out.RankingOpen = enabled && positive >= rankThreshold

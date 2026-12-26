@@ -377,7 +377,7 @@ const teacherPapers = ` FROM dictations d JOIN students s ON s.id=d.student_id A
 func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {
 	published := req.Params.Status != nil && *req.Params.Status == "published"
 	rows, err := s.pool.Query(ctx, `SELECT d.id,d.student_id,s.display_name,d.title,d.submitted_at,d.published_at,d.redo_of,
- ARRAY(SELECT p.task_id FROM task_papers p JOIN learning_tasks t ON t.id=p.task_id WHERE p.dictation_id=d.id AND t.teacher_id=$1 ORDER BY p.task_id)`+teacherPapers+`
+ ARRAY(SELECT DISTINCT p.task_id FROM task_papers p JOIN learning_tasks t ON t.id=p.task_id WHERE p.dictation_id=d.id AND t.teacher_id=$1 ORDER BY p.task_id)`+teacherPapers+`
  AND (d.published_at IS NOT NULL)=$2 ORDER BY d.published_at DESC,d.submitted_at,d.id`, mustTeacher(ctx), published)
 	if err != nil {
 		return nil, err

@@ -30,7 +30,7 @@ func (s *Server) RecordStudyTime(ctx context.Context, req api.RecordStudyTimeReq
 			var cancelled *time.Time
 			var timed bool
 			err := tx.QueryRow(ctx, `SELECT r.assigned_at,t.cancelled_at,t.timed FROM task_recipients r JOIN learning_tasks t ON r.task_id=t.id
- WHERE t.id=$1 AND r.student_id=$2 AND t.teacher_id=$3 AND EXISTS(SELECT 1 FROM task_modules WHERE task_id=t.id AND module=$4)`, b.TaskId, st.ID, st.TeacherID, b.Part).Scan(&assigned, &cancelled, &timed)
+ WHERE t.id=$1 AND r.student_id=$2 AND t.teacher_id=$3 AND ((t.weak_word_count IS NOT NULL AND $4='dictate') OR EXISTS(SELECT 1 FROM task_modules WHERE task_id=t.id AND module=$4))`, b.TaskId, st.ID, st.TeacherID, b.Part).Scan(&assigned, &cancelled, &timed)
 			if err != nil {
 				return notFoundIfNoRows(err, "任务")
 			}

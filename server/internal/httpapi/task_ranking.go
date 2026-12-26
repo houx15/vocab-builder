@@ -96,7 +96,7 @@ const weeklySQL = `
 WITH chosen AS (
  SELECT t.group_id,t.rank_enabled FROM student_group_members me
  JOIN learning_tasks t ON t.group_id=me.group_id AND t.teacher_id=$2
- WHERE me.student_id=$1 AND NOT t.legacy AND t.cancelled_at IS NULL
+ WHERE me.student_id=$1 AND t.weak_word_count IS NULL AND NOT t.legacy AND t.cancelled_at IS NULL
  ORDER BY t.assigned_at DESC,t.id LIMIT 1
 ), scores AS (
  SELECT s.id,s.display_name,

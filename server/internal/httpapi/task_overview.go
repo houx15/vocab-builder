@@ -15,7 +15,7 @@ var overviewSQL = selectedTasks + overviewBody
 var pagedOverviewSQL = taskSelection("AND t.id=ANY($10::uuid[])") + overviewBody
 
 const overviewBody = `
-SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,
+SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,
  b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.word_ids),
  CASE WHEN b.legacy AND (b.until IS NULL OR up.completed_at<b.until) THEN up.completed_at ELSE rr.at END,
  a.ids,a.words,a.correct,a.finished,p.total,p.submitted,p.finished,p.pending,p.answers
@@ -121,7 +121,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		var words []string
 		var correct []bool
 		var papers [][]answerEvent
-		err = rows.Scan(&c.Id, &c.GroupId, &c.GroupName, &c.AssignedAt, &c.DueAt, &c.CancelledAt, &c.RankEnabled,
+		err = rows.Scan(&c.Id, &c.GroupId, &c.GroupName, &c.AssignedAt, &c.DueAt, &c.CancelledAt, &c.RankEnabled, &c.WeakWordCount,
 			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &prior, &ids, &words, &correct, &learned, &total, &submitted, &handed, &waiting, &papers)
 		if err != nil {
 			return out, err
@@ -184,7 +184,11 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 			if !e.Correct {
 				errors++
 				pupil.Errors++
-				wrongWords[[2]string{unit, e.Word}] = struct{}{}
+				source := unit
+				if e.Unit != "" {
+					source = e.Unit
+				}
+				wrongWords[[2]string{source, e.Word}] = struct{}{}
 			}
 			board.add(s, unit, pupil.StudentId, e)
 		}

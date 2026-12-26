@@ -43,6 +43,8 @@ paths:
     post: {"tags": ["student"], "operationId": "recordStudyTime", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Recorded"}}}}, "default": {"$ref": "#/components/responses/DefaultError"}}, "security": [{"cookieAuth": [], "csrfHeader": []}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StudySlice"}}}}}
   /students/{id}/overview:
     get: {"tags": ["teacher"], "operationId": "studentOverview", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PupilOverview"}}}}, "default": {"$ref": "#/components/responses/DefaultError"}}, "parameters": [{"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}]}
+  /personal-dictation:
+    post: {"tags": ["teacher"], "operationId": "personalDictation", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PersonalResult"}}}}, "default": {"$ref": "#/components/responses/DefaultError"}}, "security": [{"cookieAuth": [], "csrfHeader": []}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PersonalInput"}}}}}
   /tasks:
     get:
       tags: ["teacher"]
@@ -1729,6 +1731,9 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    PersonalResult: {"type": "object", "additionalProperties": false, "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/PersonalPaper"}}, "previewToken": {"type": "string"}, "taskId": {"type": "string", "format": "uuid"}}, "required": ["items", "previewToken"]}
+    PersonalPaper: {"type": "object", "additionalProperties": false, "properties": {"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "words": {"type": "array", "items": {"$ref": "#/components/schemas/DictationItem"}}}, "required": ["studentId", "name", "words"]}
+    PersonalInput: {"type": "object", "additionalProperties": false, "properties": {"requestId": {"type": "string", "format": "uuid"}, "studentIds": {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1, "uniqueItems": true}, "count": {"type": "integer", "minimum": 1, "maximum": 50}, "pace": {"$ref": "#/components/schemas/DictationPace"}, "shuffle": {"type": "boolean"}, "groupId": {"type": "string", "format": "uuid"}, "dueDate": {"type": "string"}, "previewToken": {"type": "string"}}, "required": ["requestId", "studentIds", "count", "pace", "shuffle"]}
     PersonalSummary: {"type": "object", "required": ["newWords", "reviewed", "readUnits", "dictationTotal", "dictationCorrect"], "properties": {"newWords": {"type": "array", "items": {"$ref": "#/components/schemas/ReportWord"}}, "reviewed": {"type": "integer"}, "readUnits": {"type": "integer"}, "dictationTotal": {"type": "integer"}, "dictationCorrect": {"type": "integer"}, "dictationAccuracy": {"type": "number", "format": "double"}, "seconds": {"type": "integer"}, "completedAt": {"type": "string", "format": "date-time"}}}
     ReportWord: {"type": "object", "additionalProperties": false, "properties": {"text": {"type": "string"}, "meaning": {"type": "string"}}, "required": ["text", "meaning"]}
     PupilOverview: {"type": "object", "additionalProperties": false, "properties": {"calendar": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarMark"}}, "daysLearned": {"type": "integer"}, "words": {"$ref": "#/components/schemas/BankSummary"}, "time": {"type": "array", "items": {"$ref": "#/components/schemas/StudyDuration"}}, "tasks": {"type": "array", "items": {"$ref": "#/components/schemas/TaskCard"}}}, "required": ["calendar", "daysLearned", "words", "time", "tasks"]}
@@ -1847,6 +1852,7 @@ components:
     LearningTask:
       type: "object"
       properties:
+        weakWordCount: {"type": "integer"}
         id: {"type": "string", "format": "uuid"}
         groupId: {"type": "string", "format": "uuid", "nullable": true}
         groupName: {"type": "string", "nullable": true}
@@ -1910,6 +1916,7 @@ components:
       type: object
       required: [id, groupId, groupName, assignedAt, dueAt, cancelledAt, rankEnabled, units, total, done, inProgress, notStarted, accuracy, attention, pendingMark, onTime]
       properties:
+        weakWordCount: {"type": "integer"}
         pupils: {"type": "array", "items": {"$ref": "#/components/schemas/DeskPupil"}}
         period: {"type": "string"}
         id: {type: string, format: uuid}

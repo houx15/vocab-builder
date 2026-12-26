@@ -790,6 +790,8 @@ UNION SELECT rr.unit_id FROM reading_receipts rr WHERE rr.student_id = $1
 UNION SELECT tm.unit_id FROM task_modules tm JOIN task_recipients tr USING(task_id)
 JOIN learning_tasks lt ON lt.id=tm.task_id
 WHERE tr.student_id = $1 AND lt.cancelled_at IS NULL AND NOT lt.legacy
+UNION SELECT p.unit_id FROM task_papers p JOIN learning_tasks lt ON lt.id=p.task_id
+WHERE p.student_id = $1 AND lt.cancelled_at IS NULL AND lt.weak_word_count IS NOT NULL
 UNION SELECT unnest(t.unit_ids) FROM book_test_takers k JOIN book_tests t ON t.id = k.test_id
 WHERE k.student_id = $1
 `

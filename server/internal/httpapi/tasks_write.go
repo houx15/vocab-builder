@@ -250,8 +250,17 @@ type assignedModule struct{ Unit, Module, Version string }
 func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, students []db.Student, now time.Time, due *time.Time) error {
 	var pace string
 	var shuffle bool
-	if err := tx.QueryRow(ctx, "SELECT pace,shuffle FROM learning_tasks WHERE id=$1", id).Scan(&pace, &shuffle); err != nil {
+	var count *int
+	if err := tx.QueryRow(ctx, "SELECT pace,shuffle,weak_word_count FROM learning_tasks WHERE id=$1", id).Scan(&pace, &shuffle, &count); err != nil {
 		return err
+	}
+	if count != nil {
+		b := api.PersonalInput{Count: *count, RequestId: id, Shuffle: shuffle, Pace: api.DictationPace(pace)}
+		papers, err := s.personalPapers(ctx, tx, students, b, now)
+		if err != nil {
+			return err
+		}
+		return savePersonal(ctx, tx, id, papers.Items, b.Pace, now, due)
 	}
 	rows, err := tx.Query(ctx, "SELECT unit_id,module,version FROM task_modules WHERE task_id=$1 ORDER BY ordinal", id)
 	if err != nil {
@@ -356,7 +365,7 @@ func (s *Server) ChangeTask(ctx context.Context, req api.ChangeTaskRequestObject
 	if !cancel && b.RankEnabled == nil && b.Note == nil {
 		return nil, errBadRequest("请选择要修改的项目。")
 	}
-	tag, err := s.pool.Exec(ctx, `WITH changed AS (UPDATE learning_tasks SET rank_enabled=coalesce($3,rank_enabled),note=coalesce($6,note),
+	tag, err := s.pool.Exec(ctx, `WITH changed AS (UPDATE learning_tasks SET rank_enabled=weak_word_count IS NULL AND coalesce($3,rank_enabled),note=coalesce($6,note),
  cancelled_at=CASE WHEN $4 THEN coalesce(cancelled_at,$5) ELSE cancelled_at END
  WHERE id=$1 AND teacher_id=$2 RETURNING id,legacy),
  withdrawn AS (DELETE FROM student_assignments a USING changed c WHERE $4 AND c.legacy AND a.id=c.id)

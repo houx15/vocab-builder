@@ -115,7 +115,9 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 		return err
 	}
 	words := map[lexeme]string{}
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT unit_id,unnest(word_ids) FROM task_modules WHERE task_id=$1 ORDER BY 1,2`, t.Id)
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT unit_id,unnest(word_ids) FROM task_modules WHERE task_id=$1
+ UNION SELECT w->>'unitId',w->>'wordId' FROM task_papers p JOIN dictations d ON p.dictation_id=d.id
+ CROSS JOIN LATERAL jsonb_array_elements(d.words) w WHERE p.task_id=$1 AND p.student_id=$2 AND p.unit_id=w->>'unitId' ORDER BY 1,2`, t.Id, r.StudentId)
 	if err != nil {
 		return err
 	}

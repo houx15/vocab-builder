@@ -11,9 +11,9 @@ import (
 )
 
 type answerEvent struct {
-	ID, Word, Answer string
-	MS               *int64
-	Correct          bool
+	ID, Word, Answer, Unit string
+	MS                     *int64
+	Correct                bool
 }
 type wordSummary struct {
 	api.TaskMistake
@@ -37,6 +37,9 @@ func (a *studyTotals) add(s *Server, unit string, student uuid.UUID, e answerEve
 		return
 	}
 	a.seen[e.ID] = true
+	if e.Unit != "" {
+		unit = e.Unit
+	}
 	k := [2]string{unit, e.Word}
 	w := a.words[k]
 	if w == nil {

@@ -162,19 +162,20 @@ type LearningEvent struct {
 }
 
 type LearningTask struct {
-	ID          uuid.UUID
-	TeacherID   uuid.UUID
-	GroupID     *uuid.UUID
-	GroupName   *string
-	AssignedAt  time.Time
-	DueAt       *time.Time
-	CancelledAt *time.Time
-	RankEnabled bool
-	Pace        string
-	Shuffle     bool
-	Note        string
-	Legacy      bool
-	Timed       bool
+	ID            uuid.UUID
+	TeacherID     uuid.UUID
+	GroupID       *uuid.UUID
+	GroupName     *string
+	AssignedAt    time.Time
+	DueAt         *time.Time
+	CancelledAt   *time.Time
+	RankEnabled   bool
+	Pace          string
+	Shuffle       bool
+	Note          string
+	Legacy        bool
+	Timed         bool
+	WeakWordCount *int32
 }
 
 type LoginThrottle struct {
