@@ -71,6 +71,14 @@ export async function loadPack(unitId: string): Promise<Pack> {
   const res = await fetch(manifest.packUrl, { credentials: 'same-origin' })
   if (!res.ok) throw new Error(`pack ${unitId}: ${res.status}`)
   const pack = ContentPackSchema.parse(await res.json())
+  // Old immutable pilot packs may still be cached on a pupil's tablet.
+  for (const word of pack.words) {
+    if (word.image?.includes('/img/context-')) {
+      word.image = null
+      word.imageless = true
+      for (const part of word.wordParts ?? []) part.image = null
+    }
+  }
   if (owner === contentOwner) packCache.set(unitId, pack)
   return pack
 }
@@ -146,10 +154,16 @@ export function phonemeUrl(pack: Pack, phoneme: string): string | null {
   return p ? assetUrl(p) : null
 }
 
+/** Source-page crops may contain the answer. Keep them on word cards, never as quiz clues. */
+export function promptImage(word: Word) {
+  return word.image?.includes('/img/context-') ? null : word.image
+}
+
 /** Compare a typed answer with the word (spec 4.6): case-insensitive, except proper nouns need a capital first letter. */
 export function spellingMatches(word: Word, typed: string): boolean {
-  const t = typed.trim()
-  if (t.toLowerCase() !== word.text.toLowerCase()) return false
+  const normalize = (s: string) => s.normalize('NFKC').trim().replace(/[’‘]/g, "'")
+  const t = normalize(typed)
+  if (t.toLowerCase() !== normalize(word.text).toLowerCase()) return false
   if (word.isProperNoun) return t[0] === word.text[0]
   return true
 }

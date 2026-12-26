@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
-import { assetUrl } from '../../lib/content'
+import { assetUrl, promptImage } from '../../lib/content'
 import { play, sfx, sleep } from '../../lib/audio'
 import { useSession } from '../../lib/session'
 import { hashString, mulberry32, shuffle } from '../../lib/rng'
@@ -103,7 +103,7 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
       <DndArea className="w-full flex flex-col items-center gap-8">
         <div className="sticker w-full max-w-[760px] px-6 py-8 flex flex-col items-center gap-5 relative">
           <div className="flex items-center gap-6">
-            {!word.imageless && <WordImage word={word} size={120} />}
+            {!word.imageless && promptImage(word) && <WordImage word={word} size={120} />}
             <div className="text-2xl">{word.zh}</div>
             <SpeakerButton url={audio} />
           </div>

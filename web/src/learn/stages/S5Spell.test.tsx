@@ -30,3 +30,14 @@ it('lets a child retype immediately without duplicate hints or losing the new an
   }))
   expect(screen.getByText(/拼对啦/)).toBeTruthy()
 })
+
+it('can enter a hyphen and a typographic apostrophe from the screen keyboard', () => {
+  const record = vi.fn()
+  useSession.setState({ record })
+  const word = { ...pack.words[0], text: 'a-b’s', isProperNoun: false }
+  render(<S5Spell pack={pack} word={word} onDone={() => {}} />)
+  for (const key of ['a', '切换到数字和符号', '-', '切换到字母', 'b', '撇号', 's', '写好了 ✓']) {
+    fireEvent.click(screen.getByRole('button', { name: key }))
+  }
+  expect(record).toHaveBeenCalledWith(expect.objectContaining({ activity: 'S5_spell', correct: true }))
+})

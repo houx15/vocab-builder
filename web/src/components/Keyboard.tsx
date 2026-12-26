@@ -2,6 +2,7 @@ import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { sfx } from '../lib/audio'
 
+const SYMBOLS = ['1234567890', '-.,/()!?…', 'éèü']
 const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
 
 /**
@@ -16,6 +17,7 @@ export function LetterKeyboard({
   enterDisabled = false,
   disabled,
   allowShift = true,
+  allowSymbols = false,
   allowSpace = false,
   allowApostrophe = false,
 }: {
@@ -26,9 +28,11 @@ export function LetterKeyboard({
   enterDisabled?: boolean
   disabled?: boolean
   allowShift?: boolean
+  allowSymbols?: boolean
   allowSpace?: boolean
   allowApostrophe?: boolean
 }) {
+  const [symbols, setSymbols] = useState(false)
   const [shift, setShift] = useState(false)
 
   useEffect(() => {
@@ -38,7 +42,8 @@ export function LetterKeyboard({
       if (/^[a-zA-Z]$/.test(e.key)) {
         onKey(e.key)
         sfx('tap')
-      } else if (e.key === "'") onKey("'")
+      } else if (allowSymbols && e.key.length === 1 && SYMBOLS.some(row => row.includes(e.key.toLowerCase()))) onKey(e.key)
+      else if (e.key === "'" || e.key === "’") onKey("'")
       else if (e.key === ' ' && allowSpace) onKey(' ')
       else if (e.key === 'Backspace') onBackspace()
       else if (e.key === 'Enter' && !enterDisabled) onEnter()
@@ -47,7 +52,7 @@ export function LetterKeyboard({
     }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [onKey, onBackspace, onEnter, enterDisabled, disabled, allowSpace])
+  }, [onKey, onBackspace, onEnter, enterDisabled, disabled, allowSpace, allowSymbols])
 
   const press = (ch: string) => {
     if (disabled) return
@@ -59,7 +64,7 @@ export function LetterKeyboard({
   const key = 'btn letter-key bg-white text-ink font-word text-3xl h-[60px] min-w-[56px] flex-1 max-w-[76px] flex items-center justify-center !px-0'
   return (
     <div role="group" aria-label="拼写键盘" className={`letter-keyboard w-full max-w-[860px] mx-auto flex flex-col gap-2 select-none ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
-      {ROWS.map((row, r) => (
+      {(symbols && allowSymbols ? SYMBOLS : ROWS).map((row, r) => (
         <div key={r} className="keyboard-row flex justify-center gap-2">
           {r === 2 && allowShift && (
             <motion.button whileTap={{ scale: 0.9 }} type="button" className={`${key} !max-w-[96px] ${shift ? '!bg-sun' : ''} text-xl font-display`} onClick={() => setShift((s) => !s)} aria-label="大写">
@@ -78,7 +83,12 @@ export function LetterKeyboard({
           )}
         </div>
       ))}
-      <div className="keyboard-row flex justify-center gap-2">
+      <div className="keyboard-row flex flex-wrap justify-center gap-2">
+        {allowSymbols && (
+          <button type="button" className="btn bg-white h-[60px] px-3" aria-pressed={symbols}
+            aria-label={symbols ? '切换到字母' : '切换到数字和符号'}
+            onClick={() => { setSymbols(!symbols); setShift(false) }}>{symbols ? 'ABC' : '123'}</button>
+        )}
         {allowApostrophe && (
           <button type="button" className={key} onClick={() => press("'")} aria-label="撇号">’</button>
         )}

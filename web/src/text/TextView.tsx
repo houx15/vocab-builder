@@ -11,7 +11,7 @@ export function Avatar({ name, idx, size = 56 }: { name: string; idx: number; si
       style={{ width: size, height: size, fontSize: size * 0.42 }}
       aria-hidden
     >
-      {name.slice(0, 1).toUpperCase()}
+      {Array.from(name.trim())[0]?.toUpperCase() || '?'}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
-import { assetUrl, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
+import { assetUrl, promptImage, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
 import { play, sfx, sleep } from '../lib/audio'
 import { Button, Prompt, StarBurst } from '../components/ui'
 import { Icon } from '../components/Icon'
@@ -147,7 +147,7 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
           <AnimatePresence mode="wait">
             {quest ? (
               <motion.div key={quest.id} initial={{ y: -16, opacity: 0, rotate: -3 }} animate={{ y: 0, opacity: 1, rotate: 0 }} exit={{ y: 16, opacity: 0 }} className="sticker px-6 py-3 flex items-center gap-5">
-                {quest.image ? <WordImage word={quest} size={110} /> : <Icon name="search" size={64} className="text-grape" />}
+                {promptImage(quest) ? <WordImage word={quest} size={110} /> : <Icon name="search" size={64} className="text-grape" />}
                 <div className="flex flex-col gap-1">
                   <span className="text-ink-soft text-lg">找一找：这个词在课文里哪儿？</span>
                   <span className="text-3xl">{quest.zh}</span>

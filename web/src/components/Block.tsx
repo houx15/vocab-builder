@@ -85,7 +85,7 @@ export function PhonicsBlock({ block, size = 'md', highlight, dim, onClick, clas
 export function JoinedWord({ word, size = 'lg', colored = true }: { word: Word; size?: BlockSize; colored?: boolean }) {
   const text = { sm: 'text-3xl', md: 'text-5xl', lg: 'text-7xl', xl: 'text-8xl' }[size]
   return (
-    <span className={`font-word font-bold tracking-wide ${text}`}>
+    <span className={`font-word font-bold tracking-wide max-w-full [overflow-wrap:anywhere] ${word.text.length > 14 ? 'text-3xl sm:text-4xl' : text}`}>
       {word.phonics.map((b, i) => (
         <span
           key={i}

@@ -8,7 +8,7 @@ import { Button, SpeakerButton, StarBurst } from '../components/ui'
 import { WordImage } from '../learn/common'
 import { play, sleep, stopAudio } from '../lib/audio'
 import { completeBookTest, getBookTest, loadPending, sendAnswer, type StudentBookTest } from '../lib/bookTest'
-import { assetUrl, loadPack, type Pack, type Word } from '../lib/content'
+import { assetUrl, promptImage, loadPack, type Pack, type Word } from '../lib/content'
 import { uuid } from '../lib/rng'
 import { useSession } from '../lib/session'
 import './student.css'
@@ -210,7 +210,7 @@ function BookTestSession({ testId }: { testId: string }) {
           <p className="text-xl text-ink-soft">听读音，写出这个单词</p>
           <div className="sticker w-full max-w-[760px] px-4 sm:px-6 py-5 flex flex-col items-center gap-3">
             <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6">
-              {!word.imageless && word.image && <WordImage word={word} size={110} />}
+              {!word.imageless && promptImage(word) && <WordImage word={word} size={110} />}
               <div className="text-2xl sm:text-3xl">{word.zh}</div>
               <button type="button" className="btn bg-sky inline-flex items-center gap-2 px-4" onClick={() => audio && void play(audio)}>
                 <Icon name="review" size={20} />再听一遍
@@ -225,7 +225,7 @@ function BookTestSession({ testId }: { testId: string }) {
             </button>
           </div>
           {/* every key is always there (space, apostrophe): the keyboard must not give the word away */}
-          <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter} allowSpace allowApostrophe
+          <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter} allowSpace allowApostrophe allowSymbols
             enterDisabled={!typed.trim()} enterLabel={done === total - 1 ? '交卷 ✓' : '下一个 →'} />
         </div>
       )}

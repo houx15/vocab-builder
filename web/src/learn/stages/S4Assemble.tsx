@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
-import { assetUrl } from '../../lib/content'
+import { assetUrl, promptImage } from '../../lib/content'
 import { play, sfx, sleep } from '../../lib/audio'
 import { useSession } from '../../lib/session'
 import { hashString, mulberry32, shuffle } from '../../lib/rng'
@@ -99,7 +99,7 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
       <DndArea className="w-full flex flex-col items-center gap-8">
         <div className="sticker w-full max-w-[800px] px-6 py-8 flex flex-col items-center gap-6 relative min-h-[300px] justify-center">
           <div className="flex items-center gap-6">
-            {!word.imageless && <WordImage word={word} size={110} />}
+            {!word.imageless && promptImage(word) && <WordImage word={word} size={110} />}
             <div className="text-2xl">{word.zh}</div>
             <SpeakerButton url={audio} />
           </div>

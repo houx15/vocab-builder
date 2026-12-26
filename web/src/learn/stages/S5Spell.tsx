@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { assetUrl, spellingMatches, type Word } from '../../lib/content'
+import { assetUrl, promptImage, spellingMatches, type Word } from '../../lib/content'
 import { play, sfx } from '../../lib/audio'
 import { collectionStore } from '../../lib/session'
 import { BLOCK_COLOR, JoinedWord } from '../../components/Block'
@@ -123,7 +123,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
       <Prompt>{hint === 3 ? '照着拼一遍吧' : '听读音，自己拼出整个单词'}</Prompt>
       <div className="sticker w-full max-w-[760px] px-4 sm:px-6 py-5 flex flex-col items-center gap-3 relative">
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6">
-          {!word.imageless && <WordImage word={word} size={110} />}
+          {!word.imageless && promptImage(word) && <WordImage word={word} size={110} />}
           <div className="text-2xl sm:text-3xl">{word.zh}</div>
           <SpeakerButton url={audio} />
         </div>
@@ -175,7 +175,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
         </div>
       ) : (
         <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter}
-          allowSpace={word.text.includes(' ')} allowApostrophe={word.text.includes("'")} />
+          allowSpace={word.text.includes(' ')} allowApostrophe={/['’]/.test(word.text)} allowSymbols={/[^a-zA-Z '’]/.test(word.text)} />
       )}
     </div>
   )
