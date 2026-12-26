@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
-import { assetUrl, wordById, type Pack, type Word } from '../../lib/content'
+import { assetUrl, promptImage, wordById, type Pack, type Word } from '../../lib/content'
 import { play, sfx, sleep } from '../../lib/audio'
 import { hashString, mulberry32, shuffle } from '../../lib/rng'
 import { SpeakerButton } from '../../components/ui'
@@ -91,7 +91,7 @@ export function mcChoices(pack: Pack, word: Word, type: Exclude<MCType, 'listen_
     return shuffle(all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: 'word' as const, value: w.text, pos: w.pos })), rand)
   }
   // word_meaning: picture if every option has one, otherwise Chinese
-  const pictures = all.every((w) => w.image)
+  const pictures = all.every(promptImage)
   return shuffle(
     all.map((w) => ({ key: w.id, correct: w.id === word.id, kind: pictures ? ('image' as const) : ('zh' as const), value: pictures ? w.image! : w.zh, pos: w.pos })),
     rand,
@@ -104,6 +104,7 @@ export function PosTag({ pos, className = '' }: { pos?: string | null; className
   return <span className={`font-word text-lg text-ink-soft italic ${className}`}>{pos}</span>
 }
 
+const optionSize = (word: string) => word.length > 14 ? 'text-xl sm:text-2xl' : word.length > 8 ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-5xl'
 /** Long glosses (叔叔；伯伯；舅舅；姑父；姨父) get smaller type so they fit a half-width button. */
 const zhSize = (zh: string) => (zh.length <= 6 ? 'text-3xl' : zh.length <= 10 ? 'text-2xl' : 'text-xl')
 
@@ -141,7 +142,7 @@ export function MCQuestion({
         [word.text, ...word.reviewDistractors.spelling].map((s) => ({
           key: s,
           correct: s === word.text,
-          label: <span className="font-word text-5xl font-bold">{s}</span>,
+          label: <span className={`font-word font-bold [overflow-wrap:anywhere] ${optionSize(s)}`}>{s}</span>,
         })),
         rand,
       )
@@ -150,13 +151,13 @@ export function MCQuestion({
       key: c.key,
       correct: c.correct,
       label: (
-        <span className={`flex items-baseline justify-center gap-2 ${c.kind === 'image' ? 'flex-col !items-center' : ''}`}>
+        <span className={`flex flex-wrap min-w-0 items-baseline justify-center gap-2 ${c.kind === 'image' ? 'flex-col !items-center' : ''}`}>
           {c.kind === 'image' ? (
             <img src={assetUrl(c.value)} alt="" className="w-[110px] h-[110px]" draggable={false} />
           ) : c.kind === 'zh' ? (
             <span className={`${zhSize(c.value)} leading-snug`}>{c.value}</span>
           ) : (
-            <span className="font-word text-5xl font-bold">{c.value}</span>
+            <span className={`font-word font-bold [overflow-wrap:anywhere] ${optionSize(c.value)}`}>{c.value}</span>
           )}
           <PosTag pos={c.pos} />
         </span>
@@ -186,7 +187,7 @@ export function MCQuestion({
     onAnswer(o.correct, o.key, ms)
   }
 
-  const showImageStem = type === 'meaning_word' && word.image
+  const showImageStem = type === 'meaning_word' && promptImage(word)
 
   return (
     <div className="flex flex-col items-center gap-6 w-full" data-testid="mc" data-word-id={word.id} data-mc={type}>
@@ -196,7 +197,7 @@ export function MCQuestion({
           <>
             <p className="text-xl text-ink-soft font-display">听一听，选出正确的拼写</p>
             <div className="flex items-center gap-6">
-              {word.image && <WordImage word={word} size={120} />}
+              {promptImage(word) && <WordImage word={word} size={120} />}
               <div className="flex flex-col items-center gap-2">
                 <SpeakerButton url={audio} size={84} />
                 <span className="text-2xl flex items-baseline gap-2"><PosTag pos={word.pos} />{word.zh}</span>
@@ -214,7 +215,7 @@ export function MCQuestion({
         {type === 'word_meaning' && (
           <>
             <p className="text-xl text-ink-soft font-display">这个单词是什么意思？</p>
-            <div className="flex items-center gap-4">
+            <div className="flex max-w-full flex-wrap justify-center items-center gap-4">
               <JoinedWord word={word} size="lg" colored={false} />
               <SpeakerButton url={audio} />
             </div>

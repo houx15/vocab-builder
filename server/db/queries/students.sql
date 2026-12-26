@@ -18,7 +18,7 @@ ORDER BY s.student_number;
 
 -- name: ListStudentsForTeacherByIDs :many
 SELECT * FROM students
-WHERE teacher_id = @teacher_id AND deleted_at IS NULL AND id = ANY(@ids::uuid[]);
+WHERE teacher_id = @teacher_id AND deleted_at IS NULL AND id = ANY(@ids::uuid[]) ORDER BY id;
 
 -- name: TouchStudentActive :exec
 -- Called (throttled) on authenticated student requests and on attempt uploads.

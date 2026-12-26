@@ -114,7 +114,8 @@
 }
 
 .dictation-reset { margin-top: auto; min-height: 44px; padding: 10px 16px; color: var(--brand); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
-.dictation-title { max-width: 48%; overflow-wrap: anywhere; }
+.dictation-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lesson-track + .dictation-title { max-width: 48%; }
 .dictation-start-actions > a { justify-content: center; }
 .dictation-pace button { padding-inline: 12px; }
 .photo-add .entry-link { min-height: 44px; }

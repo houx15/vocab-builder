@@ -7,11 +7,15 @@ const target = z.object({ wordId: z.string(), start: z.int(), end: z.int(), boxe
 const sentence = z.object({
   id: z.string(), text: z.string(), zh: z.string(), speaker: z.string().optional(),
   sourceNoteZh: z.string().optional(), pdfPage: z.int(), audio: asset, boxes: z.array(box),
+  turn: z.object({ count: z.int().min(2), text: z.string(), audio: asset, boxes: z.array(box).min(1) }).optional(),
   targets: z.array(target), isKeySentence: z.boolean().optional(),
   semanticChunks: z.array(z.object({ en: z.string(), zh: z.string(), audio: asset })),
 })
 const word = z.object({
   id: z.string(), text: z.string(), zh: z.string(), pos: z.string(), ipa: z.string(),
+  exampleSentenceId: z.string().nullish(), glossaryOnlyExample: z.boolean().optional(),
+  imageSource: z.object({ kind: z.string() }).nullish(),
+  textbookIpa: z.string().nullish(), textbookIpaScope: z.string().nullish(),
   audio: asset, image: asset.nullable(), readingChunks: z.array(z.object({
     text: z.string(), ipa: z.string(), audio: asset.nullable(),
   })),
@@ -42,6 +46,13 @@ export type PreviewSection = z.infer<typeof section>
 export type PreviewSentence = z.infer<typeof sentence>
 export type PreviewWord = z.infer<typeof word>
 export type PreviewBox = z.infer<typeof box>
+
+export function sectionTitle(book: Preview, unit: PreviewUnit, section: PreviewSection) {
+  const same = unit.sections.filter((s) => s.title === section.title)
+  if (same.length === 1) return section.title
+  const number = book.pages[section.sentences[0].pdfPage]?.printedPage
+  return number != null ? `${section.title} · 第 ${number} 页` : `${section.title} · ${same.indexOf(section) + 1}`
+}
 
 export async function loadPreview(bookId: string, signal: AbortSignal) {
   const base = assetUrl(`pep-test/preview/${bookId}/`)

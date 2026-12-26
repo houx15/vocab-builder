@@ -27,6 +27,30 @@ func (q *Queries) AddBookTestTaker(ctx context.Context, arg AddBookTestTakerPara
 	return err
 }
 
+const awardLeaf = `-- name: AwardLeaf :exec
+INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
+VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING
+`
+
+type AwardLeafParams struct {
+	StudentID uuid.UUID
+	UnitID    string
+	Spelling  string
+	Meaning   string
+	EarnedAt  time.Time
+}
+
+func (q *Queries) AwardLeaf(ctx context.Context, arg AwardLeafParams) error {
+	_, err := q.db.Exec(ctx, awardLeaf,
+		arg.StudentID,
+		arg.UnitID,
+		arg.Spelling,
+		arg.Meaning,
+		arg.EarnedAt,
+	)
+	return err
+}
+
 const backfillDone = `-- name: BackfillDone :one
 SELECT EXISTS (SELECT 1 FROM data_backfills WHERE name = $1)
 `
@@ -756,6 +780,10 @@ SELECT unit_id FROM unit_progress WHERE unit_progress.student_id = $1
 UNION SELECT unit_id FROM word_states WHERE word_states.student_id = $1
 UNION SELECT unit_id FROM attempts WHERE attempts.student_id = $1
 UNION SELECT unit_id FROM student_assignments WHERE student_assignments.student_id = $1
+UNION SELECT rr.unit_id FROM reading_receipts rr WHERE rr.student_id = $1
+UNION SELECT tm.unit_id FROM task_modules tm JOIN task_recipients tr USING(task_id)
+JOIN learning_tasks lt ON lt.id=tm.task_id
+WHERE tr.student_id = $1 AND lt.cancelled_at IS NULL AND NOT lt.legacy
 UNION SELECT unnest(t.unit_ids) FROM book_test_takers k JOIN book_tests t ON t.id = k.test_id
 WHERE k.student_id = $1
 `
@@ -837,6 +865,25 @@ type MarkBackfillDoneParams struct {
 
 func (q *Queries) MarkBackfillDone(ctx context.Context, arg MarkBackfillDoneParams) error {
 	_, err := q.db.Exec(ctx, markBackfillDone, arg.Name, arg.Detail)
+	return err
+}
+
+const recordGrantSource = `-- name: RecordGrantSource :exec
+INSERT INTO book_grant_sources(student_id,book_id,group_id)
+SELECT $1::uuid,$2::text,$3::uuid
+WHERE NOT EXISTS (SELECT 1 FROM book_grant_sources b WHERE b.student_id = $1 AND b.book_id = $2
+ AND b.group_id IS NOT DISTINCT FROM $3::uuid)
+ON CONFLICT DO NOTHING
+`
+
+type RecordGrantSourceParams struct {
+	StudentID uuid.UUID
+	BookID    string
+	GroupID   *uuid.UUID
+}
+
+func (q *Queries) RecordGrantSource(ctx context.Context, arg RecordGrantSourceParams) error {
+	_, err := q.db.Exec(ctx, recordGrantSource, arg.StudentID, arg.BookID, arg.GroupID)
 	return err
 }
 

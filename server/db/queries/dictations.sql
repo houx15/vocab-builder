@@ -6,19 +6,29 @@ VALUES (@id, @teacher_id, @student_id, @title, @pace, @words, @created_at, sqlc.
 SELECT id FROM dictations WHERE redo_of = $1;
 
 -- name: ListDictations :many
-SELECT sqlc.embed(d), s.display_name, s.student_number,
+SELECT sqlc.embed(d), s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > @cutoff) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE s.deleted_at IS NULL AND
+  NOT EXISTS (
+   SELECT 1 FROM paper_access a WHERE a.dictation_id=d.id AND
+   ((@is_teacher::boolean AND a.practice) OR
+    (d.submitted_at IS NULL AND NOT a.assigned AND NOT a.practice))
+  ) AND
   ((@is_teacher::boolean AND d.teacher_id = @viewer_id) OR (NOT @is_teacher::boolean AND d.student_id = @viewer_id))
 ORDER BY d.created_at DESC, d.id;
 
 -- name: GetDictation :one
 -- Within a transaction this serializes duplicate submissions, grades, and redos.
-SELECT sqlc.embed(d), s.display_name, s.student_number,
+SELECT sqlc.embed(d), s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > @cutoff) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE d.id = @id AND s.deleted_at IS NULL AND
+  NOT EXISTS (
+   SELECT 1 FROM paper_access a WHERE a.dictation_id=d.id AND
+   ((@is_teacher::boolean AND a.practice) OR
+    (d.submitted_at IS NULL AND NOT a.assigned AND NOT a.practice))
+  ) AND
   ((@is_teacher::boolean AND d.teacher_id = @viewer_id) OR (NOT @is_teacher::boolean AND d.student_id = @viewer_id))
 FOR UPDATE OF d;
 
@@ -65,3 +75,9 @@ FROM word_states w
 LEFT JOIN attempts a ON a.student_id=w.student_id AND a.word_id=w.word_id
 WHERE w.student_id=ANY(@student_ids::uuid[])
 GROUP BY w.student_id, w.word_id;
+
+-- name: SavePhotoReceipt :exec
+INSERT INTO photo_receipts(dictation_id,digest) VALUES ($1,$2);
+
+-- name: SamePhotos :one
+SELECT EXISTS(SELECT 1 FROM photo_receipts WHERE dictation_id=$1 AND digest=$2);

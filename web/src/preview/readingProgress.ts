@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState } from 'react'
+import { api, call } from '../lib/api'
+import { flushOutbox, listOutbox, savePosition } from '../lib/outbox'
+import { useSession } from '../lib/session'
+import type { PreviewUnit } from './content'
+
+export function taskSentences(unit: PreviewUnit) {
+  const appendix = new Set(unit.words.filter(w => w.glossaryOnlyExample).map(w => w.exampleSentenceId))
+  return unit.sections.filter(section => !section.title.startsWith('单元词汇表'))
+    .flatMap(s => s.sentences).filter(s => !appendix.has(s.id))
+}
+
+// Use ordered sentence IDs, not a media hash. New audio should not reset a child's work.
+// Compact indices keep even long units below the API's 8 KiB position limit.
+export function readingKey(ids: string[]) {
+  let hash = 2166136261
+  for (const c of ids.join('\0')) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619)
+  return ids.length + '-' + (hash >>> 0).toString(36)
+}
+
+type Reading = { silent?: number[]; key: string; read: number[]; total: number }
+function valid(value: unknown, key: string): value is Reading {
+  const it = value as Reading | undefined
+  return it?.key === key && Array.isArray(it.read)
+}
+export function hasFinishedReading(value: unknown): boolean {
+  const it = value as Reading | undefined
+  return !!it && Number.isInteger(it.total) && it.total > 0 && Array.isArray(it.read)
+    && new Set(it.read.filter(i => Number.isInteger(i) && i >= 0 && i < it.total)).size === it.total
+}
+
+const storageKey = (student: string, unit: string, taskId?: string | null) =>
+  taskId ? `vb.reading.task.${student}.${taskId}.${unit}` : `vb.reading.${student}.${unit}`
+
+export function readingState(student: string, unit: string, ids: string[], remote: unknown, taskId?: string | null) {
+  const key = readingKey(ids)
+  let local: unknown
+  try { local = JSON.parse(localStorage.getItem(storageKey(student, unit, taskId)) ?? 'null') } catch { /* optional */ }
+  const read = (item: unknown) => valid(item, key)
+    ? item.read.filter(i => Number.isInteger(i) && i >= 0 && i < ids.length) : []
+  const server = new Set(read(remote))
+  const all = new Set([...server, ...read(local)])
+  const silent = [remote, local].flatMap(item => valid(item, key) ? item.silent ?? [] : [])
+  return {
+    silent: new Set(silent.map(i => ids[i])),
+    done: new Set([...all].map(i => ids[i])),
+    synced: server.size === all.size,
+    complete: !!ids.length && server.size === ids.length,
+  }
+}
+
+export function useReadingProgress(unit: string | null, ids: string[], taskId?: string | null, auto = true) {
+  const student = useSession(s => s.student?.id) ?? ''
+  const [done, setDone] = useState(new Set<string>())
+  const [saved, setSaved] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
+  const latest = useRef(done)
+  const silent = useRef(new Set<string>())
+  const started = useRef(Date.now())
+  const key = readingKey(ids)
+  const homeReady = useSession(s => !!s.home)
+  const [revision, reload] = useState(0)
+  useEffect(() => {
+    if (!student || !unit || !ids.length) { setReady(true); return }
+    let alive = true
+    setReady(false)
+    const restore = async () => {
+      const remote = taskId
+        ? (await call(api.GET('/me/tasks')).catch(() => null))?.tasks.find(t => t.id === taskId)
+          ?.recipients[0]?.items.find(it => it.unitId === unit && it.module === 'read')?.position?.reading
+        : useSession.getState().home?.units.find(u => u.unitId === unit)?.position?.reading
+      const state = readingState(student, unit, ids, remote, taskId)
+      const entries = await listOutbox(student)
+      let pending = false
+      for (const e of entries) {
+        if (e.kind !== 'progress' || e.unitId !== unit || (e.taskId ?? null) !== (taskId ?? null)) continue
+        const r = e.body.position.reading
+        if (!valid(r, key)) continue
+        for (const i of r.read) if (ids[i]) state.done.add(ids[i])
+        for (const i of r.silent ?? []) if (ids[i]) state.silent.add(ids[i])
+        pending ||= !!e.body.readingComplete
+      }
+      if (!alive) return
+      latest.current = state.done
+      silent.current = state.silent
+      setDone(state.done)
+      setSaved(state.complete)
+      setReady(true)
+      if (pending) setError('跟读进度还没同步。')
+      else if (state.complete) setError('')
+      else if (auto && state.done.size === ids.length && remote !== undefined && !state.synced) void save(state.done, true)
+    }
+    void restore()
+    function retry() {
+      void flushOutbox(student).then(ok => { if (alive && ok) reload(n => n + 1) })
+    }
+    window.addEventListener('online', retry)
+    return () => { alive = false; window.removeEventListener('online', retry) }
+  }, [student, unit, taskId, key, homeReady, revision])
+
+  async function save(next: Set<string>, finish: boolean) {
+    if (!unit || !student || !ids.length) return
+    const indices = (parts: Set<string>) => ids.flatMap((id, i) => parts.has(id) ? [i] : [])
+    const reading = { key, total: ids.length, read: indices(next), silent: indices(silent.current) }
+    const elapsed = Math.max(0, Math.min(Date.now() - started.current, 300000))
+    started.current = Date.now()
+    const delivery = savePosition(student, unit, {
+      taskId: taskId ?? undefined, clientTs: new Date().toISOString(), position: { reading },
+      completed: false, readingComplete: finish, timeSpentDeltaMs: elapsed,
+    })
+    try { localStorage.setItem(storageKey(student, unit, taskId), JSON.stringify(reading)) } catch { /* outbox owns delivery */ }
+    const result = await delivery
+    if (latest.current === next) {
+      setError(result.error?.message ?? (result.confirmed || result.volatile ? '' : '跟读进度还没同步。'))
+      if (finish) setSaved(!!result.confirmed)
+    }
+    return result
+  }
+  function markDone(parts: string[], withoutAudio = false) {
+    if (parts.some(id => !ids.includes(id))) return
+    const next = new Set([...latest.current, ...parts])
+    if (next.size === latest.current.size) return
+    if (withoutAudio) parts.forEach(id => silent.current.add(id))
+    latest.current = next
+    setDone(next)
+    void save(next, auto && next.size === ids.length)
+  }
+  return { done, markDone, ready, saved, error, silent: silent.current,
+    restart: () => { latest.current = new Set(); silent.current = new Set(); setDone(latest.current); setSaved(false) },
+    finish: () => save(latest.current, true),
+    retry: () => void flushOutbox(student).then(ok => { if (ok) reload(n => n + 1) }) }
+}

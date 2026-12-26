@@ -31,6 +31,7 @@ type ctxKey int
 const (
 	principalKey ctxKey = iota
 	cookiesKey
+	previousSessionKey
 )
 
 func principalFrom(ctx context.Context) (Principal, bool) {
@@ -69,8 +70,25 @@ const (
 // operationRoles is the single place where access per operation is declared
 // (SPEC 10.9: permission checks are centralised in server middleware + SQL scoping).
 var operationRoles = map[string]role{
-	"TeacherLogin": rolePublic,
-	"StudentLogin": rolePublic,
+	"GetPupilHome":       roleStudent,
+	"GetTaskRanking":     roleStudent,
+	"SetSprout":          roleStudent,
+	"GetGarden":          roleStudent,
+	"RecordReading":      roleStudent,
+	"StartUnitDictation": roleStudent,
+	"CheckUnitDictation": roleStudent,
+	"MyTasks":            roleStudent,
+	"ChangeBookAccess":   roleTeacher,
+	"GetBookAccess":      roleTeacher,
+	"PupilReport":        roleTeacher,
+	"TaskReport":         roleTeacher,
+	"AddTaskRecipients":  roleTeacher,
+	"ChangeTask":         roleTeacher,
+	"GetTask":            roleTeacher,
+	"CreateTask":         roleTeacher,
+	"ListTasks":          roleTeacher,
+	"TeacherLogin":       rolePublic,
+	"StudentLogin":       rolePublic,
 
 	"Logout":          roleAny,
 	"GetCurrentUser":  roleAny,
@@ -106,7 +124,6 @@ var operationRoles = map[string]role{
 	"GetMyDictation":      roleStudent,
 
 	"GrantBooks":               roleTeacher,
-	"UndoBookGrant":            roleTeacher,
 	"GetStudentBookWordStates": roleTeacher,
 	"GetBookProgress":          roleTeacher,
 	"ListBookTests":            roleTeacher,
@@ -129,6 +146,8 @@ var operationRoles = map[string]role{
 	"UpdateGroupMembers":      roleTeacher,
 	"ListAssignments":         roleTeacher,
 	"CreateAssignment":        roleTeacher,
+	"TaskWordGrid":            roleTeacher,
+	"MarkingQueue":            roleTeacher,
 	"GetUnitDashboard":        roleTeacher,
 	"GetStudentProgress":      roleTeacher,
 	"ListStudentRecordings":   roleTeacher,
@@ -163,13 +182,23 @@ func (s *Server) StrictMiddleware(f api.StrictHandlerFunc, operationID string) a
 		if !known {
 			return nil, errForbidden() // fail closed for operations missing from the table
 		}
-		if need != rolePublic {
+		if need == rolePublic {
+			if c, err := r.Cookie(sessionCookie); err == nil {
+				ctx = context.WithValue(ctx, previousSessionKey, auth.HashToken(c.Value))
+			}
+		} else {
 			p, err := s.authenticate(ctx, r)
 			if err != nil {
 				return nil, err
 			}
 			if p == nil {
 				return nil, errUnauthorized()
+			}
+			// Name the authenticated account on every authenticated response so the client gate
+			// can drop answers and switch/logout immediately if another tab changed accounts.
+			w.Header().Set("X-Auth-User", p.Type+":"+p.ID.String())
+			if owner := r.Header.Get("X-Pupil-ID"); owner != "" && (p.Type != "student" || p.ID.String() != owner) {
+				return nil, errConflict("account_changed", "账号已切换。")
 			}
 			if (need == roleStudent && p.Type != "student") || (need == roleTeacher && p.Type != "teacher") {
 				return nil, errForbidden()
@@ -199,12 +228,5 @@ func (s *Server) sessionCookies(token, csrf string, expires time.Time) []*http.C
 		{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
 		// readable by JS for the double-submit header (SPEC 10.9)
 		{Name: csrfCookie, Value: csrf, Path: "/", MaxAge: maxAge, HttpOnly: false, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
-	}
-}
-
-func (s *Server) clearCookies() []*http.Cookie {
-	return []*http.Cookie{
-		{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
-		{Name: csrfCookie, Value: "", Path: "/", MaxAge: -1, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode},
 	}
 }

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
@@ -142,6 +144,9 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 			if a.HintsUsed != nil {
 				hints = *a.HintsUsed
 			}
+			if a.ClientTs.After(now) {
+				a.ClientTs = now
+			}
 			n, err := q.InsertAttempt(ctx, db.InsertAttemptParams{
 				ID: a.Id, StudentID: st.ID, WordID: a.WordId, UnitID: a.UnitId, Context: string(a.Context), Activity: string(a.Activity),
 				Correct: a.Correct, HintsUsed: int32(hints), ErrorBlockIndex: int32Ptr(a.ErrorBlockIndex), ErrorGrapheme: truncPtr(a.ErrorGrapheme, 32),
@@ -158,10 +163,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 			if a.WordId == nil {
 				continue
 			}
-			at := a.ClientTs // effective time: when it happened, but never in the future
-			if at.After(now) {
-				at = now
-			}
+			at := a.ClientTs
 			ma := mastery.Attempt{WordID: *a.WordId, UnitID: a.UnitId, Context: string(a.Context), Activity: string(a.Activity), Correct: a.Correct, HintsUsed: hints, At: at}
 			perWord[*a.WordId] = append(perWord[*a.WordId], ma)
 			if a.Context == "review" {
@@ -196,6 +198,11 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 				}
 				if _, err := q.UpsertWordState(ctx, upsertParams(st.ID, next)); err != nil {
 					return err
+				}
+				if next.HasMasteredOnce && next.FirstMasteredAt != nil {
+					if err := s.awardLeaf(ctx, q, st.ID, next.UnitID, next.WordID, *next.FirstMasteredAt); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -397,6 +404,19 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	if err != nil {
 		return nil, err
 	}
+	// A task receipt is also an accomplishment, never a self-study cursor.
+	var readUnits []string
+	if err := s.pool.QueryRow(ctx, "SELECT array_agg(DISTINCT unit_id) FROM reading_receipts WHERE student_id=$1", st.ID).Scan(&readUnits); err != nil {
+		return nil, err
+	}
+	for i := range units {
+		if slices.Contains(readUnits, units[i].UnitId) {
+			if units[i].Position == nil || *units[i].Position == nil {
+				units[i].Position = &api.UnitPosition{}
+			}
+			(*units[i].Position)["readCompleted"] = true
+		}
+	}
 	assignments, err := s.studentAssignments(ctx, st.ID, units)
 	if err != nil {
 		return nil, err
@@ -593,33 +613,91 @@ func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressR
 		return nil, errNotFound("单元")
 	}
 	now := s.now()
-	cur, err := s.q.GetUnitProgress(ctx, db.GetUnitProgressParams{StudentID: st.ID, UnitID: u.ID})
-	exists := err == nil
-	pos, err := json.Marshal(req.Body.Position)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(pos) > 8*1024 {
-		return nil, errBadRequest("进度数据太大。")
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "SELECT id FROM students WHERE id=$1 FOR UPDATE", st.ID); err != nil {
+		return nil, err
 	}
-	p := db.UpsertUnitProgressParams{StudentID: st.ID, UnitID: u.ID, Status: "in_progress", Position: pos, PositionClientTs: &req.Body.ClientTs, StartedAt: &now}
+	q := db.New(tx)
+	cur, err := q.GetUnitProgress(ctx, db.GetUnitProgressParams{StudentID: st.ID, UnitID: u.ID})
+	exists := err == nil
+	if !exists && err != pgx.ErrNoRows {
+		return nil, err
+	}
+	body := req.Body
+	prior, stamp := cur.Position, cur.PositionClientTs
+	if body.TaskId != nil {
+		module := "learn"
+		if _, ok := body.Position["reading"]; ok {
+			module = "read"
+		}
+		err = tx.QueryRow(ctx, `SELECT p.position,p.client_ts FROM task_recipients r
+        JOIN task_modules m USING(task_id)
+        LEFT JOIN task_positions p USING(task_id,student_id,unit_id)
+        WHERE r.student_id=$1 AND r.task_id=$2 AND m.unit_id=$3 AND m.module=$4`, st.ID, body.TaskId, u.ID, module).Scan(&prior, &stamp)
+		if err == pgx.ErrNoRows {
+			return nil, errNotFound("任务")
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	fresh := true
+	if body.EventId != nil {
+		tag, err := tx.Exec(ctx, "INSERT INTO progress_events VALUES($1,$2) ON CONFLICT DO NOTHING", st.ID, body.EventId)
+		if err != nil {
+			return nil, err
+		}
+		fresh = tag.RowsAffected() > 0
+	}
+	pos, at, err := mergePosition(prior, stamp, body)
+	if err != nil {
+		return nil, err
+	}
+	if !fresh {
+		pos, at = prior, stamp
+	}
+	p := db.UpsertUnitProgressParams{StudentID: st.ID, UnitID: u.ID, Status: "in_progress", Position: pos, PositionClientTs: at, StartedAt: &now}
+	if body.TaskId != nil {
+		if fresh {
+			_, err = tx.Exec(ctx, `INSERT INTO task_positions VALUES($1,$2,$3,$4,$5)
+            ON CONFLICT(task_id,student_id,unit_id) DO UPDATE SET position=excluded.position,client_ts=excluded.client_ts`, body.TaskId, st.ID, u.ID, pos, at)
+			if err != nil {
+				return nil, err
+			}
+		}
+		p.Position, p.PositionClientTs = cur.Position, cur.PositionClientTs
+	}
+	if fresh && body.ReadingComplete != nil && *body.ReadingComplete {
+		when := body.ClientTs
+		if body.EventId == nil || when.After(now.Add(10*time.Minute)) || !completeReading(body.Position["reading"]) {
+			return nil, errBadRequest("点读记录不完整。")
+		}
+		if when.After(now) {
+			when = now
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO reading_receipts(id,student_id,unit_id,occurred_at) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, body.EventId, st.ID, u.ID, when)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if exists {
 		p.Status, p.StartedAt, p.CompletedAt, p.TimeSpentMs = cur.Status, cur.StartedAt, cur.CompletedAt, cur.TimeSpentMs
 		if p.StartedAt == nil {
 			p.StartedAt = &now
 		}
-		if cur.PositionClientTs != nil && req.Body.ClientTs.Before(*cur.PositionClientTs) {
-			p.Position, p.PositionClientTs = cur.Position, cur.PositionClientTs // stale offline write
-		}
 		if p.Status == "not_started" {
 			p.Status = "in_progress"
 		}
 	}
-	if d := req.Body.TimeSpentDeltaMs; d != nil && *d > 0 {
+	if d := req.Body.TimeSpentDeltaMs; fresh && d != nil && *d > 0 {
 		p.TimeSpentMs += min(*d, maxTimeDelta.Milliseconds())
 	}
-	if req.Body.Completed != nil && *req.Body.Completed && p.Status != "completed" {
-		n, err := s.q.CountWordsWithS5(ctx, db.CountWordsWithS5Params{StudentID: st.ID, UnitID: u.ID, WordIds: u.WordIDs()})
+	if fresh && req.Body.Completed != nil && *req.Body.Completed && p.Status != "completed" {
+		n, err := q.CountWordsWithS5(ctx, db.CountWordsWithS5Params{StudentID: st.ID, UnitID: u.ID, WordIds: u.WordIDs()})
 		if err != nil {
 			return nil, err
 		}
@@ -628,10 +706,14 @@ func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressR
 		}
 		p.Status, p.CompletedAt = "completed", &now
 	}
-	saved, err := s.q.UpsertUnitProgress(ctx, p)
+	saved, err := q.UpsertUnitProgress(ctx, p)
 	if err != nil {
 		return nil, err
 	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	saved.Position = pos
 	out := api.UnitProgress{UnitId: u.ID, UnitTitle: &u.Title, Status: api.UnitProgressStatus(saved.Status), StartedAt: saved.StartedAt, CompletedAt: saved.CompletedAt, TimeSpentMs: saved.TimeSpentMs}
 	var posOut api.UnitPosition
 	if json.Unmarshal(saved.Position, &posOut) == nil {

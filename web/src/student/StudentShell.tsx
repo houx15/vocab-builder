@@ -1,62 +1,93 @@
 import type { ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '../components/Brand'
-import { Icon } from '../components/Icon'
-import { Mascot } from '../components/Mascot'
-import { companionName, useCompanion } from '../lib/companion'
+import { Icon, type IconName } from '../components/Icon'
 import { useSession } from '../lib/session'
 
-const links = [
-  { to: '/home', icon: 'home', label: '学习首页' },
-  { to: '/preview', icon: 'book', label: '点读预习' },
-  { to: '/review', icon: 'review', label: '今日复习' },
-  { to: '/collection', icon: 'book', label: '收集册' },
-] as const
+const NAV_ITEMS: readonly { to: string; icon: IconName; label: string; match: (p: string) => boolean }[] = [
+  {
+    to: '/home',
+    icon: 'tasks',
+    label: '任务',
+    match: (p) => p === '/home' || p.startsWith('/collection') || p.startsWith('/review'),
+  },
+  {
+    to: '/books',
+    icon: 'selfstudy',
+    label: '自学',
+    match: (p) => p.startsWith('/books') || p.startsWith('/preview') || p.startsWith('/print'),
+  },
+]
 
 export function StudentShell({ children }: { children: ReactNode }) {
   const nav = useNavigate()
+  const { pathname } = useLocation()
   const student = useSession((s) => s.student)
   const logout = useSession((s) => s.logout)
-  const buddy = useCompanion()
-  const home = useSession((s) => s.home)
-  const currentBook = home?.books.find((b) => b.bookId === home.currentBookId)
 
   return (
-    <div className="student-shell">
-      <aside className="student-rail">
-        <Brand />
-        <nav className="student-nav" aria-label="学习导航">
-          {links.map(({ to, icon, label }) => (
-            <NavLink key={to} to={to}>
-              <Icon name={icon} size={23} />
-              <span>{label}</span>
-            </NavLink>
-          ))}
+    <div className="student-shell-v2">
+      {/* Desktop / Tablet left rail (2 entries only: 任务, 自学) */}
+      <aside className="student-rail-v2" aria-label="学习导航">
+        <div className="px-2">
+          <Brand />
+        </div>
+        <nav className="student-nav-v2" aria-label="主导航">
+          {NAV_ITEMS.map((item) => {
+            const active = item.match(pathname)
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                aria-current={active ? 'page' : undefined}
+                className={`student-nav-link ${active ? 'active' : ''}`}
+              >
+                <Icon name={item.icon} size={21} />
+                <span>{item.label}</span>
+              </NavLink>
+            )
+          })}
         </nav>
-        <div className="student-account">
-          <NavLink to="/books" className="rail-companion rail-book" aria-label="我的书">
-            <span className="rail-book-icon"><Icon name="book" size={26} /></span>
-            <span><small>我的书</small><strong>{currentBook?.bookName ?? '—'}</strong></span>
-            <Icon name="arrow-right" size={18} />
-          </NavLink>
-          <NavLink to="/start?pick=1&next=/home" className="rail-companion" aria-label="换一个伙伴">
-            <Mascot size={52} mood="idle" />
-            <span><small>我的伙伴</small><strong>{companionName(buddy)}</strong></span>
-            <Icon name="arrow-right" size={18} />
-          </NavLink>
-          <div className="student-profile">
-            <span className="profile-icon"><Icon name="user" size={21} /></span>
-            <span className="min-w-0 flex-1">
-              <strong className="block truncate">{student?.displayName}</strong>
-              <small className="block truncate">学号 {student?.studentNumber}</small>
-            </span>
-            <button type="button" className="logout-button" aria-label="退出" title="退出" onClick={() => void logout().then(() => nav('/login'))}>
-              <Icon name="logout" size={19} />
-            </button>
+
+        <div className="student-rail-footer">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13.5px] font-bold text-ink">{student?.displayName}</div>
+            <div className="truncate font-word text-[11.5px] text-[var(--ink-muted)] tabular-nums">
+              {student?.studentNumber}
+            </div>
           </div>
+          <button
+            type="button"
+            className="student-logout-btn"
+            aria-label="退出登录"
+            title="退出登录"
+            onClick={() => void logout().then(() => nav('/login'))}
+          >
+            <Icon name="logout" size={18} />
+          </button>
         </div>
       </aside>
-      <div className="student-content">{children}</div>
+
+      {/* Main page content */}
+      <div className="student-main-v2">{children}</div>
+
+      {/* Phone bottom 2-tab bar */}
+      <nav className="student-tabbar-v2" aria-label="底部导航">
+        {NAV_ITEMS.map((item) => {
+          const active = item.match(pathname)
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              aria-current={active ? 'page' : undefined}
+              className={`student-tabbar-link ${active ? 'active' : ''}`}
+            >
+              <Icon name={item.icon} size={22} />
+              <span>{item.label}</span>
+            </NavLink>
+          )
+        })}
+      </nav>
     </div>
   )
 }

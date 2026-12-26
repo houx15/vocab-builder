@@ -321,7 +321,7 @@ func (q *Queries) ListStudentsForTeacher(ctx context.Context, arg ListStudentsFo
 
 const listStudentsForTeacherByIDs = `-- name: ListStudentsForTeacherByIDs :many
 SELECT id, student_number, display_name, password_hash, created_at, deleted_at, last_active_at, teacher_id, textbook_id, current_book_id, companion FROM students
-WHERE teacher_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[])
+WHERE teacher_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[]) ORDER BY id
 `
 
 type ListStudentsForTeacherByIDsParams struct {

@@ -123,6 +123,7 @@ func TestDictation(t *testing.T) {
 			t.Fatal("submission should be idempotent and omit photos")
 		}
 	}
+	want(t, sc.post(student+"/submit", map[string]any{"photos": []string{photo}}), 409, "conflicting photos")
 	want(t, w.t2.get(teacher), 404, "another teacher's photo")
 	for _, res := range []resp{w.t1.get(dicts), sc.get(myDicts), sc.get(student)} {
 		if bytes.Contains(res.raw, []byte(`"photos"`)) {
@@ -189,6 +190,20 @@ func TestDictation(t *testing.T) {
 	want(t, sc.loginStudent(w.s1num, w.s1pw), 200, "login again")
 	redoID := retries[0].body["id"].(string)
 	want(t, sc.post(myDicts+"/"+redoID+"/submit", upload), 200, "submit second paper")
+	queue := w.t1.get(dicts + "/queue")
+	want(t, queue, 200, "marking queue")
+	if len(queue.body["items"].([]any)) != 1 || objAt(queue.body, "items", 0)["id"] != redoID || objAt(queue.body, "items", 0)["redoOf"] != did || w.t1.get(v1 + "tasks").body["pendingMark"] != float64(1) {
+		t.Fatal("standalone redo missing")
+	}
+	archive := w.t1.get(dicts + "/queue?status=published")
+	if len(archive.body["items"].([]any)) != 1 || objAt(archive.body, "items", 0)["id"] != did {
+		t.Fatal("old result missing")
+	}
+	w.t2.loginTeacher("teacher2", "password-two!")
+	if len(w.t2.get(dicts + "/queue").body["items"].([]any)) != 0 {
+		t.Fatal("foreign paper")
+	}
+	want(t, sc.get(dicts+"/queue"), 403, "student queue")
 	keys := dictationKeys(t, e, redoID)
 	if len(keys) != 2 {
 		t.Fatal("expected two uploaded objects")

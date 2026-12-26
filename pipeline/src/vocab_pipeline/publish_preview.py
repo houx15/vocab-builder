@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path, PurePosixPath
 
 from .textbook import validate
+from .reading_voices import check_cast
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -16,6 +17,15 @@ def write_json(path: Path, data: dict) -> None:
 
 def stage(reader: Path, destination: Path, textbook_id: str, book_id: str) -> None:
     manifest = json.loads((reader / "reader.json").read_text(encoding="utf-8"))
+    if "pilot" in manifest.get("audioProfile", "").lower() or "espeak" in manifest.get("audioProfile", "").lower():
+        raise ValueError("Replace pilot speech with production recordings before publication")
+    for unit in manifest["units"]:
+        if "(cast)" in manifest.get("audioProfile", ""):
+            for section in unit["sections"]:
+                check_cast(section)
+        for word in unit["words"]:
+            if word.get("image") and word.get("imageSource", {}).get("kind") not in {"existingWordArt", "editorialWordArt"}:
+                raise ValueError(f"Unapproved vocabulary artwork for {word['id']}")
     report = validate(reader, manifest)
     output = destination / textbook_id / "preview" / book_id
     output.mkdir(parents=True, exist_ok=False)

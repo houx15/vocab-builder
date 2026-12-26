@@ -41,6 +41,10 @@ SELECT unit_id FROM unit_progress WHERE unit_progress.student_id = @student_id
 UNION SELECT unit_id FROM word_states WHERE word_states.student_id = @student_id
 UNION SELECT unit_id FROM attempts WHERE attempts.student_id = @student_id
 UNION SELECT unit_id FROM student_assignments WHERE student_assignments.student_id = @student_id
+UNION SELECT rr.unit_id FROM reading_receipts rr WHERE rr.student_id = @student_id
+UNION SELECT tm.unit_id FROM task_modules tm JOIN task_recipients tr USING(task_id)
+JOIN learning_tasks lt ON lt.id=tm.task_id
+WHERE tr.student_id = @student_id AND lt.cancelled_at IS NULL AND NOT lt.legacy
 UNION SELECT unnest(t.unit_ids) FROM book_test_takers k JOIN book_tests t ON t.id = k.test_id
 WHERE k.student_id = @student_id;
 
@@ -129,3 +133,14 @@ SELECT * FROM attempts WHERE book_test_id = $1 ORDER BY student_id, client_ts;
 
 -- name: ListBookTestAttemptsForStudent :many
 SELECT * FROM attempts WHERE book_test_id = $1 AND student_id = $2 ORDER BY client_ts;
+
+-- name: AwardLeaf :exec
+INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
+VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING;
+
+-- name: RecordGrantSource :exec
+INSERT INTO book_grant_sources(student_id,book_id,group_id)
+SELECT @student_id::uuid,@book_id::text,sqlc.narg(group_id)::uuid
+WHERE NOT EXISTS (SELECT 1 FROM book_grant_sources b WHERE b.student_id = @student_id AND b.book_id = @book_id
+ AND b.group_id IS NOT DISTINCT FROM sqlc.narg(group_id)::uuid)
+ON CONFLICT DO NOTHING;

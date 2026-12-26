@@ -64,11 +64,12 @@ func (s *Server) tx(ctx context.Context, fn func(q *db.Queries) error) error {
 
 // HTTPError is returned by handlers and rendered as an api.Error body.
 type HTTPError struct {
-	Status     int
-	Code       string
-	Message    string
-	RetryAfter int // seconds, for 429
-	Fields     []api.FieldError
+	Status       int
+	Code         string
+	Message      string
+	RetryAfter   int // seconds, for 429
+	Fields       []api.FieldError
+	ExistingTask *api.LearningTask
 }
 
 func (e *HTTPError) Error() string { return fmt.Sprintf("%d %s: %s", e.Status, e.Code, e.Message) }
@@ -105,6 +106,9 @@ func writeHTTPError(w http.ResponseWriter, r *http.Request, e *HTTPError) {
 	}
 	if len(e.Fields) > 0 {
 		body.FieldErrors = &e.Fields
+	}
+	if e.ExistingTask != nil {
+		body.ExistingTask = e.ExistingTask
 	}
 	writeErrorBody(w, r, e.Status, body)
 }

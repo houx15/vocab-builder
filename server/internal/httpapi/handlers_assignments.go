@@ -66,11 +66,15 @@ func (s *Server) DeleteStudentAssignment(ctx context.Context, req api.DeleteStud
 	if err != nil {
 		return nil, err
 	}
-	n, err := s.q.DeleteStudentAssignment(ctx, db.DeleteStudentAssignmentParams{StudentID: st.ID, UnitID: req.UnitId})
+	tag, err := s.pool.Exec(ctx, `WITH old AS (
+ DELETE FROM student_assignments WHERE student_id=$1 AND unit_id=$2 AND assigned_by=$3 RETURNING id
+ ), withdrawn AS (UPDATE learning_tasks t SET cancelled_at=coalesce(t.cancelled_at,$4) FROM old
+ WHERE t.id=old.id AND t.legacy AND t.teacher_id=$3)
+ SELECT id FROM old`, st.ID, req.UnitId, mustTeacher(ctx), s.now())
 	if err != nil {
 		return nil, err
 	}
-	if n == 0 {
+	if tag.RowsAffected() == 0 {
 		return nil, errNotFound("任务")
 	}
 	return api.DeleteStudentAssignment204Response{}, nil

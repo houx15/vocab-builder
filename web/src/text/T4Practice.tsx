@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { assetUrl, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
+import { assetUrl, promptImage, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
 import { play, sfx, sleep, stopAudio } from '../lib/audio'
 import { hashString, mulberry32, shuffle } from '../lib/rng'
 import { DndArea, DragTile, DropSlot } from '../components/Dnd'
@@ -170,8 +170,9 @@ function chooseBlanks(pack: Pack, text: Text, max = 4): Blank[] {
 
 function ClozeHint({ word }: { word: Word | undefined }) {
   if (!word) return <span className="text-ink/30">?</span>
-  return word.image ? (
-    <img src={assetUrl(word.image)} alt="" className="w-[46px] h-[46px] opacity-90" draggable={false} />
+  const clue = promptImage(word)
+  return clue ? (
+    <img src={assetUrl(clue)} alt="" className="w-[46px] h-[46px] opacity-90" draggable={false} />
   ) : (
     <span className="text-base text-ink-soft font-sans">{word.zh}</span>
   )

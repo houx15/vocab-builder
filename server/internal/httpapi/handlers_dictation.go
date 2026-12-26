@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,7 @@ import (
 // opening one paper, never when listing tasks or displaying student results.
 func dictationDTO(row db.GetDictationRow) (api.Dictation, error) {
 	d := row.Dictation
-	out := api.Dictation{Id: d.ID, StudentId: d.StudentID, DisplayName: row.DisplayName, StudentNumber: row.StudentNumber, Title: d.Title,
+	out := api.Dictation{SelfCheck: &row.SelfCheck, Id: d.ID, StudentId: d.StudentID, DisplayName: row.DisplayName, StudentNumber: row.StudentNumber, Title: d.Title,
 		Pace: api.DictationPace(d.Pace), CreatedAt: d.CreatedAt, DueAt: d.DueAt, PhotoCount: int(row.PhotoCount), Comment: d.Comment, Status: api.Assigned}
 	if d.PublishedAt != nil {
 		out.Status = api.Published
@@ -141,8 +142,28 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 	if err != nil {
 		return nil, err
 	}
+	if out.SelfCheck != nil && *out.SelfCheck {
+		return nil, errConflict("self_check", "请自行核对这份听写。")
+	}
+	h := sha256.New()
+	for _, photo := range req.Body.Photos {
+		fmt.Fprintf(h, "%d:%s", len(photo), photo)
+	}
+	digest := h.Sum(nil)
+	replay := func(q *db.Queries) error {
+		same, err := q.SamePhotos(ctx, db.SamePhotosParams{DictationID: req.Id, Digest: digest})
+		if err != nil {
+			return err
+		}
+		if !same {
+			return errConflict("already_published", "这份已经交过了，用的是先交的那份")
+		}
+		out, err = s.dictation(ctx, q, req.Id)
+		return err
+	}
 	if out.Status != api.Assigned {
-		return api.SubmitDictation200JSONResponse(out), nil
+		err = replay(s.q)
+		return api.SubmitDictation200JSONResponse(out), err
 	}
 	// Validate the entire batch before the first write. Every upload uses fresh
 	// keys, so a retry can never overwrite or clean up another request's pages.
@@ -178,8 +199,7 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 		if d.Status != api.Assigned {
 			// Another submit completed during JPEG validation or while waiting
 			// for the row lock. Take a fresh snapshot for its photo count.
-			out, err = s.dictation(ctx, q, req.Id)
-			return err
+			return replay(q)
 		}
 		for i, key := range keys {
 			if err := s.photos.Put(ctx, key, bytes.NewReader(pages[i]), int64(len(pages[i])), "image/jpeg"); err != nil {
@@ -190,6 +210,9 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 			}); err != nil {
 				return err
 			}
+		}
+		if err := q.SavePhotoReceipt(ctx, db.SavePhotoReceiptParams{DictationID: req.Id, Digest: digest}); err != nil {
+			return err
 		}
 		out.Status = api.Submitted
 		out.PhotoCount = len(keys)
@@ -265,6 +288,12 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 			Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: correct, ClientTs: now}); err != nil {
 			return err
 		}
+		if correct && index[w.WordId] == nil {
+			// An unheard word has no review schedule yet. A correct spelling still earns its leaf.
+			if err := s.awardLeaf(ctx, q, d.StudentId, w.UnitId, w.WordId, now); err != nil {
+				return err
+			}
+		}
 		if row := index[w.WordId]; row != nil {
 			before := toMastery(*row)
 			next, changed := mastery.Apply(&before, mastery.Attempt{WordID: w.WordId, UnitID: w.UnitId, Context: mastery.ContextDictation,
@@ -272,6 +301,11 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 			if changed {
 				if _, err := q.UpsertWordState(ctx, upsertParams(d.StudentId, next)); err != nil {
 					return err
+				}
+				if next.HasMasteredOnce && next.FirstMasteredAt != nil {
+					if err := s.awardLeaf(ctx, q, d.StudentId, next.UnitID, next.WordID, *next.FirstMasteredAt); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -313,4 +347,30 @@ func (s *Server) RedoDictation(ctx context.Context, req api.RedoDictationRequest
 		return saveDictation(ctx, q, mustTeacher(ctx), out, &req.Id)
 	})
 	return api.RedoDictation200JSONResponse(out), err
+}
+
+// Queue membership follows the submitted paper, even after withdrawal. A shared
+// paper has several task links but only one marking action.
+const teacherPapers = ` FROM dictations d JOIN students s ON s.id=d.student_id AND s.teacher_id=d.teacher_id
+ WHERE d.teacher_id=$1 AND s.deleted_at IS NULL AND d.submitted_at IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) `
+
+func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {
+	published := req.Params.Status != nil && *req.Params.Status == "published"
+	rows, err := s.pool.Query(ctx, `SELECT d.id,d.student_id,s.display_name,d.title,d.submitted_at,d.published_at,d.redo_of,
+ ARRAY(SELECT p.task_id FROM task_papers p JOIN learning_tasks t ON t.id=p.task_id WHERE p.dictation_id=d.id AND t.teacher_id=$1 ORDER BY p.task_id)`+teacherPapers+`
+ AND (d.published_at IS NOT NULL)=$2 ORDER BY d.published_at DESC,d.submitted_at,d.id`, mustTeacher(ctx), published)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := api.MarkingQueue200JSONResponse{Items: []api.MarkingPaper{}}
+	for rows.Next() {
+		var d api.MarkingPaper
+		if err := rows.Scan(&d.Id, &d.StudentId, &d.DisplayName, &d.Title, &d.SubmittedAt, &d.PublishedAt, &d.RedoOf, &d.TaskIds); err != nil {
+			return nil, err
+		}
+		out.Items = append(out.Items, d)
+	}
+	return out, rows.Err()
 }

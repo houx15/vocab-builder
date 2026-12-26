@@ -49,6 +49,12 @@ type BookGrantEvent struct {
 	CreatedAt time.Time
 }
 
+type BookGrantSource struct {
+	StudentID uuid.UUID
+	BookID    string
+	GroupID   *uuid.UUID
+}
+
 type BookTest struct {
 	ID             uuid.UUID
 	TeacherID      uuid.UUID
@@ -140,6 +146,34 @@ type DictationPhotoDeletion struct {
 	DeleteAfter time.Time
 }
 
+type LeafAward struct {
+	StudentID uuid.UUID
+	UnitID    string
+	Spelling  string
+	Meaning   string
+	EarnedAt  time.Time
+}
+
+type LearningEvent struct {
+	StudentID  uuid.UUID
+	OccurredAt time.Time
+}
+
+type LearningTask struct {
+	ID          uuid.UUID
+	TeacherID   uuid.UUID
+	GroupID     *uuid.UUID
+	GroupName   *string
+	AssignedAt  time.Time
+	DueAt       *time.Time
+	CancelledAt *time.Time
+	RankEnabled bool
+	Pace        string
+	Shuffle     bool
+	Note        string
+	Legacy      bool
+}
+
 type LoginThrottle struct {
 	Scope         string
 	Key           string
@@ -147,6 +181,29 @@ type LoginThrottle struct {
 	FirstFailedAt time.Time
 	LastFailedAt  time.Time
 	LockedUntil   *time.Time
+}
+
+type PaperAccess struct {
+	DictationID uuid.UUID
+	Practice    bool
+	Assigned    bool
+}
+
+type PhotoReceipt struct {
+	DictationID uuid.UUID
+	Digest      []byte
+}
+
+type ProgressEvent struct {
+	StudentID uuid.UUID
+	EventID   uuid.UUID
+}
+
+type ReadingReceipt struct {
+	ID         uuid.UUID
+	StudentID  uuid.UUID
+	UnitID     string
+	OccurredAt time.Time
 }
 
 type Recording struct {
@@ -214,6 +271,50 @@ type StudentGroupMember struct {
 	CreatedAt time.Time
 }
 
+type StudentSprout struct {
+	StudentID uuid.UUID
+	Kind      string
+}
+
+type TaskModule struct {
+	TaskID  uuid.UUID
+	UnitID  string
+	Module  string
+	Ordinal int32
+	Version string
+	WordIds []string
+}
+
+type TaskPaper struct {
+	TaskID      uuid.UUID
+	StudentID   uuid.UUID
+	UnitID      string
+	Part        int32
+	DictationID uuid.UUID
+}
+
+type TaskPosition struct {
+	TaskID    uuid.UUID
+	StudentID uuid.UUID
+	UnitID    string
+	Position  json.RawMessage
+	ClientTs  time.Time
+}
+
+type TaskPublication struct {
+	TeacherID   uuid.UUID
+	RequestID   uuid.UUID
+	TaskID      uuid.UUID
+	InputDigest []byte
+}
+
+type TaskRecipient struct {
+	TaskID     uuid.UUID
+	StudentID  uuid.UUID
+	AssignedAt time.Time
+	Note       string
+}
+
 type Teacher struct {
 	ID            uuid.UUID
 	Username      string
@@ -222,6 +323,15 @@ type Teacher struct {
 	CreatedAt     time.Time
 	PreviewFirst  bool
 	DictationSize int32
+}
+
+type UnitPaper struct {
+	DictationID uuid.UUID
+	StudentID   uuid.UUID
+	UnitID      string
+	Version     string
+	Part        int32
+	Practice    bool
 }
 
 type UnitProgress struct {

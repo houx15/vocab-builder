@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { ApiFailure } from '../lib/api'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { api, ApiFailure, call, type Schemas } from '../lib/api'
 import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
 import { assetTiers, enforceCacheLimit, protectedUnitDirs, touchUnit, warm } from '../lib/prefetch'
@@ -35,7 +35,7 @@ function stepLabel(s: Step, pack: Pack): string {
 
 export function UnitLearnPage() {
   const { unitId = '' } = useParams()
-  return <UnitSession key={unitId} unitId={unitId} />
+  return <UnitSession key={unitId + location.search} unitId={unitId} />
 }
 
 function resumeIndex(unitId: string, plan: Step[]): number {
@@ -47,8 +47,36 @@ function resumeIndex(unitId: string, plan: Step[]): number {
   return index
 }
 
+/**
+ * Determine the exact starting step for a teacher task round (Codex 6):
+ * open directly at the first missing spell word, or at UQ when all spelling is done
+ * and only the unit quiz remains — never skip missing spelling because of an older self-study cursor.
+ */
+function taskRoundStartIndex(
+  plan: Step[],
+  missingSpellWords: string[] | undefined,
+  missingQuizWords: string[] | undefined,
+): number | null {
+  if (missingSpellWords && missingSpellWords.length > 0) {
+    const firstWord = missingSpellWords[0]
+    // Open at the first step introducing/practising this missing word (S1/S2/S5)
+    const hit = plan.findIndex((s) => 'w' in s && s.w === firstWord)
+    if (hit >= 0) return hit
+    return 0
+  }
+  if (missingQuizWords && missingQuizWords.length > 0) {
+    const uqIdx = plan.findIndex((s) => s.k === 'UQ')
+    if (uqIdx >= 0) return uqIdx
+  }
+  return null
+}
+
 function UnitSession({ unitId }: { unitId: string }) {
   const nav = useNavigate()
+  const [params] = useSearchParams()
+  const taskId = params.get('task')
+  const returnParam = params.get('return') || '/home'
+  const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
   const cfg = useSession((s) => s.config)
   const [pack, setPack] = useState<Pack | null>(null)
   const [loadPct, setLoadPct] = useState(0)
@@ -85,9 +113,33 @@ function UnitSession({ unitId }: { unitId: string }) {
     // Wait for /me/home before choosing the first assets so progress from another device is honoured.
     if (!pack || !home || plan.length === 0) return
     let alive = true
-    const start = resumeIndex(unitId, plan)
-    const [first, rest] = assetTiers(pack, groups, plan[start])
     void (async () => {
+      let start = taskId ? progressStore.load(unitId, taskId)?.stepIndex ?? 0 : resumeIndex(unitId, plan)
+      if (taskId) {
+        let board: Schemas['TaskBoard'] | undefined
+        try {
+          board = await call(api.GET('/me/tasks'))
+        } catch {
+          const sid = useSession.getState().student?.id
+          try {
+            if (sid) board = JSON.parse(localStorage.getItem(`vb.tasks.${sid}`) ?? 'null')
+          } catch { /* local cursor remains available */ }
+        }
+        const task = board?.tasks.find(t => t.id === taskId)
+        const item = task?.recipients[0]?.items.find(it => it.unitId === unitId && it.module === 'learn')
+        if (item && !item.completedAt) {
+          const missing = taskRoundStartIndex(plan, item.missingSpellWords, item.missingQuizWords)
+          const cursor = progressStore.load(unitId, taskId, item.position)?.stepIndex
+          start = cursor ?? missing ?? 0
+          // A later cursor cannot skip a missing spelling or an unfinished quiz.
+          const first = item.missingSpellWords?.[0]
+          const limit = plan.findIndex(step => first ? step.k === 'S5' && step.w === first : step.k === 'UQ')
+          if (limit >= 0 && start > limit && missing !== null) start = missing
+        } else if (item?.completedAt) start = 0
+      }
+      if (!Number.isInteger(start) || !plan[start]) start = 0
+      if (!alive) return
+      const [first, rest] = assetTiers(pack, groups, plan[start])
       await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
       // decode the first audio into memory and paint the first pictures (both now come from the cache)
       await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
@@ -100,13 +152,13 @@ function UnitSession({ unitId }: { unitId: string }) {
     return () => {
       alive = false
     }
-  }, [pack, plan, groups, unitId, home])
+  }, [pack, plan, groups, unitId, home, taskId])
 
   const step = idx === null ? undefined : plan[Math.min(idx, plan.length - 1)]
 
   useEffect(() => {
-    if (step && step.k !== 'DONE' && idx !== null) void progressStore.save(unitId, idx)
-  }, [idx, step, unitId])
+    if (step && step.k !== 'DONE' && idx !== null) void progressStore.save(unitId, idx, { taskId })
+  }, [idx, step, unitId, taskId])
 
   // A step that is animating out still has its buttons on screen; a late tap there must not
   // advance a second time (that skipped the whole next step, e.g. the unit quiz after S6).
@@ -158,7 +210,19 @@ function UnitSession({ unitId }: { unitId: string }) {
       {/* top bar */}
       <header className="lesson-top">
         <div className="lesson-toolbar">
-          <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={() => nav('/home')} aria-label="回到首页">
+          <button
+            type="button"
+            className="btn bg-white text-2xl w-[56px] h-[56px] !p-0"
+            onClick={() => {
+              stopAudio()
+              void flushAttempts().finally(() => {
+                void useSession.getState().loadGarden()
+                void useSession.getState().loadHome()
+              })
+              nav(returnTo)
+            }}
+            aria-label="回到首页"
+          >
             <Icon name="home" size={28} />
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
@@ -248,6 +312,7 @@ function UnitSession({ unitId }: { unitId: string }) {
 }
 
 function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: number; onRestart: () => void }) {
+  const taskId = useSearchParams()[0].get('task')
   const nav = useNavigate()
   const [retry, setRetry] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -258,20 +323,20 @@ function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: num
       // The server verifies that all spellings have arrived before awarding the sticker.
       await flushAttempts()
       if (!active) return
-      const saved = await progressStore.save(unitId, index, { completed: true })
+      const saved = await progressStore.save(unitId, index, { completed: true, taskId })
       if (!active) return
       if (saved?.status !== 'completed') {
         setFailed(true)
         return
       }
       collectionStore.add('stickers', unitId)
-      progressStore.clear(unitId)
-      await useSession.getState().loadHome()
+      progressStore.clear(unitId, taskId)
+      await Promise.all([useSession.getState().loadHome(), useSession.getState().loadGarden()])
       if (active) nav(`/unit/${unitId}/complete`, { replace: true })
     }
     void save()
     return () => { active = false }
-  }, [index, unitId, nav, retry])
+  }, [index, unitId, taskId, nav, retry])
 
   return (
     <main className="paper min-h-full flex flex-col items-center justify-center gap-5 p-6 text-center">

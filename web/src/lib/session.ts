@@ -1,8 +1,24 @@
+import { onWordStates } from './wordUpdates'
+import { savePosition } from './outbox'
 import { create } from 'zustand'
-import { api, ApiFailure, call, setUnauthorizedHandler, type Schemas } from './api'
-import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, setAttemptOwner, startAttemptSync } from './attempts'
+import {
+  api,
+  ApiFailure,
+  broadcastAccountChange,
+  call,
+  clearPendingLogout,
+  flushPendingLogout,
+  hasPendingLogout,
+  markPendingLogout,
+  setExpectedAccount,
+  setUnauthorizedHandler,
+  type Schemas,
+} from './api'
+import { configureAttempts, enqueueAttempt, setAttemptOwner, startAttemptSync } from './attempts'
 import { clearContentCache } from './content'
+import { flushPendingReadings } from './readings'
 import { uuid } from './rng'
+import type { Garden, SproutKind } from './sprout'
 import type { Attempt, ErrorStats, LearningConfig } from './types'
 
 /**
@@ -62,6 +78,9 @@ interface SessionState {
   student: CurrentUser | null
   home: StudentHome | null
   homeError: boolean
+  garden: Garden | null
+  gardenLoaded: boolean
+  gardenError: boolean
   config: LearningConfig
   errorStats: ErrorStats
   /** latest server word states seen (wordId → state) */
@@ -70,12 +89,18 @@ interface SessionState {
   login: (studentNumber: string, password: string) => Promise<void>
   logout: () => Promise<void>
   loadHome: () => Promise<StudentHome | null>
+  loadGarden: () => Promise<Garden | null>
+  applyBundle: (home: StudentHome, garden: Garden) => void
+  chooseSprout: (kind: SproutKind, replace?: boolean) => Promise<Garden | null>
   record: (a: Omit<Attempt, 'id' | 'clientTs'>) => void
 }
 
 const emptyProgress = {
   home: null,
   homeError: false,
+  garden: null as Garden | null,
+  gardenLoaded: false,
+  gardenError: false,
   config: DEFAULT_CONFIG,
   errorStats: { byGrapheme: {}, byType: {} },
   wordStates: {},
@@ -83,18 +108,22 @@ const emptyProgress = {
 
 let sessionVersion = 0
 let homeRequest = 0
+let gardenRequest = 0
 
-function enterStudent(student: CurrentUser) {
+function enterStudent(student: CurrentUser, broadcast = false) {
   sessionVersion++
   writeJSON('vb.student', student)
   clearContentCache(student.id)
   setAttemptOwner(student.id)
+  setExpectedAccount(`student:${student.id}`)
+  if (broadcast) broadcastAccountChange(`student:${student.id}`)
   useSession.setState({ ...emptyProgress, status: 'student', student })
   startAttemptSync()
+  void flushPendingReadings()
 }
 
 /** Expiry and a switch to a teacher session must invalidate the same state as logout. */
-export function forgetStudent() {
+export function forgetStudent(broadcast = false) {
   sessionVersion++
   try {
     localStorage.removeItem('vb.student')
@@ -104,6 +133,8 @@ export function forgetStudent() {
   }
   clearContentCache()
   setAttemptOwner(null)
+  if (useSession.getState().student) setExpectedAccount(null)
+  if (broadcast) broadcastAccountChange(null)
   lastSave.clear()
   useSession.setState({ ...emptyProgress, status: 'anon', student: null })
 }
@@ -115,6 +146,12 @@ export const useSession = create<SessionState>((set, get) => ({
 
   restore: async () => {
     const version = ++sessionVersion
+    // Codex 1: if the previous child logged out offline, NEVER restore their lingering cookie!
+    if (hasPendingLogout()) {
+      forgetStudent(false)
+      void flushPendingLogout()
+      return
+    }
     try {
       const me = await call(api.GET('/auth/me'))
       if (version !== sessionVersion) return
@@ -127,22 +164,21 @@ export const useSession = create<SessionState>((set, get) => ({
       enterStudent(cached)
     }
     void get().loadHome()
+    void get().loadGarden()
   },
 
   login: async (studentNumber, password) => {
     const s = await call(api.POST('/auth/student/login', { body: { studentNumber, password } }))
-    enterStudent(s.user)
-    await get().loadHome()
+    clearPendingLogout()
+    enterStudent(s.user, true)
+    await Promise.all([get().loadHome(), get().loadGarden()])
   },
 
   logout: async () => {
-    await flushAttempts()
-    try {
-      await call(api.POST('/auth/logout'))
-    } catch {
-      /* already logged out */
-    }
-    forgetStudent()
+    // Codex 1: mark device logged out BEFORE network request so offline logout stays ended on reload!
+    markPendingLogout()
+    forgetStudent(true)
+    void flushPendingLogout()
   },
 
   loadHome: async () => {
@@ -167,6 +203,52 @@ export const useSession = create<SessionState>((set, get) => ({
       set({ homeError: true })
       return null
     }
+  },
+
+  loadGarden: async () => {
+    const student = get().student
+    if (!student) return null
+    const request = ++gardenRequest
+    const current = () => request === gardenRequest && student === get().student
+    const key = mineKey('vb.garden')
+    try {
+      const garden = await call(api.GET('/me/garden'))
+      if (!current()) return null
+      writeJSON(key, garden)
+      set({ garden, gardenLoaded: true, gardenError: false })
+      return garden
+    } catch (e) {
+      if (!current()) return null
+      const cached = readJSON<Garden | null>(key, null)
+      if (e instanceof ApiFailure && e.status === 0 && cached) {
+        set({ garden: cached, gardenLoaded: true, gardenError: false })
+        return cached
+      }
+      set({ gardenLoaded: true, gardenError: true })
+      return null
+    }
+  },
+
+  applyBundle: (home, garden) => {
+    const student = get().student
+    if (!student) return
+    writeJSON(mineKey('vb.home'), home)
+    writeJSON(mineKey('vb.garden'), garden)
+    applyHome(home)
+    set({ garden, gardenLoaded: true, gardenError: false })
+  },
+
+  chooseSprout: async (sproutKind, replace = false) => {
+    const student = get().student
+    if (!student) return null
+    await call(api.PUT('/me/sprout', { body: { sproutKind, ...(replace ? { replace: true } : {}) } }))
+    const prev = get().garden
+    if (prev) {
+      const next = { ...prev, sproutKind }
+      writeJSON(mineKey('vb.garden'), next)
+      set({ garden: next, gardenLoaded: true, gardenError: false })
+    }
+    return (await get().loadGarden()) ?? get().garden
   },
 
   record: (a) => {
@@ -218,33 +300,38 @@ const lastSave = new Map<string, number>()
  * newer of the two wins, so switching devices resumes too.
  */
 export const progressStore = {
-  load: (unitId: string): SavedProgress | null => {
-    const local = readJSON<SavedProgress | null>(mineKey(`vb.progress.${unitId}`), null)
+  load: (unitId: string, taskId?: string | null, taskPosition?: unknown): SavedProgress | null => {
+    const local = readJSON<SavedProgress | null>(mineKey(`vb.progress.${unitId}${taskId ? "." + taskId : ""}`), null)
     const srv = useSession.getState().home?.units.find((u) => u.unitId === unitId)
-    const pos = srv?.position as { stepIndex?: number; updatedAt?: string } | null | undefined
+    const pos = (taskId ? taskPosition : srv?.position) as { stepIndex?: number; updatedAt?: string } | null | undefined
     const remote = pos && typeof pos.stepIndex === 'number' ? { stepIndex: pos.stepIndex, updatedAt: pos.updatedAt ?? '' } : null
-    if (local && remote) return local.updatedAt >= remote.updatedAt ? local : remote
+    if (local && remote) {
+      const serverTime = Date.parse(remote.updatedAt)
+      const localTime = Date.parse(local.updatedAt)
+      return Number.isFinite(serverTime) && (!Number.isFinite(localTime) || serverTime > localTime) ? remote : local
+    }
     return local ?? remote
   },
-  save: (unitId: string, stepIndex: number, opts: { completed?: boolean } = {}) => {
+  save: (unitId: string, stepIndex: number, opts: { completed?: boolean; taskId?: string | null } = {}) => {
+    const { taskId } = opts
+    const sid = useSession.getState().student?.id
+    if (!sid) return Promise.resolve(undefined)
     const updatedAt = new Date().toISOString()
-    writeJSON(mineKey(`vb.progress.${unitId}`), { stepIndex, updatedAt })
+    writeJSON(mineKey(`vb.progress.${unitId}${taskId ? "." + taskId : ""}`), { stepIndex, updatedAt })
     const now = Date.now()
-    const key = mineKey(unitId)
+    const key = mineKey(unitId + (taskId ?? ""))
     const prev = lastSave.get(key) ?? now
     lastSave.set(key, now)
     // time actually spent on this screen; long idle gaps (tab left open) count at most 5 min
     const delta = Math.max(0, Math.min(now - prev, 5 * 60_000))
-    return call(
-      api.PUT('/me/units/{unitId}/progress', {
-        params: { path: { unitId } },
-        body: { clientTs: updatedAt, position: { stepIndex, updatedAt }, timeSpentDeltaMs: delta, completed: !!opts.completed },
-      }),
-    ).catch(() => undefined) // offline: the local copy is enough to resume
+    return savePosition(sid, unitId, {
+      clientTs: updatedAt, taskId: taskId ?? undefined, position: { stepIndex, updatedAt },
+      timeSpentDeltaMs: delta, completed: !!opts.completed,
+    }).then(result => result.progress)
   },
-  clear: (unitId: string) => {
+  clear: (unitId: string, taskId?: string | null) => {
     try {
-      localStorage.removeItem(mineKey(`vb.progress.${unitId}`))
+      localStorage.removeItem(mineKey(`vb.progress.${unitId}${taskId ? "." + taskId : ""}`))
     } catch {
       /* ignore */
     }

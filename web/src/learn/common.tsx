@@ -1,9 +1,20 @@
 import { motion } from 'motion/react'
-import { useCallback, useEffect, useRef } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
 import { assetUrl, exampleOf, type Pack, type Word } from '../lib/content'
 import { useSession } from '../lib/session'
 import type { Activity, Attempt, AttemptContext } from '../lib/types'
 import { tokensFor } from '../text/tokens'
+
+const ReadOnlyLearnContext = createContext(false)
+
+/** Wraps pupil learning stage components inside teacher 教材 preview so no attempts or collection writes occur. */
+export function ReadOnlyLearnProvider({ children }: { children: ReactNode }) {
+  return <ReadOnlyLearnContext.Provider value={true}>{children}</ReadOnlyLearnContext.Provider>
+}
+
+export function useReadOnlyLearn() {
+  return useContext(ReadOnlyLearnContext)
+}
 
 export interface StageProps {
   pack: Pack
@@ -13,6 +24,7 @@ export interface StageProps {
 }
 
 export function useRecorder(pack: Pack, context: AttemptContext = 'learn') {
+  const readOnly = useReadOnlyLearn()
   const record = useSession((s) => s.record)
   const started = useRef(performance.now())
   const reset = useCallback(() => {
@@ -20,6 +32,7 @@ export function useRecorder(pack: Pack, context: AttemptContext = 'learn') {
   }, [])
   const rec = useCallback(
     (activity: Activity, wordId: string | null, correct: boolean, extra: Partial<Omit<Attempt, 'id' | 'clientTs'>> = {}) => {
+      if (readOnly) return
       record({
         unitId: pack.unit.id,
         context,
@@ -33,7 +46,7 @@ export function useRecorder(pack: Pack, context: AttemptContext = 'learn') {
       // the next answer is timed from this one (sequential questions on one screen: flashcards, cloze)
       started.current = performance.now()
     },
-    [record, pack.unit.id, context],
+    [readOnly, record, pack.unit.id, context],
   )
   return { rec, resetTimer: reset }
 }

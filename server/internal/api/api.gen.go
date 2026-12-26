@@ -24,6 +24,24 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AccessChangeAction.
+const (
+	Grant  AccessChangeAction = "grant"
+	Revoke AccessChangeAction = "revoke"
+)
+
+// Valid indicates whether the value is a known member of the AccessChangeAction enum.
+func (e AccessChangeAction) Valid() bool {
+	switch e {
+	case Grant:
+		return true
+	case Revoke:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AttemptActivity.
 const (
 	AttemptActivityBTSpell          AttemptActivity = "BT_spell"
@@ -209,19 +227,19 @@ func (e CurrentUserCompanion) Valid() bool {
 
 // Defines values for DictationPace.
 const (
-	Fast   DictationPace = "fast"
-	Normal DictationPace = "normal"
-	Slow   DictationPace = "slow"
+	DictationPaceFast   DictationPace = "fast"
+	DictationPaceNormal DictationPace = "normal"
+	DictationPaceSlow   DictationPace = "slow"
 )
 
 // Valid indicates whether the value is a known member of the DictationPace enum.
 func (e DictationPace) Valid() bool {
 	switch e {
-	case Fast:
+	case DictationPaceFast:
 		return true
-	case Normal:
+	case DictationPaceNormal:
 		return true
-	case Slow:
+	case DictationPaceSlow:
 		return true
 	default:
 		return false
@@ -495,6 +513,27 @@ func (e LearnStage) Valid() bool {
 	}
 }
 
+// Defines values for LearningTaskInputPace.
+const (
+	LearningTaskInputPaceFast   LearningTaskInputPace = "fast"
+	LearningTaskInputPaceNormal LearningTaskInputPace = "normal"
+	LearningTaskInputPaceSlow   LearningTaskInputPace = "slow"
+)
+
+// Valid indicates whether the value is a known member of the LearningTaskInputPace enum.
+func (e LearningTaskInputPace) Valid() bool {
+	switch e {
+	case LearningTaskInputPaceFast:
+		return true
+	case LearningTaskInputPaceNormal:
+		return true
+	case LearningTaskInputPaceSlow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PhonicsBlockType.
 const (
 	Consonant        PhonicsBlockType = "consonant"
@@ -621,6 +660,48 @@ func (e ReviewDayStatus) Valid() bool {
 	}
 }
 
+// Defines values for SproutChoiceSproutKind.
+const (
+	Sprout1 SproutChoiceSproutKind = "sprout1"
+	Sprout2 SproutChoiceSproutKind = "sprout2"
+	Sprout3 SproutChoiceSproutKind = "sprout3"
+)
+
+// Valid indicates whether the value is a known member of the SproutChoiceSproutKind enum.
+func (e SproutChoiceSproutKind) Valid() bool {
+	switch e {
+	case Sprout1:
+		return true
+	case Sprout2:
+		return true
+	case Sprout3:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskUnitInputModules.
+const (
+	TaskUnitInputModulesDictate TaskUnitInputModules = "dictate"
+	TaskUnitInputModulesLearn   TaskUnitInputModules = "learn"
+	TaskUnitInputModulesRead    TaskUnitInputModules = "read"
+)
+
+// Valid indicates whether the value is a known member of the TaskUnitInputModules enum.
+func (e TaskUnitInputModules) Valid() bool {
+	switch e {
+	case TaskUnitInputModulesDictate:
+		return true
+	case TaskUnitInputModulesLearn:
+		return true
+	case TaskUnitInputModulesRead:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UnitProgressStatus.
 const (
 	UnitProgressStatusCompleted  UnitProgressStatus = "completed"
@@ -687,6 +768,69 @@ func (e WordStatus) Valid() bool {
 	}
 }
 
+// Defines values for MarkingQueueParamsStatus.
+const (
+	QueuePublished MarkingQueueParamsStatus = "published"
+	QueueSubmitted MarkingQueueParamsStatus = "submitted"
+)
+
+// Valid indicates whether the value is a known member of the MarkingQueueParamsStatus enum.
+func (e MarkingQueueParamsStatus) Valid() bool {
+	switch e {
+	case QueuePublished:
+		return true
+	case QueueSubmitted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListTasksParamsScope.
+const (
+	Active ListTasksParamsScope = "active"
+	All    ListTasksParamsScope = "all"
+)
+
+// Valid indicates whether the value is a known member of the ListTasksParamsScope enum.
+func (e ListTasksParamsScope) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case All:
+		return true
+	default:
+		return false
+	}
+}
+
+// AccessChange defines model for AccessChange.
+type AccessChange struct {
+	Action        AccessChangeAction    `json:"action"`
+	BookIds       []string              `json:"bookIds"`
+	Confirm       *[]RevocationEffect   `json:"confirm,omitempty"`
+	GroupId       *openapi_types.UUID   `json:"groupId,omitempty"`
+	IncludeShared *bool                 `json:"includeShared,omitempty"`
+	Preview       *bool                 `json:"preview,omitempty"`
+	StudentIds    *[]openapi_types.UUID `json:"studentIds,omitempty"`
+}
+
+// AccessChangeAction defines model for AccessChange.Action.
+type AccessChangeAction string
+
+// AccessMatrix defines model for AccessMatrix.
+type AccessMatrix struct {
+	Effects  *[]RevocationEffect `json:"effects,omitempty"`
+	Students []AccessRow         `json:"students"`
+}
+
+// AccessRow defines model for AccessRow.
+type AccessRow struct {
+	BookIds       []string           `json:"bookIds"`
+	CurrentBookId string             `json:"currentBookId"`
+	StudentId     openapi_types.UUID `json:"studentId"`
+}
+
 // Assignment 一个单元的布置情况（当前老师的所有学生汇总）。
 type Assignment struct {
 	BookId   *string `json:"bookId,omitempty"`
@@ -744,7 +888,7 @@ type Attempt struct {
 	// Activity 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
 	// `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
 	// `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
-	// `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
+	// `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改或自学听写自批时写入）。
 	Activity AttemptActivity `json:"activity"`
 
 	// Answer 孩子的作答内容（拼写、所选项等）。
@@ -776,7 +920,7 @@ type Attempt struct {
 // AttemptActivity 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
 // `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
 // `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
-// `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
+// `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改或自学听写自批时写入）。
 type AttemptActivity string
 
 // AttemptBatchRequest defines model for AttemptBatchRequest.
@@ -807,7 +951,7 @@ type AttemptRecord struct {
 	// Activity 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
 	// `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
 	// `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
-	// `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
+	// `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改或自学听写自批时写入）。
 	Activity AttemptActivity `json:"activity"`
 
 	// Answer 孩子的作答内容（拼写、所选项等）。
@@ -1211,6 +1355,7 @@ type Dictation struct {
 	Pace               DictationPace      `json:"pace"`
 	PhotoCount         int                `json:"photoCount"`
 	Photos             *[]string          `json:"photos,omitempty"`
+	SelfCheck          *bool              `json:"selfCheck,omitempty"`
 	Status             DictationStatus    `json:"status"`
 	StudentId          openapi_types.UUID `json:"studentId"`
 	StudentNumber      string             `json:"studentNumber"`
@@ -1314,8 +1459,9 @@ type Error struct {
 	//
 	//
 	// Example: login_locked
-	Code        string        `json:"code"`
-	FieldErrors *[]FieldError `json:"fieldErrors,omitempty"`
+	Code         string        `json:"code"`
+	ExistingTask *LearningTask `json:"existingTask,omitempty"`
+	FieldErrors  *[]FieldError `json:"fieldErrors,omitempty"`
 
 	// Message 可直接展示给用户的简体中文说明。
 	//
@@ -1336,6 +1482,19 @@ type FieldError struct {
 	// Field JSON 路径，如 `attempts[3].wordId`。
 	Field   string `json:"field"`
 	Message string `json:"message"`
+}
+
+// Garden defines model for Garden.
+type Garden struct {
+	Companion  string  `json:"companion"`
+	Days       int     `json:"days"`
+	Drooping   bool    `json:"drooping"`
+	LastDay    *string `json:"lastDay"`
+	Leaves     int     `json:"leaves"`
+	Mood       string  `json:"mood"`
+	SproutKind *string `json:"sproutKind"`
+	Stage      int     `json:"stage"`
+	Streak     int     `json:"streak"`
 }
 
 // GraphemeErrorStat defines model for GraphemeErrorStat.
@@ -1412,6 +1571,14 @@ type ImportSummary struct {
 	ValidRows   int `json:"validRows"`
 }
 
+// InactiveStudent defines model for InactiveStudent.
+type InactiveStudent struct {
+	// MissedDays 中国时间上次学习后完整的空白日数，未开始则从建号次日算起。
+	MissedDays   int                `json:"missedDays"`
+	NeverStarted bool               `json:"neverStarted"`
+	StudentId    openapi_types.UUID `json:"studentId"`
+}
+
 // LearnStage defines model for LearnStage.
 type LearnStage string
 
@@ -1452,8 +1619,79 @@ type LearningConfig struct {
 	Timezone string `json:"timezone"`
 }
 
+// LearningTask defines model for LearningTask.
+type LearningTask struct {
+	AssignedAt  time.Time            `json:"assignedAt"`
+	Behind      []openapi_types.UUID `json:"behind"`
+	CancelledAt *time.Time           `json:"cancelledAt"`
+	Done        int                  `json:"done"`
+	DueAt       *time.Time           `json:"dueAt"`
+	GroupId     *openapi_types.UUID  `json:"groupId"`
+	GroupName   *string              `json:"groupName"`
+	Id          openapi_types.UUID   `json:"id"`
+	Mistakes    []TaskMistake        `json:"mistakes"`
+	Note        string               `json:"note"`
+	Pace        string               `json:"pace"`
+	PendingMark []openapi_types.UUID `json:"pendingMark"`
+	RankEnabled bool                 `json:"rankEnabled"`
+	Recipients  []TaskRecipient      `json:"recipients"`
+	Shuffle     bool                 `json:"shuffle"`
+	Stats       StudyStats           `json:"stats"`
+	Total       int                  `json:"total"`
+}
+
+// LearningTaskInput defines model for LearningTaskInput.
+type LearningTaskInput struct {
+	AllowDuplicate *bool                  `json:"allowDuplicate,omitempty"`
+	DueDate        *string                `json:"dueDate,omitempty"`
+	GroupId        *openapi_types.UUID    `json:"groupId,omitempty"`
+	Pace           *LearningTaskInputPace `json:"pace,omitempty"`
+	RankEnabled    *bool                  `json:"rankEnabled,omitempty"`
+	RequestId      openapi_types.UUID     `json:"requestId"`
+	Shuffle        *bool                  `json:"shuffle,omitempty"`
+	StudentIds     []openapi_types.UUID   `json:"studentIds"`
+	Units          []TaskUnitInput        `json:"units"`
+}
+
+// LearningTaskInputPace defines model for LearningTaskInput.Pace.
+type LearningTaskInputPace string
+
 // LocalDate 按 APP_TIMEZONE 计算的日期（YYYY-MM-DD）。
 type LocalDate = openapi_types.Date
+
+// MarkingPaper defines model for MarkingPaper.
+type MarkingPaper struct {
+	DisplayName string               `json:"displayName"`
+	Id          openapi_types.UUID   `json:"id"`
+	PublishedAt *time.Time           `json:"publishedAt"`
+	RedoOf      *openapi_types.UUID  `json:"redoOf"`
+	StudentId   openapi_types.UUID   `json:"studentId"`
+	SubmittedAt time.Time            `json:"submittedAt"`
+	TaskIds     []openapi_types.UUID `json:"taskIds"`
+	Title       string               `json:"title"`
+}
+
+// ModuleResult defines model for ModuleResult.
+type ModuleResult struct {
+	Accuracy          *float64             `json:"accuracy,omitempty"`
+	CompletedAt       *time.Time           `json:"completedAt"`
+	DictationIds      []openapi_types.UUID `json:"dictationIds"`
+	Done              int                  `json:"done"`
+	Marked            bool                 `json:"marked"`
+	MissingQuizWords  *[]string            `json:"missingQuizWords,omitempty"`
+	MissingSpellWords *[]string            `json:"missingSpellWords,omitempty"`
+	Module            string               `json:"module"`
+	NextDictationId   *openapi_types.UUID  `json:"nextDictationId"`
+	PendingMark       []openapi_types.UUID `json:"pendingMark"`
+
+	// Position 断点续学位置（当前部分、组、环节、词），结构由前端定义，服务端原样保存。
+	Position  *UnitPosition `json:"position,omitempty"`
+	QuizDone  *int          `json:"quizDone,omitempty"`
+	SpellDone *int          `json:"spellDone,omitempty"`
+	Stats     StudyStats    `json:"stats"`
+	Total     int           `json:"total"`
+	UnitId    string        `json:"unitId"`
+}
 
 // PasswordResetRequest defines model for PasswordResetRequest.
 type PasswordResetRequest struct {
@@ -1480,6 +1718,24 @@ type PersonalErrorStats struct {
 
 // PhonicsBlockType 与内容包 `phonics[].type` 一致。
 type PhonicsBlockType string
+
+// PupilHomeBundle defines model for PupilHomeBundle.
+type PupilHomeBundle struct {
+	Dictations    []Dictation         `json:"dictations"`
+	Garden        Garden              `json:"garden"`
+	Home          StudentHome         `json:"home"`
+	Ranking       *TaskRanking        `json:"ranking,omitempty"`
+	RankingTaskId *openapi_types.UUID `json:"rankingTaskId"`
+	RankingUnitId *string             `json:"rankingUnitId"`
+	Tasks         TaskBoard           `json:"tasks"`
+}
+
+// ReadingReceipt defines model for ReadingReceipt.
+type ReadingReceipt struct {
+	ClientTs time.Time          `json:"clientTs"`
+	Id       openapi_types.UUID `json:"id"`
+	UnitId   string             `json:"unitId"`
+}
 
 // Recording defines model for Recording.
 type Recording struct {
@@ -1634,6 +1890,17 @@ type ReviewSummary struct {
 	RemainingCount   int `json:"remainingCount"`
 }
 
+// RevocationEffect defines model for RevocationEffect.
+type RevocationEffect struct {
+	Blocked       string               `json:"blocked"`
+	BookId        string               `json:"bookId"`
+	Direct        bool                 `json:"direct"`
+	DisplayName   string               `json:"displayName"`
+	LosesAccess   bool                 `json:"losesAccess"`
+	OtherGroupIds []openapi_types.UUID `json:"otherGroupIds"`
+	StudentId     openapi_types.UUID   `json:"studentId"`
+}
+
 // SessionInfo defines model for SessionInfo.
 type SessionInfo struct {
 	// CsrfToken 修改数据的请求需放在 `X-CSRF-Token` 请求头中。
@@ -1641,6 +1908,15 @@ type SessionInfo struct {
 	ExpiresAt time.Time   `json:"expiresAt"`
 	User      CurrentUser `json:"user"`
 }
+
+// SproutChoice defines model for SproutChoice.
+type SproutChoice struct {
+	Replace    *bool                  `json:"replace,omitempty"`
+	SproutKind SproutChoiceSproutKind `json:"sproutKind"`
+}
+
+// SproutChoiceSproutKind defines model for SproutChoice.SproutKind.
+type SproutChoiceSproutKind string
 
 // Student defines model for Student.
 type Student struct {
@@ -1656,6 +1932,10 @@ type Student struct {
 	GroupIds     []openapi_types.UUID `json:"groupIds"`
 	Id           openapi_types.UUID   `json:"id"`
 	LastActiveAt *time.Time           `json:"lastActiveAt"`
+	Leaves       *int                 `json:"leaves,omitempty"`
+
+	// MissingTaskIds GET /students 返回该生当前各班可补发的任务 ID，按截止时间升序。
+	MissingTaskIds *[]openapi_types.UUID `json:"missingTaskIds,omitempty"`
 
 	// StudentNumber Example: 20260101
 	StudentNumber StudentNumber `json:"studentNumber"`
@@ -1890,9 +2170,132 @@ type StudentUpdate struct {
 	GroupIds *[]openapi_types.UUID `json:"groupIds,omitempty"`
 }
 
+// StudyStats defines model for StudyStats.
+type StudyStats struct {
+	Accuracy   *float64      `json:"accuracy"`
+	Leaves     int           `json:"leaves"`
+	ResponseMs *int64        `json:"responseMs"`
+	Words      []TaskMistake `json:"words"`
+	WrongWords []TaskMistake `json:"wrongWords"`
+}
+
 // SuggestInput defines model for SuggestInput.
 type SuggestInput struct {
 	AnonymousConfirmed bool `json:"anonymousConfirmed"`
+}
+
+// TaskAttention defines model for TaskAttention.
+type TaskAttention struct {
+	Errors      int                `json:"errors"`
+	Nickname    string             `json:"nickname"`
+	NotStarted  bool               `json:"notStarted"`
+	PendingMark int                `json:"pendingMark"`
+	StudentId   openapi_types.UUID `json:"studentId"`
+}
+
+// TaskBoard defines model for TaskBoard.
+type TaskBoard struct {
+	CheckedIn   []openapi_types.UUID `json:"checkedIn"`
+	Inactive    []openapi_types.UUID `json:"inactive"`
+	ReviewCount *int                 `json:"reviewCount,omitempty"`
+	Stats       StudyStats           `json:"stats"`
+	Tasks       []LearningTask       `json:"tasks"`
+	Timezone    string               `json:"timezone"`
+	WeakWords   []TaskMistake        `json:"weakWords"`
+}
+
+// TaskCard defines model for TaskCard.
+type TaskCard struct {
+	Accuracy    *float64            `json:"accuracy"`
+	AssignedAt  time.Time           `json:"assignedAt"`
+	Attention   []TaskAttention     `json:"attention"`
+	CancelledAt *time.Time          `json:"cancelledAt"`
+	Done        int                 `json:"done"`
+	DueAt       *time.Time          `json:"dueAt"`
+	GroupId     *openapi_types.UUID `json:"groupId"`
+	GroupName   *string             `json:"groupName"`
+	Id          openapi_types.UUID  `json:"id"`
+	InProgress  int                 `json:"inProgress"`
+	NotStarted  int                 `json:"notStarted"`
+	OnTime      int                 `json:"onTime"`
+	PendingMark int                 `json:"pendingMark"`
+	RankEnabled bool                `json:"rankEnabled"`
+	Total       int                 `json:"total"`
+	Units       []TaskUnitInput     `json:"units"`
+}
+
+// TaskChange defines model for TaskChange.
+type TaskChange struct {
+	Cancel      *bool               `json:"cancel,omitempty"`
+	Note        *string             `json:"note,omitempty"`
+	RankEnabled *bool               `json:"rankEnabled,omitempty"`
+	StudentId   *openapi_types.UUID `json:"studentId,omitempty"`
+}
+
+// TaskMistake defines model for TaskMistake.
+type TaskMistake struct {
+	Attempts   int                  `json:"attempts"`
+	Errors     int                  `json:"errors"`
+	Meaning    string               `json:"meaning"`
+	Spellings  []string             `json:"spellings"`
+	StudentIds []openapi_types.UUID `json:"studentIds"`
+	UnitId     string               `json:"unitId"`
+	Word       string               `json:"word"`
+	WordId     string               `json:"wordId"`
+}
+
+// TaskOverview defines model for TaskOverview.
+type TaskOverview struct {
+	CheckedIn   []openapi_types.UUID `json:"checkedIn"`
+	Inactive    []InactiveStudent    `json:"inactive"`
+	PendingMark int                  `json:"pendingMark"`
+	Tasks       []TaskCard           `json:"tasks"`
+	Timezone    string               `json:"timezone"`
+	WeakWords   []TaskWeakWord       `json:"weakWords"`
+}
+
+// TaskRanking defines model for TaskRanking.
+type TaskRanking struct {
+	Accuracy *float64   `json:"accuracy"`
+	Change   *float64   `json:"change"`
+	Place    *int       `json:"place"`
+	Top      []TopScore `json:"top"`
+	Visible  bool       `json:"visible"`
+}
+
+// TaskRecipient defines model for TaskRecipient.
+type TaskRecipient struct {
+	AssignedAt time.Time          `json:"assignedAt"`
+	Items      []ModuleResult     `json:"items"`
+	Nickname   string             `json:"nickname"`
+	Note       string             `json:"note"`
+	Stats      StudyStats         `json:"stats"`
+	StudentId  openapi_types.UUID `json:"studentId"`
+}
+
+// TaskRecipients defines model for TaskRecipients.
+type TaskRecipients struct {
+	GroupId    *openapi_types.UUID  `json:"groupId,omitempty"`
+	StudentIds []openapi_types.UUID `json:"studentIds"`
+}
+
+// TaskUnitInput defines model for TaskUnitInput.
+type TaskUnitInput struct {
+	Modules []TaskUnitInputModules `json:"modules"`
+	UnitId  string                 `json:"unitId"`
+}
+
+// TaskUnitInputModules defines model for TaskUnitInput.Modules.
+type TaskUnitInputModules string
+
+// TaskWeakWord defines model for TaskWeakWord.
+type TaskWeakWord struct {
+	Attempts int    `json:"attempts"`
+	Errors   int    `json:"errors"`
+	Meaning  string `json:"meaning"`
+	UnitId   string `json:"unitId"`
+	Word     string `json:"word"`
+	WordId   string `json:"wordId"`
 }
 
 // TeacherLoginRequest defines model for TeacherLoginRequest.
@@ -1925,6 +2328,13 @@ type TodayReview struct {
 
 	// TotalDue 生成列表时所有到期（截断前）的词数。
 	TotalDue int `json:"totalDue"`
+}
+
+// TopScore defines model for TopScore.
+type TopScore struct {
+	Accuracy float64 `json:"accuracy"`
+	Nickname string  `json:"nickname"`
+	Place    int     `json:"place"`
 }
 
 // UnitCatalog defines model for UnitCatalog.
@@ -2013,10 +2423,13 @@ type UnitProgressUpdate struct {
 	ClientTs time.Time `json:"clientTs"`
 
 	// Completed 前端认为单元已完成（所有课文完成 T1–T4）；服务端校验单词部分。
-	Completed *bool `json:"completed,omitempty"`
+	Completed *bool               `json:"completed,omitempty"`
+	EventId   *openapi_types.UUID `json:"eventId,omitempty"`
 
 	// Position 断点续学位置（当前部分、组、环节、词），结构由前端定义，服务端原样保存。
-	Position UnitPosition `json:"position"`
+	Position        UnitPosition        `json:"position"`
+	ReadingComplete *bool               `json:"readingComplete,omitempty"`
+	TaskId          *openapi_types.UUID `json:"taskId,omitempty"`
 
 	// TimeSpentDeltaMs 自上次保存以来新增的学习用时。
 	TimeSpentDeltaMs *int64 `json:"timeSpentDeltaMs,omitempty"`
@@ -2189,6 +2602,24 @@ type ListUnitsParams struct {
 	TextbookId *string `form:"textbookId,omitempty" json:"textbookId,omitempty"`
 }
 
+// MarkingQueueParams defines parameters for MarkingQueue.
+type MarkingQueueParams struct {
+	Status *MarkingQueueParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// MarkingQueueParamsStatus defines parameters for MarkingQueue.
+type MarkingQueueParamsStatus string
+
+// StartUnitDictationJSONBody defines body for StartUnitDictation for application/json ContentType.
+type StartUnitDictationJSONBody struct {
+	UnitId string `json:"unitId"`
+}
+
+// CheckUnitDictationJSONBody defines body for CheckUnitDictation for application/json ContentType.
+type CheckUnitDictationJSONBody struct {
+	Verdicts []DictationVerdict `json:"verdicts"`
+}
+
 // ListMyWordStatesParams defines parameters for ListMyWordStates.
 type ListMyWordStatesParams struct {
 	UnitId UnitId `form:"unitId" json:"unitId"`
@@ -2215,9 +2646,31 @@ type ListStudentRecordingsParams struct {
 	UnitId *UnitId `form:"unitId,omitempty" json:"unitId,omitempty"`
 }
 
+// PupilReportParams defines parameters for PupilReport.
+type PupilReportParams struct {
+	From *string `form:"from,omitempty" json:"from,omitempty"`
+	To   *string `form:"to,omitempty" json:"to,omitempty"`
+}
+
 // GetStudentCredentialsParams defines parameters for GetStudentCredentials.
 type GetStudentCredentialsParams struct {
 	BatchId *openapi_types.UUID `form:"batchId,omitempty" json:"batchId,omitempty"`
+}
+
+// ListTasksParams defines parameters for ListTasks.
+type ListTasksParams struct {
+	GroupId *openapi_types.UUID   `form:"groupId,omitempty" json:"groupId,omitempty"`
+	Scope   *ListTasksParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
+	From    *string               `form:"from,omitempty" json:"from,omitempty"`
+	To      *string               `form:"to,omitempty" json:"to,omitempty"`
+}
+
+// ListTasksParamsScope defines parameters for ListTasks.
+type ListTasksParamsScope string
+
+// TaskReportParams defines parameters for TaskReport.
+type TaskReportParams struct {
+	StudentId *openapi_types.UUID `form:"studentId,omitempty" json:"studentId,omitempty"`
 }
 
 // GetUnitDashboardParams defines parameters for GetUnitDashboard.
@@ -2233,6 +2686,9 @@ type StudentLoginJSONRequestBody = StudentLoginRequest
 
 // TeacherLoginJSONRequestBody defines body for TeacherLogin for application/json ContentType.
 type TeacherLoginJSONRequestBody = TeacherLoginRequest
+
+// ChangeBookAccessJSONRequestBody defines body for ChangeBookAccess for application/json ContentType.
+type ChangeBookAccessJSONRequestBody = AccessChange
 
 // CreateBookTestJSONRequestBody defines body for CreateBookTest for application/json ContentType.
 type CreateBookTestJSONRequestBody = BookTestCreate
@@ -2270,14 +2726,26 @@ type SetCompanionJSONRequestBody = CompanionChoice
 // SetMyCurrentBookJSONRequestBody defines body for SetMyCurrentBook for application/json ContentType.
 type SetMyCurrentBookJSONRequestBody = CurrentBookChoice
 
+// StartUnitDictationJSONRequestBody defines body for StartUnitDictation for application/json ContentType.
+type StartUnitDictationJSONRequestBody StartUnitDictationJSONBody
+
+// CheckUnitDictationJSONRequestBody defines body for CheckUnitDictation for application/json ContentType.
+type CheckUnitDictationJSONRequestBody CheckUnitDictationJSONBody
+
 // SubmitDictationJSONRequestBody defines body for SubmitDictation for application/json ContentType.
 type SubmitDictationJSONRequestBody = DictationSubmission
+
+// RecordReadingJSONRequestBody defines body for RecordReading for application/json ContentType.
+type RecordReadingJSONRequestBody = ReadingReceipt
 
 // CreateRecordingJSONRequestBody defines body for CreateRecording for application/json ContentType.
 type CreateRecordingJSONRequestBody = RecordingCreate
 
 // CreateRecordingUploadUrlJSONRequestBody defines body for CreateRecordingUploadUrl for application/json ContentType.
 type CreateRecordingUploadUrlJSONRequestBody = RecordingUploadUrlRequest
+
+// SetSproutJSONRequestBody defines body for SetSprout for application/json ContentType.
+type SetSproutJSONRequestBody = SproutChoice
 
 // SaveUnitProgressJSONRequestBody defines body for SaveUnitProgress for application/json ContentType.
 type SaveUnitProgressJSONRequestBody = UnitProgressUpdate
@@ -2303,6 +2771,15 @@ type ImportStudentsJSONRequestBody = StudentImportRequest
 // SetStudentsBookJSONRequestBody defines body for SetStudentsBook for application/json ContentType.
 type SetStudentsBookJSONRequestBody = StudentSetBook
 
+// CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
+type CreateTaskJSONRequestBody = LearningTaskInput
+
+// ChangeTaskJSONRequestBody defines body for ChangeTask for application/json ContentType.
+type ChangeTaskJSONRequestBody = TaskChange
+
+// AddTaskRecipientsJSONRequestBody defines body for AddTaskRecipients for application/json ContentType.
+type AddTaskRecipientsJSONRequestBody = TaskRecipients
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListAssignments 已布置的单元（按单元汇总当前老师的学生）
@@ -2323,6 +2800,12 @@ type ServerInterface interface {
 	// TeacherLogin 老师登录（用户名 + 密码）
 	// (POST /auth/teacher/login)
 	TeacherLogin(w http.ResponseWriter, r *http.Request)
+
+	// (GET /book-access)
+	GetBookAccess(w http.ResponseWriter, r *http.Request)
+
+	// (POST /book-access)
+	ChangeBookAccess(w http.ResponseWriter, r *http.Request)
 	// ListBookTests 老师布置的毕业测试
 	// (GET /book-tests)
 	ListBookTests(w http.ResponseWriter, r *http.Request)
@@ -2353,6 +2836,9 @@ type ServerInterface interface {
 	// CreateDictation 按学生当前教材的已学词预览或布置纸笔听写
 	// (POST /dictations)
 	CreateDictation(w http.ResponseWriter, r *http.Request)
+
+	// (GET /dictations/queue)
+	MarkingQueue(w http.ResponseWriter, r *http.Request, params MarkingQueueParams)
 	// GetDictation 教师查看听写及提交的照片
 	// (GET /dictations/{id})
 	GetDictation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2404,15 +2890,30 @@ type ServerInterface interface {
 	// ListMyDictations 学生自己的纸笔听写
 	// (GET /me/dictations)
 	ListMyDictations(w http.ResponseWriter, r *http.Request)
+
+	// (POST /me/dictations/start)
+	StartUnitDictation(w http.ResponseWriter, r *http.Request)
 	// GetMyDictation 学生查看听写或已发布的结果
 	// (GET /me/dictations/{id})
 	GetMyDictation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (POST /me/dictations/{id}/check)
+	CheckUnitDictation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SubmitDictation 提交纸笔听写照片以供教师批改
 	// (POST /me/dictations/{id}/submit)
 	SubmitDictation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (GET /me/garden)
+	GetGarden(w http.ResponseWriter, r *http.Request)
 	// GetStudentHome 学生首页数据
 	// (GET /me/home)
 	GetStudentHome(w http.ResponseWriter, r *http.Request)
+
+	// (GET /me/pupil-home)
+	GetPupilHome(w http.ResponseWriter, r *http.Request)
+
+	// (POST /me/readings)
+	RecordReading(w http.ResponseWriter, r *http.Request)
 	// CreateRecording 登记一条录音的元数据
 	// (POST /me/recordings)
 	CreateRecording(w http.ResponseWriter, r *http.Request)
@@ -2425,6 +2926,15 @@ type ServerInterface interface {
 	// GetTodayReview 今日复习列表
 	// (GET /me/review/today)
 	GetTodayReview(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /me/sprout)
+	SetSprout(w http.ResponseWriter, r *http.Request)
+
+	// (GET /me/tasks)
+	MyTasks(w http.ResponseWriter, r *http.Request)
+
+	// (GET /me/tasks/{id}/units/{unitId}/ranking)
+	GetTaskRanking(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, unitId string)
 	// SaveUnitProgress 保存单元学习进度（断点续学）
 	// (PUT /me/units/{unitId}/progress)
 	SaveUnitProgress(w http.ResponseWriter, r *http.Request, unitId UnitIdPath)
@@ -2446,9 +2956,6 @@ type ServerInterface interface {
 	// DeleteStudentAssignment 取消布置给这个学生的单元
 	// (DELETE /students/{studentId}/assignments/{unitId})
 	DeleteStudentAssignment(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, unitId UnitIdPath)
-	// UndoBookGrant 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
-	// (DELETE /students/{studentId}/books/{bookId})
-	UndoBookGrant(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath)
 	// GetStudentBookWordStates 学生在一册中每个词的状态（单词表）
 	// (GET /students/{studentId}/books/{bookId}/word-states)
 	GetStudentBookWordStates(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath)
@@ -2461,6 +2968,9 @@ type ServerInterface interface {
 	// ListStudentRecordings 学生的跟读录音列表（每条带有时效的播放 URL）
 	// (GET /students/{studentId}/recordings)
 	ListStudentRecordings(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, params ListStudentRecordingsParams)
+
+	// (GET /students/{studentId}/report)
+	PupilReport(w http.ResponseWriter, r *http.Request, studentId openapi_types.UUID, params PupilReportParams)
 	// ResetStudentPassword 重置学生密码（并撤销该学生的全部会话）
 	// (POST /students/{studentId}/reset-password)
 	ResetStudentPassword(w http.ResponseWriter, r *http.Request, studentId StudentIdPath)
@@ -2476,6 +2986,27 @@ type ServerInterface interface {
 	// SetStudentsBook 批量设置学生的当前册
 	// (POST /students:setBook)
 	SetStudentsBook(w http.ResponseWriter, r *http.Request)
+
+	// (GET /tasks)
+	ListTasks(w http.ResponseWriter, r *http.Request, params ListTasksParams)
+
+	// (POST /tasks)
+	CreateTask(w http.ResponseWriter, r *http.Request)
+
+	// (GET /tasks/{id})
+	GetTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (PATCH /tasks/{id})
+	ChangeTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (POST /tasks/{id}/recipients)
+	AddTaskRecipients(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (GET /tasks/{id}/report)
+	TaskReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params TaskReportParams)
+
+	// (GET /tasks/{id}/units/{unitId}/words)
+	TaskWordGrid(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, unitId string)
 	// GetUnitDashboard 单元数据：学生完成情况 + 学生 × 单词状态方格图
 	// (GET /units/{unitId}/dashboard)
 	GetUnitDashboard(w http.ResponseWriter, r *http.Request, unitId UnitIdPath, params GetUnitDashboardParams)
@@ -2565,6 +3096,34 @@ func (siw *ServerInterfaceWrapper) TeacherLogin(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TeacherLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBookAccess operation middleware
+func (siw *ServerInterfaceWrapper) GetBookAccess(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBookAccess(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeBookAccess operation middleware
+func (siw *ServerInterfaceWrapper) ChangeBookAccess(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeBookAccess(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2776,6 +3335,39 @@ func (siw *ServerInterfaceWrapper) CreateDictation(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateDictation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkingQueue operation middleware
+func (siw *ServerInterfaceWrapper) MarkingQueue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params MarkingQueueParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkingQueue(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3155,6 +3747,20 @@ func (siw *ServerInterfaceWrapper) ListMyDictations(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// StartUnitDictation operation middleware
+func (siw *ServerInterfaceWrapper) StartUnitDictation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartUnitDictation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyDictation operation middleware
 func (siw *ServerInterfaceWrapper) GetMyDictation(w http.ResponseWriter, r *http.Request) {
 
@@ -3172,6 +3778,32 @@ func (siw *ServerInterfaceWrapper) GetMyDictation(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMyDictation(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckUnitDictation operation middleware
+func (siw *ServerInterfaceWrapper) CheckUnitDictation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckUnitDictation(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3207,11 +3839,53 @@ func (siw *ServerInterfaceWrapper) SubmitDictation(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetGarden operation middleware
+func (siw *ServerInterfaceWrapper) GetGarden(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGarden(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetStudentHome operation middleware
 func (siw *ServerInterfaceWrapper) GetStudentHome(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetStudentHome(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPupilHome operation middleware
+func (siw *ServerInterfaceWrapper) GetPupilHome(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPupilHome(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordReading operation middleware
+func (siw *ServerInterfaceWrapper) RecordReading(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordReading(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3268,6 +3942,69 @@ func (siw *ServerInterfaceWrapper) GetTodayReview(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTodayReview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetSprout operation middleware
+func (siw *ServerInterfaceWrapper) SetSprout(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetSprout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MyTasks operation middleware
+func (siw *ServerInterfaceWrapper) MyTasks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MyTasks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskRanking operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskRanking(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "unitId" -------------
+	var unitId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unitId", r.PathValue("unitId"), &unitId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unitId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskRanking(w, r, id, unitId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3486,41 +4223,6 @@ func (siw *ServerInterfaceWrapper) DeleteStudentAssignment(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
-// UndoBookGrant operation middleware
-func (siw *ServerInterfaceWrapper) UndoBookGrant(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "studentId" -------------
-	var studentId StudentIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "studentId", r.PathValue("studentId"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "bookId" -------------
-	var bookId BookIdPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "bookId", r.PathValue("bookId"), &bookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bookId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UndoBookGrant(w, r, studentId, bookId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetStudentBookWordStates operation middleware
 func (siw *ServerInterfaceWrapper) GetStudentBookWordStates(w http.ResponseWriter, r *http.Request) {
 
@@ -3666,6 +4368,61 @@ func (siw *ServerInterfaceWrapper) ListStudentRecordings(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// PupilReport operation middleware
+func (siw *ServerInterfaceWrapper) PupilReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "studentId" -------------
+	var studentId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "studentId", r.PathValue("studentId"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PupilReportParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PupilReport(w, r, studentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ResetStudentPassword operation middleware
 func (siw *ServerInterfaceWrapper) ResetStudentPassword(w http.ResponseWriter, r *http.Request) {
 
@@ -3758,6 +4515,247 @@ func (siw *ServerInterfaceWrapper) SetStudentsBook(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetStudentsBook(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTasks operation middleware
+func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTasksParams
+
+	// ------------- Optional query parameter "groupId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "groupId", r.URL.Query(), &params.GroupId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "groupId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTasks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTask operation middleware
+func (siw *ServerInterfaceWrapper) CreateTask(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTask(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTask operation middleware
+func (siw *ServerInterfaceWrapper) GetTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeTask operation middleware
+func (siw *ServerInterfaceWrapper) ChangeTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddTaskRecipients operation middleware
+func (siw *ServerInterfaceWrapper) AddTaskRecipients(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddTaskRecipients(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TaskReport operation middleware
+func (siw *ServerInterfaceWrapper) TaskReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params TaskReportParams
+
+	// ------------- Optional query parameter "studentId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "studentId", r.URL.Query(), &params.StudentId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "studentId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TaskReport(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TaskWordGrid operation middleware
+func (siw *ServerInterfaceWrapper) TaskWordGrid(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "unitId" -------------
+	var unitId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "unitId", r.PathValue("unitId"), &unitId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unitId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TaskWordGrid(w, r, id, unitId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3929,6 +4927,23 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks", wrapper.ListTasks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks", wrapper.CreateTask)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{id}", wrapper.GetTask)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/tasks/{id}", wrapper.ChangeTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{id}/recipients", wrapper.AddTaskRecipients)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{id}/units/{unitId}/words", wrapper.TaskWordGrid)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dictations/queue", wrapper.MarkingQueue)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{id}/report", wrapper.TaskReport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students/{studentId}/report", wrapper.PupilReport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/book-access", wrapper.GetBookAccess)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/book-access", wrapper.ChangeBookAccess)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/pupil-home", wrapper.GetPupilHome)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/tasks", wrapper.MyTasks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/readings", wrapper.RecordReading)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/garden", wrapper.GetGarden)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/sprout", wrapper.SetSprout)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/tasks/{id}/units/{unitId}/ranking", wrapper.GetTaskRanking)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/teacher/login", wrapper.TeacherLogin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/student/login", wrapper.StudentLogin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/logout", wrapper.Logout)
@@ -3972,7 +4987,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/book-tests/{testId}/answers", wrapper.AnswerMyBookTest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/book-tests/{testId}/complete", wrapper.CompleteMyBookTest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/students:grantBooks", wrapper.GrantBooks)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/students/{studentId}/books/{bookId}", wrapper.UndoBookGrant)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/students/{studentId}/books/{bookId}/word-states", wrapper.GetStudentBookWordStates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/books/{bookId}/progress", wrapper.GetBookProgress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/book-tests", wrapper.ListBookTests)
@@ -3984,6 +4998,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dictations/{id}/suggest", wrapper.SuggestDictation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dictations/{id}/publish", wrapper.PublishDictation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dictations/{id}/redo", wrapper.RedoDictation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/dictations/start", wrapper.StartUnitDictation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/dictations/{id}/check", wrapper.CheckUnitDictation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/dictations", wrapper.ListMyDictations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/dictations/{id}", wrapper.GetMyDictation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/dictations/{id}/submit", wrapper.SubmitDictation)
@@ -4492,6 +5508,83 @@ type TeacherLogindefaultJSONResponse struct {
 }
 
 func (response TeacherLogindefaultJSONResponse) VisitTeacherLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookAccessRequestObject struct {
+}
+
+type GetBookAccessResponseObject interface {
+	VisitGetBookAccessResponse(w http.ResponseWriter) error
+}
+
+type GetBookAccess200JSONResponse AccessMatrix
+
+func (response GetBookAccess200JSONResponse) VisitGetBookAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBookAccessdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBookAccessdefaultJSONResponse) VisitGetBookAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeBookAccessRequestObject struct {
+	Body *ChangeBookAccessJSONRequestBody
+}
+
+type ChangeBookAccessResponseObject interface {
+	VisitChangeBookAccessResponse(w http.ResponseWriter) error
+}
+
+type ChangeBookAccess200JSONResponse AccessMatrix
+
+func (response ChangeBookAccess200JSONResponse) VisitChangeBookAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeBookAccessdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ChangeBookAccessdefaultJSONResponse) VisitChangeBookAccessResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -5160,6 +6253,47 @@ type CreateDictationdefaultJSONResponse struct {
 }
 
 func (response CreateDictationdefaultJSONResponse) VisitCreateDictationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkingQueueRequestObject struct {
+	Params MarkingQueueParams
+}
+
+type MarkingQueueResponseObject interface {
+	VisitMarkingQueueResponse(w http.ResponseWriter) error
+}
+
+type MarkingQueue200JSONResponse struct {
+	Items []MarkingPaper `json:"items"`
+}
+
+func (response MarkingQueue200JSONResponse) VisitMarkingQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkingQueuedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response MarkingQueuedefaultJSONResponse) VisitMarkingQueueResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6407,6 +7541,45 @@ func (response ListMyDictationsdefaultJSONResponse) VisitListMyDictationsRespons
 	return err
 }
 
+type StartUnitDictationRequestObject struct {
+	Body *StartUnitDictationJSONRequestBody
+}
+
+type StartUnitDictationResponseObject interface {
+	VisitStartUnitDictationResponse(w http.ResponseWriter) error
+}
+
+type StartUnitDictation200JSONResponse DictationList
+
+func (response StartUnitDictation200JSONResponse) VisitStartUnitDictationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartUnitDictationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartUnitDictationdefaultJSONResponse) VisitStartUnitDictationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMyDictationRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -6435,6 +7608,46 @@ type GetMyDictationdefaultJSONResponse struct {
 }
 
 func (response GetMyDictationdefaultJSONResponse) VisitGetMyDictationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckUnitDictationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *CheckUnitDictationJSONRequestBody
+}
+
+type CheckUnitDictationResponseObject interface {
+	VisitCheckUnitDictationResponse(w http.ResponseWriter) error
+}
+
+type CheckUnitDictation200JSONResponse Dictation
+
+func (response CheckUnitDictation200JSONResponse) VisitCheckUnitDictationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckUnitDictationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CheckUnitDictationdefaultJSONResponse) VisitCheckUnitDictationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6475,6 +7688,44 @@ type SubmitDictationdefaultJSONResponse struct {
 }
 
 func (response SubmitDictationdefaultJSONResponse) VisitSubmitDictationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGardenRequestObject struct {
+}
+
+type GetGardenResponseObject interface {
+	VisitGetGardenResponse(w http.ResponseWriter) error
+}
+
+type GetGarden200JSONResponse Garden
+
+func (response GetGarden200JSONResponse) VisitGetGardenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGardendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetGardendefaultJSONResponse) VisitGetGardenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6541,6 +7792,77 @@ type GetStudentHomedefaultJSONResponse struct {
 }
 
 func (response GetStudentHomedefaultJSONResponse) VisitGetStudentHomeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPupilHomeRequestObject struct {
+}
+
+type GetPupilHomeResponseObject interface {
+	VisitGetPupilHomeResponse(w http.ResponseWriter) error
+}
+
+type GetPupilHome200JSONResponse PupilHomeBundle
+
+func (response GetPupilHome200JSONResponse) VisitGetPupilHomeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPupilHomedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPupilHomedefaultJSONResponse) VisitGetPupilHomeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordReadingRequestObject struct {
+	Body *RecordReadingJSONRequestBody
+}
+
+type RecordReadingResponseObject interface {
+	VisitRecordReadingResponse(w http.ResponseWriter) error
+}
+
+type RecordReading204Response struct {
+}
+
+func (response RecordReading204Response) VisitRecordReadingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RecordReadingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RecordReadingdefaultJSONResponse) VisitRecordReadingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6863,6 +8185,117 @@ type GetTodayReviewdefaultJSONResponse struct {
 }
 
 func (response GetTodayReviewdefaultJSONResponse) VisitGetTodayReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSproutRequestObject struct {
+	Body *SetSproutJSONRequestBody
+}
+
+type SetSproutResponseObject interface {
+	VisitSetSproutResponse(w http.ResponseWriter) error
+}
+
+type SetSprout204Response struct {
+}
+
+func (response SetSprout204Response) VisitSetSproutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetSproutdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetSproutdefaultJSONResponse) VisitSetSproutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MyTasksRequestObject struct {
+}
+
+type MyTasksResponseObject interface {
+	VisitMyTasksResponse(w http.ResponseWriter) error
+}
+
+type MyTasks200JSONResponse TaskBoard
+
+func (response MyTasks200JSONResponse) VisitMyTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MyTasksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response MyTasksdefaultJSONResponse) VisitMyTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskRankingRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	UnitId string             `json:"unitId"`
+}
+
+type GetTaskRankingResponseObject interface {
+	VisitGetTaskRankingResponse(w http.ResponseWriter) error
+}
+
+type GetTaskRanking200JSONResponse TaskRanking
+
+func (response GetTaskRanking200JSONResponse) VisitGetTaskRankingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskRankingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetTaskRankingdefaultJSONResponse) VisitGetTaskRankingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -7545,96 +8978,6 @@ func (response DeleteStudentAssignmentdefaultJSONResponse) VisitDeleteStudentAss
 	return err
 }
 
-type UndoBookGrantRequestObject struct {
-	StudentId StudentIdPath `json:"studentId"`
-	BookId    BookIdPath    `json:"bookId"`
-}
-
-type UndoBookGrantResponseObject interface {
-	VisitUndoBookGrantResponse(w http.ResponseWriter) error
-}
-
-type UndoBookGrant204Response struct {
-}
-
-func (response UndoBookGrant204Response) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type UndoBookGrant401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response UndoBookGrant401JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UndoBookGrant403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response UndoBookGrant403JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UndoBookGrant404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response UndoBookGrant404JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UndoBookGrant409JSONResponse struct{ ConflictJSONResponse }
-
-func (response UndoBookGrant409JSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UndoBookGrantdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response UndoBookGrantdefaultJSONResponse) VisitUndoBookGrantResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetStudentBookWordStatesRequestObject struct {
 	StudentId StudentIdPath `json:"studentId"`
 	BookId    BookIdPath    `json:"bookId"`
@@ -7918,6 +9261,46 @@ type ListStudentRecordingsdefaultJSONResponse struct {
 }
 
 func (response ListStudentRecordingsdefaultJSONResponse) VisitListStudentRecordingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PupilReportRequestObject struct {
+	StudentId openapi_types.UUID `json:"studentId"`
+	Params    PupilReportParams
+}
+
+type PupilReportResponseObject interface {
+	VisitPupilReportResponse(w http.ResponseWriter) error
+}
+
+type PupilReport200JSONResponse TaskBoard
+
+func (response PupilReport200JSONResponse) VisitPupilReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PupilReportdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PupilReportdefaultJSONResponse) VisitPupilReportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -8467,6 +9850,283 @@ func (response SetStudentsBookdefaultJSONResponse) VisitSetStudentsBookResponse(
 	return err
 }
 
+type ListTasksRequestObject struct {
+	Params ListTasksParams
+}
+
+type ListTasksResponseObject interface {
+	VisitListTasksResponse(w http.ResponseWriter) error
+}
+
+type ListTasks200JSONResponse TaskOverview
+
+func (response ListTasks200JSONResponse) VisitListTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTasksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListTasksdefaultJSONResponse) VisitListTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTaskRequestObject struct {
+	Body *CreateTaskJSONRequestBody
+}
+
+type CreateTaskResponseObject interface {
+	VisitCreateTaskResponse(w http.ResponseWriter) error
+}
+
+type CreateTask200JSONResponse LearningTask
+
+func (response CreateTask200JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTaskdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateTaskdefaultJSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetTaskResponseObject interface {
+	VisitGetTaskResponse(w http.ResponseWriter) error
+}
+
+type GetTask200JSONResponse LearningTask
+
+func (response GetTask200JSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetTaskdefaultJSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeTaskRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *ChangeTaskJSONRequestBody
+}
+
+type ChangeTaskResponseObject interface {
+	VisitChangeTaskResponse(w http.ResponseWriter) error
+}
+
+type ChangeTask200JSONResponse LearningTask
+
+func (response ChangeTask200JSONResponse) VisitChangeTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeTaskdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ChangeTaskdefaultJSONResponse) VisitChangeTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTaskRecipientsRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *AddTaskRecipientsJSONRequestBody
+}
+
+type AddTaskRecipientsResponseObject interface {
+	VisitAddTaskRecipientsResponse(w http.ResponseWriter) error
+}
+
+type AddTaskRecipients200JSONResponse LearningTask
+
+func (response AddTaskRecipients200JSONResponse) VisitAddTaskRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTaskRecipientsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AddTaskRecipientsdefaultJSONResponse) VisitAddTaskRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TaskReportRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params TaskReportParams
+}
+
+type TaskReportResponseObject interface {
+	VisitTaskReportResponse(w http.ResponseWriter) error
+}
+
+type TaskReport200JSONResponse LearningTask
+
+func (response TaskReport200JSONResponse) VisitTaskReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TaskReportdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response TaskReportdefaultJSONResponse) VisitTaskReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TaskWordGridRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	UnitId string             `json:"unitId"`
+}
+
+type TaskWordGridResponseObject interface {
+	VisitTaskWordGridResponse(w http.ResponseWriter) error
+}
+
+type TaskWordGrid200JSONResponse WordGrid
+
+func (response TaskWordGrid200JSONResponse) VisitTaskWordGridResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TaskWordGriddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response TaskWordGriddefaultJSONResponse) VisitTaskWordGridResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUnitDashboardRequestObject struct {
 	UnitId UnitIdPath `json:"unitId"`
 	Params GetUnitDashboardParams
@@ -8583,6 +10243,12 @@ type StrictServerInterface interface {
 	// TeacherLogin 老师登录（用户名 + 密码）
 	// (POST /auth/teacher/login)
 	TeacherLogin(ctx context.Context, request TeacherLoginRequestObject) (TeacherLoginResponseObject, error)
+
+	// (GET /book-access)
+	GetBookAccess(ctx context.Context, request GetBookAccessRequestObject) (GetBookAccessResponseObject, error)
+
+	// (POST /book-access)
+	ChangeBookAccess(ctx context.Context, request ChangeBookAccessRequestObject) (ChangeBookAccessResponseObject, error)
 	// ListBookTests 老师布置的毕业测试
 	// (GET /book-tests)
 	ListBookTests(ctx context.Context, request ListBookTestsRequestObject) (ListBookTestsResponseObject, error)
@@ -8613,6 +10279,9 @@ type StrictServerInterface interface {
 	// CreateDictation 按学生当前教材的已学词预览或布置纸笔听写
 	// (POST /dictations)
 	CreateDictation(ctx context.Context, request CreateDictationRequestObject) (CreateDictationResponseObject, error)
+
+	// (GET /dictations/queue)
+	MarkingQueue(ctx context.Context, request MarkingQueueRequestObject) (MarkingQueueResponseObject, error)
 	// GetDictation 教师查看听写及提交的照片
 	// (GET /dictations/{id})
 	GetDictation(ctx context.Context, request GetDictationRequestObject) (GetDictationResponseObject, error)
@@ -8664,15 +10333,30 @@ type StrictServerInterface interface {
 	// ListMyDictations 学生自己的纸笔听写
 	// (GET /me/dictations)
 	ListMyDictations(ctx context.Context, request ListMyDictationsRequestObject) (ListMyDictationsResponseObject, error)
+
+	// (POST /me/dictations/start)
+	StartUnitDictation(ctx context.Context, request StartUnitDictationRequestObject) (StartUnitDictationResponseObject, error)
 	// GetMyDictation 学生查看听写或已发布的结果
 	// (GET /me/dictations/{id})
 	GetMyDictation(ctx context.Context, request GetMyDictationRequestObject) (GetMyDictationResponseObject, error)
+
+	// (POST /me/dictations/{id}/check)
+	CheckUnitDictation(ctx context.Context, request CheckUnitDictationRequestObject) (CheckUnitDictationResponseObject, error)
 	// SubmitDictation 提交纸笔听写照片以供教师批改
 	// (POST /me/dictations/{id}/submit)
 	SubmitDictation(ctx context.Context, request SubmitDictationRequestObject) (SubmitDictationResponseObject, error)
+
+	// (GET /me/garden)
+	GetGarden(ctx context.Context, request GetGardenRequestObject) (GetGardenResponseObject, error)
 	// GetStudentHome 学生首页数据
 	// (GET /me/home)
 	GetStudentHome(ctx context.Context, request GetStudentHomeRequestObject) (GetStudentHomeResponseObject, error)
+
+	// (GET /me/pupil-home)
+	GetPupilHome(ctx context.Context, request GetPupilHomeRequestObject) (GetPupilHomeResponseObject, error)
+
+	// (POST /me/readings)
+	RecordReading(ctx context.Context, request RecordReadingRequestObject) (RecordReadingResponseObject, error)
 	// CreateRecording 登记一条录音的元数据
 	// (POST /me/recordings)
 	CreateRecording(ctx context.Context, request CreateRecordingRequestObject) (CreateRecordingResponseObject, error)
@@ -8685,6 +10369,15 @@ type StrictServerInterface interface {
 	// GetTodayReview 今日复习列表
 	// (GET /me/review/today)
 	GetTodayReview(ctx context.Context, request GetTodayReviewRequestObject) (GetTodayReviewResponseObject, error)
+
+	// (PUT /me/sprout)
+	SetSprout(ctx context.Context, request SetSproutRequestObject) (SetSproutResponseObject, error)
+
+	// (GET /me/tasks)
+	MyTasks(ctx context.Context, request MyTasksRequestObject) (MyTasksResponseObject, error)
+
+	// (GET /me/tasks/{id}/units/{unitId}/ranking)
+	GetTaskRanking(ctx context.Context, request GetTaskRankingRequestObject) (GetTaskRankingResponseObject, error)
 	// SaveUnitProgress 保存单元学习进度（断点续学）
 	// (PUT /me/units/{unitId}/progress)
 	SaveUnitProgress(ctx context.Context, request SaveUnitProgressRequestObject) (SaveUnitProgressResponseObject, error)
@@ -8706,9 +10399,6 @@ type StrictServerInterface interface {
 	// DeleteStudentAssignment 取消布置给这个学生的单元
 	// (DELETE /students/{studentId}/assignments/{unitId})
 	DeleteStudentAssignment(ctx context.Context, request DeleteStudentAssignmentRequestObject) (DeleteStudentAssignmentResponseObject, error)
-	// UndoBookGrant 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
-	// (DELETE /students/{studentId}/books/{bookId})
-	UndoBookGrant(ctx context.Context, request UndoBookGrantRequestObject) (UndoBookGrantResponseObject, error)
 	// GetStudentBookWordStates 学生在一册中每个词的状态（单词表）
 	// (GET /students/{studentId}/books/{bookId}/word-states)
 	GetStudentBookWordStates(ctx context.Context, request GetStudentBookWordStatesRequestObject) (GetStudentBookWordStatesResponseObject, error)
@@ -8721,6 +10411,9 @@ type StrictServerInterface interface {
 	// ListStudentRecordings 学生的跟读录音列表（每条带有时效的播放 URL）
 	// (GET /students/{studentId}/recordings)
 	ListStudentRecordings(ctx context.Context, request ListStudentRecordingsRequestObject) (ListStudentRecordingsResponseObject, error)
+
+	// (GET /students/{studentId}/report)
+	PupilReport(ctx context.Context, request PupilReportRequestObject) (PupilReportResponseObject, error)
 	// ResetStudentPassword 重置学生密码（并撤销该学生的全部会话）
 	// (POST /students/{studentId}/reset-password)
 	ResetStudentPassword(ctx context.Context, request ResetStudentPasswordRequestObject) (ResetStudentPasswordResponseObject, error)
@@ -8736,6 +10429,27 @@ type StrictServerInterface interface {
 	// SetStudentsBook 批量设置学生的当前册
 	// (POST /students:setBook)
 	SetStudentsBook(ctx context.Context, request SetStudentsBookRequestObject) (SetStudentsBookResponseObject, error)
+
+	// (GET /tasks)
+	ListTasks(ctx context.Context, request ListTasksRequestObject) (ListTasksResponseObject, error)
+
+	// (POST /tasks)
+	CreateTask(ctx context.Context, request CreateTaskRequestObject) (CreateTaskResponseObject, error)
+
+	// (GET /tasks/{id})
+	GetTask(ctx context.Context, request GetTaskRequestObject) (GetTaskResponseObject, error)
+
+	// (PATCH /tasks/{id})
+	ChangeTask(ctx context.Context, request ChangeTaskRequestObject) (ChangeTaskResponseObject, error)
+
+	// (POST /tasks/{id}/recipients)
+	AddTaskRecipients(ctx context.Context, request AddTaskRecipientsRequestObject) (AddTaskRecipientsResponseObject, error)
+
+	// (GET /tasks/{id}/report)
+	TaskReport(ctx context.Context, request TaskReportRequestObject) (TaskReportResponseObject, error)
+
+	// (GET /tasks/{id}/units/{unitId}/words)
+	TaskWordGrid(ctx context.Context, request TaskWordGridRequestObject) (TaskWordGridResponseObject, error)
 	// GetUnitDashboard 单元数据：学生完成情况 + 学生 × 单词状态方格图
 	// (GET /units/{unitId}/dashboard)
 	GetUnitDashboard(ctx context.Context, request GetUnitDashboardRequestObject) (GetUnitDashboardResponseObject, error)
@@ -8941,6 +10655,61 @@ func (sh *strictHandler) TeacherLogin(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TeacherLoginResponseObject); ok {
 		if err := validResponse.VisitTeacherLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBookAccess operation middleware
+func (sh *strictHandler) GetBookAccess(w http.ResponseWriter, r *http.Request) {
+	var request GetBookAccessRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBookAccess(ctx, request.(GetBookAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBookAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBookAccessResponseObject); ok {
+		if err := validResponse.VisitGetBookAccessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeBookAccess operation middleware
+func (sh *strictHandler) ChangeBookAccess(w http.ResponseWriter, r *http.Request) {
+	var request ChangeBookAccessRequestObject
+
+	var body ChangeBookAccessJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeBookAccess(ctx, request.(ChangeBookAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeBookAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeBookAccessResponseObject); ok {
+		if err := validResponse.VisitChangeBookAccessResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -9211,6 +10980,32 @@ func (sh *strictHandler) CreateDictation(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateDictationResponseObject); ok {
 		if err := validResponse.VisitCreateDictationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkingQueue operation middleware
+func (sh *strictHandler) MarkingQueue(w http.ResponseWriter, r *http.Request, params MarkingQueueParams) {
+	var request MarkingQueueRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkingQueue(ctx, request.(MarkingQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkingQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkingQueueResponseObject); ok {
+		if err := validResponse.VisitMarkingQueueResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -9711,6 +11506,37 @@ func (sh *strictHandler) ListMyDictations(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// StartUnitDictation operation middleware
+func (sh *strictHandler) StartUnitDictation(w http.ResponseWriter, r *http.Request) {
+	var request StartUnitDictationRequestObject
+
+	var body StartUnitDictationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartUnitDictation(ctx, request.(StartUnitDictationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartUnitDictation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartUnitDictationResponseObject); ok {
+		if err := validResponse.VisitStartUnitDictationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMyDictation operation middleware
 func (sh *strictHandler) GetMyDictation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request GetMyDictationRequestObject
@@ -9730,6 +11556,39 @@ func (sh *strictHandler) GetMyDictation(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMyDictationResponseObject); ok {
 		if err := validResponse.VisitGetMyDictationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckUnitDictation operation middleware
+func (sh *strictHandler) CheckUnitDictation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request CheckUnitDictationRequestObject
+
+	request.Id = id
+
+	var body CheckUnitDictationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckUnitDictation(ctx, request.(CheckUnitDictationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckUnitDictation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckUnitDictationResponseObject); ok {
+		if err := validResponse.VisitCheckUnitDictationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -9770,6 +11629,30 @@ func (sh *strictHandler) SubmitDictation(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// GetGarden operation middleware
+func (sh *strictHandler) GetGarden(w http.ResponseWriter, r *http.Request) {
+	var request GetGardenRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetGarden(ctx, request.(GetGardenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGarden")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetGardenResponseObject); ok {
+		if err := validResponse.VisitGetGardenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetStudentHome operation middleware
 func (sh *strictHandler) GetStudentHome(w http.ResponseWriter, r *http.Request) {
 	var request GetStudentHomeRequestObject
@@ -9787,6 +11670,61 @@ func (sh *strictHandler) GetStudentHome(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetStudentHomeResponseObject); ok {
 		if err := validResponse.VisitGetStudentHomeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPupilHome operation middleware
+func (sh *strictHandler) GetPupilHome(w http.ResponseWriter, r *http.Request) {
+	var request GetPupilHomeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPupilHome(ctx, request.(GetPupilHomeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPupilHome")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPupilHomeResponseObject); ok {
+		if err := validResponse.VisitGetPupilHomeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordReading operation middleware
+func (sh *strictHandler) RecordReading(w http.ResponseWriter, r *http.Request) {
+	var request RecordReadingRequestObject
+
+	var body RecordReadingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RecordReading(ctx, request.(RecordReadingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordReading")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordReadingResponseObject); ok {
+		if err := validResponse.VisitRecordReadingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -9897,6 +11835,88 @@ func (sh *strictHandler) GetTodayReview(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTodayReviewResponseObject); ok {
 		if err := validResponse.VisitGetTodayReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetSprout operation middleware
+func (sh *strictHandler) SetSprout(w http.ResponseWriter, r *http.Request) {
+	var request SetSproutRequestObject
+
+	var body SetSproutJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetSprout(ctx, request.(SetSproutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetSprout")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetSproutResponseObject); ok {
+		if err := validResponse.VisitSetSproutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MyTasks operation middleware
+func (sh *strictHandler) MyTasks(w http.ResponseWriter, r *http.Request) {
+	var request MyTasksRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MyTasks(ctx, request.(MyTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MyTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MyTasksResponseObject); ok {
+		if err := validResponse.VisitMyTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskRanking operation middleware
+func (sh *strictHandler) GetTaskRanking(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, unitId string) {
+	var request GetTaskRankingRequestObject
+
+	request.Id = id
+	request.UnitId = unitId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskRanking(ctx, request.(GetTaskRankingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskRanking")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskRankingResponseObject); ok {
+		if err := validResponse.VisitGetTaskRankingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -10107,33 +12127,6 @@ func (sh *strictHandler) DeleteStudentAssignment(w http.ResponseWriter, r *http.
 	}
 }
 
-// UndoBookGrant operation middleware
-func (sh *strictHandler) UndoBookGrant(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath) {
-	var request UndoBookGrantRequestObject
-
-	request.StudentId = studentId
-	request.BookId = bookId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.UndoBookGrant(ctx, request.(UndoBookGrantRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UndoBookGrant")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UndoBookGrantResponseObject); ok {
-		if err := validResponse.VisitUndoBookGrantResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // GetStudentBookWordStates operation middleware
 func (sh *strictHandler) GetStudentBookWordStates(w http.ResponseWriter, r *http.Request, studentId StudentIdPath, bookId BookIdPath) {
 	var request GetStudentBookWordStatesRequestObject
@@ -10241,6 +12234,33 @@ func (sh *strictHandler) ListStudentRecordings(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListStudentRecordingsResponseObject); ok {
 		if err := validResponse.VisitListStudentRecordingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PupilReport operation middleware
+func (sh *strictHandler) PupilReport(w http.ResponseWriter, r *http.Request, studentId openapi_types.UUID, params PupilReportParams) {
+	var request PupilReportRequestObject
+
+	request.StudentId = studentId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PupilReport(ctx, request.(PupilReportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PupilReport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PupilReportResponseObject); ok {
+		if err := validResponse.VisitPupilReportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -10403,6 +12423,209 @@ func (sh *strictHandler) SetStudentsBook(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// ListTasks operation middleware
+func (sh *strictHandler) ListTasks(w http.ResponseWriter, r *http.Request, params ListTasksParams) {
+	var request ListTasksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTasks(ctx, request.(ListTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTasksResponseObject); ok {
+		if err := validResponse.VisitListTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTask operation middleware
+func (sh *strictHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
+	var request CreateTaskRequestObject
+
+	var body CreateTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateTask(ctx, request.(CreateTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTaskResponseObject); ok {
+		if err := validResponse.VisitCreateTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTask operation middleware
+func (sh *strictHandler) GetTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetTaskRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTask(ctx, request.(GetTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskResponseObject); ok {
+		if err := validResponse.VisitGetTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeTask operation middleware
+func (sh *strictHandler) ChangeTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ChangeTaskRequestObject
+
+	request.Id = id
+
+	var body ChangeTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeTask(ctx, request.(ChangeTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeTaskResponseObject); ok {
+		if err := validResponse.VisitChangeTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddTaskRecipients operation middleware
+func (sh *strictHandler) AddTaskRecipients(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request AddTaskRecipientsRequestObject
+
+	request.Id = id
+
+	var body AddTaskRecipientsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddTaskRecipients(ctx, request.(AddTaskRecipientsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddTaskRecipients")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddTaskRecipientsResponseObject); ok {
+		if err := validResponse.VisitAddTaskRecipientsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TaskReport operation middleware
+func (sh *strictHandler) TaskReport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params TaskReportParams) {
+	var request TaskReportRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.TaskReport(ctx, request.(TaskReportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TaskReport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TaskReportResponseObject); ok {
+		if err := validResponse.VisitTaskReportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TaskWordGrid operation middleware
+func (sh *strictHandler) TaskWordGrid(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, unitId string) {
+	var request TaskWordGridRequestObject
+
+	request.Id = id
+	request.UnitId = unitId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.TaskWordGrid(ctx, request.(TaskWordGridRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TaskWordGrid")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TaskWordGridResponseObject); ok {
+		if err := validResponse.VisitTaskWordGridResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetUnitDashboard operation middleware
 func (sh *strictHandler) GetUnitDashboard(w http.ResponseWriter, r *http.Request, unitId UnitIdPath, params GetUnitDashboardParams) {
 	var request GetUnitDashboardRequestObject
@@ -10435,315 +12658,360 @@ func (sh *strictHandler) GetUnitDashboard(w http.ResponseWriter, r *http.Request
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"rvGVNqC7N+/+/wMA",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

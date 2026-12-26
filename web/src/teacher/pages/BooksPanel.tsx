@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BookProgressBar } from '../../components/BookProgress'
 import { BookWordList } from '../../components/BookWordList'
-import { booksOf, errMessage, grantBooks, undoBookGrant, useContentIndex, useStudentBookWords, useTeacherBase } from '../data'
+import { booksOf, errMessage, grantBooks, useContentIndex, useGroups, useStudentBookWords, useTeacherBase } from '../data'
 import { fmtDate } from '../format'
+import { RevokeClassBookModal } from '../RevokeClassBookModal'
 import type { Student, StudentBookDetail, StudentBookTestSummary } from '../types'
-import { ConfirmDialog, LoadError, Modal, Notice, Panel, Spinner, TButton } from '../ui'
+import { LoadError, Modal, Notice, Panel, Spinner, TButton } from '../ui'
 
 export const GRANT_SOURCE: Record<StudentBookDetail['source'], string> = {
   teacher: '老师开通',
@@ -41,12 +42,14 @@ export function BookWordsDialog({ studentId, studentName, bookId, onClose }: { s
 
 /**
  * 已开通的册 (decisions.md #75): the student's books with their progress bar, when and how they
- * were granted, the latest graduation test, undo while allowed, and granting more.
+ * were granted, the latest graduation test, unified source-aware revocation, and granting more.
  */
 export function BooksPanel({ student, books, tests, currentBookId }: { student: Student; books: StudentBookDetail[]; tests: StudentBookTestSummary[]; currentBookId: string | null }) {
   const idx = useContentIndex().data
+  const groupsQ = useGroups()
+  const groupNameMap = useMemo(() => new Map((groupsQ.data?.items ?? []).map((g) => [g.id, g.name])), [groupsQ.data])
   const [wordsOf, setWordsOf] = useState<string | null>(null)
-  const [undoing, setUndoing] = useState<StudentBookDetail | null>(null)
+  const [revoking, setRevoking] = useState<StudentBookDetail | null>(null)
   const [flash, setFlash] = useState<{ tone: 'success' | 'warn'; msg: string } | null>(null)
   const granted = new Set(books.map((b) => b.bookId))
   const more = booksOf(idx).filter((b) => !granted.has(b.id))
@@ -100,12 +103,12 @@ export function BooksPanel({ student, books, tests, currentBookId }: { student: 
                 </span>
                 <span className="ml-auto">
                   {b.undoable ? (
-                    <TButton variant="quiet" onClick={() => setUndoing(b)}>
+                    <TButton variant="quiet" onClick={() => setRevoking(b)}>
                       取消开通
                     </TButton>
                   ) : (
                     <span className="text-xs text-ink-soft">
-                      🔒 一直有效（{books.length === 1 ? '唯一的一册' : '已在这一册学习过或有这一册的任务'}）
+                      一直有效（{books.length === 1 ? '唯一的一册' : '已在这一册学习过或有这一册的任务'}）
                     </span>
                   )}
                 </span>
@@ -128,23 +131,21 @@ export function BooksPanel({ student, books, tests, currentBookId }: { student: 
         })}
       </ul>
       {wordsOf && <BookWordsDialog studentId={student.id} studentName={student.displayName} bookId={wordsOf} onClose={() => setWordsOf(null)} />}
-      <ConfirmDialog
-        open={!!undoing}
-        title="取消开通"
-        message={<>确定取消《{undoing?.bookName}》的开通吗？学生在这一册还没有学习记录，取消后将看不到这一册。</>}
-        confirmLabel="取消开通"
-        danger
-        onCancel={() => setUndoing(null)}
-        onConfirm={() => {
-          const b = undoing
-          setUndoing(null)
-          if (b)
-            undoBookGrant(student.id, b.bookId).then(
-              () => setFlash({ tone: 'success', msg: `已取消《${b.bookName}》的开通。` }),
-              (e: unknown) => setFlash({ tone: 'warn', msg: errMessage(e) }),
-            )
-        }}
-      />
+      {/* Gate 2: unified source-aware revocation modal (no direct DELETE bypass) */}
+      {revoking && (
+        <RevokeClassBookModal
+          studentIds={[student.id]}
+          scopeLabel={student.displayName}
+          bookId={revoking.bookId}
+          bookName={revoking.bookName}
+          groupNames={groupNameMap}
+          onClose={() => setRevoking(null)}
+          onDone={(msg) => {
+            setRevoking(null)
+            setFlash({ tone: 'success', msg })
+          }}
+        />
+      )}
     </Panel>
   )
 }

@@ -4,6 +4,230 @@
  */
 
 export interface paths {
+    "/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTasks"];
+        put?: never;
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["changeTask"];
+        trace?: never;
+    };
+    "/tasks/{id}/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addTaskRecipients"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/units/{unitId}/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["taskWordGrid"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dictations/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["markingQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["taskReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students/{studentId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["pupilReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/book-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getBookAccess"];
+        put?: never;
+        post: operations["changeBookAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/pupil-home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPupilHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["myTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordReading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/garden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getGarden"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sprout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setSprout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tasks/{id}/units/{unitId}/ranking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTaskRanking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/teacher/login": {
         parameters: {
             query?: never;
@@ -749,27 +973,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/students/{studentId}/books/{bookId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * 取消开通（只在学生还没有在这一册学习、也没有这一册的任务时可以）
-         * @description 学生在这一册已有学习记录或任务时返回 409 `grant_locked`。取消记入 book_grant_events。
-         *     学生的最后一册不能取消（409 `last_book`）。
-         */
-        delete: operations["undoBookGrant"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/students/{studentId}/books/{bookId}/word-states": {
         parameters: {
             query?: never;
@@ -929,6 +1132,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/dictations/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startUnitDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/dictations/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["checkUnitDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/dictations": {
         parameters: {
             query?: never;
@@ -984,6 +1219,268 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TaskUnitInput: {
+            unitId: string;
+            modules: ("read" | "learn" | "dictate")[];
+        };
+        LearningTaskInput: {
+            /** Format: uuid */
+            requestId: string;
+            studentIds: string[];
+            /** Format: uuid */
+            groupId?: string;
+            units: components["schemas"]["TaskUnitInput"][];
+            dueDate?: string;
+            rankEnabled?: boolean;
+            /** @enum {string} */
+            pace?: "slow" | "normal" | "fast";
+            shuffle?: boolean;
+            allowDuplicate?: boolean;
+        };
+        TaskChange: {
+            cancel?: boolean;
+            rankEnabled?: boolean;
+            note?: string;
+            /** Format: uuid */
+            studentId?: string;
+        };
+        TaskRecipients: {
+            /** Format: uuid */
+            groupId?: string;
+            studentIds: string[];
+        };
+        ModuleResult: {
+            position?: components["schemas"]["UnitPosition"];
+            unitId: string;
+            module: string;
+            /** Format: date-time */
+            completedAt: string | null;
+            pendingMark: string[];
+            dictationIds: string[];
+            /** Format: uuid */
+            nextDictationId?: string | null;
+            marked: boolean;
+            done: number;
+            total: number;
+            spellDone?: number;
+            quizDone?: number;
+            missingSpellWords?: string[];
+            missingQuizWords?: string[];
+            /** Format: double */
+            accuracy?: number;
+            stats: components["schemas"]["StudyStats"];
+        };
+        TaskRecipient: {
+            /** Format: uuid */
+            studentId: string;
+            nickname: string;
+            /** Format: date-time */
+            assignedAt: string;
+            items: components["schemas"]["ModuleResult"][];
+            note: string;
+            stats: components["schemas"]["StudyStats"];
+        };
+        TaskMistake: {
+            unitId: string;
+            wordId: string;
+            errors: number;
+            word: string;
+            meaning: string;
+            attempts: number;
+            studentIds: string[];
+            spellings: string[];
+        };
+        LearningTask: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            groupId: string | null;
+            groupName: string | null;
+            /** Format: date-time */
+            assignedAt: string;
+            /** Format: date-time */
+            dueAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            rankEnabled: boolean;
+            recipients: components["schemas"]["TaskRecipient"][];
+            done: number;
+            total: number;
+            behind: string[];
+            pendingMark: string[];
+            mistakes: components["schemas"]["TaskMistake"][];
+            note: string;
+            pace: string;
+            shuffle: boolean;
+            stats: components["schemas"]["StudyStats"];
+        };
+        TaskOverview: {
+            timezone: string;
+            tasks: components["schemas"]["TaskCard"][];
+            weakWords: components["schemas"]["TaskWeakWord"][];
+            checkedIn: string[];
+            inactive: components["schemas"]["InactiveStudent"][];
+            pendingMark: number;
+        };
+        InactiveStudent: {
+            /** Format: uuid */
+            studentId: string;
+            /** @description 中国时间上次学习后完整的空白日数，未开始则从建号次日算起。 */
+            missedDays: number;
+            neverStarted: boolean;
+        };
+        TaskWeakWord: {
+            unitId: string;
+            wordId: string;
+            word: string;
+            meaning: string;
+            attempts: number;
+            errors: number;
+        };
+        TaskAttention: {
+            /** Format: uuid */
+            studentId: string;
+            nickname: string;
+            errors: number;
+            pendingMark: number;
+            notStarted: boolean;
+        };
+        TaskCard: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            groupId: string | null;
+            groupName: string | null;
+            /** Format: date-time */
+            assignedAt: string;
+            /** Format: date-time */
+            dueAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            rankEnabled: boolean;
+            units: components["schemas"]["TaskUnitInput"][];
+            total: number;
+            done: number;
+            inProgress: number;
+            notStarted: number;
+            onTime: number;
+            pendingMark: number;
+            /** Format: double */
+            accuracy: number | null;
+            attention: components["schemas"]["TaskAttention"][];
+        };
+        TaskBoard: {
+            timezone: string;
+            tasks: components["schemas"]["LearningTask"][];
+            reviewCount?: number;
+            stats: components["schemas"]["StudyStats"];
+            weakWords: components["schemas"]["TaskMistake"][];
+            checkedIn: string[];
+            inactive: string[];
+        };
+        ReadingReceipt: {
+            /** Format: uuid */
+            id: string;
+            unitId: string;
+            /** Format: date-time */
+            clientTs: string;
+        };
+        SproutChoice: {
+            /** @enum {string} */
+            sproutKind: "sprout1" | "sprout2" | "sprout3";
+            replace?: boolean;
+        };
+        Garden: {
+            leaves: number;
+            days: number;
+            streak: number;
+            stage: number;
+            drooping: boolean;
+            lastDay: string | null;
+            sproutKind: string | null;
+            companion: string;
+            mood: string;
+        };
+        TopScore: {
+            nickname: string;
+            place: number;
+            /** Format: double */
+            accuracy: number;
+        };
+        TaskRanking: {
+            visible: boolean;
+            top: components["schemas"]["TopScore"][];
+            place: number | null;
+            /** Format: double */
+            accuracy: number | null;
+            /** Format: double */
+            change: number | null;
+        };
+        PupilHomeBundle: {
+            home: components["schemas"]["StudentHome"];
+            garden: components["schemas"]["Garden"];
+            tasks: components["schemas"]["TaskBoard"];
+            dictations: components["schemas"]["Dictation"][];
+            /** Format: uuid */
+            rankingTaskId?: string | null;
+            rankingUnitId?: string | null;
+            ranking?: components["schemas"]["TaskRanking"];
+        };
+        MarkingPaper: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            studentId: string;
+            displayName: string;
+            title: string;
+            /** Format: date-time */
+            submittedAt: string;
+            /** Format: date-time */
+            publishedAt: string | null;
+            /** Format: uuid */
+            redoOf: string | null;
+            taskIds: string[];
+        };
+        RevocationEffect: {
+            /** Format: uuid */
+            studentId: string;
+            displayName: string;
+            bookId: string;
+            otherGroupIds: string[];
+            direct: boolean;
+            losesAccess: boolean;
+            blocked: string;
+        };
+        AccessChange: {
+            preview?: boolean;
+            includeShared?: boolean;
+            confirm?: components["schemas"]["RevocationEffect"][];
+            studentIds?: string[];
+            /** Format: uuid */
+            groupId?: string;
+            bookIds: string[];
+            /** @enum {string} */
+            action: "grant" | "revoke";
+        };
+        AccessRow: {
+            /** Format: uuid */
+            studentId: string;
+            bookIds: string[];
+            currentBookId: string;
+        };
+        AccessMatrix: {
+            students: components["schemas"]["AccessRow"][];
+            effects?: components["schemas"]["RevocationEffect"][];
+        };
+        StudyStats: {
+            words: components["schemas"]["TaskMistake"][];
+            wrongWords: components["schemas"]["TaskMistake"][];
+            /** Format: double */
+            accuracy: number | null;
+            /** Format: int64 */
+            responseMs: number | null;
+            leaves: number;
+        };
         /** @enum {string} */
         DictationPace: "slow" | "normal" | "fast";
         /** @enum {string} */
@@ -1099,6 +1596,7 @@ export interface components {
             status: components["schemas"]["DictationStatus"];
             words: components["schemas"]["DictationItem"][];
             suggestionsEnabled?: boolean;
+            selfCheck?: boolean;
             photoCount: number;
             photos?: string[];
             verdicts: components["schemas"]["DictationVerdict"][];
@@ -1144,6 +1642,7 @@ export interface components {
             fieldErrors?: components["schemas"]["FieldError"][];
             /** @description 限速或锁定时建议等待的秒数。 */
             retryAfterSeconds?: number;
+            existingTask?: components["schemas"]["LearningTask"];
         };
         FieldError: {
             /** @description JSON 路径，如 `attempts[3].wordId`。 */
@@ -1283,7 +1782,7 @@ export interface components {
          * @description 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
          *     `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
          *     `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
-         *     `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
+         *     `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改或自学听写自批时写入）。
          * @enum {string}
          */
         AttemptActivity: "S1_view" | "S2_tap" | "S3_blank" | "S4_assemble" | "S5_spell" | "S6_discriminate" | "FLASHCARD_self" | "MC_listen_spelling" | "MC_meaning_word" | "MC_word_meaning" | "T1_find" | "T2_view" | "T3_complete" | "T4_order" | "T4_cloze" | "T4_roleplay" | "BT_spell" | "D_spell";
@@ -1346,6 +1845,11 @@ export interface components {
             [key: string]: unknown;
         };
         UnitProgressUpdate: {
+            /** Format: uuid */
+            taskId?: string;
+            /** Format: uuid */
+            eventId?: string;
+            readingComplete?: boolean;
             position: components["schemas"]["UnitPosition"];
             /**
              * Format: int64
@@ -1588,6 +2092,9 @@ export interface components {
          */
         BookId: string;
         Student: {
+            leaves?: number;
+            /** @description GET /students 返回该生当前各班可补发的任务 ID，按截止时间升序。 */
+            missingTaskIds?: string[];
             /** Format: uuid */
             id: string;
             studentNumber: components["schemas"]["StudentNumber"];
@@ -2198,6 +2705,413 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listTasks: {
+        parameters: {
+            query?: {
+                groupId?: string;
+                scope?: "active" | "all";
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOverview"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningTaskInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    changeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    addTaskRecipients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRecipients"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    taskWordGrid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                unitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本任务收件人当前的单词掌握情况 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordGrid"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    markingQueue: {
+        parameters: {
+            query?: {
+                status?: "submitted" | "published";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已交听写，按卷去重，含独立卷及重听写 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MarkingPaper"][];
+                    };
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    taskReport: {
+        parameters: {
+            query?: {
+                studentId?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    pupilReport: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBoard"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getBookAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessMatrix"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    changeBookAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessMatrix"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getPupilHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PupilHomeBundle"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    myTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBoard"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    recordReading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadingReceipt"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getGarden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Garden"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    setSprout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SproutChoice"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getTaskRanking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                unitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRanking"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
     teacherLogin: {
         parameters: {
             query?: never;
@@ -3383,32 +4297,6 @@ export interface operations {
             default: components["responses"]["DefaultError"];
         };
     };
-    undoBookGrant: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                studentId: components["parameters"]["StudentIdPath"];
-                bookId: components["parameters"]["BookIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 已取消 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            default: components["responses"]["DefaultError"];
-        };
-    };
     getStudentBookWordStates: {
         parameters: {
             query?: never;
@@ -3678,6 +4566,62 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    startUnitDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    unitId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 按分卷顺序返回待交卷 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationList"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    checkUnitDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    verdicts: components["schemas"]["DictationVerdict"][];
+                };
+            };
+        };
+        responses: {
+            /** @description 自批结果 */
             200: {
                 headers: {
                     [name: string]: unknown;

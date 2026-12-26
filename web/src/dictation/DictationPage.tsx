@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
 import { ApiFailure } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
+import { useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
+import { formatDueBadge } from '../student/PupilHomePage'
 import { AnswerList } from './AnswerList'
 import { fetchActivity, type Activity } from './assignment'
 import { DEMO_ID, PACE_GAP_MS, PACE_LABEL, readProgress, readingsFor, writeProgress, type Pace, type Progress } from './practice'
 import { PhotoStep } from './PhotoStep'
+import { SelfCheckStep } from './SelfCheckStep'
 import { DictationPlayer, type PlayerItem, type PlayerSnapshot } from './player'
 import { SheetGrid } from './SheetGrid'
 import { Waveform } from './Waveform'
@@ -24,11 +27,17 @@ export function DictationPage() {
 
 function Session({ id, student }: { id: string; student: string }) {
   const nav = useNavigate()
+  const loc = useLocation()
+  const returnTo = new URLSearchParams(loc.search).get('return') || '/home'
+  const safeReturn = /^\/(?![/\\])/.test(returnTo) ? returnTo : '/home'
   const [d, setD] = useState<Activity>()
   const [st, setSt] = useState<Progress>()
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [version, setVersion] = useState(0)
+  const [queuedLocal, setQueuedLocal] = useState(false)
+  const outbox = useOutboxSummary(student)
 
   useEffect(() => {
     let live = true
@@ -56,7 +65,12 @@ function Session({ id, student }: { id: string; student: string }) {
     setRefreshing(true)
     setVersion((n) => n + 1)
   }
-  const close = () => { stopAudio(); nav('/home') }
+  const close = () => {
+    stopAudio()
+    void useSession.getState().loadGarden()
+    void useSession.getState().loadHome()
+    nav(safeReturn)
+  }
   const update = (next: Progress) => {
     if (!d) return
     writeProgress(student, d, next)
@@ -73,13 +87,33 @@ function Session({ id, student }: { id: string; student: string }) {
         <div className="lesson-toolbar">
           <button type="button" className="btn bg-white px-3" aria-label="离开听写" onClick={close}><Icon name="home" size={22} /></button>
           <span className="lesson-part font-display">{demo ? '自己练听写' : '听写作业'}</span>
-          <div className="lesson-track flex-1" role="progressbar" aria-label="听写进度" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={completed}>
+          {completed > 0 && <div className="lesson-track flex-1" role="progressbar" aria-label="听写进度" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={completed}>
             <div style={{ width: `${completed * 100 / (total || 1)}%` }} />
-          </div>
+          </div>}
           {!demo && <span className="dictation-title font-display text-ink-soft">{d?.title}</span>}
         </div>
       </header>
       <main className="dictation-main">
+        {!queuedLocal && outbox.pendingCount > 0 && (
+          <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2 text-xs font-semibold text-[#7d5712]" role="status">
+            还有 {outbox.pendingCount} 份没交上，联网后会自动交。
+          </p>
+        )}
+        {notice && (
+          <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2.5 text-sm font-semibold text-[#7d5712]" role="status">
+            {notice}
+          </p>
+        )}
+        {queuedLocal && (
+          <section className="sticker dictation-card items-center text-center">
+            <Mascot size={128} mood="happy" />
+            <h1 className="font-display text-2xl font-semibold">已保存在本机</h1>
+            <p className="text-base text-ink-soft">联网后会自动交上，不会丢，不用重复提交。</p>
+            <div className="dictation-start-actions">
+              <Button tone="grass" onClick={close}>回到任务</Button>
+            </div>
+          </section>
+        )}
         {error && <p className="entry-error" role="alert">{error}</p>}
         {!d && (error ? <Button tone="grass" onClick={refresh}>再试一次</Button> : <p role="status">正在准备听写…</p>)}
         {d?.status === 'submitted' && (
@@ -99,19 +133,45 @@ function Session({ id, student }: { id: string; student: string }) {
           </section>
         )}
         {d?.status === 'published' && <AnswerList d={d} />}
-        {editable && st && (
+        {!queuedLocal && editable && st && (
           <>
             {(st.stage === 'start' || st.stage === 'listen') && <Reading d={d} st={st} update={update} />}
-            {st.stage === 'photos' && d.status === 'assigned' && (
-              <PhotoStep d={d} onLater={close} onSubmitted={(result) => {
-                writeProgress(student, d, null)
-                setD(result)
-              }} />
+            {st.stage === 'photos' && d.status === 'assigned' && d.selfCheck && (
+              <SelfCheckStep
+                d={d}
+                onLater={close}
+                onChecked={(result) => {
+                  writeProgress(student, d, null)
+                  setD(result)
+                }}
+                onQueuedOffline={() => {
+                  setQueuedLocal(true)
+                }}
+                onHandOffToTeacher={(msg) => {
+                  setNotice(msg)
+                  refresh()
+                }}
+              />
+            )}
+            {st.stage === 'photos' && d.status === 'assigned' && !d.selfCheck && (
+              <PhotoStep
+                d={d}
+                onLater={close}
+                onQueuedOffline={() => {
+                  setQueuedLocal(true)
+                }}
+                onSubmitted={(result) => {
+                  writeProgress(student, d, null)
+                  void useSession.getState().loadGarden()
+                  void useSession.getState().loadHome()
+                  setD(result)
+                }}
+              />
             )}
             {st.stage === 'result' && d.status === 'practice' && <AnswerList d={d} />}
             {st.stage !== 'start' && (
               <button type="button" className="dictation-reset" onClick={() => {
-                const prompt = st.stage === 'photos' ? '要从第 1 个词重新开始吗？没提交的照片会清空。' : '要清空这次的进度，从第 1 个词重新开始吗？'
+                const prompt = st.stage === 'photos' ? '要从第 1 个词重新开始吗？' : '要清空这次的进度，从第 1 个词重新开始吗？'
                 if (!window.confirm(prompt)) return
                 stopAudio()
                 update({ stage: 'start', pos: 0, pace: d.pace })
@@ -169,11 +229,20 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
         <div>
           <h1 className="font-display text-3xl font-semibold">准备好纸和笔</h1>
           <p className="mt-2 text-lg text-ink-soft">{d.status === 'practice' && `${d.title} · `}一共 <strong className="text-ink">{d.words.length}</strong> 个词，每个词读两遍。</p>
-          {d.dueAt && <p className="mt-2 text-ink-soft">截止到 <time dateTime={d.dueAt}>{new Date(d.dueAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}</time></p>}
+          {d.dueAt && (() => {
+            const due = formatDueBadge(d.dueAt)
+            if (!due) return null
+            const text = due.tone === 'normal' ? `${due.label}截止` : due.label
+            return (
+              <p className="mt-2 text-ink-soft">
+                <time dateTime={d.dueAt}>{text}</time>
+              </p>
+            )
+          })()}
           <ol className="dictation-rules">
             <li><span>1</span><p>普通纸也可以。照着示例画格子，按顺序写上编号。</p></li>
             <li><span>2</span><p>一格写一个词，<strong>上面英文，下面中文和词性</strong>。没听清可以重听，没写完可以暂停。</p></li>
-            <li><span>3</span><p>{d.status === 'practice' ? '写完自己对答案，不用拍照，也不会交给老师。' : '写完给听写纸拍照，交给老师核对。'}</p></li>
+            <li><span>3</span><p>{d.status === 'practice' ? '写完自己对答案，不用拍照，也不会交给老师。' : d.selfCheck ? '写完自己对照答案勾选对错，答对也能给小芽攒叶子。' : '写完给听写纸拍照，交给老师核对。'}</p></li>
           </ol>
         </div>
         <SampleSheet />

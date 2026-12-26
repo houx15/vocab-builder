@@ -204,7 +204,15 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
                 答对 {items.length - missed} / {items.length} · 最高连击 {best}
               </p>
             )}
-            <Button tone="grass" size="lg" onClick={() => void flushAttempts().then(() => useSession.getState().loadHome()).then(onExit)}>
+            <Button
+              tone="grass"
+              size="lg"
+              onClick={() =>
+                void flushAttempts()
+                  .then(() => Promise.all([useSession.getState().loadHome(), useSession.getState().loadGarden()]))
+                  .then(onExit)
+              }
+            >
               回到首页
             </Button>
           </motion.div>

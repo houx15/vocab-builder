@@ -1,13 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { assetUrl, spellingMatches, type Word } from '../../lib/content'
+import { assetUrl, promptImage, spellingMatches, type Word } from '../../lib/content'
 import { play, sfx } from '../../lib/audio'
 import { collectionStore } from '../../lib/session'
 import { BLOCK_COLOR, JoinedWord } from '../../components/Block'
 import { LetterKeyboard } from '../../components/Keyboard'
 import { Button, Prompt, Shake, SpeakerButton, StarBurst } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
-import { WordImage, useRecorder, type StageProps } from '../common'
+import { WordImage, useReadOnlyLearn, useRecorder, type StageProps } from '../common'
 import { Icon } from '../../components/Icon'
 
 /** Map a letter position in the word to its phonics block index. */
@@ -41,6 +41,7 @@ function HintRow({ word, level }: { word: Word; level: number }) {
 
 /** S5 整词拼写 (spec 4.6). The key mastery stage. */
 export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
+  const readOnly = useReadOnlyLearn()
   const { rec } = useRecorder(pack, context)
   const audio = assetUrl(word.audio)
   const [typed, setTyped] = useState('')
@@ -99,7 +100,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
         answer: fe?.answer ?? typed,
       })
       setResult(perfect ? 'perfect' : 'ok')
-      if (perfect && word.isException) collectionStore.add('exceptionWords', word.id)
+      if (!readOnly && perfect && word.isException) collectionStore.add('exceptionWords', word.id)
       sfx(perfect ? 'win' : 'good')
       mascotHappy()
     } else {
@@ -116,14 +117,14 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
       setWrong((n) => n + 1)
       setHint((h) => Math.min(3, h + 1))
     }
-  }, [result, typed, word, hint, rec])
+  }, [readOnly, result, typed, word, hint, rec])
 
   return (
     <div className="flex flex-col items-center gap-4 w-full" data-qa-type={result ? undefined : word.text}>
       <Prompt>{hint === 3 ? '照着拼一遍吧' : '听读音，自己拼出整个单词'}</Prompt>
       <div className="sticker w-full max-w-[760px] px-4 sm:px-6 py-5 flex flex-col items-center gap-3 relative">
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6">
-          {!word.imageless && <WordImage word={word} size={110} />}
+          {!word.imageless && promptImage(word) && <WordImage word={word} size={110} />}
           <div className="text-2xl sm:text-3xl">{word.zh}</div>
           <SpeakerButton url={audio} />
         </div>
@@ -175,7 +176,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
         </div>
       ) : (
         <LetterKeyboard onKey={onKey} onBackspace={onBackspace} onEnter={onEnter}
-          allowSpace={word.text.includes(' ')} allowApostrophe={word.text.includes("'")} />
+          allowSpace={word.text.includes(' ')} allowApostrophe={/['’]/.test(word.text)} allowSymbols={/[^a-zA-Z '’]/.test(word.text)} />
       )}
     </div>
   )

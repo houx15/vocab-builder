@@ -11,8 +11,13 @@
   --card: #fffdf8;
   --ink: #293a31;
   --ink-soft: #57655c;
+  --ink-muted: #7a867e;
   --line: #e5dfd0;
+  --line-strong: #d5cdbc;
   --brand: #315648;
+  --meadow-green: #5ba448;
+  --terra-soft: #f9e6df;
+  --terra-ink: #a44935;
 
   --sun: #f3d482;
   --coral: #aa4b44;
@@ -111,6 +116,11 @@ textarea {
 .btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgb(49 86 72 / .18); }
 .btn:disabled { opacity: .52; cursor: default; }
 
+.storage-notice { background: #fbf4dd; color: #7d5712; border-bottom: 1px solid #ebd7a4; }
+#root:has(> .storage-notice) { display: flex; flex-direction: column; }
+#root > .storage-notice { flex: none; }
+#root > .storage-notice ~ .paper:has(> .lesson-top) { flex: 1; min-height: 0; height: auto; }
+
 .lesson-top { border-bottom: 1px solid var(--line); background: var(--card); }
 .lesson-toolbar {
   display: flex;
@@ -200,6 +210,42 @@ textarea {
 .font-display { font-weight: 650; }
 .meet-word > .font-word { font-size: clamp(2.35rem, 6vw, 4.3rem); overflow-wrap: anywhere; }
 .meet-card[data-illustrated="true"] .meet-example > div { text-align: start; }
+
+/* Keep the lesson toolbar visible. Only the current exercise can scroll. */
+@media (min-width: 761px) {
+  .paper:has(> .lesson-top) { height: 100dvh; }
+  .lesson-top + main { padding-block: 12px; overflow: auto; overscroll-behavior: contain; }
+  .lesson-top + main > [data-stage] { flex: none; }
+
+  /* Let the reading pane shrink between the prompt and its playback or answer controls. */
+  .lesson-top + main > [data-stage^="T"],
+  .lesson-top + main > [data-stage^="T"] > div { height: 100%; }
+  [data-stage^="T"] > div > div:last-child,
+  [data-stage="T3"] > div > div:last-child > div:nth-last-child(2),
+  [data-stage="T4-cloze"] > div { min-height: 0; }
+  :is([data-stage="T1"], [data-stage="T3"]) .flex-col:has(> .justify-end > .btn),
+  [data-stage="T4-cloze"] > div > .relative.w-full { min-height: 180px; overflow-y: auto; padding: 6px; }
+  [data-stage="T4-cloze"] { display: flex; flex-direction: column; min-height: 0; }
+  [data-stage="T3"] > div > div:last-child > div:last-child:empty,
+  [data-stage="T4-cloze"] > div > div:last-child:empty { display: none; }
+
+  /* Long phrases should leave the answer tiles in sight and large enough to tap. */
+  .lesson-top + main :is([data-stage="S3"], [data-stage="S4"], [data-stage="relearn-S3"] + div):has(.sticker .flex-wrap > :nth-child(7)) {
+    .sticker { min-height: 0; max-width: 100%; padding: 12px; gap: 12px; }
+    .flex-wrap { gap: 8px; min-height: 0; }
+    .sticker .flex-wrap > div { gap: 0; }
+    .sticker .flex-wrap .border-dashed, button.font-word, .flex-wrap > div:empty {
+      min-width: 56px;
+      height: 60px;
+      font-size: 2rem;
+      padding-inline: 5px;
+      border-radius: 14px;
+    }
+  }
+  .lesson-top + main .spell-answer:has(> span:nth-child(12)) { font-size: 2rem; }
+  .lesson-top + main .sticker:has(.spell-answer) { padding-block: 12px; gap: 8px; }
+  .lesson-top + main > .sticker:has(> .yaya) > .flex-wrap { overflow-y: auto; max-height: 32dvh; }
+}
 
 @media (max-width: 700px) {
   .letter-keyboard .keyboard-row { gap: 3px; }
