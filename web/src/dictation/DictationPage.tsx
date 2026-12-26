@@ -7,6 +7,7 @@ import { ApiFailure } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
 import { clearDictationDrafts, useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
+import { formatDueBadge } from '../student/PupilHomePage'
 import { AnswerList } from './AnswerList'
 import { fetchActivity, type Activity } from './assignment'
 import { DEMO_ID, PACE_GAP_MS, PACE_LABEL, readProgress, readingsFor, writeProgress, type Pace, type Progress } from './practice'
@@ -231,7 +232,16 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
         <div>
           <h1 className="font-display text-3xl font-semibold">准备好纸和笔</h1>
           <p className="mt-2 text-lg text-ink-soft">{d.status === 'practice' && `${d.title} · `}一共 <strong className="text-ink">{d.words.length}</strong> 个词，每个词读两遍。</p>
-          {d.dueAt && <p className="mt-2 text-ink-soft">截止到 <time dateTime={d.dueAt}>{new Date(d.dueAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}</time></p>}
+          {d.dueAt && (() => {
+            const due = formatDueBadge(d.dueAt)
+            if (!due) return null
+            const text = due.tone === 'normal' ? `${due.label}截止` : due.label
+            return (
+              <p className="mt-2 text-ink-soft">
+                <time dateTime={d.dueAt}>{text}</time>
+              </p>
+            )
+          })()}
           <ol className="dictation-rules">
             <li><span>1</span><p>普通纸也可以。照着示例画格子，按顺序写上编号。</p></li>
             <li><span>2</span><p>一格写一个词，<strong>上面英文，下面中文和词性</strong>。没听清可以重听，没写完可以暂停。</p></li>

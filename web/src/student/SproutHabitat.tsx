@@ -133,7 +133,7 @@ export function SproutHabitat({
         </div>
       </div>
 
-      {/* Continuous full-card meadow ground running seamlessly to the bottom edge */}
+      {/* Continuous full-card meadow hills (hills only — flowers stay 1:1 round in their own layer!) */}
       <svg
         className="habitat-ground-svg"
         viewBox="0 0 640 240"
@@ -148,38 +148,24 @@ export function SproutHabitat({
           d="M0 86 Q210 60 420 78 T640 68 L640 240 L0 240 Z"
           fill={dry ? '#e1d5b0' : '#cfe2b7'}
         />
-        {/* Subtle grounded meadow daisies that grow richer with stage */}
-        {!dry && (
-          <>
-            <circle cx="92" cy="116" r="4" fill="#fffdf6" />
-            <circle cx="92" cy="116" r="1.6" fill="#e9bd4e" />
-            <circle cx="542" cy="110" r="3.6" fill="#fffdf6" />
-            <circle cx="542" cy="110" r="1.4" fill="#e9bd4e" />
-          </>
-        )}
-        {!dry && stage >= 1 && (
-          <>
-            <circle cx="152" cy="102" r="4.5" fill="#fffdf6" />
-            <circle cx="152" cy="102" r="1.8" fill="#f1c453" />
-            <circle cx="484" cy="126" r="4" fill="#fffdf6" />
-            <circle cx="484" cy="126" r="1.6" fill="#f1c453" />
-          </>
-        )}
-        {!dry && stage >= 2 && (
-          <>
-            <circle cx="64" cy="152" r="3.6" fill="#fffdf6" />
-            <circle cx="64" cy="152" r="1.4" fill="#f1c453" />
-            <circle cx="566" cy="148" r="4" fill="#fffdf6" />
-            <circle cx="566" cy="148" r="1.5" fill="#f1c453" />
-          </>
-        )}
-        {!dry && stage >= 4 && (
-          <>
-            <path d="M96 34 l2.5 5 5.5 2.5 -5.5 2.5 -2.5 5 -2.5-5 -5.5-2.5 5.5-2.5z" fill="#e9c153" opacity="0.85" />
-            <path d="M548 30 l2 4 4.5 2 -4.5 2 -2 4 -2-4 -4.5-2 4.5-2z" fill="#e9c153" opacity="0.85" />
-          </>
-        )}
       </svg>
+
+      {/* Walk #4: 1:1 round daisies placed cleanly on the meadow (at least 4, NONE behind the watering can!) */}
+      {!dry && (
+        <div className="habitat-flowers-layer" aria-hidden="true">
+          <MeadowDaisy style={{ left: '11%', bottom: '36%' }} size={13} />
+          <MeadowDaisy style={{ left: '21%', bottom: '25%' }} size={11} />
+          <MeadowDaisy style={{ left: '7%', bottom: '22%' }} size={10} />
+          <MeadowDaisy style={{ right: '30%', bottom: '34%' }} size={12} />
+          {stage >= 2 && <MeadowDaisy style={{ left: '30%', bottom: '31%' }} size={10} />}
+          {stage >= 4 && (
+            <>
+              <span className="habitat-sparkle" style={{ left: '15%', top: '30%' }} />
+              <span className="habitat-sparkle" style={{ right: '16%', top: '26%' }} />
+            </>
+          )}
+        </div>
+      )}
 
       {/* Grounded Meadow Stage */}
       <div className="habitat-stage">
@@ -265,23 +251,39 @@ export function SproutHabitat({
           draggable={false}
         />
 
-        {/* Grounded watering can standing on the right meadow slope */}
-        <motion.img
-          src="/art/sprouts/watering-can.webp"
-          alt=""
+        {/* Walk #8: Grounded watering can slides in, tips once (-28deg), and drops fall onto the seed! */}
+        <motion.div
           aria-hidden="true"
-          width={64}
-          height={54}
-          initial={isPlanting ? { x: 48, rotate: 0 } : false}
+          initial={isPlanting ? { x: 42, rotate: 0 } : false}
           animate={
             isPlanting
-              ? { x: [48, -14, -14, 0], rotate: [0, 0, -24, 0] }
+              ? { x: [42, -26, -26, 0], rotate: [0, -28, -28, 0] }
               : { x: 0, rotate: 0 }
           }
-          transition={{ duration: 1.25, times: [0, 0.35, 0.65, 1] }}
-          className="habitat-can-img"
-          draggable={false}
-        />
+          transition={{ duration: 0.95, times: [0, 0.28, 0.68, 1], ease: 'easeInOut' }}
+          className="habitat-can-wrap"
+        >
+          {isPlanting && (
+            <motion.div
+              className="habitat-pour-drops"
+              initial={{ opacity: 0, y: 0 }}
+              animate={{ opacity: [0, 0, 1, 1, 0], y: [0, 2, 14, 28, 34] }}
+              transition={{ duration: 0.95, times: [0, 0.22, 0.36, 0.7, 0.85] }}
+            >
+              <span />
+              <span />
+              <span />
+            </motion.div>
+          )}
+          <img
+            src="/art/sprouts/watering-can.webp"
+            alt=""
+            width={64}
+            height={54}
+            className="habitat-can-img"
+            draggable={false}
+          />
+        </motion.div>
       </div>
 
       {/* Caption & progress bar resting directly on the continuous meadow */}
@@ -300,5 +302,24 @@ export function SproutHabitat({
         </div>
       </div>
     </section>
+  )
+}
+
+function MeadowDaisy({ style, size = 12 }: { style: React.CSSProperties; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      style={{ position: 'absolute', ...style }}
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="3.6" r="2.8" fill="#fffdf6" />
+      <circle cx="12.2" cy="6.6" r="2.8" fill="#fffdf6" />
+      <circle cx="10.6" cy="11.6" r="2.8" fill="#fffdf6" />
+      <circle cx="5.4" cy="11.6" r="2.8" fill="#fffdf6" />
+      <circle cx="3.8" cy="6.6" r="2.8" fill="#fffdf6" />
+      <circle cx="8" cy="8" r="2.5" fill="#f0c24b" />
+    </svg>
   )
 }

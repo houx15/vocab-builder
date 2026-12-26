@@ -6,11 +6,11 @@ import { Icon, StarShape } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { Button, StarBurst } from '../components/ui'
 import { ApiFailure } from '../lib/api'
-import { isAudioUnlocked, sfx } from '../lib/audio'
+import { sfx } from '../lib/audio'
 import { assetUrl, loadPack, type Pack } from '../lib/content'
 import { collectionStore, useSession } from '../lib/session'
 import { isSproutKind } from '../lib/sprout'
-import { SeedPickerScreen, WelcomeBackScreen } from './SeedPicker'
+import { SeedPickerScreen } from './SeedPicker'
 import { StudentShell } from './StudentShell'
 import './student.css'
 
@@ -31,10 +31,8 @@ export function RequireStudent({ children }: { children: ReactNode }) {
       </div>
     )
   if (!student) return <Navigate to="/login" replace />
-  if (!isAudioUnlocked() && loc.pathname !== '/start') {
-    return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
-  }
-  // Codex 7: open seed picker ONLY after the server explicitly confirmed sproutKind === null (never on load error!)
+  // Walk #2 + Codex 7: NO /start audio-unlock gate on reload! Open /start ONLY when the server
+  // explicitly confirmed this pupil has not yet chosen a seed (garden !== null && !garden.sproutKind).
   if (gardenLoaded && !gardenError && garden !== null && !garden.sproutKind && loc.pathname !== '/start') {
     return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
   }
@@ -168,7 +166,8 @@ export function StartPage() {
     )
   }
 
-  return <WelcomeBackScreen displayName={student.displayName} garden={garden!} onEnter={() => nav(next, { replace: true })} />
+  // Walk #2: already-planted pupil goes straight to home/target without an extra "进入花园" screen
+  return <Navigate to={next} replace />
 }
 
 /* ------------------------------------------------------------------ unit complete */

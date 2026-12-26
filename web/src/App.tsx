@@ -2,6 +2,7 @@ import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ACCOUNT_EVENT_KEY, api, ApiFailure, call, parseAccountEvent, setAccountMismatchHandler } from './lib/api'
+import { isAudioUnlocked, unlockAudio } from './lib/audio'
 import { forgetStudent, useSession } from './lib/session'
 import { LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
 import { CollectionPage } from './student/CollectionPage'
@@ -79,6 +80,20 @@ export function App() {
   useEffect(() => {
     if (!window.location.pathname.startsWith('/teacher')) {
       void useSession.getState().restore()
+    }
+  }, [])
+  // Walk #2: unlock WebAudio silently on the very first tap/key anywhere so reloads go straight to /home.
+  useEffect(() => {
+    const unlock = () => {
+      if (!isAudioUnlocked()) unlockAudio()
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+    window.addEventListener('pointerdown', unlock, { passive: true })
+    window.addEventListener('keydown', unlock, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
     }
   }, [])
   return (
