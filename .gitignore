@@ -30,3 +30,28 @@ web/*.tmp.mjs
 /pipeline/fixtures/pep-test-examples.json
 resources/
 resources/*
+
+# Local IDE checkouts and unverified artwork
+/.claude/worktrees/
+/web/public/art/speakers.webp
+
+# Private teaching material, generated reader packs and classroom exports
+/content/
+/pipeline/fixtures/
+/pipeline/textbooks/**/
+*.xlsx
+*.xls
+*.ods
+*.csv
+*.tsv
+*.pdf
+*.epub
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.webm
+*.docx
+*.pptx
+*.sql.gz
+*.dump
