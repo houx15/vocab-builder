@@ -68,6 +68,14 @@ async function createTempStudent(
   return { id, studentNumber, password, displayName }
 }
 
+async function cleanupStudent(request: APIRequestContext, studentId: string, taskId?: string) {
+  const csrf = await apiLoginTeacher(request)
+  if (taskId) {
+    await request.post(`${BASE}/api/v1/tasks/${taskId}/cancel`, { headers: csrf }).catch(() => undefined)
+  }
+  await request.delete(`${BASE}/api/v1/students/${studentId}`, { headers: csrf }).catch(() => undefined)
+}
+
 async function loginStudentUI(page: Page, studentNumber: string, password: string) {
   await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
   await page.locator('input[autocomplete="username"]').fill(studentNumber)
@@ -98,42 +106,46 @@ test.describe('Pupil redesign 5 child walks + teacher sync', () => {
     request,
   }) => {
     const pupil = await createTempStudent(request, '小芽初体验', ['tb1-g3a'])
-    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } })
-    const page = await ctx.newPage()
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } })
+      const page = await ctx.newPage()
 
-    let imgBytes = 0
-    page.on('response', (res) => {
-      if (res.url().includes('/art/sprouts/') && res.status() === 200) {
-        const cl = Number(res.headers()['content-length'] ?? 0)
-        if (cl > 0) imgBytes += cl
-      }
-    })
+      let imgBytes = 0
+      page.on('response', (res) => {
+        if (res.url().includes('/art/sprouts/') && res.status() === 200) {
+          const cl = Number(res.headers()['content-length'] ?? 0)
+          if (cl > 0) imgBytes += cl
+        }
+      })
 
-    await loginStudentUI(page, pupil.studentNumber, pupil.password)
-    await expect(page.getByRole('heading', { name: '挑一颗种子，种进你的草地' })).toBeVisible()
-    await page.locator('[data-sprout-option="sprout1"]').click()
-    await page.getByRole('button', { name: /种下小陶盆芽/ }).click()
-    await page.waitForURL(/\/home/, { timeout: 10_000 })
+      await loginStudentUI(page, pupil.studentNumber, pupil.password)
+      await expect(page.getByRole('heading', { name: '挑一颗种子，种进你的草地' })).toBeVisible()
+      await page.locator('[data-sprout-option="sprout1"]').click()
+      await page.getByRole('button', { name: /种下小陶盆芽/ }).click()
+      await page.waitForURL(/\/home/, { timeout: 10_000 })
 
-    // 0 leaves -> empty 0% progress bar, never crying on first day, calm empty state
-    await expect(page.getByTestId('habitat-leaves')).toContainText('0 片')
-    await expect(page.locator('.habitat-card')).not.toHaveAttribute('data-mood', 'wilting')
-    const barWidth = await page.locator('.habitat-progress-track > span').evaluate((el) => (el as HTMLElement).style.width)
-    expect(barWidth).toBe('0%')
-    await expect(page.getByText('老师今天没有布置新任务')).toBeVisible()
-    expect(imgBytes).toBeLessThan(300 * 1024)
+      // 0 leaves -> empty 0% progress bar, never crying on first day, calm empty state
+      await expect(page.getByTestId('habitat-leaves')).toContainText('0 片')
+      await expect(page.locator('.habitat-card')).not.toHaveAttribute('data-mood', 'wilting')
+      const barWidth = await page.locator('.habitat-progress-track > span').evaluate((el) => (el as HTMLElement).style.width)
+      expect(barWidth).toBe('0%')
+      await expect(page.getByText('老师今天没有布置新任务')).toBeVisible()
+      expect(imgBytes).toBeLessThan(300 * 1024)
 
-    // Verify teacher sees the new pupil on 学生 page
-    const tCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-    const tPage = await tCtx.newPage()
-    await loginTeacherUI(tPage)
-    await tPage.getByRole('link', { name: '学生' }).first().click()
-    await tPage.waitForURL(/\/teacher\/students/)
-    await tPage.getByPlaceholder('搜索姓名或学号').fill(pupil.studentNumber)
-    await expect(tPage.locator('tbody').getByText(pupil.displayName).first()).toBeVisible()
+      // Verify teacher sees the new pupil on 学生 page
+      const tCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+      const tPage = await tCtx.newPage()
+      await loginTeacherUI(tPage)
+      await tPage.getByRole('link', { name: '学生' }).first().click()
+      await tPage.waitForURL(/\/teacher\/students/)
+      await tPage.getByPlaceholder('搜索姓名或学号').fill(pupil.studentNumber)
+      await expect(tPage.locator('tbody').getByText(pupil.displayName).first()).toBeVisible()
 
-    await ctx.close()
-    await tCtx.close()
+      await ctx.close()
+      await tCtx.close()
+    } finally {
+      await cleanupStudent(request, pupil.id)
+    }
   })
 
   test('Walk 2: complete a 3-module task end-to-end and verify teacher TaskDetailPage matches', async ({
@@ -154,72 +166,75 @@ test.describe('Pupil redesign 5 child walks + teacher sync', () => {
     })
     expect(taskRes.ok(), `create task failed: ${taskRes.status()}`).toBeTruthy()
     const createdTask = (await taskRes.json()) as { id: string }
+    try {
+      // 1. Phone 390x844 above-the-fold check for first task + CTA button
+      const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+      const phonePage = await phoneCtx.newPage()
+      await loginStudentUI(phonePage, pupil.studentNumber, pupil.password)
+      await phonePage.locator('[data-sprout-option="sprout2"]').click()
+      await phonePage.getByRole('button', { name: /种下草地小芽/ }).click()
+      await phonePage.waitForURL(/\/home/)
+      const firstBtn = phonePage.locator(`[data-task-id="${createdTask.id}"] .pupil-note-btn`)
+      await expect(firstBtn).toBeVisible()
+      const box = await firstBtn.boundingBox()
+      expect(box).not.toBeNull()
+      expect(box!.y + box!.height).toBeLessThan(780)
 
-    // 1. Phone 390x844 above-the-fold check for first task + CTA button
-    const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 } })
-    const phonePage = await phoneCtx.newPage()
-    await loginStudentUI(phonePage, pupil.studentNumber, pupil.password)
-    await phonePage.locator('[data-sprout-option="sprout2"]').click()
-    await phonePage.getByRole('button', { name: /种下草地小芽/ }).click()
-    await phonePage.waitForURL(/\/home/)
-    const firstBtn = phonePage.locator(`[data-task-id="${createdTask.id}"] .pupil-note-btn`)
-    await expect(firstBtn).toBeVisible()
-    const box = await firstBtn.boundingBox()
-    expect(box).not.toBeNull()
-    expect(box!.y + box!.height).toBeLessThan(780)
+      // 2. Complete 点读 via real UnitReadPage UI -> returns to /home with 点读 done
+      await phonePage.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '点读' }).click()
+      await phonePage.waitForURL(/\/read\/tb1-g3a-u1/)
+      await phonePage.getByRole('button', { name: /完成本单元点读/ }).click()
+      await phonePage.getByRole('button', { name: '回到任务' }).click()
+      await phonePage.waitForURL(/\/home/)
+      await expect(phonePage.locator(`[data-task-id="${createdTask.id}"] .pupil-mod-chip.done`, { hasText: '点读' })).toBeVisible()
 
-    // 2. Complete 点读 via real UnitReadPage UI -> returns to /home with 点读 done
-    await phonePage.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '点读' }).click()
-    await phonePage.waitForURL(/\/read\/tb1-g3a-u1/)
-    await phonePage.getByRole('button', { name: /完成本单元点读/ }).click()
-    await phonePage.getByRole('button', { name: '回到任务' }).click()
-    await phonePage.waitForURL(/\/home/)
-    await expect(phonePage.locator(`[data-task-id="${createdTask.id}"] .pupil-mod-chip.done`, { hasText: '点读' })).toBeVisible()
+      // 3. Complete 单词 (S5_spell + unit_quiz for every word in tb1-g3a-u1) via student session
+      const unitPack = (await (await phonePage.request.get(`${BASE}/content/tb1/tb1-g3a-u1/pack.126133e960.json`)).json()) as {
+        words: { id: string; text: string }[]
+      }
+      const nowIso = new Date().toISOString()
+      const attempts = unitPack.words.flatMap((w) => [
+        { id: crypto.randomUUID(), wordId: w.id, unitId: 'tb1-g3a-u1', context: 'learn', activity: 'S5_spell', correct: true, hintsUsed: 0, answer: w.text, responseMs: 1200, clientTs: nowIso },
+        { id: crypto.randomUUID(), wordId: w.id, unitId: 'tb1-g3a-u1', context: 'unit_quiz', activity: 'MC_word_meaning', correct: true, hintsUsed: 0, answer: w.text, responseMs: 900, clientTs: nowIso },
+      ])
+      const sCsrf = await csrfOf(phonePage.request)
+      const attRes = await phonePage.request.post(`${BASE}/api/v1/me/attempts:batch`, { headers: sCsrf, data: { attempts } })
+      expect(attRes.ok()).toBeTruthy()
 
-    // 3. Complete 单词 (S5_spell + unit_quiz for every word in tb1-g3a-u1) via student session
-    const unitPack = (await (await phonePage.request.get(`${BASE}/content/tb1/tb1-g3a-u1/pack.126133e960.json`)).json()) as {
-      words: { id: string; text: string }[]
+      // 4. Hand in 听写 photo for the task's dictation paper
+      const dictList = (await (await phonePage.request.get(`${BASE}/api/v1/me/dictations`)).json()) as {
+        items: { id: string; status: string }[]
+      }
+      const paper = dictList.items[0]
+      expect(paper).toBeTruthy()
+      const jpegB64 = await makeTestJpegB64(phonePage)
+      const subRes = await phonePage.request.post(`${BASE}/api/v1/me/dictations/${paper.id}/submit`, {
+        headers: sCsrf,
+        data: { photos: [jpegB64] },
+      })
+      expect(subRes.ok(), `submit failed: ${subRes.status()} ${await subRes.text()}`).toBeTruthy()
+
+      // 5. Reload /home: all 3 chips green, leaves >= word count
+      await gotoStudent(phonePage, '/home')
+      const card = phonePage.locator(`[data-task-id="${createdTask.id}"]`)
+      await expect(card.locator('.pupil-mod-chip.done', { hasText: '点读' })).toBeVisible()
+      await expect(card.locator('.pupil-mod-chip.done', { hasText: '单词' })).toBeVisible()
+      await expect(card.locator('.pupil-mod-chip.done', { hasText: '听写 · 已交卷' })).toBeVisible()
+      await expect(phonePage.getByTestId('habitat-leaves')).toContainText(`${unitPack.words.length} 片`)
+
+      // 6. Check teacher TaskDetailPage shows the exact same 3-module completion + pending mark
+      const tCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+      const tPage = await tCtx.newPage()
+      await loginTeacherUI(tPage)
+      await tPage.goto(`${BASE}/teacher/tasks/${createdTask.id}`, { waitUntil: 'networkidle' })
+      await expect(tPage.locator('tbody').getByText(pupil.displayName).first()).toBeVisible()
+      await expect(tPage.getByText(/已交卷|待复核/).first()).toBeVisible()
+
+      await phoneCtx.close()
+      await tCtx.close()
+    } finally {
+      await cleanupStudent(request, pupil.id, createdTask.id)
     }
-    const nowIso = new Date().toISOString()
-    const attempts = unitPack.words.flatMap((w) => [
-      { id: crypto.randomUUID(), wordId: w.id, unitId: 'tb1-g3a-u1', context: 'learn', activity: 'S5_spell', correct: true, hintsUsed: 0, answer: w.text, responseMs: 1200, clientTs: nowIso },
-      { id: crypto.randomUUID(), wordId: w.id, unitId: 'tb1-g3a-u1', context: 'unit_quiz', activity: 'MC_word_meaning', correct: true, hintsUsed: 0, answer: w.text, responseMs: 900, clientTs: nowIso },
-    ])
-    const sCsrf = await csrfOf(phonePage.request)
-    const attRes = await phonePage.request.post(`${BASE}/api/v1/me/attempts:batch`, { headers: sCsrf, data: { attempts } })
-    expect(attRes.ok()).toBeTruthy()
-
-    // 4. Hand in 听写 photo for the task's dictation paper
-    const dictList = (await (await phonePage.request.get(`${BASE}/api/v1/me/dictations`)).json()) as {
-      items: { id: string; status: string }[]
-    }
-    const paper = dictList.items[0]
-    expect(paper).toBeTruthy()
-    const jpegB64 = await makeTestJpegB64(phonePage)
-    const subRes = await phonePage.request.post(`${BASE}/api/v1/me/dictations/${paper.id}/submit`, {
-      headers: sCsrf,
-      data: { photos: [jpegB64] },
-    })
-    expect(subRes.ok(), `submit failed: ${subRes.status()} ${await subRes.text()}`).toBeTruthy()
-
-    // 5. Reload /home: all 3 chips green, leaves >= word count
-    await gotoStudent(phonePage, '/home')
-    const card = phonePage.locator(`[data-task-id="${createdTask.id}"]`)
-    await expect(card.locator('.pupil-mod-chip.done', { hasText: '点读' })).toBeVisible()
-    await expect(card.locator('.pupil-mod-chip.done', { hasText: '单词' })).toBeVisible()
-    await expect(card.locator('.pupil-mod-chip.done', { hasText: '听写 · 已交卷' })).toBeVisible()
-    await expect(phonePage.getByTestId('habitat-leaves')).toContainText(`${unitPack.words.length} 片`)
-
-    // 6. Check teacher TaskDetailPage shows the exact same 3-module completion + pending mark
-    const tCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-    const tPage = await tCtx.newPage()
-    await loginTeacherUI(tPage)
-    await tPage.goto(`${BASE}/teacher/tasks/${createdTask.id}`, { waitUntil: 'networkidle' })
-    await expect(tPage.locator('tbody').getByText(pupil.displayName).first()).toBeVisible()
-    await expect(tPage.getByText(/已交卷|待复核/).first()).toBeVisible()
-
-    await phoneCtx.close()
-    await tCtx.close()
   })
 
   test('Walk 3: self-study dictation (selfCheck) with mid-session reload keeps progress and stays out of teacher queue', async ({
@@ -292,6 +307,7 @@ test.describe('Pupil redesign 5 child walks + teacher sync', () => {
 
     await ctx.close()
     await tCtx.close()
+    await cleanupStudent(request, pupil.id)
   })
 
   test('Walk 4: returning after 4 days shows wilting without losing leaves; 1 lesson recovers sprout and clears teacher inactive', async ({
@@ -360,6 +376,7 @@ test.describe('Pupil redesign 5 child walks + teacher sync', () => {
 
     await ctx.close()
     await tCtx.close()
+    await cleanupStudent(request, pupil.id)
   })
 
   test('Walk 5: 自学 book switch, UnitHub 再练一遍, and 收集册 6 stages + 换一颗芽 keeping leaves', async ({
@@ -423,5 +440,6 @@ test.describe('Pupil redesign 5 child walks + teacher sync', () => {
     await expect(page.locator('.habitat-sprout-img')).toHaveAttribute('src', /\/s3-0-well\.webp$/)
 
     await ctx.close()
+    await cleanupStudent(request, pupil.id)
   })
 })
