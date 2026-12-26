@@ -646,3 +646,58 @@ func TestDeviceSessionReplacement(t *testing.T) {
 	}
 	want(t, c.get(v1+"auth/me"), 401, "ended on server")
 }
+
+func TestTeacherClassCountsPeopleWordsAndAttempts(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	ids := []string{w.s1id}
+	clients := []*client{e.client()}
+	want(t, clients[0].loginStudent(w.s1num, w.s1pw), 200, "login")
+	for _, num := range []string{"count02", "count03"} {
+		id, pw := studentWithBooks(e, w.t1, num, bookA)
+		st := e.client()
+		want(t, st.loginStudent(num, pw), 200, "login")
+		ids = append(ids, id)
+		clients = append(clients, st)
+	}
+	want(t, w.t1.post(v1+"groups/"+w.group1+"/members", map[string]any{"add": ids[1:]}), 200, "join")
+	body := taskInput(ids, "learn")
+	body["groupId"] = w.group1
+	created := w.t1.post(v1+"tasks", body)
+	want(t, created, 200, "class task")
+	id := created.body["id"].(string)
+	at := e.clock().Add(time.Minute)
+	e.setNow(at.Add(time.Minute))
+	for i, st := range clients {
+		batch := quizBatch(at, false)
+		for _, j := range [][]int{{0, 1, 2, 3, 4, 6, 8}, {0}, {4}}[i] {
+			batch["attempts"].([]any)[j].(map[string]any)["correct"] = false
+		}
+		want(t, st.post(v1+"me/attempts:batch", batch), 200, "answers")
+	}
+	board := w.t1.get(v1 + "tasks").body
+	card := objAt(board, "tasks", 0)
+	p := objAt(card, "attention", 0)
+	if p["errors"] != float64(7) || p["wrongWordCount"] != float64(5) || card["accuracy"] != 100*float64(69)/78 {
+		t.Errorf("first pupil made 7 errors on 5 words, class correct 69 of 78: %v", card)
+	}
+	for _, suffix := range []string{"", "/report"} {
+		detail := w.t1.get(v1 + "tasks/" + id + suffix).body
+		m := objAt(detail, "mistakes", 0)
+		if m["errors"] != float64(3) || m["attempts"] != float64(6) || len(m["studentIds"].([]any)) != 2 {
+			t.Fatalf("two pupils, three errors, six answers: %v", m)
+		}
+		// Two wrong answers each, but only the third word affected two pupils.
+		second, third := objAt(detail, "mistakes", 1), objAt(detail, "mistakes", 2)
+		if len(second["studentIds"].([]any)) != 2 || second["errors"] != float64(2) || len(third["studentIds"].([]any)) != 1 {
+			t.Errorf("expected two pupils before one: %v, %v", second, third)
+		}
+		if detail["rankThreshold"] != float64(3) || board["rankThreshold"] != detail["rankThreshold"] {
+			t.Error("teacher threshold differs from three finishers")
+		}
+	}
+	pupil := objAt(w.t1.get(v1+"students/"+ids[0]+"/report").body, "tasks", 0)
+	if pupil["id"] != id || pupil["groupId"] != w.group1 || len(pupil["recipients"].([]any)) != 1 {
+		t.Fatal("class task missing or wrong roster")
+	}
+}

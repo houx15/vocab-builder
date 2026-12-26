@@ -30,7 +30,7 @@ import {
 } from '../data'
 import { paceLabel, type Dictation } from '../dictation'
 import { fmtDate, todayInputValue } from '../format'
-import { addDays, dateInTz } from '../taskFormat'
+import { addDays, dateInTz, rankingLabel } from '../taskFormat'
 import type { DictationPace, Group, LearningTask, Student } from '../types'
 import { Notice } from '../ui'
 
@@ -832,7 +832,7 @@ function UnitTaskComposer({
 
           {effectiveTargetMode === 'class' && (
             <div className="mt-3.5 flex items-center justify-between border-t border-[var(--line)] pt-3 text-xs text-[var(--ink-soft)]">
-              <span>单元正确率榜（满 5 人可见）</span>
+              <span>{rankingLabel(activeTasksQ.data?.rankThreshold)}</span>
               <button
                 type="button"
                 role="switch"

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,7 +13,7 @@ import (
 
 // Both dashboards use the same roster and cutoffs. First answers are ordered by
 // occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
-const selectedTasks = `
+var selectedTasks = `
 WITH selected AS (
  SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled AND (NOT $8 OR ` + eligibleRoster + `) AS rank_enabled,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
  r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
@@ -27,6 +28,7 @@ WITH selected AS (
  AND (NOT $8 OR t.cancelled_at IS NULL) AND ($9::uuid IS NULL OR t.group_id=$9)
 )
 `
+
 const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
   FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
   AND (word_id=ANY(b.word_ids) OR b.legacy) AND client_ts>=b.received AND (b.until IS NULL OR client_ts<b.until)
@@ -49,7 +51,7 @@ const creditedPapers = ` FROM task_papers own
  WHERE b.module='dictate' AND own.task_id=b.id AND own.student_id=b.student_id AND own.unit_id=b.unit_id
 `
 
-const boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
+var boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
  b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
  b.word_ids,up.completed_at,rr.at,rp.position,
  a.spelled,a.answered,a.correct,a.finished,a.answers,a.spelled_words,a.quizzed_words,
@@ -141,7 +143,13 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 	finishTask := func() {
 		if t != nil {
 			t.Stats = taskStats.summary()
-			t.Mistakes = t.Stats.WrongWords[:min(10, len(t.Stats.WrongWords))]
+			// The class brief and detail show pupil counts. Preserve error-count
+			// ordering for ties and for the attempt-based overview.
+			wrong := t.Stats.WrongWords
+			sort.SliceStable(wrong, func(i, j int) bool {
+				return len(wrong[i].StudentIds) > len(wrong[j].StudentIds)
+			})
+			t.Mistakes = wrong[:min(10, len(wrong))]
 		}
 	}
 	for rows.Next() {
@@ -168,6 +176,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 			finishPupil()
 			finishTask()
 			taskStats = newTotals()
+			task.RankThreshold = rankThreshold
 			task.PendingMark = []uuid.UUID{}
 			task.Behind = []uuid.UUID{}
 			task.Mistakes = []api.TaskMistake{}

@@ -11,7 +11,7 @@ import (
 
 // The overview never loads handwriting, answer text, leaf history or detailed
 // reports. Keep event IDs only while de-duplicating overlapping assignments.
-const overviewSQL = selectedTasks + `
+var overviewSQL = selectedTasks + `
 SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,
  b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.word_ids),
  CASE WHEN b.legacy AND (b.until IS NULL OR up.completed_at<b.until) THEN up.completed_at ELSE rr.at END,
@@ -35,7 +35,7 @@ LEFT JOIN LATERAL (
 ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
 
 func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOverview, error) {
-	out := api.TaskOverview{Timezone: s.mp.Location.String(), Tasks: []api.TaskCard{}, WeakWords: []api.TaskWeakWord{}, CheckedIn: []uuid.UUID{}, Inactive: []api.InactiveStudent{}}
+	out := api.TaskOverview{RankThreshold: rankThreshold, Timezone: s.mp.Location.String(), Tasks: []api.TaskCard{}, WeakWords: []api.TaskWeakWord{}, CheckedIn: []uuid.UUID{}, Inactive: []api.InactiveStudent{}}
 	from, to, err := s.taskDates(f)
 	if err != nil {
 		return out, err
@@ -47,6 +47,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	defer rows.Close()
 	var card *api.TaskCard
 	var pupil api.TaskAttention
+	wrongWords := make(map[[2]string]struct{})
 	var complete, onTime bool
 	var attempts, errors int
 	board := newTotals()
@@ -55,6 +56,8 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		if pupil.StudentId == uuid.Nil {
 			return
 		}
+		pupil.WrongWordCount = len(wrongWords)
+		clear(wrongWords)
 		card.Total++
 		switch {
 		case complete:
@@ -154,6 +157,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 			if !e.Correct {
 				errors++
 				pupil.Errors++
+				wrongWords[[2]string{unit, e.Word}] = struct{}{}
 			}
 			board.add(s, unit, pupil.StudentId, e)
 		}

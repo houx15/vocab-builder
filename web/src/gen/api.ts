@@ -1366,6 +1366,8 @@ export interface components {
             dueAt: string | null;
             /** Format: date-time */
             cancelledAt: string | null;
+            /** @description 单元正确率榜开放所需的已完成小测人数。 */
+            rankThreshold: number;
             rankEnabled: boolean;
             recipients: components["schemas"]["TaskRecipient"][];
             done: number;
@@ -1379,6 +1381,7 @@ export interface components {
             stats: components["schemas"]["StudyStats"];
         };
         TaskOverview: {
+            rankThreshold: number;
             timezone: string;
             tasks: components["schemas"]["TaskCard"][];
             weakWords: components["schemas"]["TaskWeakWord"][];
@@ -1405,7 +1408,10 @@ export interface components {
             /** Format: uuid */
             studentId: string;
             nickname: string;
+            /** @description 首次计分作答中的错误次数。 */
             errors: number;
+            /** @description 按单元和单词去重的错词数。 */
+            wrongWordCount: number;
             pendingMark: number;
             notStarted: boolean;
         };

@@ -108,8 +108,9 @@ export function TaskReportPage() {
   if (reportQ.error && !task) return <ErrorState message={reportQ.error} onRetry={() => invalidate(`taskReport:${taskId}`)} />
   if (!task) return <LoadingState rows={3} />
 
-  const firstUnit = unitIds[0] ? unitLabel(idx, unitIds[0]) : { title: '学习任务', bookName: '', wordCount: 0 }
-  const heading = unitIds.length <= 1 ? firstUnit.title : `${firstUnit.title} 等 ${unitIds.length} 单元`
+  const units = unitIds.map(id => unitLabel(idx, id))
+  const books = [...new Set(units.map(u => u.bookName).filter(Boolean))].join('、')
+  const heading = unitIds.length <= 1 ? (units[0]?.title ?? '学习任务') : `${units[0].title} 等 ${unitIds.length} 单元`
   const due = fmtDue(task.dueAt)
   const rawDraft = recipient ? noteDrafts[recipient.studentId] : undefined
   const currentNote = rawDraft ?? recipient?.note ?? ''
@@ -302,7 +303,7 @@ export function TaskReportPage() {
               <div className="rounded-[20px] bg-card p-4 shadow-xs">
                 <div className="mb-3 grid grid-cols-3 gap-2 border-b border-[var(--line)] pb-3 text-center tabular-nums">
                   <div>
-                    <div className="text-[11px] text-[var(--ink-muted)]">有效用时</div>
+                    <div className="text-[11px] text-[var(--ink-muted)]">作答用时</div>
                     <div className="mt-0.5 text-[17px] font-bold text-[var(--brand)]">{fmtMinutes(recipient.stats.responseMs)}</div>
                   </div>
                   <div>
@@ -338,10 +339,10 @@ export function TaskReportPage() {
                 {/* Practiced words */}
                 {recipient.stats.words.length > 0 && (
                   <div className="mb-3">
-                    <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">本次练过的词</div>
+                    <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">{recipient.stats.words.length > 18 ? '本次练过的词（节选）' : '本次练过的词'}</div>
                     <div className="flex flex-wrap gap-1.5">
                       {recipient.stats.words.slice(0, 18).map((w) => {
-                        const wrong = recipient.stats.wrongWords.some((x) => x.wordId === w.wordId)
+                        const wrong = recipient.stats.wrongWords.some((x) => x.unitId === w.unitId && x.wordId === w.wordId)
                         return (
                           <span
                             key={`${w.unitId}:${w.wordId}`}
@@ -410,7 +411,7 @@ export function TaskReportPage() {
                 </div>
                 <h2 className="mt-0.5 font-word text-[21px] font-bold text-ink">{heading}</h2>
                 <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
-                  {firstUnit.bookName ? `${firstUnit.bookName} · ` : ''}
+                  {books ? `${books} · ` : ''}
                   {task.total} 名学生 · 统计于 {now.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </div>
               </div>
@@ -427,7 +428,7 @@ export function TaskReportPage() {
                 <b className="mt-0.5 block text-[20px] text-[var(--brand)]">{fmtPct(task.stats.accuracy)}</b>
               </div>
               <div className="rounded-xl bg-[#f8f5ec] px-3.5 py-2.5">
-                <span className="block text-[11.5px] text-[var(--ink-soft)]">平均用时</span>
+                <span className="block text-[11.5px] text-[var(--ink-soft)]">累计作答用时</span>
                 <b className="mt-0.5 block text-[20px] text-ink">{fmtMinutes(task.stats.responseMs)}</b>
               </div>
               <div className="rounded-xl bg-[#f8f5ec] px-3.5 py-2.5">
@@ -449,7 +450,7 @@ export function TaskReportPage() {
                           <b className="font-word">{m.word}</b>
                           <span className="ml-1.5 text-xs text-[var(--ink-soft)]">{m.meaning}</span>
                         </span>
-                        <StatusChip tone="warn" className="tabular-nums">{m.errors} 人错</StatusChip>
+                        <StatusChip tone="warn" className="tabular-nums">{m.studentIds.length} 人错</StatusChip>
                       </li>
                     ))}
                   </ul>
@@ -466,7 +467,7 @@ export function TaskReportPage() {
                   <ul className="divide-y divide-[#f0eadc]">
                     {followUps.slice(0, 8).map((r) => {
                       const pending = r.items.some((i) => (i.pendingMark?.length ?? 0) > 0)
-                      const status = pending ? '听写待复核' : r.items.every((i) => i.done === 0 && !i.completedAt) ? '未开始' : '进行中'
+                      const status = pending ? '听写待复核' : r.items.every((i) => i.done === 0 && !i.quizDone && !i.completedAt) ? '未开始' : '进行中'
                       return (
                         <li key={r.studentId} className="flex items-center justify-between py-2 text-[13px]">
                           <span className="font-semibold text-ink">{safeStudentName(r.studentId, r.nickname)}</span>
@@ -610,7 +611,7 @@ async function renderParentCardPng({
   rr(48, 304, W - 96, cardH, 42, '#fffdf8')
 
   const kpis = [
-    ['有效用时', fmtMinutes(recipient.stats.responseMs)],
+    ['作答用时', fmtMinutes(recipient.stats.responseMs)],
     ['练习单词', `${recipient.stats.words.length} 词`],
     ['正确率', fmtPct(recipient.stats.accuracy)],
   ]
@@ -629,12 +630,12 @@ async function renderParentCardPng({
   let y = 516
   ctx.fillStyle = '#5b6b62'
   ctx.font = `700 28px ${sans}`
-  ctx.fillText('本次练过的词', 92, y)
+  ctx.fillText(recipient.stats.words.length > words.length ? '本次练过的词（节选）' : '本次练过的词', 92, y)
   y += 42
   let x = 92
   ctx.font = `700 30px Andika, ${sans}`
   for (const w of words) {
-    const wrong = recipient.stats.wrongWords.some((item) => item.wordId === w.wordId)
+    const wrong = recipient.stats.wrongWords.some((item) => item.unitId === w.unitId && item.wordId === w.wordId)
     const tw = Math.ceil(ctx.measureText(w.word).width) + 44
     if (x + tw > W - 92) {
       x = 92
