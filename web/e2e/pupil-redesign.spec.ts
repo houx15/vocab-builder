@@ -290,13 +290,16 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       const firstSpellBtn = page.locator('[aria-label="第 1 题自查"] button', { hasText: '拼写对' })
       await firstSpellBtn.click()
       await expect(page.locator('[aria-label="第 1 题自查"] button', { hasText: '拼写错' })).toBeVisible()
+      await page.waitForTimeout(200)
       await page.reload({ waitUntil: 'networkidle' })
       // Marked wrong item MUST survive reload via IndexedDB draft!
       await expect(page.locator('[aria-label="第 1 题自查"] button', { hasText: '拼写错' })).toBeVisible()
 
-      // Submit selfCheck via UI -> returns leaves, stays out of teacher queue
+      // Submit selfCheck via UI -> wait for published result, then check home leaves & teacher queue
       const paperId = dictUrl.split('/dictation/')[1].split('?')[0]
       await page.getByRole('button', { name: /完成自查并收叶子/ }).click()
+      await expect(page.getByRole('heading', { name: '听写结果' })).toBeVisible({ timeout: 8000 })
+      await expect(page.getByText(/拼写\s*12\s*\/\s*13/)).toBeVisible()
       await page.goto(`${BASE}/home`, { waitUntil: 'networkidle' })
       await expect(page.getByTestId('habitat-leaves')).toContainText('12 片')
       await expect(page.getByText('老师今天没有布置新任务')).toBeVisible()
@@ -465,7 +468,7 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await page.locator('[data-sprout-option="sprout1"]').click()
       await page.getByRole('button', { name: /种下小陶盆芽/ }).click()
       await page.waitForURL(/\/home/)
-      await expect(page.getByText('离线哥哥')).toBeVisible()
+      await expect(page.getByText('离线哥哥', { exact: true }).first()).toBeVisible()
 
       // Cut the network, then Brother A logs out!
       await ctx.setOffline(true)
@@ -484,7 +487,7 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await page.locator('[data-sprout-option="sprout3"]').click()
       await page.getByRole('button', { name: /种下叶荚小芽/ }).click()
       await page.waitForURL(/\/home/)
-      await expect(page.getByText('接手弟弟')).toBeVisible()
+      await expect(page.getByText('接手弟弟', { exact: true }).first()).toBeVisible()
       await expect(page.getByText('离线哥哥')).toHaveCount(0)
 
       await ctx.close()

@@ -202,7 +202,8 @@ func TestGardenAndGrants(t *testing.T) {
 	want(t, st.put(v1+"me/sprout", map[string]string{"sproutKind": "sprout2"}), 204, "choose sprout")
 	want(t, st.put(v1+"me/sprout", map[string]string{"sproutKind": "invalid"}), 400, "invalid sprout")
 	want(t, st.post(v1+"me/attempts:batch", quizBatch(e.clock(), false)), 200, "practice")
-	want(t, st.put(v1+"me/sprout", map[string]string{"sproutKind": "sprout1"}), 204, "change sprout")
+	want(t, st.put(v1+"me/sprout", map[string]any{"sproutKind": "sprout1"}), 409, "blind overwrite refused")
+	want(t, st.put(v1+"me/sprout", map[string]any{"sproutKind": "sprout1", "replace": true}), 204, "change sprout")
 	if g := garden(); g["leaves"] != float64(13) || g["sproutKind"] != "sprout1" || g["days"] != float64(1) {
 		t.Fatal(g)
 	}
