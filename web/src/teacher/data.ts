@@ -9,6 +9,8 @@ import { api, ApiFailure, call } from '../lib/api'
 import { loadIndex, loadPack, type Pack } from '../lib/content'
 import type { ContentIndex } from '../gen/content.zod'
 import type {
+  AccessChange,
+  AccessMatrix,
   AssignmentCreate,
   AssignmentCreateResult,
   AssignmentList,
@@ -22,6 +24,8 @@ import type {
   CredentialSheet,
   Group,
   GroupList,
+  LearningTask,
+  LearningTaskInput,
   PasswordResetResult,
   RecordingList,
   Student,
@@ -31,6 +35,9 @@ import type {
   StudentList,
   StudentProgressDetail,
   StudentUpdate,
+  TaskBoard,
+  TaskChange,
+  TaskOverview,
   UnitDashboard,
 } from './types'
 
@@ -140,6 +147,66 @@ export function useGroups() {
 
 export function useAssignments() {
   return useQuery<AssignmentList>('assignments', () => call(api.GET('/assignments')))
+}
+
+export type TaskPeriodQuery = { scope?: 'active' | 'all'; from?: string; to?: string }
+
+export function useTasks(q: TaskPeriodQuery = {}) {
+  const key = `tasks:${q.scope ?? 'active'}:${q.from ?? ''}:${q.to ?? ''}`
+  return useQuery<TaskOverview>(key, () =>
+    call(api.GET('/tasks', { params: { query: { ...(q.scope ? { scope: q.scope } : {}), ...(q.from ? { from: q.from } : {}), ...(q.to ? { to: q.to } : {}) } } })),
+  )
+}
+
+export function useTask(id: string | undefined) {
+  return useQuery<LearningTask>(id ? `task:${id}` : null, () =>
+    call(api.GET('/tasks/{id}', { params: { path: { id: id! } } })),
+  )
+}
+
+export function useTaskReport(id: string | undefined, studentId?: string | null) {
+  return useQuery<LearningTask>(id ? `taskReport:${id}:${studentId ?? ''}` : null, () =>
+    call(api.GET('/tasks/{id}/report', { params: { path: { id: id! }, query: studentId ? { studentId } : {} } })),
+  )
+}
+
+export function useStudentReport(studentId: string | undefined, from?: string, to?: string) {
+  return useQuery<TaskBoard>(studentId ? `studentReport:${studentId}:${from ?? ''}:${to ?? ''}` : null, () =>
+    call(api.GET('/students/{studentId}/report', { params: { path: { studentId: studentId! }, query: { ...(from ? { from } : {}), ...(to ? { to } : {}) } } })),
+  )
+}
+
+export function useBookAccess() {
+  return useQuery<AccessMatrix>('bookAccess', () => call(api.GET('/book-access')))
+}
+
+export async function createTask(body: LearningTaskInput): Promise<LearningTask> {
+  const r = await call(api.POST('/tasks', { body }))
+  invalidate('tasks:', 'task:', 'students:', 'bookAccess')
+  return r
+}
+
+export async function changeTask(id: string, body: TaskChange): Promise<LearningTask> {
+  const r = await call(api.PATCH('/tasks/{id}', { params: { path: { id } }, body }))
+  invalidate('tasks:', `task:${id}`, `taskReport:${id}`)
+  return r
+}
+
+export async function addTaskRecipients(id: string, studentIds: string[]): Promise<LearningTask> {
+  const r = await call(api.POST('/tasks/{id}/recipients', { params: { path: { id } }, body: { studentIds } }))
+  invalidate('tasks:', `task:${id}`, `taskReport:${id}`, 'students:', 'bookAccess')
+  return r
+}
+
+export async function changeBookAccess(body: AccessChange): Promise<AccessMatrix> {
+  const r = await call(api.POST('/book-access', { body }))
+  invalidate('bookAccess', 'students:', 'progress:', 'bookProgress:', 'bookWords:')
+  return r
+}
+
+export async function setStudentCheckin(studentId: string, day: string, checkedIn: boolean): Promise<void> {
+  await call(api.PUT('/students/{studentId}/checkin', { params: { path: { studentId } }, body: { day, checkedIn } }))
+  invalidate('tasks:')
 }
 
 export function useUnitDashboard(unitId: string | null, groupId: string | null = null) {

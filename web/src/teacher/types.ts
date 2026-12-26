@@ -58,15 +58,32 @@ export type ImportRow = S['ImportRow']
 export type ImportSummary = S['ImportSummary']
 export type StudentImportResult = S['StudentImportResult']
 
-// assignments
+// redesigned tasks & reports (commit 2098adc)
+export type TaskOverview = S['TaskOverview']
+export type TaskCard = S['TaskCard']
+export type TaskWeakWord = S['TaskWeakWord']
+export type TaskAttention = S['TaskAttention']
+export type TaskUnitInput = S['TaskUnitInput']
+export type LearningTaskInput = S['LearningTaskInput']
+export type LearningTask = S['LearningTask']
+export type TaskRecipient = S['TaskRecipient']
+export type ModuleResult = S['ModuleResult']
+export type TaskMistake = S['TaskMistake']
+export type TaskChange = S['TaskChange']
+export type StudyStats = S['StudyStats']
+export type TaskBoard = S['TaskBoard']
+export type AccessMatrix = S['AccessMatrix']
+export type AccessRow = S['AccessRow']
+export type AccessChange = S['AccessChange']
+export type DictationPace = S['DictationPace']
+
+// legacy assignments & dashboard (retained until Commit 6 cleanup)
 export type AssignmentCreate = S['AssignmentCreate']
 export type AssignmentCreateResult = S['AssignmentCreateResult']
 export type StudentAssignment = S['StudentAssignment']
 export type AssignmentCompletionCounts = S['AssignmentCompletionCounts']
 export type Assignment = S['Assignment']
 export type AssignmentList = S['AssignmentList']
-
-// dashboard
 export type UnitStudentStatus = S['UnitStudentStatus']
 export type WordGridColumn = S['WordGridColumn']
 export type WordGridRow = S['WordGridRow']
