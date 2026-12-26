@@ -1007,12 +1007,14 @@ it('keeps class headcount, error events, word count and response time distinct o
   vi.mocked(data.useGroups).mockReturnValue(ok({ items: [] }))
   vi.mocked(data.useContentIndex).mockReturnValue(ok({ units: [] } as never))
   vi.mocked(data.useTasks).mockReturnValue(ok({ timezone: 'Asia/Shanghai', rankThreshold: 3, checkedIn: [], inactive: [],
-    pendingMark: 0, weakWords: mistakes, tasks: [{ ...task, units: [{ unitId, modules: ['learn'] }], inProgress: 0,
+    pendingMark: 0, weakWords: [...mistakes, ...[5, 6].map(i => ({ ...mistakes[1], wordId: 'w' + i, word: 'word' + i }))], tasks: [{ ...task, units: [{ unitId, modules: ['learn'] }], inProgress: 0,
       notStarted: 0, pendingMark: 0, onTime: 3, accuracy: stats.accuracy,
       attention: [{ studentId: 'p0', nickname: '甲', errors: 7, wrongWordCount: 5, pendingMark: 0, notStarted: false }] }] } as never))
   for (const Page of [TaskDetailPage, TaskReportPage, OverviewPage]) {
     const view = render(<MemoryRouter><Page /></MemoryRouter>)
     if (Page === OverviewPage) {
+      expect(screen.getByText('7 词')).toBeTruthy()
+      expect(screen.getByText('word6')).toBeTruthy()
       expect(screen.getByText('甲 · 错 5 词')).toBeTruthy()
       expect(screen.getByText('错 3/6 次')).toBeTruthy()
     } else {
@@ -1026,10 +1028,15 @@ it('keeps class headcount, error events, word count and response time distinct o
 
   const second = { ...task.recipients[0].items[0], unitId: 'u2', total: 15, done: 15, accuracy: 100 }
   const first = { ...task.recipients[0].items[0], accuracy: 20 }
-  vi.mocked(data.useTask).mockReturnValue(ok({ ...task, recipients: task.recipients.map(r => ({ ...r, items: [first, second] })) } as never))
+  const multiBook = { ...task, recipients: task.recipients.map(r => ({ ...r, items: [first, second] })) }
+  vi.mocked(data.useTask).mockReturnValue(ok(multiBook as never))
   vi.mocked(data.useContentIndex).mockReturnValue(ok({ units: [first, second].map(i => ({
-    unit: { id: i.unitId, title: i.unitId }, book: { name: '示例册' }, wordCount: i.total,
+    unit: { id: i.unitId, title: i.unitId }, book: { name: '示例册' + i.unitId }, wordCount: i.total,
   })) } as never))
+  vi.mocked(data.useTaskReport).mockReturnValue(ok(multiBook as never))
+  const brief = render(<MemoryRouter><TaskReportPage /></MemoryRouter>)
+  expect(screen.getByText(/示例册u1、示例册u2/)).toBeTruthy()
+  brief.unmount()
   render(<MemoryRouter><TaskDetailPage /></MemoryRouter>)
   expect(screen.getByText('20 词')).toBeTruthy()
   expect(screen.getAllByText('80%').length).toBeGreaterThan(0)

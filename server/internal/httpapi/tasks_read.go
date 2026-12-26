@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -142,7 +143,13 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 	finishTask := func() {
 		if t != nil {
 			t.Stats = taskStats.summary()
-			t.Mistakes = t.Stats.WrongWords[:min(10, len(t.Stats.WrongWords))]
+			// The class brief and detail show pupil counts. Preserve error-count
+			// ordering for ties and for the attempt-based overview.
+			wrong := t.Stats.WrongWords
+			sort.SliceStable(wrong, func(i, j int) bool {
+				return len(wrong[i].StudentIds) > len(wrong[j].StudentIds)
+			})
+			t.Mistakes = wrong[:min(10, len(wrong))]
 		}
 	}
 	for rows.Next() {

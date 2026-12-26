@@ -670,7 +670,7 @@ func TestTeacherClassCountsPeopleWordsAndAttempts(t *testing.T) {
 	e.setNow(at.Add(time.Minute))
 	for i, st := range clients {
 		batch := quizBatch(at, false)
-		for _, j := range [][]int{{0, 1, 2, 3, 4, 6, 8}, {0}, {}}[i] {
+		for _, j := range [][]int{{0, 1, 2, 3, 4, 6, 8}, {0}, {4}}[i] {
 			batch["attempts"].([]any)[j].(map[string]any)["correct"] = false
 		}
 		want(t, st.post(v1+"me/attempts:batch", batch), 200, "answers")
@@ -678,14 +678,19 @@ func TestTeacherClassCountsPeopleWordsAndAttempts(t *testing.T) {
 	board := w.t1.get(v1 + "tasks").body
 	card := objAt(board, "tasks", 0)
 	p := objAt(card, "attention", 0)
-	if p["errors"] != float64(7) || p["wrongWordCount"] != float64(5) || card["accuracy"] != 100*float64(70)/78 {
-		t.Errorf("first pupil made 7 errors on 5 words, class correct 70 of 78: %v", card)
+	if p["errors"] != float64(7) || p["wrongWordCount"] != float64(5) || card["accuracy"] != 100*float64(69)/78 {
+		t.Errorf("first pupil made 7 errors on 5 words, class correct 69 of 78: %v", card)
 	}
 	for _, suffix := range []string{"", "/report"} {
 		detail := w.t1.get(v1 + "tasks/" + id + suffix).body
 		m := objAt(detail, "mistakes", 0)
 		if m["errors"] != float64(3) || m["attempts"] != float64(6) || len(m["studentIds"].([]any)) != 2 {
 			t.Fatalf("two pupils, three errors, six answers: %v", m)
+		}
+		// Two wrong answers each, but only the third word affected two pupils.
+		second, third := objAt(detail, "mistakes", 1), objAt(detail, "mistakes", 2)
+		if len(second["studentIds"].([]any)) != 2 || second["errors"] != float64(2) || len(third["studentIds"].([]any)) != 1 {
+			t.Errorf("expected two pupils before one: %v, %v", second, third)
 		}
 		if detail["rankThreshold"] != float64(3) || board["rankThreshold"] != detail["rankThreshold"] {
 			t.Error("teacher threshold differs from three finishers")

@@ -421,7 +421,7 @@ export function OverviewPage() {
                   <p className="py-4 text-center text-xs text-[var(--ink-muted)]">暂无错词记录</p>
                 ) : (
                   <ul className="divide-y divide-[#f0eadc]">
-                    {overview.weakWords.slice(0, 6).map((w) => {
+                    {overview.weakWords.map((w) => {
                       const ratio = w.attempts > 0 ? Math.min(100, Math.round((w.errors / w.attempts) * 100)) : 0
                       return (
                         <li key={`${w.unitId}:${w.wordId}`} className="py-2 first:pt-0 last:pb-0">

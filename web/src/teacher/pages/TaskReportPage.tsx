@@ -108,8 +108,9 @@ export function TaskReportPage() {
   if (reportQ.error && !task) return <ErrorState message={reportQ.error} onRetry={() => invalidate(`taskReport:${taskId}`)} />
   if (!task) return <LoadingState rows={3} />
 
-  const firstUnit = unitIds[0] ? unitLabel(idx, unitIds[0]) : { title: '学习任务', bookName: '', wordCount: 0 }
-  const heading = unitIds.length <= 1 ? firstUnit.title : `${firstUnit.title} 等 ${unitIds.length} 单元`
+  const units = unitIds.map(id => unitLabel(idx, id))
+  const books = [...new Set(units.map(u => u.bookName).filter(Boolean))].join('、')
+  const heading = unitIds.length <= 1 ? (units[0]?.title ?? '学习任务') : `${units[0].title} 等 ${unitIds.length} 单元`
   const due = fmtDue(task.dueAt)
   const rawDraft = recipient ? noteDrafts[recipient.studentId] : undefined
   const currentNote = rawDraft ?? recipient?.note ?? ''
@@ -410,7 +411,7 @@ export function TaskReportPage() {
                 </div>
                 <h2 className="mt-0.5 font-word text-[21px] font-bold text-ink">{heading}</h2>
                 <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
-                  {firstUnit.bookName ? `${firstUnit.bookName} · ` : ''}
+                  {books ? `${books} · ` : ''}
                   {task.total} 名学生 · 统计于 {now.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </div>
               </div>
