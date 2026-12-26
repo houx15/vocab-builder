@@ -37,7 +37,7 @@ export function SeedPickerScreen({
     setError(null)
     unlockAudio()
     try {
-      await chooseSprout(selected)
+      await chooseSprout(selected, switching)
       if (!switching) markJustPlanted(student?.id)
       sfx('win')
       onDone(selected)

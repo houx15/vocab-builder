@@ -15,6 +15,64 @@ export type Schemas = components['schemas']
 export type ApiError = Schemas['Error']
 
 export const ACCOUNT_EVENT_KEY = 'vb.account.event'
+export const PENDING_LOGOUT_KEY = 'vb.logout.pending'
+
+export function markPendingLogout(): void {
+  try {
+    localStorage.setItem(PENDING_LOGOUT_KEY, '1')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearPendingLogout(): void {
+  try {
+    localStorage.removeItem(PENDING_LOGOUT_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function hasPendingLogout(): boolean {
+  try {
+    return localStorage.getItem(PENDING_LOGOUT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+let flushingLogout: Promise<boolean> | null = null
+
+/**
+ * Flush an offline logout to the server before accepting any cookie or new sign-in (Codex 1).
+ * Clears `PENDING_LOGOUT_KEY` ONLY once the server confirms logout (2xx or 401).
+ */
+export async function flushPendingLogout(): Promise<boolean> {
+  if (!hasPendingLogout()) return true
+  if (flushingLogout) return flushingLogout
+  flushingLogout = (async () => {
+    try {
+      await call(api.POST('/auth/logout'))
+      clearPendingLogout()
+      return true
+    } catch (e) {
+      if (e instanceof ApiFailure && (e.status === 401 || e.status === 403)) {
+        clearPendingLogout()
+        return true
+      }
+      return false
+    } finally {
+      flushingLogout = null
+    }
+  })()
+  return flushingLogout
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (hasPendingLogout()) void flushPendingLogout()
+  })
+}
 
 function csrfFromCookie(): string | null {
   const m = document.cookie.match(/(?:^|;\s*)vb_csrf=([^;]+)/)

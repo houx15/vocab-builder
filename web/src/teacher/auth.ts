@@ -1,5 +1,16 @@
 import { create } from 'zustand'
-import { ACCOUNT_EVENT_KEY, api, broadcastAccountChange, call, parseAccountEvent, setExpectedAccount } from '../lib/api'
+import {
+  ACCOUNT_EVENT_KEY,
+  api,
+  broadcastAccountChange,
+  call,
+  clearPendingLogout,
+  flushPendingLogout,
+  hasPendingLogout,
+  markPendingLogout,
+  parseAccountEvent,
+  setExpectedAccount,
+} from '../lib/api'
 import { forgetStudent } from '../lib/session'
 import { clearContentCache } from '../lib/content'
 import { clearTeacherCache } from './data'
@@ -37,6 +48,14 @@ export const useTeacherAuth = create<TeacherAuth>()((set, get) => ({
   session: null,
   restore: (force = false) => {
     if (!force && get().status !== 'unknown') return Promise.resolve()
+    // Codex 1: an offline logout on this device must not be undone by a still-valid cookie
+    if (hasPendingLogout()) {
+      setExpectedAccount(null)
+      forget()
+      set({ status: 'out', session: null })
+      void flushPendingLogout()
+      return Promise.resolve()
+    }
     // No CSRF cookie ⇒ no session (it is set on login and cleared on logout); skip the 401 round-trip.
     if (!/(?:^|;\s*)vb_csrf=/.test(document.cookie)) {
       setExpectedAccount(null)
@@ -74,7 +93,9 @@ export const useTeacherAuth = create<TeacherAuth>()((set, get) => ({
   login: async (body) => {
     const epoch = ++authEpoch
     restoring = null
+    if (hasPendingLogout()) await flushPendingLogout()
     const session = await call(api.POST('/auth/teacher/login', { body }))
+    clearPendingLogout()
     if (epoch !== authEpoch) return session
     forgetStudent(false)
     forget()
@@ -87,15 +108,12 @@ export const useTeacherAuth = create<TeacherAuth>()((set, get) => ({
   logout: async () => {
     authEpoch++
     restoring = null
-    try {
-      if (get().session) await call(api.POST('/auth/logout'))
-    } catch {
-      // Already gone server-side — still log out locally.
-    }
+    markPendingLogout()
     setExpectedAccount(null)
     forget()
     broadcastAccountChange(null)
     set({ status: 'out', session: null })
+    await flushPendingLogout()
   },
   expire: () => {
     if (!get().session) return

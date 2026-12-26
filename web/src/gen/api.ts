@@ -1371,6 +1371,7 @@ export interface components {
         SproutChoice: {
             /** @enum {string} */
             sproutKind: "sprout1" | "sprout2" | "sprout3";
+            replace?: boolean;
         };
         Garden: {
             leaves: number;

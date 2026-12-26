@@ -21,6 +21,7 @@ export function RequireStudent({ children }: { children: ReactNode }) {
   const status = useSession((s) => s.status)
   const garden = useSession((s) => s.garden)
   const gardenLoaded = useSession((s) => s.gardenLoaded)
+  const gardenError = useSession((s) => s.gardenError)
   const loc = useLocation()
   const missingHome = useSession((s) => !s.home && s.homeError)
   if (status === 'unknown')
@@ -33,8 +34,8 @@ export function RequireStudent({ children }: { children: ReactNode }) {
   if (!isAudioUnlocked() && loc.pathname !== '/start') {
     return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
   }
-  // Brand-new pupil who has not picked a sprout yet always visits the 3-seed meadow first
-  if (gardenLoaded && garden && !garden.sproutKind && loc.pathname !== '/start') {
+  // Codex 7: open seed picker ONLY after the server explicitly confirmed sproutKind === null (never on load error!)
+  if (gardenLoaded && !gardenError && garden !== null && !garden.sproutKind && loc.pathname !== '/start') {
     return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
   }
   if (missingHome && loc.pathname !== '/start') {
@@ -129,6 +130,7 @@ export function StartPage() {
   const student = useSession((s) => s.student)
   const garden = useSession((s) => s.garden)
   const gardenLoaded = useSession((s) => s.gardenLoaded)
+  const gardenError = useSession((s) => s.gardenError)
   const params = new URLSearchParams(loc.search)
   const target = params.get('next') ?? ''
   const next = /^\/(?![/\\])/.test(target) ? target : '/home'
@@ -150,8 +152,13 @@ export function StartPage() {
     )
   }
 
+  // Codex 7: a failed garden fetch is NEVER treated as a new pupil! Let them enter Home (where retry lives).
+  if (gardenError && !garden) {
+    return <Navigate to={next} replace />
+  }
+
   const currentKind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : null
-  if (wantsPick || !currentKind) {
+  if (wantsPick || (garden !== null && !currentKind)) {
     return (
       <SeedPickerScreen
         initial={currentKind}

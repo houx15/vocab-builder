@@ -1,5 +1,17 @@
 import { create } from 'zustand'
-import { api, ApiFailure, broadcastAccountChange, call, setExpectedAccount, setUnauthorizedHandler, type Schemas } from './api'
+import {
+  api,
+  ApiFailure,
+  broadcastAccountChange,
+  call,
+  clearPendingLogout,
+  flushPendingLogout,
+  hasPendingLogout,
+  markPendingLogout,
+  setExpectedAccount,
+  setUnauthorizedHandler,
+  type Schemas,
+} from './api'
 import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, setAttemptOwner, startAttemptSync } from './attempts'
 import { clearContentCache } from './content'
 import { flushPendingReadings } from './readings'
@@ -76,7 +88,7 @@ interface SessionState {
   logout: () => Promise<void>
   loadHome: () => Promise<StudentHome | null>
   loadGarden: () => Promise<Garden | null>
-  chooseSprout: (kind: SproutKind) => Promise<Garden | null>
+  chooseSprout: (kind: SproutKind, replace?: boolean) => Promise<Garden | null>
   record: (a: Omit<Attempt, 'id' | 'clientTs'>) => void
 }
 
@@ -131,6 +143,12 @@ export const useSession = create<SessionState>((set, get) => ({
 
   restore: async () => {
     const version = ++sessionVersion
+    // Codex 1: if the previous child logged out offline, NEVER restore their lingering cookie!
+    if (hasPendingLogout()) {
+      forgetStudent(false)
+      void flushPendingLogout()
+      return
+    }
     try {
       const me = await call(api.GET('/auth/me'))
       if (version !== sessionVersion) return
@@ -147,19 +165,20 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   login: async (studentNumber, password) => {
+    // Ensure any previous offline logout is settled before signing in the next child
+    if (hasPendingLogout()) await flushPendingLogout()
     const s = await call(api.POST('/auth/student/login', { body: { studentNumber, password } }))
+    clearPendingLogout()
     enterStudent(s.user, true)
     await Promise.all([get().loadHome(), get().loadGarden()])
   },
 
   logout: async () => {
     await flushAttempts()
-    try {
-      await call(api.POST('/auth/logout'))
-    } catch {
-      /* already logged out */
-    }
+    // Codex 1: mark device logged out BEFORE network request so offline logout stays ended on reload!
+    markPendingLogout()
     forgetStudent(true)
+    await flushPendingLogout()
   },
 
   loadHome: async () => {
@@ -210,10 +229,10 @@ export const useSession = create<SessionState>((set, get) => ({
     }
   },
 
-  chooseSprout: async (sproutKind) => {
+  chooseSprout: async (sproutKind, replace = false) => {
     const student = get().student
     if (!student) return null
-    await call(api.PUT('/me/sprout', { body: { sproutKind } }))
+    await call(api.PUT('/me/sprout', { body: { sproutKind, ...(replace ? { replace: true } : {}) } }))
     const prev = get().garden
     if (prev) {
       const next = { ...prev, sproutKind }

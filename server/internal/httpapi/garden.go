@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/db"
@@ -57,7 +59,16 @@ func (s *Server) SetSprout(ctx context.Context, req api.SetSproutRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	_, err = s.pool.Exec(ctx, "INSERT INTO student_sprouts(student_id,kind) VALUES($1,$2) ON CONFLICT(student_id) DO UPDATE SET kind=excluded.kind", st.ID, string(req.Body.SproutKind))
+	if req.Body.Replace != nil && *req.Body.Replace {
+		_, err = s.pool.Exec(ctx, "INSERT INTO student_sprouts(student_id,kind) VALUES($1,$2) ON CONFLICT(student_id) DO UPDATE SET kind=excluded.kind", st.ID, string(req.Body.SproutKind))
+		return api.SetSprout204Response{}, err
+	}
+	// First-time seed choice refuses to overwrite an already-chosen sprout (Codex 7).
+	var chosen string
+	err = s.pool.QueryRow(ctx, "INSERT INTO student_sprouts(student_id,kind) VALUES($1,$2) ON CONFLICT(student_id) DO NOTHING RETURNING kind", st.ID, string(req.Body.SproutKind)).Scan(&chosen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errConflict("sprout_already_chosen", "你已经选过小芽啦，想换一颗请去收集册里点「换一颗芽」。")
+	}
 	return api.SetSprout204Response{}, err
 }
 

@@ -700,7 +700,7 @@ describe('CollectionPage & SelfStudyPage (P5)', () => {
     expect(screen.getByText('已解锁 2 / 6 个形态')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /换一颗芽/ }))
     fireEvent.click(screen.getByRole('button', { name: /叶荚小芽/ }))
-    expect(chooseMock).toHaveBeenCalledWith('sprout3')
+    expect(chooseMock).toHaveBeenCalledWith('sprout3', true)
     expect(await screen.findByText(/142 片叶子和当前成长阶段都原样保留/)).toBeTruthy()
   })
 
@@ -743,5 +743,54 @@ describe('CollectionPage & SelfStudyPage (P5)', () => {
     const retryLabel = await screen.findByText('再练一遍')
     expect(retryLabel.className).toContain('secondary')
     expect(retryLabel.className).not.toContain('primary')
+  })
+})
+
+describe('Piece C: Offline logout and garden 5xx protection (Codex 1 & 7)', () => {
+  it('offline logout keeps device logged out on restore and flushes POST /auth/logout once back online', async () => {
+    const postSpy = vi.spyOn(api, 'POST')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: undefined, response: new Response(null, { status: 204 }) } as never)
+    const getSpy = vi.spyOn(api, 'GET').mockResolvedValue({
+      data: { user: { id: 'brother-1', displayName: '哥哥', studentNumber: '1001', userType: 'student' } },
+      response: new Response(),
+    } as never)
+
+    await useSession.getState().logout()
+    expect(useSession.getState().student).toBeNull()
+    expect(localStorage.getItem('vb.logout.pending')).toBe('1')
+
+    // Device comes back online and brother 2 opens /home bookmark -> restore MUST NOT accept brother 1's cookie!
+    await useSession.getState().restore()
+    expect(useSession.getState().student).toBeNull()
+    expect(useSession.getState().status).toBe('anon')
+    expect(getSpy).not.toHaveBeenCalledWith('/auth/me')
+    expect(postSpy).toHaveBeenCalledWith('/auth/logout')
+  })
+
+  it('garden 5xx error never redirects an existing pupil to SeedPicker and never displays fake 0 leaves', async () => {
+    useSession.setState({
+      garden: null,
+      gardenLoaded: true,
+      gardenError: true,
+    })
+    mockGetRoutes({
+      '/me/tasks': { timezone: 'Asia/Shanghai', reviewCount: 0, checkedIn: [], inactive: [], weakWords: [], stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 }, tasks: [] },
+      '/me/dictations': { items: [] },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/start']}>
+        <Routes>
+          <Route path="/start" element={<StartPage />} />
+          <Route path="/home" element={<PupilHomePage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // Must land on /home with retry state, NEVER SeedPicker and NEVER fake "0 片"
+    expect(await screen.findByText('小芽的草地暂时没连上')).toBeTruthy()
+    expect(screen.queryByText('挑一颗种子，种进你的草地')).toBeNull()
+    expect(screen.queryByTestId('habitat-leaves')).toBeNull()
   })
 })

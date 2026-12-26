@@ -31,13 +31,34 @@ export type HabitatMoment =
  */
 export function SproutHabitat({
   garden,
+  gardenError = false,
+  onRetryGarden,
   stickerCount,
   moment = null,
 }: {
   garden: Garden | null
+  gardenError?: boolean
+  onRetryGarden?: () => void
   stickerCount: number
   moment?: HabitatMoment
 }) {
+  // Codex 7: when garden failed to load and no cache exists, never pretend 0 leaves or seed stage!
+  if (gardenError && !garden) {
+    return (
+      <section className="habitat-card" data-mood="well" aria-label="小芽的草地">
+        <div className="relative z-10 flex min-h-[260px] flex-col items-center justify-center gap-3 px-4 py-8 text-center">
+          <div className="text-[15px] font-bold text-ink">小芽的草地暂时没连上</div>
+          <p className="text-xs text-[var(--ink-soft)]">你的叶片和小芽都好好留在服务器上，不会少。</p>
+          {onRetryGarden && (
+            <button type="button" onClick={onRetryGarden} className="pupil-note-btn primary">
+              再试一次
+            </button>
+          )}
+        </div>
+      </section>
+    )
+  }
+
   const kind: SproutKind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
   const leaves = garden?.leaves ?? 0
   const stage = stageFromLeaves(leaves)

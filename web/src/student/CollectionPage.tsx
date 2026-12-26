@@ -116,7 +116,7 @@ export function CollectionPage() {
     setSwitchBusy(true)
     setSwitchMsg(null)
     try {
-      await chooseSprout(nextKind)
+      await chooseSprout(nextKind, true)
       sfx('win')
       setSwitchMsg(`已经换成${sproutInfo(nextKind).name}，${leaves} 片叶子和当前成长阶段都原样保留。`)
       setSwitchingOpen(false)

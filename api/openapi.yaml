@@ -1863,7 +1863,9 @@ components:
       additionalProperties: false
     SproutChoice:
       type: "object"
-      properties: {"sproutKind": {"type": "string", "enum": ["sprout1", "sprout2", "sprout3"]}}
+      properties:
+        sproutKind: {"type": "string", "enum": ["sprout1", "sprout2", "sprout3"]}
+        replace: {"type": "boolean"}
       required: ["sproutKind"]
       additionalProperties: false
     Garden:

@@ -492,3 +492,28 @@ func TestTaskRoundMissingBreakdownAndNextDictation(t *testing.T) {
 		t.Fatalf("expected nextDictationId=nil and completedAt set, got next=%v completedAt=%v", dItem3["nextDictationId"], dItem3["completedAt"])
 	}
 }
+
+func TestSetSproutRefusesBlindOverwriteUnlessReplaceTrue(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	st := e.client()
+	want(t, st.loginStudent(w.s1num, w.s1pw), 200, "login")
+
+	// First choice succeeds without replace flag
+	want(t, st.put(v1+"me/sprout", map[string]any{"sproutKind": "sprout1"}), 204, "first choice")
+	// Blind second choice without replace=true MUST return 409 sprout_already_chosen and keep sprout1!
+	conflict := st.put(v1+"me/sprout", map[string]any{"sproutKind": "sprout2"})
+	want(t, conflict, 409, "blind overwrite refused")
+	g1 := st.get(v1 + "me/garden")
+	want(t, g1, 200, "garden still sprout1")
+	if g1.body["sproutKind"] != "sprout1" {
+		t.Fatalf("expected sprout1 preserved, got %v", g1.body["sproutKind"])
+	}
+	// Explicit 换一颗芽 (replace=true) succeeds and updates to sprout3
+	want(t, st.put(v1+"me/sprout", map[string]any{"sproutKind": "sprout3", "replace": true}), 204, "explicit replace")
+	g2 := st.get(v1 + "me/garden")
+	want(t, g2, 200, "garden now sprout3")
+	if g2.body["sproutKind"] != "sprout3" {
+		t.Fatalf("expected sprout3 after replace, got %v", g2.body["sproutKind"])
+	}
+}

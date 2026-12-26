@@ -115,6 +115,7 @@ export function PupilHomePage() {
   const student = useSession((s) => s.student)!
   const home = useSession((s) => s.home)
   const garden = useSession((s) => s.garden)
+  const gardenError = useSession((s) => s.gardenError)
   const logout = useSession((s) => s.logout)
   const navigate = useNavigate()
   const location = useLocation()
@@ -408,7 +409,13 @@ export function PupilHomePage() {
         <div className="pupil-home-grid">
           {/* Left column (tablet/desktop): Solo Sprout Habitat + Desktop Ranking */}
           <div className="pupil-home-left">
-            <SproutHabitat garden={garden} stickerCount={stickerCount} moment={moment} />
+            <SproutHabitat
+              garden={garden}
+              gardenError={gardenError}
+              onRetryGarden={() => void useSession.getState().loadGarden()}
+              stickerCount={stickerCount}
+              moment={moment}
+            />
 
             {/* Tablet / Desktop ranking sits directly below habitat */}
             {ranking?.visible && (
