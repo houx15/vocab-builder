@@ -55,17 +55,14 @@ function FallbackUnitEmblem({ title }: { title: string }) {
 }
 
 function StickerArt({ pack, size }: { pack: Pack; size: number }) {
-  if (pack.unit.sticker) {
-    return <img src={assetUrl(pack.unit.sticker)} alt="" width={size} height={size} className="inline-block" draggable={false} />
-  }
-  const img = pickStickerWordImage(pack)
+  const img = pack.unit.sticker || pickStickerWordImage(pack)
   return (
     <div
-      className="inline-flex items-center justify-center rounded-full border-[3px] border-[var(--line)] bg-white p-2 shadow-[var(--shadow-pop)]"
+      className="inline-flex items-center justify-center rounded-full border-[3px] border-[var(--line)] bg-white p-1.5 shadow-[var(--shadow-pop)]"
       style={{ width: size, height: size }}
     >
       {img ? (
-        <img src={assetUrl(img)} alt="" className="h-full w-full object-contain" draggable={false} />
+        <img src={assetUrl(img)} alt="" className="h-full w-full object-cover [clip-path:circle(46%)]" draggable={false} />
       ) : (
         <FallbackUnitEmblem title={pack.unit.title} />
       )}

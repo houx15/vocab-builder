@@ -44,8 +44,8 @@ func (s *Server) backfillLeaves(ctx context.Context) error {
 			}
 		}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
- SELECT w.student_id,w.unit_id,c.spelling,c.meaning,coalesce(w.first_mastered_at,w.updated_at)
+	_, err := s.pool.Exec(ctx, `INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at,proven_at)
+ SELECT w.student_id,w.unit_id,c.spelling,c.meaning,coalesce(w.first_mastered_at,w.updated_at),coalesce(w.first_mastered_at,w.updated_at)
  FROM word_states w JOIN unnest($1::text[],$2::text[],$3::text[],$4::text[]) AS c(unit_id,word_id,spelling,meaning)
  USING(unit_id,word_id)
  WHERE w.has_mastered_once AND NOT EXISTS (SELECT 1 FROM leaf_awards l

@@ -99,11 +99,11 @@ WITH chosen AS (
  ORDER BY t.assigned_at DESC,t.id LIMIT 1
 ), scores AS (
  SELECT s.id,s.display_name,
- count(*) FILTER(WHERE a.earned_at >= $3) words,
- count(*) FILTER(WHERE a.earned_at < $3 AND a.earned_at <= $4::timestamptz-interval '168 hours') previous
+ count(*) FILTER(WHERE a.proven_at >= $3) words,
+ count(*) FILTER(WHERE a.proven_at < $3 AND a.proven_at <= $4::timestamptz-interval '168 hours') previous
  FROM chosen c JOIN student_group_members m USING(group_id)
  JOIN students s ON s.id=m.student_id AND s.teacher_id=$2 AND s.deleted_at IS NULL
- LEFT JOIN leaf_awards a ON a.student_id=s.id AND NOT a.self_checked AND a.earned_at>=greatest(m.created_at,$3::timestamptz-interval '168 hours') AND a.earned_at<=$4
+ LEFT JOIN leaf_awards a ON a.student_id=s.id AND a.proven_at>=greatest(m.created_at,$3::timestamptz-interval '168 hours') AND a.proven_at<=$4
  WHERE c.rank_enabled GROUP BY s.id
 ), ranked AS (
  SELECT *,rank() OVER(ORDER BY words DESC) place,row_number() OVER(ORDER BY words DESC,id) slot,

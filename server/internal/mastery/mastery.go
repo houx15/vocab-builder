@@ -219,6 +219,14 @@ func markCorrect(s *State, at time.Time) {
 // ApplyAll applies attempts in order of At (stable for equal times).
 // changed reports whether the final state differs from s.
 func ApplyAll(s *State, atts []Attempt, p Params) (State, bool) {
+	next, changed, _ := ApplyAllWithProof(s, atts, p)
+	return next, changed
+}
+
+// ApplyAllWithProof reports the first successful mastery event in this batch.
+// FirstMasteredAt may instead refer to an earlier, self-checked dictation.
+func ApplyAllWithProof(s *State, atts []Attempt, p Params) (State, bool, *time.Time) {
+	var proof *time.Time
 	sorted := slices.Clone(atts)
 	slices.SortStableFunc(sorted, func(x, y Attempt) int { return x.At.Compare(y.At) })
 
@@ -230,6 +238,11 @@ func ApplyAll(s *State, atts []Attempt, p Params) (State, bool) {
 	changed := false
 	for _, a := range sorted {
 		next, ch := Apply(cur, a, p)
+		// A clean spelling can coincide exactly with the last self-check.
+		cleanSpell := a.Context == ContextLearn && a.Activity == ActivitySpell && a.HintsUsed == 0
+		if proof == nil && a.Correct && (ch || cleanSpell) && next.LastCorrectAt != nil && next.LastCorrectAt.Equal(a.At) {
+			proof = timePtr(a.At)
+		}
 		if ch {
 			changed = true
 			out = next
@@ -239,7 +252,7 @@ func ApplyAll(s *State, atts []Attempt, p Params) (State, bool) {
 	if changed && s != nil && out.equal(*s) {
 		changed = false
 	}
-	return out, changed
+	return out, changed, proof
 }
 
 // StatusOf computes the display status at time now (SPEC 6.1/6.2).

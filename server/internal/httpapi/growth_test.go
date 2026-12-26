@@ -88,7 +88,7 @@ func TestWeeklyClassAndPrivacy(t *testing.T) {
 	input["groupId"] = w.group1
 	want(t, w.t1.post(v1+"tasks", input), 200, "class task")
 	add := func(id string, n int, at time.Time) {
-		exec("INSERT INTO leaf_awards SELECT $1,$2,'test'||i||$3::timestamptz::text,'demo',$3 FROM generate_series(1,$4::int)i", id, unitID, at, n)
+		exec("INSERT INTO leaf_awards SELECT $1,$2,'test'||i||$3::timestamptz::text,'demo',$3,false,$3 FROM generate_series(1,$4::int)i", id, unitID, at, n)
 	}
 	add(w.s1id, 2, now.Add(-168*time.Hour))
 	add(w.s1id, 3, now.Add(-2*time.Minute))
@@ -187,7 +187,7 @@ func TestGrowthYearLoad(t *testing.T) {
 		`, peers AS (INSERT INTO students(teacher_id,textbook_id,student_number,display_name,password_hash)
  SELECT teacher_id,textbook_id,'load'||i,'demo'||i,'unused' FROM students,generate_series(1,59)i WHERE id=$1 RETURNING id)
  INSERT INTO student_group_members SELECT $2,id,$3::timestamptz-interval '366 days' FROM peers`,
-		`INSERT INTO leaf_awards SELECT student_id,$4,'fixture'||i,'test',$3::timestamptz-i*interval '8 hours' FROM student_group_members,generate_series(0,1094)i WHERE group_id=$2`,
+		`INSERT INTO leaf_awards SELECT student_id,$4,'fixture'||i,'test',$3::timestamptz-i*interval '8 hours',false,$3::timestamptz-i*interval '8 hours' FROM student_group_members,generate_series(0,1094)i WHERE group_id=$2`,
 		`INSERT INTO attempts(id,student_id,unit_id,word_id,client_ts,context,activity,correct)
  SELECT gen_random_uuid(),$1,$4,$4||'-w'||(i%1095)::text,$3::timestamptz-i*interval '1 hour','review','MC_word_meaning',i%7<>0 FROM generate_series(0,8759)i`,
 	} {
@@ -422,5 +422,119 @@ func TestLeafTimeIndex(t *testing.T) {
 	e := setup(t)
 	if e.count("SELECT count(*) FROM pg_indexes WHERE tablename='leaf_awards' AND indexdef LIKE '%student_id, earned_at%'") != 1 {
 		t.Fatal("weekly index missing")
+	}
+}
+
+func TestBankUsesCurrentMastery(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	old := e.clock().AddDate(0, 0, -40)
+	send := func(a map[string]any) {
+		want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{a}}), 200, "attempt")
+	}
+	for _, id := range []string{"-w001", "-w002"} {
+		send(attempt(unitID+id, "learn", "S5_spell", true, 0, old))
+	}
+	send(attempt(unitID+"-w002", "review", "MC_word_meaning", false, 0, old.AddDate(0, 0, 1)))
+	b := p.get(v1 + "me/word-bank").body["summary"].(map[string]any)
+	if b["consolidating"] != float64(2) || b["mastered"] != float64(0) || b["tricky"] != float64(0) {
+		t.Fatal(b)
+	}
+}
+
+func TestProofWeekIsIndependentOfLeaf(t *testing.T) {
+	e := setup(t)
+	e.setNow(time.Date(2026, 12, 6, 15, 50, 0, 0, time.UTC))
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	if _, err := e.pool.Exec(t.Context(), "UPDATE student_group_members SET created_at=$1", e.clock().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	input := taskInput([]string{w.s1id}, "learn")
+	input["groupId"] = w.group1
+	want(t, w.t1.post(v1+"tasks", input), 200, "class")
+	paper := objAt(p.post(v1+"me/dictations/start", map[string]string{"unitId": unitID}).body, "items", 0)
+	word := func(i int) string { return objAt(paper, "words", i)["wordId"].(string) }
+	send := func(i, hints int) {
+		t.Helper()
+		want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{attempt(word(i), "learn", "S5_spell", true, hints, e.clock())}}), 200, "spell")
+	}
+	send(1, 1)
+	send(2, 1)
+	send(3, 0)
+	e.setNow(e.clock().Add(time.Minute))
+	want(t, p.post(v1+"me/dictations/"+paper["id"].(string)+"/check", gradeSheet(13)), 200, "self")
+	score := func(n int) {
+		t.Helper()
+		if got := p.get(v1 + "me/weekly-ranking").body["myWords"]; got != float64(n) {
+			t.Errorf("weekly got %v want %d", got, n)
+		}
+	}
+	score(1)
+	e.setNow(e.clock().Add(time.Hour))
+	score(0)
+	send(1, 1)
+	score(0)
+	send(1, 0)
+	score(1)
+	e.setNow(e.clock().Add(time.Minute))
+	send(1, 0)
+	score(1)
+	task := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "dictate"))
+	want(t, task, 200, "assign")
+	id := objAt(objAt(task.body, "recipients", 0), "items", 0)["dictationIds"].([]any)[0].(string)
+	want(t, p.post(v1+"me/dictations/"+id+"/submit", map[string]any{"photos": []string{dictationPhoto(t, 20)}}), 200, "submit")
+	grade := gradeSheet(13)
+	grade["comment"] = ""
+	grade["verdicts"].([]any)[0].(map[string]string)["spelling"] = "correct"
+	want(t, w.t1.post(v1+"dictations/"+id+"/publish", grade), 200, "grade")
+	score(12)
+	// Database 13 already had these self-checks and the later evidence.
+	if err := migrate.DownTo(t.Context(), e.pool, 13); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Up(t.Context(), e.pool); err != nil {
+		t.Fatal(err)
+	}
+	score(12)
+	if e.count("SELECT count(*) FROM leaf_awards WHERE self_checked AND proven_at=$1", e.clock().Add(-time.Minute)) != 1 {
+		t.Fatal("lost the earlier clean spelling during migration")
+	}
+	log := p.get(v1 + "me/study-log").body
+	if objAt(log, "days", 0)["leavesEarned"] != float64(3) || objAt(log, "days", 1)["leavesEarned"] != float64(10) {
+		t.Fatal("leaf moved between days")
+	}
+}
+
+func TestPaperCollisionMigration(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	ctx := t.Context()
+	if err := migrate.DownTo(ctx, e.pool, 12); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO dictations(id,teacher_id,student_id,title,pace,words,created_at,submitted_at,published_at,verdicts)
+ SELECT gen_random_uuid(),teacher_id,id,'demo','normal','[{"wordId":"w","unitId":"u","text":"  FiXtUre. ","zh":"same"}]',now(),$2::timestamptz-i*interval '1 day',$2,'[{"spelling":"correct"}]' FROM students,generate_series(1,2)i WHERE id=$1`,
+		`INSERT INTO unit_papers SELECT id,student_id,'u','demo',1,true FROM dictations WHERE student_id=$1 AND submitted_at=$2::timestamptz-interval '1 day'`,
+		`INSERT INTO attempts(id,student_id,word_id,unit_id,context,activity,correct,client_ts) VALUES(gen_random_uuid(),$1,'w','u','dictation','D_spell',true,$2)`,
+		`INSERT INTO leaf_awards VALUES ($1,'u','fixture','same',$2),($1,'u','other','same',$2)`,
+	} {
+		if _, err := e.pool.Exec(ctx, q, w.s1id, e.clock()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrate.Up(ctx, e.pool); err != nil {
+		t.Fatal(err)
+	}
+	first := e.clock().Add(-48 * time.Hour)
+	if e.count("SELECT count(*) FROM leaf_awards WHERE spelling='other' AND earned_at=$1 AND NOT self_checked", e.clock()) != 1 {
+		t.Error("homonym moved")
+	}
+	if e.count("SELECT count(*) FROM leaf_awards WHERE spelling='fixture' AND earned_at=$1 AND NOT self_checked", first) != 1 || e.count("SELECT count(*) FROM attempts WHERE client_ts=$1", first) != 1 {
+		t.Error("earliest hand-in did not win tie")
 	}
 }

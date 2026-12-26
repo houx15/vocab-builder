@@ -88,7 +88,7 @@ func (s *Server) bank(ctx context.Context, detail string) ([]*bankRecord, error)
 		// Keep the newest playable edition, but carry mastery and the earliest
 		// active review from every edition of this spelling and meaning.
 		if state := byID[id]; state != nil {
-			if state.HasMasteredOnce && r.Status != "tricky" {
+			if countsAsMastered(s.wordStateDTO(state, id, unit, now).Status) && r.Status != "tricky" {
 				r.Status = "mastered"
 			}
 			if due := state.NextReviewAt; state.GraduatedAt == nil && due != nil && (r.NextReviewAt == nil || due.Before(*r.NextReviewAt)) {

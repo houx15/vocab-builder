@@ -190,7 +190,12 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 					m := toMastery(r)
 					cur = &m
 				}
-				next, changed := mastery.ApplyAll(cur, atts, s.mp)
+				next, changed, proof := mastery.ApplyAllWithProof(cur, atts, s.mp)
+				if proof != nil {
+					if err := s.awardLeaf(ctx, q, st.ID, atts[0].UnitID, id, *proof, false); err != nil {
+						return err
+					}
+				}
 				if !changed {
 					continue
 				}
@@ -199,11 +204,6 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 				}
 				if _, err := q.UpsertWordState(ctx, upsertParams(st.ID, next)); err != nil {
 					return err
-				}
-				if next.HasMasteredOnce && next.FirstMasteredAt != nil {
-					if err := s.awardLeaf(ctx, q, st.ID, next.UnitID, next.WordID, *next.FirstMasteredAt, false); err != nil {
-						return err
-					}
 				}
 			}
 		}

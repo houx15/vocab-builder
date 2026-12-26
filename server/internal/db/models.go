@@ -153,6 +153,7 @@ type LeafAward struct {
 	Meaning     string
 	EarnedAt    time.Time
 	SelfChecked bool
+	ProvenAt    *time.Time
 }
 
 type LearningEvent struct {
