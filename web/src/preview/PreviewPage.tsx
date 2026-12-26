@@ -6,6 +6,7 @@ import { stopAudio } from '../lib/audio'
 import { useSession } from '../lib/session'
 import { hasTextbookPreview } from './available'
 import { matchingUnit, type Edition } from './intro'
+import { ReturnLink } from '../student/pupilBack'
 import { ReadAlong } from './ReadAlong'
 import { taskSentences, useReadingProgress } from './readingProgress'
 import {
@@ -21,8 +22,8 @@ export function PreviewPage() {
   const [params] = useSearchParams()
   const unitId = params.get('unit')
   const taskId = params.get('task')
-  const returnParam = params.get('return') || '/home'
-  const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
+  const returnTo = !taskId && bookId && unitId
+    ? `/books/${encodeURIComponent(bookId)}/units/${encodeURIComponent(unitId)}` : '/home'
   const home = useSession((s) => s.home)
   const studentId = useSession((s) => s.student?.id)
   const granted = home?.books.filter((book) => hasTextbookPreview(book.bookId))
@@ -51,7 +52,7 @@ export function PreviewPage() {
   }
   return (
     <main className="preview preview-status">
-      <Link to="/home">回到学习首页</Link>
+      <ReturnLink fallback={returnTo}>返回</ReturnLink>
       {!home ? <p role="status">正在加载教材…</p> : !granted?.length ? <p>已开通的书暂时没有点读内容。</p>
         : !canRead ? <p role="alert">这本书的点读预习尚未开通。 <Link to="/preview">查看我的教材</Link></p>
           : <p role="alert">这本书里找不到指定的单元。</p>}
@@ -80,11 +81,11 @@ function PreviewBook({ bookId, target, taskId, returnTo, books }: {
     {error ? <div role="alert" className="preview-controls">
       {error}
       <button className="btn bg-white" onClick={() => { setError(''); setRetry((n) => n + 1) }}>重试</button>
-      <Link to="/home">回到学习首页</Link>
+      <ReturnLink fallback={returnTo}>返回</ReturnLink>
     </div> : <p role="status">正在加载点读内容…</p>}
   </main>
   const intro = target && matchingUnit(edition.book, bookId, target.unitId, target.unitTitle ?? '')
-  if (target && !intro) return <main className="preview-status" role="alert">这节课暂无对应的点读内容。<Link to="/home">回到学习首页</Link></main>
+  if (target && !intro) return <main className="preview-status" role="alert">这节课暂无对应的点读内容。<ReturnLink fallback={returnTo}>返回</ReturnLink></main>
   const task = intro && target ? { unit: intro, id: target.unitId, taskId } : undefined
   return <Reader edition={edition} task={task} returnTo={returnTo} books={books} />
 }
@@ -123,7 +124,16 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
   }, [book, assigned])
   const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds, task?.taskId)
   const { done, ready, saved } = progress
-  const [pickedIndex, setIndex] = useState<number>()
+  const student = useSession(s => s.student?.id)
+  const bookmark = task && student ? `vb.page.${student}.${task.id}.${task.taskId ?? 'self'}` : null
+  const [pickedIndex, setIndex] = useState<number | undefined>(() => {
+    if (!bookmark) return
+    try {
+      const page = localStorage.getItem(bookmark)
+      const i = page === null ? -1 : numbers.indexOf(Number(page))
+      if (i >= 0) return i
+    } catch { /* resume from heard sentences */ }
+  })
   const nextUnfinished = numbers.findIndex(n => entries.get(n)?.some(p => !turnDone(p.sentence, done)))
   const focused = pickedIndex ?? (task ? (nextUnfinished < 0 ? numbers.length - 1 : nextUnfinished) : 0)
   const [direction, setDirection] = useState(0)
@@ -152,18 +162,26 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     })
     observer.observe(host)
     return () => observer.disconnect()
-  }, [])
+  }, [ready])
   const spreads = useMemo(() => bookSpreads(numbers, wide && !large, !assigned), [numbers, wide, large, assigned])
   const visible = spreads.find(group => group.includes(focused)) ?? [focused]
   const left = visible[0], right = visible[visible.length - 1]
   const unfinished = (i: number) => entries.get(numbers[i])?.find(p => !turnDone(p.sentence, done))
-  const index = task ? (visible.find(i => unfinished(i)) ?? focused) : focused
+  const index = task && !unfinished(focused) ? (visible.find(i => unfinished(i)) ?? focused) : focused
   const number = numbers[index]
   const page = book.pages[number]
   const passages = entries.get(number) ?? []
   const current = unfinished(index)
-  const locked = !!task && (!ready || !!current)
+  useEffect(() => {
+    if (bookmark && ready && numbers[focused] != null) {
+      try { localStorage.setItem(bookmark, String(numbers[focused])) } catch { /* optional bookmark */ }
+    }
+  }, [bookmark, ready, focused, numbers])
   const final = right === numbers.length - 1
+  const pageStrip = useRef<HTMLElement>(null)
+  useEffect(() => {
+    pageStrip.current?.querySelector('[aria-current]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }, [left, ready])
   const previous = left - 1
   const following = right + 1
   const double = visible.length === 2
@@ -179,7 +197,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     audio.current?.pause()
   }
   const go = (next: number) => {
-    if (numbers[next] == null || (task && next > index && (locked || next > following))) return
+    if (numbers[next] == null) return
     close()
     setDirection(Math.sign(next - index))
     setIndex(next)
@@ -216,7 +234,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
   }
   function read(passage: Passage, y: number) {
     setContents(false)
-    if (!task) setIndex(numbers.indexOf(passage.sentence.pdfPage))
+    setIndex(numbers.indexOf(passage.sentence.pdfPage))
     setCard({ ...passage, above: y > window.innerHeight / 2 })
     play(passage.sentence.audio, passage.sentence.id)
   }
@@ -258,7 +276,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
       e.currentTarget.setPointerCapture(d.id)
       close()
     }
-    const next = dx === 0 || (locked && dx < 0) ? undefined : book.pages[numbers[dx < 0 ? following : previous]]
+    const next = dx === 0 ? undefined : book.pages[numbers[dx < 0 ? following : previous]]
     const fraction = Math.min(.97, Math.abs(dx) / el.offsetWidth)
     el.style.setProperty('--fold', (next ? 68 : 7) * fraction * Math.sign(dx) + 'deg')
     el.style.setProperty('--slide', (next ? 25 : 3) * fraction * Math.sign(dx) + '%')
@@ -278,27 +296,31 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     if (e.type === 'pointerup' && Math.abs(dx) >= Math.min(64, el.offsetWidth * .15)) go(dx < 0 ? following : previous)
   }
 
-  if (!page) return <main className="preview-status" role="alert">这本书暂时没有可读页。 <Link to="/home">回到学习首页</Link></main>
+  if (!page) return <main className="preview-status" role="alert">这本书暂时没有可读页。 <ReturnLink fallback={returnTo}>返回</ReturnLink></main>
   if (awaitingProgress) return <main className="preview preview-status">
     {progress.error ? <p role="alert">{progress.error} <button className="btn" onClick={progress.retry}>重试</button></p>
-      : <p role="status">正在加载跟读进度…</p>}
+      : <p role="status">正在加载点读进度…</p>}
   </main>
   const title = task?.unit.title ?? embeddedUnit?.title ?? book.book.title
   const pageLabel = (n: number) => book.pages[n].printedPage != null ? `第 ${book.pages[n].printedPage} 页` : `书页 ${n}`
-  const label = double && !task ? visible.map(i => book.pages[numbers[i]].printedPage ?? numbers[i]).join(' – ') : pageLabel(number)
+  const label = double ? visible.map(i => book.pages[numbers[i]].printedPage ?? numbers[i]).join(' – ') : pageLabel(number)
   const heardTurn = card && heard === card.sentence.id
   const words = card && (heardTurn || readOnly) ? turnWords(card.unit, card.sentence) : []
   const finished = task && nextUnfinished < 0 && saved
   const Root = readOnly ? 'div' : 'main'
   return (
-    <Root className={`preview preview-reader${readOnly ? ' preview-embedded' : ''}`} aria-label="点读预习" data-mode={task ? 'task' : 'book'}
+    <Root className={`preview preview-reader${readOnly ? ' preview-embedded' : ''}`} aria-label="点读预习" data-mode={task?.taskId ? 'task' : task ? 'self' : 'book'}
       onClickCapture={e => {
         if ((card || contents) && !(e.target as Element).closest('.preview-card, .preview-contents, button, a')) close()
       }}>
       <audio ref={audio} preload="none"
         onPlaying={() => {
           window.clearTimeout(pending.current?.timer)
-          if (pending.current?.turn) setHeard(pending.current.turn)
+          const turn = pending.current?.turn
+          if (turn) {
+            setHeard(turn)
+            if (task && card?.sentence.id === turn) progress.markDone(card.sentence.partIds)
+          }
         }}
         onError={e => {
           if (!pending.current || !e.currentTarget.error) return
@@ -315,11 +337,10 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
           }
         }} />
       <header className="preview-bar">
-        {!readOnly && task && !finished && <Link to="/home" aria-label="稍后继续" title="稍后继续"><Icon name="home" size={21} /></Link>}
-        {!readOnly && !task && <Link aria-label="回到学习首页" title="回到学习首页" to="/home"><Icon name="home" size={21} /></Link>}
+        {!readOnly && <ReturnLink fallback={returnTo} aria-label="返回"><Icon name="arrow-left" size={21} /></ReturnLink>}
         {!readOnly && !task && <button aria-expanded={contents} onClick={() => { close(); setContents(!contents) }}><Icon name="book" size={19} />目录</button>}
         <h1>{title}</h1>
-        {task && <small className="preview-count" aria-label="单元跟读进度">{turns.filter(t => turnDone(t, done)).length} / {turns.length}</small>}
+        {task && <small className="preview-count" aria-label="单元点读进度">{turns.filter(t => turnDone(t, done)).length} / {turns.length}</small>}
         <button onClick={() => { close(); setIndex(index); setLarge(!large); scan.current?.scrollTo(0, 0) }}><Icon name="search" size={18} />{large ? '整页' : '放大'}</button>
       </header>
       <section className="preview-scan" ref={scan} aria-label="教材原页" data-page={number} data-index={index}
@@ -333,7 +354,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
             const n = numbers[i], leaf = book.pages[n]
             return <div key={n} className="preview-sheet" data-direction={direction}
               style={{ aspectRatio: `${leaf.width} / ${leaf.height}`, '--ratio': leaf.width / leaf.height } as CSSProperties}>
-              <div className="preview-page" data-page={n} inert={!!task && i > index && locked}
+              <div className="preview-page" data-page={n}
                 onClick={() => { if (!task) setIndex(i) }}>
                 <img src={base + leaf.image} draggable={false} alt={`教材${pageLabel(n)}`} width={leaf.width} height={leaf.height}
                   onError={() => setError('教材页加载失败，请重新翻到这一页。')} />
@@ -355,17 +376,35 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
           })}
         </div>
       </section>
-      <footer className="preview-bar">
-        <button aria-label="上一页" disabled={previous < 0} onClick={() => go(previous)}><Icon name="arrow-right" className="rotate-180" /></button>
-        <span aria-live="polite">{label}</span>
-        {task && (finished ? (
-          <Link className="preview-learn" to={returnTo} replace aria-label="回到上一页"><Icon name="check" size={18} />已读完，返回</Link>
-        ) : current ? (
-          <button className="preview-guide" data-testid="read-current" onClick={readCurrent}>
-            <Icon name="play" size={16} />听这句
+      <footer className="preview-footer">
+        {task && <nav ref={pageStrip} className="preview-pages" aria-label="单元页码">
+          {numbers.map((n, i) => {
+            const missing = !!unfinished(i)
+            return <button key={n} aria-current={visible.includes(i) ? 'page' : undefined}
+              aria-label={pageLabel(n) + (missing ? '，未听完' : '，已听完')}
+              data-unheard={missing} onClick={() => go(i)}>{book.pages[n].printedPage ?? n}</button>
+          })}
+        </nav>}
+        <div className="preview-bar">
+          <button aria-label="上一页" disabled={previous < 0} onClick={() => go(previous)}>
+            {previous < 0 ? '首页' : <Icon name="arrow-left" />}
           </button>
-        ) : <small role="status">{nextUnfinished < 0 ? '正在保存…' : '读完了，翻页吧'}</small>)}
-        <button aria-label="下一页" disabled={locked || final} onClick={() => go(following)}><Icon name="arrow-right" /></button>
+          <span aria-live="polite">{label}</span>
+          {task && (finished ? (
+            <ReturnLink className="preview-learn" fallback={returnTo}><Icon name="check" size={18} />已读完，返回</ReturnLink>
+          ) : final && nextUnfinished >= 0 && nextUnfinished < left ? (
+            <button className="preview-guide" onClick={() => go(nextUnfinished)}>去首个未听页</button>
+          ) : current ? (
+            <button className="preview-guide" data-testid="read-current" onClick={readCurrent}>
+              <Icon name="play" size={16} />听这句
+            </button>
+          ) : nextUnfinished >= 0 ? (
+            <button className="preview-guide" onClick={() => go(nextUnfinished)}>去未听页</button>
+          ) : <small role="status">{progress.error ? '' : '正在保存…'}</small>)}
+          <button aria-label="下一页" disabled={final} onClick={() => go(following)}>
+            {final ? '末页' : <Icon name="arrow-right" />}
+          </button>
+        </div>
       </footer>
       {!task && contents && (
         <aside className="preview-contents" aria-label="教材目录">
@@ -389,15 +428,8 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
               close()
             }}>无声读完</button>}
           </>}
-          {!readOnly && heardTurn && (turnDone(card.sentence, done)
-            ? <p className="preview-done"><Icon name="check" size={18} />已跟读</p>
-            : <ReadAlong key={heard} onBeforeRecord={stopClip} onRecording={setRecording} onDone={() => {
-              const active = visible.find(i => entries.get(numbers[i])?.some(p =>
-                p.sentence !== card.sentence && !turnDone(p.sentence, done)))
-              setIndex(active ?? index)
-              progress.markDone(card.sentence.partIds)
-              close()
-            }} />)}
+          {!readOnly && heardTurn && <ReadAlong key={heard} onBeforeRecord={stopClip}
+            onRecording={setRecording} onDone={close} />}
           <section aria-label="句子解析" inert={recording}>
             <button className="preview-sentence" lang="en" onClick={() => play(card.sentence.audio, card.sentence.id)}>
               <Icon name="play" size={17} /> {card.sentence.text}

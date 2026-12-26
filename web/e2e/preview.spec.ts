@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ensureTeacher, startApi, stopApi, studentLogin, teacherApi, unlock } from './helpers'
+import { ensureTeacher, startApi, stopApi, teacherApi } from './helpers'
 import type { StudentHome } from '../src/lib/session'
 
 const books = ['pep-test-g3a', 'pep-test-g4a', 'pep-test-g5a', 'pep-test-g6a']
@@ -21,6 +21,20 @@ test.beforeEach(async ({ page }) => {
     }, true)
   })
 })
+
+async function unlock(page: Page) {
+  await page.locator('[data-sprout-option="sprout2"]').click()
+  await page.getByRole('button', { name: /种下/ }).click()
+}
+
+async function studentLogin(page: Page, number: string, password: string) {
+  await page.goto('/login')
+  await page.locator('input[autocomplete=username]').fill(number)
+  await page.locator('input[type=password]').fill(password)
+  await page.getByRole('button', { name: '登录' }).click()
+  await unlock(page)
+  await page.waitForURL('**/home')
+}
 
 async function heard(page: Page, previous = '') {
   await page.waitForFunction((previous) => {
@@ -46,7 +60,7 @@ test('landscape starts with a cover and turns two pages at a time until zoomed',
   const studentNumber = `e2e-spread-${info.project.name}-${Date.now() % 100000}`
   await teacher.post('/students', { studentNumber, displayName: '横屏点读', password: 'pass1', bookIds: [books[0]] })
   await studentLogin(page, studentNumber, 'pass1')
-  await page.getByRole('link', { name: '点读预习', exact: true }).click()
+  await page.goto('/preview')
   const scan = page.getByRole('region', { name: '教材原页' })
   const sheets = scan.locator('.preview-page[data-page]')
   const next = page.getByRole('button', { name: '下一页' })
@@ -92,7 +106,7 @@ test('open every granted primary book, turn pages and listen to whole bubbles', 
   const number = `e2e-preview-${info.project.name}-${Date.now() % 100000}`
   await teacher.post('/students', { studentNumber: number, displayName: '点读测试', password: 'pass1', bookIds: books })
   await studentLogin(page, number, 'pass1')
-  await page.getByRole('link', { name: '点读预习', exact: true }).click()
+  await page.goto('/preview')
   const menu = page.getByRole('button', { name: '目录', exact: true })
   const directory = page.getByRole('navigation', { name: '目录', exact: true })
   const scan = page.getByRole('region', { name: '教材原页' })
@@ -165,144 +179,108 @@ test('an assigned reading resumes at its first unfinished sentence and leaves vo
     })
     studentIds.push(created.student.id)
   }
-  await teacher.post('/assignments', { unitId, studentIds })
+  const task = await teacher.post('/tasks', {
+    requestId: crypto.randomUUID(), studentIds, units: [{ unitId, modules: ['read'] }],
+    dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+  })
   const state = async () => {
     const home: StudentHome = await (await page.request.get('/api/v1/me/home')).json()
     return home.units.find(u => u.unitId === unitId)!
   }
   await studentLogin(page, number + 'a', 'pass1')
-  const intro = page.getByRole('link', { name: '开始点读', exact: true })
-  const task = `/books/${books[0]}/preview?unit=${unitId}`
-  await expect(intro).toHaveAttribute('href', task, media)
+  const intro = page.locator(`[data-task-id="${task.id}"] button`, { hasText: '点读' })
   const before = await state()
-  expect(before.wordCounts).toBeDefined()
   const url = '**' + content(books[0])
   await page.route(url, route => route.fulfill({ status: 503 }))
   await intro.click()
-  await expect(page.getByRole('alert').getByRole('link', { name: '回到学习首页' })).toHaveAttribute('href', '/home')
+  await expect(page.getByRole('alert').getByRole('link', { name: '返回' })).toHaveAttribute('href', '/home')
   await page.unroute(url)
   await page.getByRole('button', { name: '重试' }).click()
   await expect(page.locator('main.preview-reader')).toHaveAttribute('data-mode', 'task', media)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Unit 2 Different families')
   const scan = page.getByRole('region', { name: '教材原页' })
   const next = page.getByRole('button', { name: '下一页' })
   const read = page.getByTestId('read-current')
-  const count = page.getByLabel('单元跟读进度')
-  const confirm = page.getByRole('button', { name: '我已跟读' })
-  const exit = page.getByRole('link', { name: '回到学习首页' })
+  const count = page.getByLabel('单元点读进度')
   const total = Number((await count.innerText()).split('/')[1])
   expect(total).toBeGreaterThan(1)
-  await expect(page.getByRole('button', { name: '目录' })).toHaveCount(0)
-  await expect(exit).toHaveCount(0)
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
+  await expect(scan.locator('[inert]')).toHaveCount(0)
   await page.keyboard.press('ArrowRight')
-  await swipeLeft(page)
+  await expect(scan).not.toHaveAttribute('data-index', '0')
+  await page.locator('.preview-pages button').last().click()
+  await expect(next).toHaveText('末页')
+  await expect(page.locator('.preview-learn')).toHaveCount(0)
+  await page.getByRole('button', { name: '去首个未听页' }).click()
   await expect(scan).toHaveAttribute('data-index', '0')
   const first = await scan.locator('[data-current=true]').getAttribute('data-sentence-id')
+  const saving = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/' + unitId + '/progress'), media)
   await read.click()
   await heard(page)
-  await expect(confirm).toBeVisible(media)
-  await expect(page.locator('main.preview-reader audio')).toHaveJSProperty('ended', true)
-  await expect(next).toBeDisabled()
-  await expect(count).toHaveText('0 / ' + total)
-  const saving = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/' + unitId + '/progress'), media)
-  await confirm.click()
-  const result = await saving
-  expect((await result.json()).position.reading.read).toEqual([0, 1, 2])
-  // Load without this device's reading copy to prove the server can resume the task.
+  expect((await (await saving).json()).position.reading.read).toEqual([0, 1, 2])
   await page.evaluate(() => {
     for (const key of Object.keys(localStorage)) if (key.startsWith('vb.reading.')) localStorage.removeItem(key)
   })
-  await page.goto('/home')
-  await unlock(page)
-  const resume = page.getByRole('link', { name: '继续点读', exact: true })
-  await expect(resume).toHaveAttribute('href', task, media)
-  await resume.click()
+  await page.reload()
   await expect(count).toHaveText('1 / ' + total, media)
   await expect(scan.locator('[data-current=true]')).not.toHaveAttribute('data-sentence-id', first!)
-  const sheets = scan.locator('.preview-page[data-page]')
-  let crossed = false
   for (let done = 1; done < total; done++) {
-    if (await next.isEnabled()) await next.click()
-    await expect(next).toBeDisabled()
-    const pair = await sheets.evaluateAll(pages => pages.map(p => p.dataset.page!))
-    const leftActive = pair.length === 2 && pair[0] === await scan.getAttribute('data-page')
-    if (leftActive) {
-      expect(Number(pair[1])).toBe(Number(pair[0]) + 1)
-      await expect(sheets.nth(1)).toHaveJSProperty('inert', true)
-    }
+    await page.locator('.preview-pages [data-unheard=true]').first().click()
     await read.click()
-    await expect(confirm).toBeVisible(media)
-    await confirm.click()
     await expect(count).toHaveText((done + 1) + ' / ' + total)
-    if (leftActive && !await sheets.first().locator('[data-sentence-id][data-done=false]').count()) {
-      // Completing the left page unlocks the right side in place, not a new spread.
-      await expect(scan).toHaveAttribute('data-page', pair[1])
-      await expect(sheets.nth(1)).toHaveJSProperty('inert', false)
-      await expect(sheets.nth(1).locator('[data-current=true]')).toHaveCount(1)
-      await expect(next).toBeDisabled()
-      crossed = true
-    }
+    await page.keyboard.press('Escape')
   }
-  expect(crossed).toBeTruthy()
-  await exit.click(media)
+  await expect(page.locator('.preview-pages [data-unheard=true]')).toHaveCount(0)
+  await page.locator('.preview-learn').click(media)
   await expect(page).toHaveURL('/home')
-  await expect(page.locator('.garden-action')).toHaveAttribute('href', '/unit/' + unitId, media)
+  const board = await (await page.request.get('/api/v1/me/tasks')).json()
+  const item = board.tasks.find((t: { id: string }) => t.id === task.id).recipients[0].items[0]
+  expect(item.position.reading).toMatchObject({ total: 75, read: Array.from({ length: 75 }, (_, i) => i) })
+  expect(item.completedAt).toBeTruthy()
   const after = await state()
-  expect(after.position?.reading).toMatchObject({ total: 75, read: Array.from({ length: 75 }, (_, i) => i) })
   expect(after.status).not.toBe('completed')
   expect(after.wordCounts).toEqual(before.wordCounts)
-
-  await page.getByRole('button', { name: '退出', exact: true }).click()
+  await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page).toHaveURL('/login')
   await studentLogin(page, number + 'b', 'pass1')
-  await expect(intro).toHaveAttribute('href', task, media)
   await intro.click()
   await expect(count).toHaveText('0 / ' + total, media)
 })
 
-test('teacher can switch off the suggested reading on a separate device without blocking the book', async ({browser,page}, info) => {
-  test.skip(!!process.env.E2E_REMOTE, 'local disposable teacher only')
-  const desk = await browser.newPage()
-  const teacher = await teacherApi(desk.request)
+test('a words-only task leaves self-study reading free, with one-step returns', async ({ page, request }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const teacher = await teacherApi(request)
   const number = 'rules-' + info.project.name + '-' + (Date.now() % 100000)
   const { student } = await teacher.post('/students', {
-    studentNumber: number, displayName: '规则测试', password: 'pass1', bookIds:[books[0]],
+    studentNumber: number, displayName: '规则测试', password: 'pass1', bookIds: [books[0]],
   })
   const unitId = books[0] + '-u1'
-  await teacher.post('/assignments', {unitId, studentIds:[student.id]})
-  await desk.goto('/teacher')
-  const rules = desk.getByRole('button',{name:'推荐规则'})
-  const enable = desk.getByRole('checkbox',{name:'新单元先点读预习'})
-  const save = desk.getByRole('button',{name:'保存规则'})
-  await rules.click()
-  await expect(enable).toBeChecked()
-  await enable.uncheck()
-  await save.click()
-  await expect(save).toHaveCount(0)
-  try {
-    await studentLogin(page, number, 'pass1')
-    await expect(page.locator('.garden-action')).toHaveAttribute('href', '/unit/'+unitId)
-    await expect(page.locator('.assignment-card')).toHaveAttribute('href', '/unit/'+unitId)
-    expect((await (await page.request.get('/api/v1/me/home')).json()).previewFirst).toBe(false)
-    await expect(page.getByRole('link',{name:'点读预习',exact:true}).first()).toBeVisible()
-    await desk.reload()
-    await rules.click()
-    await expect(enable).not.toBeChecked()
-  } finally {
-    if (!await enable.isVisible()) await rules.click()
-    await enable.check()
-    await save.click()
-    await expect(save).toHaveCount(0)
-    await desk.close()
-  }
-  // A student already on the home screen should see the updated default.
-  await page.bringToFront()
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  const path = '/books/'+books[0]+'/preview?unit='+unitId
-  await expect(page.locator('.garden-action')).toHaveAttribute('href',path)
-  await expect(page.locator('.assignment-card')).toHaveAttribute('href',path)
-  await expect(page.locator('.unit-card').first()).toHaveAttribute('href',path)
+  await teacher.post('/tasks', {
+    requestId: crypto.randomUUID(), studentIds: [student.id], units: [{ unitId, modules: ['learn'] }],
+    dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+  })
+  await studentLogin(page, number, 'pass1')
+  await expect(page.locator('[data-task-id] .pupil-mod-chip')).toHaveText('单词')
+  await page.goto('/books')
+  await page.locator(`[data-unit-id="${unitId}"]`).click()
+  const hub = page.url()
+  await page.locator('.unit-hub-mod-card', { hasText: '点读' }).click()
+  const scan = page.locator('.preview-scan')
+  await expect(scan).toHaveAttribute('data-index', '0')
+  await swipeLeft(page)
+  await expect(scan).toHaveAttribute('data-index', '1')
+  await page.keyboard.press('ArrowLeft')
+  await expect(scan).toHaveAttribute('data-index', '0')
+  await page.getByRole('button', { name: '下一页' }).click()
+  await page.reload()
+  await expect(scan).toHaveAttribute('data-index', '1')
+  const back = page.getByRole('link', { name: '返回', exact: true })
+  await back.click()
+  await expect(page).toHaveURL(hub)
+  await page.goBack()
+  await expect(page).toHaveURL('/books')
+  await page.goto(`/books/${books[0]}/preview?unit=${unitId}`)
+  await back.click()
+  await expect(page).toHaveURL(hub)
 })
 
 test('Hi and name play the same whole bubble, then the word is available below', async ({ page, request }) => {
@@ -310,13 +288,13 @@ test('Hi and name play the same whole bubble, then the word is available below',
   const number = 'bubble-' + Date.now().toString(36)
   const { student } = await teacher.post('/students', { studentNumber: number, displayName: '整框跟读', password: 'pass1', bookIds: [books[0]] })
   const unitId = books[0] + '-u1'
-  await teacher.post('/assignments', { unitId, studentIds: [student.id] })
+  expect(student.id).toBeTruthy()
   await page.setViewportSize({ width: 1024, height: 768 })
   await studentLogin(page, number, 'pass1')
   const scan = page.locator('.preview-scan')
   const card = page.getByRole('region', { name: '句子解析' })
   const confirm = page.getByRole('button', { name: '我已跟读' })
-  const count = page.getByLabel('单元跟读进度')
+  const count = page.getByLabel('单元点读进度')
   const words = page.getByRole('group', { name: '重点单词' })
   const name = words.getByRole('button', { name: '听单词 name', exact: true })
   const save = () => page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith(unitId + '/progress'))
@@ -353,16 +331,15 @@ test('Hi and name play the same whole bubble, then the word is available below',
     await expect(confirm).toBeVisible()
     await expect(card.locator('.preview-sentence')).toHaveText(turn.text)
   }
-  await page.getByRole('link', { name: '开始点读', exact: true }).click(media)
+  await page.goto(`/books/${books[0]}/preview?unit=${unitId}`)
   await expect(count).toHaveText('0 / 56', media)
-  await check()
-  await expect(count).toHaveText('0 / 56')
   const saving = save()
+  await check()
   await confirm.click()
   expect((await (await saving).json()).position.reading.read).toEqual([2, 3])
   await expect(count).toHaveText('1 / 56')
-  await page.getByRole('link', { name: '稍后继续' }).click()
-  await page.getByRole('link', { name: '点读预习', exact: true }).click()
+  await page.getByRole('link', { name: '返回', exact: true }).click()
+  await page.goto('/preview')
   await page.getByRole('button', { name: '目录', exact: true }).click(media)
   await page.getByTestId('unit-u1').click()
   await check()

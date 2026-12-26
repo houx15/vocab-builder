@@ -1,6 +1,7 @@
+import { usePupilBack } from '../student/pupilBack'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiFailure, call, type Schemas } from '../lib/api'
 import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
@@ -72,13 +73,11 @@ function taskRoundStartIndex(
 }
 
 function UnitSession({ unitId }: { unitId: string }) {
-  const nav = useNavigate()
   const [params] = useSearchParams()
   const taskId = params.get('task')
-  const returnParam = params.get('return') || '/home'
-  const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
   const cfg = useSession((s) => s.config)
   const [pack, setPack] = useState<Pack | null>(null)
+  const { back } = usePupilBack(!taskId && pack ? `/books/${pack.book.id}/units/${unitId}` : '/home')
   const [loadPct, setLoadPct] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
   const home = useSession((s) => s.home)
@@ -179,8 +178,8 @@ function UnitSession({ unitId }: { unitId: string }) {
       <div className="paper h-full flex flex-col items-center justify-center gap-6 p-6 text-center" role="alert">
         <Mascot size={140} mood="think" />
         <p className="text-2xl font-display">{loadError}</p>
-        <button type="button" className="btn bg-sun px-8 font-display text-xl" onClick={() => nav('/home')}>
-          回首页
+        <button type="button" className="btn bg-sun px-8 font-display text-xl" onClick={back}>
+          返回
         </button>
       </div>
     )
@@ -219,11 +218,11 @@ function UnitSession({ unitId }: { unitId: string }) {
                 void useSession.getState().loadGarden()
                 void useSession.getState().loadHome()
               })
-              nav(returnTo)
+              back()
             }}
-            aria-label="回到首页"
+            aria-label="返回"
           >
-            <Icon name="home" size={28} />
+            <Icon name="arrow-left" size={28} />
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -314,6 +313,8 @@ function UnitSession({ unitId }: { unitId: string }) {
 function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: number; onRestart: () => void }) {
   const taskId = useSearchParams()[0].get('task')
   const nav = useNavigate()
+  const { back } = usePupilBack()
+  const { search, state } = useLocation()
   const [retry, setRetry] = useState(0)
   const [failed, setFailed] = useState(false)
 
@@ -332,11 +333,11 @@ function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: num
       collectionStore.add('stickers', unitId)
       progressStore.clear(unitId, taskId)
       await Promise.all([useSession.getState().loadHome(), useSession.getState().loadGarden()])
-      if (active) nav(`/unit/${unitId}/complete`, { replace: true })
+      if (active) nav(`/unit/${unitId}/complete${search}`, { replace: true, state })
     }
     void save()
     return () => { active = false }
-  }, [index, unitId, taskId, nav, retry])
+  }, [index, unitId, taskId, nav, retry, search, state])
 
   return (
     <main className="paper min-h-full flex flex-col items-center justify-center gap-5 p-6 text-center">
@@ -348,7 +349,7 @@ function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: num
           <Button tone="white" onClick={onRestart}>从头练习</Button>
         </>
       ) : <p role="status" className="text-xl">正在保存学习进度…</p>}
-      <Button tone="white" onClick={() => nav('/home')}>回到首页</Button>
+      <Button tone="white" onClick={back}>返回</Button>
     </main>
   )
 }

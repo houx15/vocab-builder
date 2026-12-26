@@ -1,6 +1,6 @@
+import { usePupilBack } from './pupilBack'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { loadPack, packAudioUrls, preloadImages, packImageUrls, wordById, type Pack, type Word } from '../lib/content'
 import { preload, sfx, stopAudio } from '../lib/audio'
 import { loadReviewLists } from '../lib/prefetch'
@@ -23,7 +23,7 @@ type QuizItem = Entry & { mc: MCType }
  * "再学一次" basket after the quiz.
  */
 export function ReviewPage() {
-  const nav = useNavigate()
+  const { back } = usePupilBack()
   const studentId = useSession((s) => s.student?.id)
   const [data, setData] = useState<{ items: QuizItem[]; carried: Entry[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +69,7 @@ export function ReviewPage() {
       <div className="paper h-full flex flex-col items-center justify-center gap-4">
         <Mascot size={120} mood="encourage" />
         <p className="text-xl">{error}</p>
-        <Button tone="white" onClick={() => nav('/home')}>回到首页</Button>
+        <Button tone="white" onClick={back}>回到首页</Button>
       </div>
     )
   if (!data)
@@ -78,7 +78,7 @@ export function ReviewPage() {
         <Mascot size={140} mood="think" />
       </div>
     )
-  return <ReviewSession items={data.items} carried={data.carried} onExit={() => nav('/home')} />
+  return <ReviewSession items={data.items} carried={data.carried} onExit={back} />
 }
 
 function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried: Entry[]; onExit: () => void }) {
@@ -103,7 +103,7 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
       <header className="lesson-top">
         <div className="lesson-toolbar">
           <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={onExit} aria-label="回到首页">
-            <Icon name="home" size={28} />
+            <Icon name="arrow-left" size={28} />
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2 text-sm"><h1 className="font-semibold">今日复习</h1>{phase === 'quiz' && <span className="text-ink-soft">{i + 1} / {items.length}</span>}</div>

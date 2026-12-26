@@ -1,6 +1,7 @@
+import { ReturnLink } from './pupilBack'
 import { motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { LetterKeyboard } from '../components/Keyboard'
 import { Mascot } from '../components/Mascot'
@@ -162,7 +163,7 @@ function BookTestSession({ testId }: { testId: string }) {
       <main className="entry-screen">
         <section className="welcome-card">
           <p role="alert" className="entry-error">{error}</p>
-          <Link to="/home" className="btn bg-white">回到首页</Link>
+          <ReturnLink className="btn bg-white">回到首页</ReturnLink>
         </section>
       </main>
     )
@@ -174,9 +175,9 @@ function BookTestSession({ testId }: { testId: string }) {
   return (
     <main className="book-test" aria-label="毕业测试">
       <header className="book-test-top">
-        <Link to="/home" className="btn bg-white font-display text-base" aria-label="先休息，下次接着写">
+        <ReturnLink className="btn bg-white font-display text-base" aria-label="先休息，下次接着写">
           先休息
-        </Link>
+        </ReturnLink>
         <div className="min-w-0 flex-1">
           <p className="font-display text-lg">毕业测试 · {test.test.bookName}</p>
           <div className="book-test-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="测试进度">
@@ -245,7 +246,7 @@ function BookTestResult({ test, packs }: { test: StudentBookTest; packs: Packs }
         <h1 className="font-display book-test-score" data-testid="test-percent">{r.percent}%</h1>
         <p className="text-lg">写对了 {r.correctCount} 个，共 {r.totalCount} 个词</p>
         <p className="text-lg">{message(r.percent)}</p>
-        <Link to="/home" className="btn bg-sun font-display mt-2">回到首页</Link>
+        <ReturnLink className="btn bg-sun font-display mt-2">回到首页</ReturnLink>
       </section>
       <section className="dashboard-section mt-4 w-full max-w-[860px]">
         <h2 className="font-display text-xl mb-3">每个词</h2>

@@ -1,3 +1,4 @@
+import { usePupilBack } from './pupilBack'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -185,6 +186,8 @@ function StickerArt({ pack, size }: { pack: Pack; size: number }) {
 }
 
 export function UnitCompletePage() {
+  const { back, to } = usePupilBack()
+  const location = useLocation()
   const { unitId = '' } = useParams()
   const nav = useNavigate()
   const [pack, setPack] = useState<Pack | null>(null)
@@ -206,7 +209,7 @@ export function UnitCompletePage() {
       active = false
     }
   }, [unitId, completed])
-  if (!completed) return home ? <Navigate to="/home" replace /> : <p role="status">正在加载学习进度…</p>
+  if (!completed) return home ? <Navigate to={to} replace /> : <p role="status">正在加载学习进度…</p>
   return (
     <main className="entry-screen">
       <section className="welcome-card relative overflow-hidden">
@@ -238,11 +241,11 @@ export function UnitCompletePage() {
           </div>
         )}
         <div className="mt-3 flex flex-wrap justify-center gap-3">
-          <Button tone="white" onClick={() => nav('/collection')}>
+          <Button tone="white" onClick={() => nav('/collection', { state: { from: location.pathname + location.search } })}>
             看收集册
           </Button>
-          <Button tone="grass" onClick={() => nav('/home')}>
-            回到首页
+          <Button tone="grass" onClick={back}>
+            {to === '/home' ? '回到首页' : '返回单元'}
           </Button>
         </div>
       </section>

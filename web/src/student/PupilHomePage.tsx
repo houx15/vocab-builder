@@ -302,14 +302,14 @@ export function PupilHomePage() {
     if (mod === 'read') {
       const meta = unitMetaOf(index, target.unitId)
       if (meta.bookId && hasTextbookPreview(meta.bookId)) {
-        navigate(`/books/${meta.bookId}/preview?unit=${encodeURIComponent(target.unitId)}&task=${encodeURIComponent(task.id)}&return=%2Fhome`)
+        navigate(`/books/${meta.bookId}/preview?unit=${encodeURIComponent(target.unitId)}&task=${encodeURIComponent(task.id)}&return=%2Fhome`, { state: { from: '/home' } })
       } else {
-        navigate(`/read/${encodeURIComponent(target.unitId)}?task=${encodeURIComponent(task.id)}&return=%2Fhome`)
+        navigate(`/read/${encodeURIComponent(target.unitId)}?task=${encodeURIComponent(task.id)}&return=%2Fhome`, { state: { from: '/home' } })
       }
       return
     }
     if (mod === 'learn') {
-      navigate(`/unit/${encodeURIComponent(target.unitId)}?task=${encodeURIComponent(task.id)}&return=%2Fhome`)
+      navigate(`/unit/${encodeURIComponent(target.unitId)}?task=${encodeURIComponent(task.id)}&return=%2Fhome`, { state: { from: '/home' } })
       return
     }
     if (mod === 'dictate') {
@@ -321,13 +321,13 @@ export function PupilHomePage() {
         fallbackUnsubmitted ??
         target.dictationIds?.[target.dictationIds.length - 1]
       if (paperId) {
-        navigate(`/dictation/${paperId}?task=${task.id}&return=%2Fhome`)
+        navigate(`/dictation/${paperId}?task=${task.id}&return=%2Fhome`, { state: { from: '/home' } })
         return
       }
       setStartingId(task.id)
       try {
         const paper = await startOrResumeUnitDictation(target.unitId)
-        if (paper) navigate(`/dictation/${paper.id}?task=${task.id}&return=%2Fhome`)
+        if (paper) navigate(`/dictation/${paper.id}?task=${task.id}&return=%2Fhome`, { state: { from: '/home' } })
         else setActionErr('这份听写暂时打不开，请再试一次。')
       } catch (e) {
         setActionErr(e instanceof Error ? e.message : '这份听写暂时打不开，请再试一次。')
@@ -525,7 +525,7 @@ export function PupilHomePage() {
                     <div className="text-[14px] font-bold text-ink">芽芽的今日复习 · {reviewCount} 词</div>
                     <div className="text-xs text-[var(--ink-soft)]">约 {reviewMinutes} 分钟</div>
                   </div>
-                  <Link to="/review" className="pupil-note-btn soft shrink-0">
+                  <Link state={{ from: '/home' }} to="/review" className="pupil-note-btn soft shrink-0">
                     去浇水
                   </Link>
                 </div>
@@ -592,7 +592,7 @@ function BookTestNote({ test, tz }: { test: BookTestItem; tz: string }) {
             : `${test.wordCount} 词 · ${test.status === 'in_progress' ? `进行到第 ${test.position} 词` : '未开始'}`}
         </div>
       </div>
-      <Link to={`/test/${test.id}`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
+      <Link state={{ from: '/home' }} to={`/test/${test.id}`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
         {done ? '看成绩' : test.status === 'in_progress' ? '继续' : '开始'}
       </Link>
     </article>
@@ -625,7 +625,7 @@ function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string
           </span>
         </div>
       </div>
-      <Link to={`/dictation/${item.id}?return=%2Fhome`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
+      <Link state={{ from: '/home' }} to={`/dictation/${item.id}?return=%2Fhome`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
         {done ? '看卷面' : '开始'}
       </Link>
     </article>

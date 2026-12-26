@@ -1,5 +1,6 @@
+import { usePupilBack } from './pupilBack'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
@@ -27,12 +28,10 @@ interface ReadItem {
 export function UnitReadPage() {
   const { unitId = '' } = useParams()
   const [params] = useSearchParams()
-  const navigate = useNavigate()
   const taskId = params.get('task')
-  const returnParam = params.get('return') || '/home'
-  const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
 
   const [pack, setPack] = useState<Pack | null>(null)
+  const { back, to: returnTo } = usePupilBack(!taskId && pack ? `/books/${pack.book.id}/units/${unitId}` : '/home')
   const [loadErr, setLoadErr] = useState(false)
   const [failures, setFailures] = useState<Record<string, number>>({})
   const [playingId, setPlayingId] = useState<string | null>(null)
@@ -85,7 +84,7 @@ export function UnitReadPage() {
     }))
   }, [pack])
 
-  const progress = useReadingProgress(unitId, items.map(it => it.id), taskId, false)
+  const progress = useReadingProgress(unitId, items.map(it => it.id), taskId, !taskId)
   const listened = progress.done
   const allHeard = items.length > 0 && listened.size >= items.length
   const remaining = Math.max(0, items.length - listened.size)
@@ -119,6 +118,13 @@ export function UnitReadPage() {
     stopAudio()
     setFinishing(true)
     setEarlyPrompt(null)
+    if (!taskId && progress.saved) {
+      setCompleted(true)
+      setFinishing(false)
+      setSyncWarn(false)
+      sfx('win')
+      return
+    }
     const result = await progress.finish()
     setFinishing(false)
     if (!result || result.error || (!result.confirmed && result.volatile)) {
@@ -137,7 +143,7 @@ export function UnitReadPage() {
           type="button"
           onClick={() => {
             stopAudio()
-            navigate(returnTo)
+            back()
           }}
           className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline"
         >
@@ -177,7 +183,7 @@ export function UnitReadPage() {
               >
                 再听一遍
               </Button>
-              <Button tone="grass" onClick={() => navigate(returnTo)}>
+              <Button tone="grass" onClick={back}>
                 {returnTo === '/home' ? '回到任务' : '返回单元'}
               </Button>
             </div>

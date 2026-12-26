@@ -1,6 +1,6 @@
+import { ReturnLink, usePupilBack } from './pupilBack'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { JoinedWord } from '../components/Block'
 import { Icon } from '../components/Icon'
 import { ExceptionBuddy } from '../components/StudyArt'
@@ -40,6 +40,7 @@ function StickerArt({ pack, size }: { pack: Pack; size: number }) {
  * unit stickers, and exception-word characters.
  */
 export function CollectionPage() {
+  const { to } = usePupilBack()
   const home = useSession((s) => s.home)
   const garden = useSession((s) => s.garden)
   const chooseSprout = useSession((s) => s.chooseSprout)
@@ -130,10 +131,10 @@ export function CollectionPage() {
   return (
     <StudentShell>
       <main className="self-study-page" aria-labelledby="collection-title">
-        <Link to="/home" className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline">
+        <ReturnLink className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline">
           <Icon name="arrow-left" size={16} />
-          返回任务
-        </Link>
+          {to === '/home' ? '返回任务' : '返回'}
+        </ReturnLink>
 
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>

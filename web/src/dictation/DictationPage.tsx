@@ -1,5 +1,6 @@
+import { ReturnLink, usePupilBack } from '../student/pupilBack'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
@@ -26,10 +27,7 @@ export function DictationPage() {
 }
 
 function Session({ id, student }: { id: string; student: string }) {
-  const nav = useNavigate()
-  const loc = useLocation()
-  const returnTo = new URLSearchParams(loc.search).get('return') || '/home'
-  const safeReturn = /^\/(?![/\\])/.test(returnTo) ? returnTo : '/home'
+  const { back } = usePupilBack(id === DEMO_ID ? '/books' : '/home')
   const [d, setD] = useState<Activity>()
   const [st, setSt] = useState<Progress>()
   const [error, setError] = useState('')
@@ -69,7 +67,7 @@ function Session({ id, student }: { id: string; student: string }) {
     stopAudio()
     void useSession.getState().loadGarden()
     void useSession.getState().loadHome()
-    nav(safeReturn)
+    back()
   }
   const update = (next: Progress) => {
     if (!d) return
@@ -85,8 +83,8 @@ function Session({ id, student }: { id: string; student: string }) {
     <div className="paper flex min-h-dvh flex-col">
       <header className="lesson-top">
         <div className="lesson-toolbar">
-          <button type="button" className="btn bg-white px-3" aria-label="离开听写" onClick={close}><Icon name="home" size={22} /></button>
-          <span className="lesson-part font-display">{demo ? '自己练听写' : '听写作业'}</span>
+          <button type="button" className="btn bg-white px-3" aria-label="离开听写" onClick={close}><Icon name="arrow-left" size={22} /></button>
+          <span className="lesson-part font-display">{demo || (d && d.status !== 'practice' && d.selfCheck) ? '自己练听写' : '听写作业'}</span>
           {completed > 0 && <div className="lesson-track flex-1" role="progressbar" aria-label="听写进度" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={completed}>
             <div style={{ width: `${completed * 100 / (total || 1)}%` }} />
           </div>}
@@ -127,7 +125,7 @@ function Session({ id, student }: { id: string; student: string }) {
             )}
             <div className="dictation-start-actions">
               <Button tone="white" onClick={refresh} disabled={refreshing}>{refreshing ? '正在刷新…' : '刷新结果'}</Button>
-              <Button tone="grass" onClick={close}>回到首页</Button>
+              <Button tone="grass" onClick={close}>返回</Button>
             </div>
             {d.photoCount > 0 && version > 0 && !refreshing && !error && <p role="status">老师还没有发布结果。</p>}
           </section>
@@ -248,7 +246,7 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
         <SampleSheet />
       </div>
       <div className="dictation-start-actions">
-        <Link to={`/dictation/sheet?n=${d.words.length}`} target="_blank" className="btn bg-white inline-flex items-center gap-2 px-5 text-lg"><Icon name="printer" size={20} /> 打印听写纸</Link>
+        <Link to={`/dictation/sheet?n=${d.words.length}`} state={{ from: location.pathname + location.search }} className="btn bg-white inline-flex items-center gap-2 px-5 text-lg"><Icon name="printer" size={20} /> 打印听写纸</Link>
         <Button tone="white" onClick={() => { unlockAudio(); sfx('good') }}><span className="inline-flex items-center gap-2"><Icon name="headphones" size={20} /> 试听声音</span></Button>
         <Button tone="grass" size="lg" disabled={!readings} onClick={() => { unlockAudio(); update({ ...st, stage: 'listen' }) }}>
           {readings ? '开始听写' : loading}
@@ -372,6 +370,7 @@ export function DictationSheetPage() {
   return (
     <div className="dictation-sheet">
       <div className="sheet-actions print:hidden">
+        <ReturnLink className="btn bg-white px-5"><Icon name="arrow-left" size={18} />返回</ReturnLink>
         <button type="button" className="btn bg-grass text-white px-6" onClick={() => window.print()}>打印</button>
       </div>
       <h1>听写 <span>日期 ________</span></h1>
