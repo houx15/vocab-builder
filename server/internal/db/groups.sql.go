@@ -187,12 +187,17 @@ func (q *Queries) RemoveGroupMember(ctx context.Context, arg RemoveGroupMemberPa
 	return err
 }
 
-const removeStudentFromAllGroups = `-- name: RemoveStudentFromAllGroups :exec
-DELETE FROM student_group_members WHERE student_id = $1
+const removeObsoleteMemberships = `-- name: RemoveObsoleteMemberships :exec
+DELETE FROM student_group_members WHERE student_id = $1 AND NOT (group_id = ANY(coalesce($2::uuid[], ARRAY[]::uuid[])))
 `
 
-func (q *Queries) RemoveStudentFromAllGroups(ctx context.Context, studentID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, removeStudentFromAllGroups, studentID)
+type RemoveObsoleteMembershipsParams struct {
+	StudentID uuid.UUID
+	KeepIds   []uuid.UUID
+}
+
+func (q *Queries) RemoveObsoleteMemberships(ctx context.Context, arg RemoveObsoleteMembershipsParams) error {
+	_, err := q.db.Exec(ctx, removeObsoleteMemberships, arg.StudentID, arg.KeepIds)
 	return err
 }
 

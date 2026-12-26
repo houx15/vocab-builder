@@ -27,8 +27,8 @@ INSERT INTO student_group_members (group_id, student_id) VALUES ($1, $2) ON CONF
 -- name: RemoveGroupMember :exec
 DELETE FROM student_group_members WHERE group_id = $1 AND student_id = $2;
 
--- name: RemoveStudentFromAllGroups :exec
-DELETE FROM student_group_members WHERE student_id = $1;
+-- name: RemoveObsoleteMemberships :exec
+DELETE FROM student_group_members WHERE student_id = $1 AND NOT (group_id = ANY(coalesce(sqlc.arg(keep_ids)::uuid[], ARRAY[]::uuid[])));
 
 -- name: ListGroupMembershipsForTeacher :many
 SELECT m.group_id, m.student_id FROM student_group_members m

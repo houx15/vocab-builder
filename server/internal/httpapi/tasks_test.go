@@ -132,10 +132,13 @@ func TestTaskFirstAnswersPrivacyAndReports(t *testing.T) {
 	for i, st := range students {
 		batch := quizBatch(start.Add(2*time.Hour), false)
 		want(t, st.post(v1+"me/attempts:batch", batch), 200, "learn")
-		if i == 3 {
+		if i == 2 && st.get(rank).body["visible"] != true {
+			t.Fatal("three finishers should open ranking")
+		}
+		if i == 1 {
 			r := st.get(rank)
 			want(t, r, 200, "too few")
-			if r.body["visible"] != false {
+			if r.body["visible"] != false || r.body["accuracy"] == nil || r.body["place"] != nil || len(r.body["top"].([]any)) != 0 {
 				t.Fatal("small cohort exposed")
 			}
 		}
@@ -546,14 +549,14 @@ func TestGetPupilHomeBundle(t *testing.T) {
 		"dueDate": e.clock().Add(36 * time.Hour).Format("2006-01-02"),
 		"units":   []any{map[string]any{"unitId": unitB1, "modules": []string{"read"}}},
 	}), 200, "read-only task")
-	// Before 5th pupil completes, bundle returns home+garden+tasks+dictations with ranking.visible=false
+	// Before 3rd pupil completes, bundle returns home+garden+tasks+dictations with ranking.visible=false
 	b1 := pupils[0].get(v1 + "me/pupil-home")
 	want(t, b1, 200, "pupil-home before ranking")
 	if b1.body["home"] == nil || b1.body["garden"] == nil || b1.body["tasks"] == nil || b1.body["dictations"] == nil {
 		t.Fatalf("missing bundle fields: %v", b1.body)
 	}
 	if b1.body["ranking"].(map[string]any)["visible"] != false {
-		t.Fatalf("expected ranking hidden before 5 finishers")
+		t.Fatalf("expected ranking hidden before 3 finishers")
 	}
 
 	// All 5 complete unit_quiz -> next single pupil-home call returns ranking.visible=true keyed to task!

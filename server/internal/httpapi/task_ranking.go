@@ -2,8 +2,7 @@ package httpapi
 
 import (
 	"context"
-
-	"github.com/google/uuid"
+	"time"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
 )
@@ -34,47 +33,112 @@ WITH candidates AS (
  row_number() OVER(ORDER BY accuracy DESC,student_id) slot,count(*) OVER() n
  FROM scores WHERE id=$2 AND unit_id=$3
 )
-SELECT display_name,accuracy,place,student_id=$4,slot,
+SELECT display_name,accuracy,place,student_id=$4,slot,n>=$5,
  CASE WHEN student_id=$4 THEN accuracy-(SELECT prev.accuracy FROM scores prev
  WHERE prev.student_id=$4 AND prev.unit_id<>$3 AND prev.finished<ranked.finished ORDER BY prev.finished DESC,prev.id LIMIT 1) END
-FROM ranked WHERE n>=5 AND (slot<=3 OR student_id=$4) ORDER BY slot`
+FROM ranked WHERE (n>=$5 AND slot<=3) OR student_id=$4 ORDER BY slot`
 
 func (s *Server) GetTaskRanking(ctx context.Context, req api.GetTaskRankingRequestObject) (api.GetTaskRankingResponseObject, error) {
 	st, err := s.currentStudent(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var member uuid.UUID
-	err = s.pool.QueryRow(ctx, `SELECT t.id FROM learning_tasks t JOIN task_recipients r ON t.id=r.task_id JOIN task_modules m ON m.task_id=t.id
+	var enabled bool
+	err = s.pool.QueryRow(ctx, `SELECT t.rank_enabled AND NOT t.legacy FROM learning_tasks t JOIN task_recipients r ON t.id=r.task_id JOIN task_modules m ON m.task_id=t.id
  WHERE t.teacher_id=$1 AND t.id=$2 AND r.student_id=$3 AND m.unit_id=$4 AND m.module='learn' AND t.cancelled_at IS NULL`,
-		st.TeacherID, req.Id, st.ID, req.UnitId).Scan(&member)
+		st.TeacherID, req.Id, st.ID, req.UnitId).Scan(&enabled)
 	if err != nil {
 		return nil, notFoundIfNoRows(err, "任务")
 	}
-	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID)
+	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID, rankThreshold)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := api.TaskRanking{Top: []api.TopScore{}}
+	out := api.TaskRanking{Threshold: rankThreshold, RankEnabled: enabled, Top: []api.TopScore{}}
 	for rows.Next() {
 		var score api.TopScore
 		var slot int
 		var mine bool
 		var change *float64
-		if err := rows.Scan(&score.Nickname, &score.Accuracy, &score.Place, &mine, &slot, &change); err != nil {
+		if err := rows.Scan(&score.Nickname, &score.Accuracy, &score.Place, &mine, &slot, &out.Visible, &change); err != nil {
 			return nil, err
 		}
-		out.Visible = true
+
 		if mine {
 			out.Accuracy = &score.Accuracy
-			out.Place = &score.Place
+			if out.Visible {
+				out.Place = &score.Place
+			}
 			out.Change = change
 		}
-		if slot <= 3 {
-
+		if out.Visible && slot <= 3 {
+			score.IsMe = mine
 			out.Top = append(out.Top, score)
 		}
 	}
 	return api.GetTaskRanking200JSONResponse(out), rows.Err()
+}
+
+const rankThreshold = 3
+
+var china = time.FixedZone("Asia/Shanghai", 8*3600)
+
+// Membership is live. The newest class assignment controls the switch, including
+// when off. A transfer never brings pre-transfer awards into the new class.
+const weeklySQL = `
+WITH chosen AS (
+ SELECT t.group_id,t.rank_enabled FROM student_group_members me
+ JOIN learning_tasks t ON t.group_id=me.group_id AND t.teacher_id=$2
+ WHERE me.student_id=$1 AND NOT t.legacy AND t.cancelled_at IS NULL
+ ORDER BY t.assigned_at DESC,t.id LIMIT 1
+), scores AS (
+ SELECT s.id,s.display_name,
+ count(*) FILTER(WHERE a.earned_at >= $3) words,
+ count(*) FILTER(WHERE a.earned_at < $3 AND a.earned_at <= $4::timestamptz-interval '168 hours') previous
+ FROM chosen c JOIN student_group_members m USING(group_id)
+ JOIN students s ON s.id=m.student_id AND s.teacher_id=$2 AND s.deleted_at IS NULL
+ LEFT JOIN leaf_awards a ON a.student_id=s.id AND a.earned_at>=greatest(m.created_at,$3::timestamptz-interval '168 hours') AND a.earned_at<=$4
+ WHERE c.rank_enabled GROUP BY s.id
+), ranked AS (
+ SELECT *,rank() OVER(ORDER BY words DESC) place,row_number() OVER(ORDER BY words DESC,id) slot,
+ count(*) FILTER(WHERE words>0) OVER() >= $5 opened FROM scores
+)
+SELECT display_name,words,place,slot,opened,id=$1,words-previous FROM ranked
+WHERE id=$1 OR (opened AND slot<=3) ORDER BY slot`
+
+func (s *Server) GetWeeklyRanking(ctx context.Context, _ api.GetWeeklyRankingRequestObject) (api.GetWeeklyRankingResponseObject, error) {
+	st, err := s.currentStudent(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().In(china)
+	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, china)
+	rows, err := s.pool.Query(ctx, weeklySQL, st.ID, st.TeacherID, monday, now, rankThreshold)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := api.WeeklyRanking{Threshold: rankThreshold, Top: []api.WeeklyScore{}}
+	for rows.Next() {
+		var score api.WeeklyScore
+		var slot, delta int
+		var mine bool
+		if err := rows.Scan(&score.Nickname, &score.Words, &score.Place, &slot, &out.Visible, &mine, &delta); err != nil {
+			return nil, err
+		}
+		out.RankEnabled = true
+		if mine {
+			out.MyWords = score.Words
+			out.DeltaFromLastWeek = delta
+			if out.Visible && score.Words > 0 {
+				out.MyPlace = &score.Place
+			}
+		}
+		if out.Visible && slot <= 3 {
+			score.IsMe = mine
+			out.Top = append(out.Top, score)
+		}
+	}
+	return api.GetWeeklyRanking200JSONResponse(out), rows.Err()
 }

@@ -401,8 +401,8 @@ func (s *Server) UpdateStudent(ctx context.Context, req api.UpdateStudentRequest
 			if err := s.checkOwnGroups(ctx, q, groupIDs); err != nil {
 				return err
 			}
-			// memberships only ever reference the owning teacher's groups
-			if err := q.RemoveStudentFromAllGroups(ctx, st.ID); err != nil {
+			// Retain join dates for unchanged memberships, including when editing a name.
+			if err := q.RemoveObsoleteMemberships(ctx, db.RemoveObsoleteMembershipsParams{StudentID: st.ID, KeepIds: groupIDs}); err != nil {
 				return err
 			}
 			for _, g := range groupIDs {
