@@ -1,173 +1,269 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api } from '../lib/api'
-import * as content from '../lib/content'
-import { writeProgress, type Sheet } from '../dictation/practice'
-import * as preview from '../preview/content'
 import { useSession } from '../lib/session'
-import { HomePage, StartPage } from './pages'
+import { effectiveMood, stageFromLeaves } from '../lib/sprout'
+import { StartPage } from './pages'
+import { PupilHomePage } from './PupilHomePage'
 
 vi.mock('../lib/audio', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../lib/audio')>(), sfx: vi.fn(), unlockAudio: vi.fn(),
+  ...(await importOriginal<typeof import('../lib/audio')>()),
+  sfx: vi.fn(),
+  unlockAudio: vi.fn(),
 }))
 vi.mock('../lib/prefetch', () => ({ prefetchReview: vi.fn() }))
 vi.mock('../lib/content', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../lib/content')>(),
-  loadIndex: async () => ({ units: [] }),
+  ...(await importOriginal<typeof import('../lib/content')>()),
+  loadIndex: async () => ({
+    schemaVersion: '1.0',
+    textbook: { id: 'tb1', name: '示例教材' },
+    units: [
+      { unit: { id: 'u1', title: 'Unit 1 On the Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' },
+      { unit: { id: 'u2', title: 'Unit 2 In the Garden', order: 2, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 14, pack: '' },
+    ],
+  }),
 }))
+
 const initial = useSession.getState()
+
+function mockGetRoutes(routes: Record<string, unknown>) {
+  return vi.spyOn(api, 'GET').mockImplementation((path: string) => {
+    if (path in routes) {
+      return Promise.resolve({ data: routes[path], response: new Response() }) as never
+    }
+    return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+  })
+}
+
 beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
   useSession.setState({
-    student: { id: 'child', displayName: '小禾', userType: 'student' },
+    student: { id: 'child', displayName: '林知夏', studentNumber: '260301', userType: 'student' },
     loadHome: async () => null,
     loadGarden: async () => null,
     gardenLoaded: true,
-    garden: { leaves: 0, days: 0, streak: 0, stage: 0, drooping: false, lastDay: null, sproutKind: null, companion: 'peach', mood: 'well' },
-    home: { units: [], books: [], assignments: [], review: { remainingCount: 0 } } as unknown as NonNullable<typeof initial.home>,
+    garden: {
+      leaves: 142,
+      days: 5,
+      streak: 3,
+      stage: 1,
+      drooping: false,
+      lastDay: '2026-12-26',
+      sproutKind: 'sprout2',
+      companion: 'peach',
+      mood: 'well',
+    },
+    home: {
+      units: [],
+      books: [{ bookId: 'b1', bookName: '三上', grantedAt: '', wordCounts: { total: 27, notStarted: 20, learning: 5, mastered: 2, dormant: 0, graduated: 0 } }],
+      assignments: [],
+      bookTests: [],
+      review: { remainingCount: 0, dueCount: 0, estimatedMinutes: 0, allDone: false },
+      relearnCount: 0,
+    } as unknown as NonNullable<typeof initial.home>,
   })
 })
+
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
   useSession.setState(initial)
 })
 
-it('choosing a sprout seed opens the intended page without a second start screen', async () => {
-  vi.spyOn(api, 'PUT').mockResolvedValue({ response: new Response() })
-  render(<MemoryRouter initialEntries={['/start?next=%2Fcollection']}><Routes>
-    <Route path="/start" element={<StartPage />} />
-    <Route path="/collection" element={<p>到了收集册</p>} />
-  </Routes></MemoryRouter>)
-  fireEvent.click(screen.getByRole('radio', { name: /小陶盆芽/ }))
-  fireEvent.click(screen.getByRole('button', { name: /种下小陶盆芽/ }))
-  expect(await screen.findByText('到了收集册')).toBeTruthy()
-})
+describe('sprout pure rules', () => {
+  it('always matches stage strictly to leaf count and never cries on brand-new account', () => {
+    expect(stageFromLeaves(0)).toBe(0)
+    expect(stageFromLeaves(99)).toBe(0)
+    expect(stageFromLeaves(100)).toBe(1)
+    expect(stageFromLeaves(142)).toBe(1)
+    expect(stageFromLeaves(300)).toBe(2)
+    expect(stageFromLeaves(500)).toBe(3)
+    expect(stageFromLeaves(800)).toBe(4)
+    expect(stageFromLeaves(1000)).toBe(5)
 
-it('keeps optional dictation out of the teacher’s empty assignment list', async () => {
-  vi.spyOn(api, 'GET').mockResolvedValue({ data: { items: [] }, response: new Response() })
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  const section = screen.getByRole('region', { name: '老师布置的' })
-  expect(within(section).queryByRole('link')).toBeNull()
-  expect(await within(section).findByText('老师还没有布置作业。')).toBeTruthy()
-  expect(screen.getByRole('link', { name: /自己练听写/ }).textContent).toContain('不交给老师')
-})
-
-it('distinguishes unavailable homework from an empty list and recovers on retry', async () => {
-  const get = vi.spyOn(api, 'GET').mockRejectedValueOnce(new Error('offline'))
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  const section = screen.getByRole('region', { name: '老师布置的' })
-  const err = await within(section).findByRole('alert')
-  expect(err.textContent).toContain('听写')
-  expect(section.textContent).not.toContain('还没有布置')
-  get.mockResolvedValue({ data: { items: [] }, response: new Response() })
-  fireEvent.click(within(err).getByRole('button', { name: '重试' }))
-  expect(await within(section).findByText('老师还没有布置作业。')).toBeTruthy()
-})
-
-const sheet: Sheet = {
-  id: 'paper', title: '听写作业', pace: 'normal',
-  words: [{ wordId: 'w1', unitId: 'u1', text: 'word', zh: '单词', pos: 'n.' }],
-}
-const exam = { id: 'exam', bookId: 'b1', bookName: '第一册', wordCount: 8, position: 0, createdAt: '', status: 'not_started' as const }
-const hero = () => within(screen.getByRole('region', { name: /小禾/ }))
-
-it.each([
-  ['photos', 3, 0, '拍照交作业', '/dictation/paper'],
-  ['listen', 0, 2, '继续听写', '/dictation/paper'],
-  ['start', 3, 0, '先复习一下', '/review'],
-  ['start', 0, 2, '再学一次', '/review'],
-  ['start', 0, 0, '去做听写', '/dictation/paper'],
-] as const)('prioritizes %s, %i reviews, %i relearn items before tests', async (stage, remainingCount, relearnCount, name, path) => {
-  const home = useSession.getState().home!
-  useSession.setState({ home: { ...home, relearnCount, review: { ...home.review, remainingCount }, bookTests: [exam] } })
-  writeProgress('child', sheet, { stage, pos: stage === 'photos' ? 1 : 0, pace: sheet.pace })
-  const assignment = {
-    ...sheet, studentId: 'child', studentNumber: '123', displayName: '小禾', createdAt: '',
-    status: 'assigned' as const, photoCount: 0, verdicts: [], comment: '',
-  }
-  vi.spyOn(api, 'GET').mockResolvedValue({ data: { items: [assignment] }, response: new Response() })
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  await screen.findByText('听写作业')
-  expect(hero().getByRole('link', { name }).getAttribute('href')).toBe(path)
-  expect(screen.queryByRole('link', { name: '开始复习' }) !== null).toBe(remainingCount + relearnCount > 0)
-})
-
-it('suggests resuming an open test before starting a new one', async () => {
-  const home = useSession.getState().home!
-  useSession.setState({ home: { ...home, bookTests: [exam, { ...exam, id: 'ongoing', status: 'in_progress', position: 1 }] } })
-  vi.spyOn(api, 'GET').mockResolvedValue({ data: { items: [] }, response: new Response() })
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  expect((await hero().findByRole('link', { name: '继续测试' })).getAttribute('href')).toBe('/test/ongoing')
-})
-
-function setupPreview(status: 'not_started' | 'in_progress') {
-  const book = { id: 'pep-test-g3a', name: '三年级' }
-  const unit = { id: book.id + '-u2', title: 'Unit 2', order: 2, sticker: null }
-  const wordCounts = { total: 1, notStarted: 1, mastered: 0, learning: 0, dormant: 0, graduated: 0 }
-  useSession.setState({ home: {
-    ...useSession.getState().home!, currentBookId: book.id,
-    books: [{ bookId: book.id, bookName: book.name, grantedAt: '', wordCounts }],
-    units: [{ unitId: unit.id, unitTitle: unit.title, status, timeSpentMs: 0, wordCounts }],
-  } })
-  vi.spyOn(api, 'GET').mockResolvedValue({ data: { items: [] }, response: new Response() })
-  vi.spyOn(content, 'loadIndex').mockResolvedValue({
-    schemaVersion: '1.0', textbook: book, units: [{ unit, book, pack: '', wordCount: 1 }],
+    // Brand-new account with 0 days and no lastDay is thirsty at most, never wilting
+    expect(effectiveMood({ mood: 'wilting', drooping: true, days: 0, lastDay: null })).toBe('thirsty')
+    // Returning account after 3+ missed days can wilt
+    expect(effectiveMood({ mood: 'wilting', drooping: true, days: 2, lastDay: '2026-12-20' })).toBe('wilting')
   })
-  vi.spyOn(content, 'loadPack').mockRejectedValue(new Error('offline'))
-  const reader = vi.spyOn(preview, 'loadPreview').mockResolvedValue({
-    base: '', version: 'v1', book: {
-      schemaVersion: 1, coordinateSystem: 'normalized-top-left-xywh', book: { title: book.name }, pages: {},
-      units: [{ id: 'u2', title: unit.title, words: [], sections: [{ id: 's1', title: '课文', sentences: [{ id: 's1', text: 'Hello', zh: '你好', audio: '', pdfPage: 1, targets: [], boxes: [], semanticChunks: [] }] }] }],
-    },
+})
+
+describe('StartPage 3-seed picker', () => {
+  it('choosing a sprout seed opens the intended page without a second start screen', async () => {
+    useSession.setState({
+      garden: {
+        leaves: 0,
+        days: 0,
+        streak: 0,
+        stage: 0,
+        drooping: false,
+        lastDay: null,
+        sproutKind: null,
+        companion: 'peach',
+        mood: 'well',
+      },
+    })
+    vi.spyOn(api, 'PUT').mockResolvedValue({ response: new Response() } as never)
+    render(
+      <MemoryRouter initialEntries={['/start?next=%2Fcollection']}>
+        <Routes>
+          <Route path="/start" element={<StartPage />} />
+          <Route path="/collection" element={<p>到了收集册</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('radio', { name: /小陶盆芽/ }))
+    fireEvent.click(screen.getByRole('button', { name: /种下小陶盆芽/ }))
+    expect(await screen.findByText('到了收集册')).toBeTruthy()
   })
-  return { reader, unit }
-}
-
-it('offers a single unit reading task without a skip control', async () => {
-  const { unit, reader } = setupPreview('not_started')
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  const intro = await hero().findByRole('link', { name: '开始点读' })
-  expect(intro.getAttribute('href')).toBe('/books/pep-test-g3a/preview?unit=' + unit.id)
-  expect(hero().queryByRole('link', { name: '直接学单词' })).toBeNull()
-  expect(reader).toHaveBeenCalled()
 })
 
-it('does not suggest reading again once learning has started', async () => {
-  const { unit, reader } = setupPreview('in_progress')
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  expect((await hero().findByRole('link', { name: '继续学习' })).getAttribute('href')).toBe('/unit/' + unit.id)
-  expect(reader).not.toHaveBeenCalled()
-})
+describe('PupilHomePage (P2)', () => {
+  it('shows solo sprout matching leaf count, teacher tasks as notes, sprout daily review, and visible ranking', async () => {
+    const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) + 'T00:00:00+08:00'
+    mockGetRoutes({
+      '/me/tasks': {
+        timezone: 'Asia/Shanghai',
+        reviewCount: 6,
+        checkedIn: [],
+        inactive: [],
+        weakWords: [],
+        stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+        tasks: [
+          {
+            id: 't1',
+            groupId: 'g1',
+            groupName: '三(1)班',
+            assignedAt: '2026-12-25T08:00:00+08:00',
+            dueAt: tomorrow,
+            cancelledAt: null,
+            rankEnabled: true,
+            pace: 'normal',
+            shuffle: false,
+            note: '',
+            total: 1,
+            done: 0,
+            behind: [],
+            pendingMark: [],
+            mistakes: [],
+            stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+            recipients: [
+              {
+                studentId: 'child',
+                nickname: '林知夏',
+                assignedAt: '2026-12-25T08:00:00+08:00',
+                note: '',
+                stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+                items: [
+                  { unitId: 'u1', module: 'read', done: 1, total: 1, completedAt: '2026-12-25T09:00:00+08:00', dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 } },
+                  { unitId: 'u1', module: 'learn', done: 5, total: 13, completedAt: null, dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 } },
+                  { unitId: 'u1', module: 'dictate', done: 0, total: 1, completedAt: null, dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      '/me/dictations': { items: [] },
+      '/me/tasks/{id}/units/{unitId}/ranking': {
+        visible: true,
+        top: [
+          { nickname: '许若禾', place: 1, accuracy: 98 },
+          { nickname: '陈屿安', place: 2, accuracy: 96 },
+          { nickname: '沈青梧', place: 3, accuracy: 94 },
+        ],
+        place: 7,
+        accuracy: 91,
+        change: 8,
+      },
+    })
 
-it('keeps a direct lesson link if the preview fails', async () => {
-  const { unit, reader } = setupPreview('not_started')
-  reader.mockRejectedValue(new Error('offline'))
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  await screen.findByText('老师还没有布置作业。')
-  expect(reader).toHaveBeenCalled()
-  expect(hero().getByRole('link').getAttribute('href')).toBe('/unit/' + unit.id)
-})
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
 
-it('refreshes a stale catalog before offering a newly granted lesson', async () => {
-  const { unit } = setupPreview('not_started')
-  vi.mocked(content.loadIndex).mockResolvedValueOnce({
-    schemaVersion: '1.0', textbook: { id: 'pep-test', name: 'PEP' }, units: [],
+    // Sprout habitat: 142 leaves -> stage 1 (双叶小芽, 100-word form)
+    expect(screen.getByTestId('habitat-leaves').textContent).toContain('142 片')
+    const sproutImg = screen.getByAltText(/草地小芽 · 双叶小芽/) as HTMLImageElement
+    expect(sproutImg.getAttribute('src')).toBe('/art/sprouts/s2-100-well.webp')
+
+    // Teacher's task note with 点读 / 单词 / 听写 chips and 继续 button
+    expect(await screen.findByText('Unit 1 On the Farm')).toBeTruthy()
+    expect(screen.getByText('点读')).toBeTruthy()
+    expect(screen.getByText('单词 5/13')).toBeTruthy()
+    expect(screen.getByText('听写')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '继续' })).toBeTruthy()
+
+    // Sprout's own daily review line
+    expect(screen.getByText(/芽芽的今日复习 · 6 词/)).toBeTruthy()
+
+    // Ranking shows top 3 + own place + delta, never mentions "倒数"
+    expect((await screen.findAllByText('许若禾')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('你（林知夏）').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('+8%').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/倒数|最后/)).toBeNull()
   })
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  const link = await hero().findByRole('link', { name: '开始点读' })
-  expect(link.getAttribute('href')).toContain('unit=' + unit.id)
-  expect(content.loadIndex).toHaveBeenCalledTimes(2)
-})
 
-it('makes additional learning optional after teacher assignments are finished', async () => {
-  const {unit} = setupPreview('not_started')
-  const home = useSession.getState().home!
-  useSession.setState({ home: { ...home, assignments: [
-    { id:'a', unitId: unit.id, createdAt:'2026-12-12T13:00:00Z', progressStatus:'completed' },
-  ] } })
-  render(<MemoryRouter><HomePage /></MemoryRouter>)
-  await hero().findByText(/任务都完成啦/)
-  expect(screen.getByText(/没有截止时间/).textContent).toContain('已完成')
+  it('hides ranking completely when visible=false and shows gentle empty state when no tasks', async () => {
+    mockGetRoutes({
+      '/me/tasks': {
+        timezone: 'Asia/Shanghai',
+        reviewCount: 0,
+        checkedIn: [],
+        inactive: [],
+        weakWords: [],
+        stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+        tasks: [],
+      },
+      '/me/dictations': { items: [] },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('老师今天没有布置新任务')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '去自学' }).getAttribute('href')).toBe('/books')
+    expect(screen.queryByText('单元正确率榜')).toBeNull()
+  })
+
+  it('shows warm non-blaming copy when wilting after days away and never loses leaves', async () => {
+    useSession.setState({
+      garden: {
+        leaves: 142,
+        days: 4,
+        streak: 0,
+        stage: 1,
+        drooping: true,
+        lastDay: '2026-12-20',
+        sproutKind: 'sprout2',
+        companion: 'peach',
+        mood: 'wilting',
+      },
+    })
+    mockGetRoutes({
+      '/me/tasks': { timezone: 'Asia/Shanghai', reviewCount: 0, checkedIn: [], inactive: [], weakWords: [], stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 }, tasks: [] },
+      '/me/dictations': { items: [] },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByTestId('habitat-leaves').textContent).toContain('142 片')
+    expect(screen.getByText(/垂头想你了/)).toBeTruthy()
+    expect(screen.getByText(/叶片一片都没少/)).toBeTruthy()
+    const sproutImg = screen.getByAltText(/草地小芽 · 双叶小芽/) as HTMLImageElement
+    expect(sproutImg.getAttribute('src')).toBe('/art/sprouts/s2-100-wilting.webp')
+  })
 })

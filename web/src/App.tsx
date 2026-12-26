@@ -2,7 +2,8 @@ import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useEffect } from 'react'
 import { useSession } from './lib/session'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { CollectionPage, HomePage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
+import { CollectionPage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
+import { PupilHomePage } from './student/PupilHomePage'
 import { BookWordsPage, MyBooksPage, StudentPrintPage } from './student/books'
 import { OfflineNotice } from './components/OfflineNotice'
 // Heavy areas are code-split so teacher and pupil first pages stay fast.
@@ -31,7 +32,7 @@ export function App() {
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/start" element={<RequireStudent><StartPage /></RequireStudent>} />
-            <Route path="/home" element={<RequireStudent><HomePage /></RequireStudent>} />
+            <Route path="/home" element={<RequireStudent><PupilHomePage /></RequireStudent>} />
             <Route path="/review" element={<RequireStudent><ReviewPage /></RequireStudent>} />
             <Route path="/unit/:unitId" element={<RequireStudent><UnitLearnPage /></RequireStudent>} />
             <Route path="/unit/:unitId/complete" element={<RequireStudent><UnitCompletePage /></RequireStudent>} />

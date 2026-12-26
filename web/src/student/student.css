@@ -803,3 +803,509 @@
     pointer-events: none;
   }
 }
+
+
+/* ==========================================================================
+   P2: Pupil Home — Grounded Solo Sprout Habitat, Task Notes, Unit Ranking
+   ========================================================================== */
+@layer components {
+  .pupil-home {
+    width: min(100%, 1120px);
+    margin-inline: auto;
+    padding: 20px 24px 32px;
+  }
+
+  .pupil-home-grid {
+    display: grid;
+    grid-template-columns: minmax(300px, 376px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .pupil-home-left {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .pupil-home-right {
+    min-width: 0;
+  }
+
+  /* Solo Sprout Habitat Card — ONE continuous full-width meadow ground */
+  .habitat-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 24px;
+    border: 1px solid #d6e2c9;
+    background: linear-gradient(180deg, #eff5e7 0%, #e7f0dc 56%, #d4e4bf 100%);
+    padding: 14px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.5s ease, border-color 0.5s ease;
+  }
+
+  .habitat-card[data-mood="thirsty"],
+  .habitat-card[data-mood="wilting"] {
+    border-color: #e4d8b8;
+    background: linear-gradient(180deg, #f7f1df 0%, #f1e7cc 56%, #e4d7b2 100%);
+  }
+
+  .habitat-topbar {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .habitat-leaf-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(255, 253, 248, 0.9);
+    border: 1px solid rgba(204, 219, 189, 0.7);
+    font-size: 13px;
+  }
+
+  .habitat-album-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(255, 253, 248, 0.86);
+    border: 1px solid rgba(204, 219, 189, 0.65);
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--brand);
+    transition: background-color 0.14s ease;
+  }
+
+  .habitat-album-link:hover {
+    background: #fffdf8;
+  }
+
+  .habitat-stage {
+    position: relative;
+    margin: 6px -16px 0;
+    height: 224px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 14px;
+    overflow: hidden;
+  }
+
+  .habitat-ground-svg {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 112px;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .habitat-sprout-img {
+    position: relative;
+    z-index: 2;
+    width: 196px;
+    height: 196px;
+    object-fit: contain;
+    transform-origin: bottom center;
+  }
+
+  .habitat-can-img {
+    position: absolute;
+    right: 22px;
+    bottom: 16px;
+    z-index: 2;
+    width: 58px;
+    height: 48px;
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  .habitat-evolve-glow {
+    position: absolute;
+    z-index: 1;
+    bottom: 24px;
+    width: 210px;
+    height: 210px;
+    border-radius: 999px;
+    background: radial-gradient(circle, rgba(255, 232, 145, 0.75) 0%, rgba(255, 232, 145, 0) 70%);
+    pointer-events: none;
+  }
+
+  .habitat-rain-cloud {
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    margin-left: -58px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .habitat-raindrops {
+    display: flex;
+    gap: 14px;
+    margin-top: -10px;
+  }
+
+  .habitat-raindrops span {
+    width: 4px;
+    height: 12px;
+    border-radius: 999px;
+    background: #7ab3dc;
+    opacity: 0.85;
+  }
+
+  .habitat-flying-leaf {
+    position: absolute;
+    z-index: 5;
+    bottom: 100px;
+    left: 50%;
+    margin-left: -17px;
+    pointer-events: none;
+  }
+
+  .habitat-footer {
+    position: relative;
+    z-index: 3;
+    margin-top: -4px;
+    padding-top: 8px;
+    text-align: center;
+  }
+
+  .habitat-status-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .habitat-status-sub {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+
+  .habitat-progress-track {
+    margin-top: 10px;
+    height: 6px;
+    width: 100%;
+    border-radius: 999px;
+    background: rgba(255, 253, 248, 0.72);
+    overflow: hidden;
+  }
+
+  .habitat-progress-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--brand);
+    transition: width 0.5s ease;
+  }
+
+  .habitat-card[data-mood="thirsty"] .habitat-progress-track > span,
+  .habitat-card[data-mood="wilting"] .habitat-progress-track > span {
+    background: #c79a3b;
+  }
+
+  /* Teacher's task notes */
+  .pupil-tasks-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .pupil-note-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pupil-note-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    box-shadow: 0 2px 8px rgba(45, 58, 42, 0.03);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .pupil-note-card:hover {
+    border-color: #c2d2b8;
+    box-shadow: 0 4px 14px rgba(45, 58, 42, 0.06);
+  }
+
+  .pupil-note-card.done {
+    background: #faf8f2;
+    border-color: #e9e2d2;
+  }
+
+  .pupil-due-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .pupil-due-badge.normal {
+    background: var(--bg-deep);
+    color: var(--ink-soft);
+  }
+
+  .pupil-due-badge.urgent {
+    background: #f9e6df;
+    color: var(--terra-ink);
+  }
+
+  .pupil-due-badge.overdue {
+    background: #fbf1d8;
+    color: #8a6116;
+  }
+
+  .pupil-mod-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.12s ease;
+  }
+
+  .pupil-mod-chip:hover {
+    filter: brightness(0.96);
+  }
+
+  .pupil-mod-chip.done {
+    background: #e7f2e2;
+    color: var(--brand);
+  }
+
+  .pupil-mod-chip.prog {
+    background: #fdf3d7;
+    color: #8b5e10;
+  }
+
+  .pupil-mod-chip.empty {
+    background: #f3efe6;
+    color: var(--ink-soft);
+  }
+
+  .pupil-note-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 12px;
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    flex: none;
+    cursor: pointer;
+    transition: filter 0.12s ease, transform 0.1s ease;
+  }
+
+  .pupil-note-btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .pupil-note-btn.primary {
+    background: var(--brand);
+    color: #fffdf8;
+  }
+
+  .pupil-note-btn.secondary {
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+  }
+
+  .pupil-note-btn.soft {
+    background: #e7f2e2;
+    color: var(--brand);
+  }
+
+  .pupil-empty-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 18px;
+    border-radius: 18px;
+    border: 1px dashed #d3dcc8;
+    background: #faf9f3;
+  }
+
+  .pupil-review-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 16px;
+    border: 1px dashed #c8d8be;
+    background: #f5f9ef;
+  }
+
+  /* Unit Accuracy Ranking */
+  .ranking-card {
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    padding: 14px 16px;
+  }
+
+  .ranking-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 14px;
+  }
+
+  .ranking-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .ranking-row,
+  .ranking-me-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px;
+    border-radius: 11px;
+    font-size: 13.5px;
+  }
+
+  .ranking-row.me,
+  .ranking-me-row {
+    background: #eff5e8;
+  }
+
+  .ranking-me-row {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--line);
+  }
+
+  .ranking-medal {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    flex: none;
+  }
+
+  .ranking-medal.place-1 {
+    background: #f8de8b;
+    color: #7c560d;
+  }
+
+  .ranking-medal.place-2 {
+    background: #e5e8e6;
+    color: #505b54;
+  }
+
+  .ranking-medal.place-3 {
+    background: #f0d7be;
+    color: #7d4c23;
+  }
+
+  .ranking-medal.place-me {
+    background: var(--brand);
+    color: #fffdf8;
+  }
+
+  /* Responsive: Tablet narrow & Phone (390x844 above-the-fold guarantee!) */
+  @media (max-width: 899px) {
+    .pupil-home {
+      padding: 14px 14px 24px;
+    }
+
+    .pupil-home-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 14px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .pupil-home {
+      padding: 10px 14px 20px;
+    }
+
+    .pupil-home-grid {
+      gap: 12px;
+    }
+
+    .habitat-card {
+      padding: 11px 14px 12px;
+      border-radius: 20px;
+    }
+
+    .habitat-stage {
+      height: 152px;
+      margin: 2px -14px 0;
+      padding-bottom: 10px;
+    }
+
+    .habitat-ground-svg {
+      height: 80px;
+    }
+
+    .habitat-sprout-img {
+      width: 142px;
+      height: 142px;
+    }
+
+    .habitat-can-img {
+      width: 44px;
+      height: 38px;
+      right: 16px;
+      bottom: 10px;
+    }
+
+    .habitat-footer {
+      padding-top: 4px;
+    }
+
+    .habitat-progress-track {
+      margin-top: 7px;
+    }
+
+    .pupil-note-card {
+      padding: 12px 13px;
+      border-radius: 16px;
+    }
+  }
+}
