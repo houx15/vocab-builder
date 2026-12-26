@@ -181,6 +181,10 @@ SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE d.id = $2 AND s.deleted_at IS NULL AND
+  (d.submitted_at IS NOT NULL OR NOT EXISTS (
+   SELECT 1 FROM task_papers tp JOIN learning_tasks t ON t.id=tp.task_id
+   WHERE tp.dictation_id=d.id AND t.cancelled_at IS NOT NULL
+  )) AND
   (($3::boolean AND d.teacher_id = $4) OR (NOT $3::boolean AND d.student_id = $4))
 FOR UPDATE OF d
 `
@@ -255,6 +259,10 @@ SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE s.deleted_at IS NULL AND
+  (d.submitted_at IS NOT NULL OR NOT EXISTS (
+   SELECT 1 FROM task_papers tp JOIN learning_tasks t ON t.id=tp.task_id
+   WHERE tp.dictation_id=d.id AND t.cancelled_at IS NOT NULL
+  )) AND
   (($2::boolean AND d.teacher_id = $3) OR (NOT $2::boolean AND d.student_id = $3))
 ORDER BY d.created_at DESC, d.id
 `

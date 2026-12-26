@@ -140,6 +140,29 @@ type DictationPhotoDeletion struct {
 	DeleteAfter time.Time
 }
 
+type LeafAward struct {
+	StudentID uuid.UUID
+	UnitID    string
+	Spelling  string
+	Meaning   string
+	EarnedAt  time.Time
+}
+
+type LearningTask struct {
+	ID          uuid.UUID
+	TeacherID   uuid.UUID
+	GroupID     *uuid.UUID
+	GroupName   *string
+	AssignedAt  time.Time
+	DueAt       *time.Time
+	CancelledAt *time.Time
+	RankEnabled bool
+	Pace        string
+	Shuffle     bool
+	Note        string
+	Legacy      bool
+}
+
 type LoginThrottle struct {
 	Scope         string
 	Key           string
@@ -147,6 +170,13 @@ type LoginThrottle struct {
 	FirstFailedAt time.Time
 	LastFailedAt  time.Time
 	LockedUntil   *time.Time
+}
+
+type ReadingReceipt struct {
+	ID         uuid.UUID
+	StudentID  uuid.UUID
+	UnitID     string
+	OccurredAt time.Time
 }
 
 type Recording struct {
@@ -212,6 +242,35 @@ type StudentGroupMember struct {
 	GroupID   uuid.UUID
 	StudentID uuid.UUID
 	CreatedAt time.Time
+}
+
+type StudentSprout struct {
+	StudentID uuid.UUID
+	Kind      string
+}
+
+type TaskModule struct {
+	TaskID  uuid.UUID
+	UnitID  string
+	Module  string
+	Ordinal int32
+	Version string
+	WordIds []string
+}
+
+type TaskPaper struct {
+	TaskID      uuid.UUID
+	StudentID   uuid.UUID
+	UnitID      string
+	Part        int32
+	DictationID uuid.UUID
+}
+
+type TaskRecipient struct {
+	TaskID     uuid.UUID
+	StudentID  uuid.UUID
+	AssignedAt time.Time
+	Note       string
 }
 
 type Teacher struct {

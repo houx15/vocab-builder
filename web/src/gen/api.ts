@@ -4,6 +4,182 @@
  */
 
 export interface paths {
+    "/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTasks"];
+        put?: never;
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["changeTask"];
+        trace?: never;
+    };
+    "/tasks/{id}/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addTaskRecipients"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["taskReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/students/{studentId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["pupilReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/book-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getBookAccess"];
+        put?: never;
+        post: operations["changeBookAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["myTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordReading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/garden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getGarden"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sprout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setSprout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tasks/{id}/units/{unitId}/ranking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTaskRanking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/teacher/login": {
         parameters: {
             query?: never;
@@ -984,6 +1160,160 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TaskUnitInput: {
+            unitId: string;
+            modules: ("read" | "learn" | "dictate")[];
+        };
+        LearningTaskInput: {
+            studentIds?: string[];
+            /** Format: uuid */
+            groupId?: string;
+            units: components["schemas"]["TaskUnitInput"][];
+            dueDate?: string;
+            rankEnabled?: boolean;
+            /** @enum {string} */
+            pace?: "slow" | "normal" | "fast";
+            shuffle?: boolean;
+        };
+        TaskChange: {
+            cancel?: boolean;
+            rankEnabled?: boolean;
+            note?: string;
+            /** Format: uuid */
+            studentId?: string;
+        };
+        TaskRecipients: {
+            studentIds: string[];
+        };
+        ModuleResult: {
+            unitId: string;
+            module: string;
+            /** Format: date-time */
+            completedAt: string | null;
+            dictationIds: string[];
+            marked: boolean;
+            done: number;
+            total: number;
+            /** Format: double */
+            accuracy?: number;
+            stats: components["schemas"]["StudyStats"];
+        };
+        TaskRecipient: {
+            /** Format: uuid */
+            studentId: string;
+            nickname: string;
+            /** Format: date-time */
+            assignedAt: string;
+            items: components["schemas"]["ModuleResult"][];
+            note: string;
+            stats: components["schemas"]["StudyStats"];
+        };
+        TaskMistake: {
+            unitId: string;
+            wordId: string;
+            errors: number;
+            word: string;
+            meaning: string;
+            attempts: number;
+            studentIds: string[];
+            spellings: string[];
+        };
+        LearningTask: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            groupId: string | null;
+            groupName: string | null;
+            /** Format: date-time */
+            assignedAt: string;
+            /** Format: date-time */
+            dueAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            rankEnabled: boolean;
+            recipients: components["schemas"]["TaskRecipient"][];
+            done: number;
+            total: number;
+            behind: string[];
+            pendingMark: string[];
+            mistakes: components["schemas"]["TaskMistake"][];
+            note: string;
+            pace: string;
+            shuffle: boolean;
+            stats: components["schemas"]["StudyStats"];
+        };
+        TaskBoard: {
+            timezone: string;
+            tasks: components["schemas"]["LearningTask"][];
+            reviewCount?: number;
+            stats: components["schemas"]["StudyStats"];
+            weakWords: components["schemas"]["TaskMistake"][];
+            checkedIn: string[];
+            inactive: string[];
+        };
+        ReadingReceipt: {
+            /** Format: uuid */
+            id: string;
+            unitId: string;
+            /** Format: date-time */
+            clientTs: string;
+        };
+        SproutChoice: {
+            /** @enum {string} */
+            sproutKind: "sprout1" | "sprout2" | "sprout3";
+        };
+        Garden: {
+            leaves: number;
+            days: number;
+            streak: number;
+            stage: number;
+            drooping: boolean;
+            lastDay: string | null;
+            sproutKind: string | null;
+            companion: string;
+            mood: string;
+        };
+        TopScore: {
+            nickname: string;
+            place: number;
+            /** Format: double */
+            accuracy: number;
+        };
+        TaskRanking: {
+            visible: boolean;
+            top: components["schemas"]["TopScore"][];
+            place: number | null;
+            /** Format: double */
+            accuracy: number | null;
+            /** Format: double */
+            change: number | null;
+        };
+        AccessChange: {
+            studentIds?: string[];
+            /** Format: uuid */
+            groupId?: string;
+            bookIds: string[];
+            /** @enum {string} */
+            action: "grant" | "revoke";
+        };
+        AccessRow: {
+            /** Format: uuid */
+            studentId: string;
+            bookIds: string[];
+            currentBookId: string;
+        };
+        AccessMatrix: {
+            students: components["schemas"]["AccessRow"][];
+        };
+        StudyStats: {
+            words: components["schemas"]["TaskMistake"][];
+            wrongWords: components["schemas"]["TaskMistake"][];
+            /** Format: double */
+            accuracy: number | null;
+            /** Format: int64 */
+            responseMs: number | null;
+            leaves: number;
+        };
         /** @enum {string} */
         DictationPace: "slow" | "normal" | "fast";
         /** @enum {string} */
@@ -1588,6 +1918,7 @@ export interface components {
          */
         BookId: string;
         Student: {
+            leaves?: number;
             /** Format: uuid */
             id: string;
             studentNumber: components["schemas"]["StudentNumber"];
@@ -2198,6 +2529,342 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listTasks: {
+        parameters: {
+            query?: {
+                scope?: "active" | "all";
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBoard"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningTaskInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    changeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    addTaskRecipients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRecipients"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    taskReport: {
+        parameters: {
+            query?: {
+                studentId?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTask"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    pupilReport: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                studentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBoard"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getBookAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessMatrix"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    changeBookAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessMatrix"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    myTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBoard"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    recordReading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadingReceipt"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getGarden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Garden"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    setSprout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SproutChoice"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getTaskRanking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                unitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRanking"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
     teacherLogin: {
         parameters: {
             query?: never;

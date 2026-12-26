@@ -1,0 +1,384 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const v1 = "/api/v1/"
+
+func taskInput(ids []string, modules ...string) map[string]any {
+	return map[string]any{"studentIds": ids, "units": []any{map[string]any{"unitId": unitID, "modules": modules}}}
+}
+
+func objAt(m map[string]any, key string, i int) map[string]any {
+	return m[key].([]any)[i].(map[string]any)
+}
+
+func TestTaskBoardAndReading(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	st, other := e.client(), e.client()
+	st.loginStudent(w.s1num, w.s1pw)
+	other.loginStudent(w.s2num, w.s2pw)
+	e.setNow(time.Date(2026, 3, 4, 15, 0, 0, 0, time.UTC))
+	b := taskInput(nil, "read", "learn", "dictate")
+	delete(b, "studentIds")
+	b["groupId"] = w.group1
+	want(t, w.t2.post(v1+"tasks", b), 404, "foreign group")
+	created := w.t1.post(v1+"tasks", b)
+	want(t, created, 200, "create task")
+	task := v1 + "tasks/" + created.body["id"].(string)
+	due, _ := time.Parse(time.RFC3339, created.body["dueAt"].(string))
+	if !due.Equal(time.Date(2026, 3, 12, 4, 0, 0, 0, time.UTC)) {
+		t.Fatal(due)
+	}
+	want(t, w.t2.get(task), 404, "foreign task")
+	want(t, w.t2.get(task+"/report"), 404, "foreign report")
+	want(t, w.t2.get(v1+"students/"+w.s1id+"/report"), 404, "foreign pupil")
+	want(t, other.get(task), 403, "wrong role")
+	want(t, w.t1.post(task+"/recipients", map[string]any{"studentIds": []string{w.s2id}}), 404, "foreign recipient")
+	if len(other.get(v1 + "me/tasks").body["tasks"].([]any)) != 0 {
+		t.Fatal("foreign work")
+	}
+	receipt := func(at time.Time) map[string]any {
+		return map[string]any{"id": uuid.NewString(), "unitId": unitID, "clientTs": at}
+	}
+	want(t, st.post(v1+"me/readings", receipt(e.clock().Add(-time.Minute))), 204, "prior reading")
+	e.setNow(e.clock().Add(time.Hour))
+	second := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "read"))
+	want(t, second, 200, "repeat unit")
+	if second.body["done"] != float64(0) {
+		t.Fatal("previous work counted")
+	}
+	e.setNow(due)
+	late := receipt(due.Add(-time.Minute))
+	for range 2 {
+		want(t, st.post(v1+"me/readings", late), 204, "offline receipt")
+	}
+	var n int
+	if err := e.pool.QueryRow(context.Background(), "SELECT count(*) FROM reading_receipts").Scan(&n); err != nil || n != 2 {
+		t.Fatalf("receipts %d, %v", n, err)
+	}
+	mine := st.get(v1 + "me/tasks")
+	want(t, mine, 200, "my tasks")
+	if objAt(mine.body, "tasks", 0)["done"] != float64(1) || mine.body["reviewCount"] == nil {
+		t.Fatal("missing credit or review")
+	}
+	a := w.t1.get(task)
+	want(t, a, 200, "board")
+	items := objAt(a.body, "recipients", 0)
+	if objAt(items, "items", 0)["completedAt"] == nil || objAt(items, "items", 2)["total"] != float64(1) {
+		t.Fatal("reading or paper missing")
+	}
+	if len(w.t1.get(v1 + "tasks").body["tasks"].([]any)) != 0 {
+		t.Fatal("due midnight")
+	}
+	hist := w.t1.get(v1 + "tasks?from=2026-03-04&to=2026-03-04")
+	want(t, hist, 200, "history")
+	if objAt(hist.body, "tasks", 0)["done"] != float64(0) {
+		t.Fatal("later credit in earlier period")
+	}
+	want(t, w.t1.get(v1+"tasks?from=2026-02-31"), 400, "bad date")
+	want(t, w.t1.patch(task, map[string]any{"cancel": true}), 200, "cancel")
+	paper := objAt(items, "items", 2)["dictationIds"].([]any)[0].(string)
+	want(t, st.get(v1+"me/dictations/"+paper), 404, "withdrawn paper")
+}
+
+func quizBatch(at time.Time, miss bool) map[string]any {
+	var attempts []any
+	for i := 1; i <= 13; i++ {
+		word := fmt.Sprintf("%s-w%03d", unitID, i)
+		attempts = append(attempts, attempt(word, "learn", "S5_spell", true, 0, at), attempt(word, "unit_quiz", "MC_word_meaning", !miss || i != 1, 0, at))
+	}
+	return map[string]any{"attempts": attempts}
+}
+
+func TestTaskFirstAnswersPrivacyAndReports(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	var students []*client
+	ids := []string{}
+	for i := 0; i < 5; i++ {
+		num := fmt.Sprintf("fixture%d", i)
+		id, pw := studentWithBooks(e, w.t1, num, bookA)
+		st := e.client()
+		want(t, st.loginStudent(num, pw), 200, "login")
+		students = append(students, st)
+		ids = append(ids, id)
+	}
+	start := e.clock()
+	first := w.t1.post(v1+"tasks", taskInput(ids, "learn"))
+	want(t, first, 200, "task")
+	id := first.body["id"].(string)
+	rank := v1 + "me/tasks/" + id + "/units/" + unitID + "/ranking"
+	outsider := e.client()
+	outsider.loginStudent(w.s1num, w.s1pw)
+	want(t, outsider.get(rank), 404, "not assigned")
+	e.setNow(start.Add(time.Hour))
+	second := w.t1.post(v1+"tasks", taskInput(ids, "learn"))
+	want(t, second, 200, "same unit")
+	e.setNow(start.Add(3 * time.Hour))
+	for i, st := range students {
+		batch := quizBatch(start.Add(2*time.Hour), false)
+		want(t, st.post(v1+"me/attempts:batch", batch), 200, "learn")
+		if i == 3 {
+			r := st.get(rank)
+			want(t, r, 200, "too few")
+			if r.body["visible"] != false {
+				t.Fatal("small cohort exposed")
+			}
+		}
+	}
+	wrong := attempt(unitID+"-w001", "unit_quiz", "MC_word_meaning", false, 0, start.Add(30*time.Minute))
+	badSpell := attempt(unitID+"-w001", "learn", "S5_spell", false, 0, start.Add(30*time.Minute))
+	badSpell["answer"] = "zzq"
+	badSpell["responseMs"] = 1750
+	for range 2 {
+		want(t, students[0].post(v1+"me/attempts:batch", map[string]any{"attempts": []any{wrong, badSpell}}), 200, "late and repeated")
+	}
+	ranking := students[0].get(rank)
+	want(t, ranking, 200, "ranking")
+	if ranking.body["place"] != float64(5) || len(ranking.body["top"].([]any)) != 3 || ranking.body["change"] != nil || ranking.body["visible"] != true {
+		t.Fatal(ranking.body)
+	}
+	for _, v := range ranking.body["top"].([]any) {
+		row := v.(map[string]any)
+		if row["studentId"] != nil || row["place"] != float64(1) {
+			t.Fatal("ranking privacy")
+		}
+	}
+	one := v1 + "tasks/" + id
+	want(t, w.t1.patch(one, map[string]any{"note": "演示反馈", "studentId": ids[0]}), 200, "individual note")
+	want(t, w.t1.patch(one, map[string]any{"note": "全班反馈"}), 200, "class note")
+	r := w.t1.get(one + "/report?studentId=" + ids[0])
+	want(t, r, 200, "pupil task report")
+	recipient := objAt(r.body, "recipients", 0)
+	stats := recipient["stats"].(map[string]any)
+	if r.body["note"] != "全班反馈" || recipient["note"] != "演示反馈" || stats["responseMs"] != float64(1750) || stats["leaves"] != float64(13) || len(stats["words"].([]any)) != 13 || objAt(stats, "wrongWords", 0)["errors"] != float64(2) {
+		t.Fatal(stats)
+	}
+	if objAt(stats, "wrongWords", 0)["spellings"].([]any)[0] != "zzq" {
+		t.Fatal("misspelling missing")
+	}
+	board := w.t1.get(v1 + "tasks")
+	want(t, board, 200, "summary")
+	if objAt(board.body, "tasks", 0)["done"] != float64(5) || objAt(board.body, "tasks", 1)["done"] != float64(5) || len(objAt(board.body, "tasks", 0)["mistakes"].([]any)) != 0 {
+		t.Fatal("assignment boundaries")
+	}
+	if objAt(board.body, "weakWords", 0)["errors"] != float64(2) {
+		t.Fatal("weak words")
+	}
+	pupil := w.t1.get(v1 + "students/" + ids[0] + "/report")
+	want(t, pupil, 200, "pupil summary")
+	if pupil.body["stats"].(map[string]any)["leaves"] != float64(13) {
+		t.Fatal("overlapping assignments double-counted leaves")
+	}
+	want(t, w.t1.patch(one, map[string]any{"rankEnabled": false}), 200, "disable")
+	if students[0].get(rank).body["visible"] != false {
+		t.Fatal("disabled ranking")
+	}
+}
+
+func TestGardenAndGrants(t *testing.T) {
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	st := e.client()
+	st.loginStudent(w.s1num, w.s1pw)
+	garden := func() map[string]any { r := st.get(v1 + "me/garden"); want(t, r, 200, "garden"); return r.body }
+	if g := garden(); g["sproutKind"] != nil || g["companion"] != "peach" || g["mood"] != "well" {
+		t.Fatal(g)
+	}
+	want(t, st.put(v1+"me/sprout", map[string]string{"sproutKind": "sprout2"}), 204, "choose sprout")
+	want(t, st.put(v1+"me/sprout", map[string]string{"sproutKind": "invalid"}), 400, "invalid sprout")
+	want(t, st.post(v1+"me/attempts:batch", quizBatch(e.clock(), false)), 200, "practice")
+	want(t, st.put(v1+"me/sprout", map[string]string{"sproutKind": "sprout1"}), 204, "change sprout")
+	if g := garden(); g["leaves"] != float64(13) || g["sproutKind"] != "sprout1" || g["days"] != float64(1) {
+		t.Fatal(g)
+	}
+	if objAt(w.t1.get(v1+"students").body, "items", 0)["leaves"] != float64(13) {
+		t.Fatal("missing leaf count")
+	}
+	e.setNow(e.clock().AddDate(0, 0, 2))
+	if garden()["mood"] != "thirsty" {
+		t.Fatal("one day")
+	}
+	e.setNow(e.clock().AddDate(0, 0, 2))
+	if garden()["mood"] != "wilting" {
+		t.Fatal("three days")
+	}
+	want(t, st.post(v1+"me/readings", map[string]any{"id": uuid.NewString(), "unitId": unitID, "clientTs": e.clock()}), 204, "return")
+	if garden()["mood"] != "well" {
+		t.Fatal("recovery")
+	}
+	access := v1 + "book-access"
+	b := map[string]any{"groupId": w.group1, "bookIds": []string{bookB}, "action": "grant"}
+	want(t, w.t2.post(access, b), 404, "wrong teacher")
+	want(t, w.t1.post(access, b), 200, "grant group")
+	if len(objAt(w.t1.get(access).body, "students", 0)["bookIds"].([]any)) != 2 {
+		t.Fatal("grant matrix")
+	}
+	b["action"] = "revoke"
+	want(t, w.t1.post(access, b), 200, "revoke")
+	b["bookIds"] = []string{bookA}
+	want(t, w.t1.post(access, b), 409, "used grant")
+	want(t, st.get(access), 403, "teacher only")
+}
+
+func TestTaskSplitSubmissionAndMarking(t *testing.T) {
+	dir := twoBookContent(t)
+	var words []map[string]string
+	for i := 1; i <= 51; i++ {
+		words = append(words, map[string]string{"id": fmt.Sprintf("%s-w%03d", unitB1, i), "text": fmt.Sprintf("seed%d", i), "zh": "演示", "pos": "n."})
+	}
+	pack, err := json.Marshal(map[string]any{"packVersion": "b1", "words": words, "texts": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tb1", unitB1, "pack.b1.json"), pack, 0600); err != nil {
+		t.Fatal(err)
+	}
+	e := setupContent(t, dir)
+	w := makeWorld(e)
+	st := e.client()
+	st.loginStudent(w.s1num, w.s1pw)
+	b := map[string]any{"groupId": w.group1, "pace": "slow", "shuffle": true, "units": []any{map[string]any{"unitId": unitB1, "modules": []string{"dictate"}}}}
+	r := w.t1.post(v1+"tasks", b)
+	want(t, r, 200, "create papers")
+	path := v1 + "tasks/" + r.body["id"].(string)
+	item := func(r resp) map[string]any { return objAt(objAt(r.body, "recipients", 0), "items", 0) }
+	ids := item(r)["dictationIds"].([]any)
+	if len(ids) != 2 {
+		t.Fatal("expected two papers")
+	}
+	e.setNow(e.clock().Add(time.Hour))
+	duplicate := w.t1.post(v1+"tasks", b)
+	want(t, duplicate, 200, "second assignment")
+	for i, id := range ids {
+		p := v1 + "me/dictations/" + id.(string)
+		detail := st.get(p)
+		want(t, detail, 200, "paper")
+		n := len(detail.body["words"].([]any))
+		if detail.body["pace"] != "slow" || n != []int{50, 1}[i] {
+			t.Fatal("pace or size")
+		}
+		e.setNow(e.clock().Add(time.Minute))
+		want(t, st.post(p+"/submit", map[string]any{"photos": []string{dictationPhoto(t, 20)}}), 200, "submit")
+		view := w.t1.get(path)
+		want(t, view, 200, "submitted")
+		if view.body["done"] != float64(i) || len(view.body["pendingMark"].([]any)) != 1 || item(view)["marked"] != false {
+			t.Fatal("submission state")
+		}
+		verdicts := []any{}
+		for j := 0; j < n; j++ {
+			score := "correct"
+			if j == 0 {
+				score = "wrong"
+			}
+			verdicts = append(verdicts, map[string]string{"spelling": score, "pos": "correct", "meaning": "correct"})
+		}
+		want(t, w.t1.post(v1+"dictations/"+id.(string)+"/publish", map[string]any{"verdicts": verdicts, "comment": ""}), 200, "manual grade")
+	}
+	for _, p := range []string{path, v1 + "tasks/" + duplicate.body["id"].(string)} {
+		view := w.t1.get(p)
+		want(t, view, 200, "marked")
+		if view.body["done"] != float64(1) || item(view)["marked"] != true || len(view.body["mistakes"].([]any)) != 2 {
+			t.Fatal("shared paper credit")
+		}
+	}
+}
+
+func TestTaskGroupSnapshotAttendanceAndMidnight(t *testing.T) {
+	e := setupWithTimezone(t, "../../../content", nil, "Asia/Shanghai")
+	w := makeWorld(e)
+	b := map[string]any{"groupId": w.group1, "dueDate": "2026-12-01", "units": []any{map[string]any{"unitId": unitID, "modules": []string{"read", "learn"}}}}
+	task := w.t1.post(v1+"tasks", b)
+	want(t, task, 200, "group snapshot")
+	id := task.body["id"].(string)
+	lateID, _ := studentWithBooks(e, w.t1, "late001", bookA)
+	want(t, w.t1.post(v1+"groups/"+w.group1+"/members", map[string]any{"add": []string{lateID}}), 200, "join group")
+	path := v1 + "tasks/" + id
+	if w.t1.get(path).body["total"] != float64(1) {
+		t.Fatal("automatic assignment")
+	}
+	e.setNow(e.clock().Add(time.Hour))
+	for range 2 {
+		r := w.t1.post(path+"/recipients", map[string]any{"studentIds": []string{lateID}})
+		want(t, r, 200, "offer existing task")
+		if r.body["total"] != float64(2) {
+			t.Fatal("repeat recipient")
+		}
+	}
+	want(t, w.t1.put(v1+"students/"+w.s1id+"/checkin", map[string]any{"day": "2026-12-01", "checkedIn": true}), 204, "attendance")
+	if _, err := e.pool.Exec(t.Context(), "UPDATE students SET last_active_at=$1 WHERE id=$2", e.clock().Add(-72*time.Hour), lateID); err != nil {
+		t.Fatal(err)
+	}
+	end := time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC)
+	e.setNow(end.Add(-time.Second))
+	board := w.t1.get(v1 + "tasks")
+	want(t, board, 200, "before midnight")
+	if len(board.body["tasks"].([]any)) != 1 || len(board.body["checkedIn"].([]any)) != 1 || len(board.body["inactive"].([]any)) != 1 {
+		t.Fatal("summary")
+	}
+	e.setNow(end)
+	if len(w.t1.get(v1 + "tasks").body["tasks"].([]any)) != 0 {
+		t.Fatal("midnight")
+	}
+	want(t, w.t1.post(path+"/recipients", map[string]any{"studentIds": []string{lateID}}), 404, "closed task")
+}
+
+func TestTaskRankingChangeAndSproutThresholds(t *testing.T) {
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	var ids []string
+	var pupils []*client
+	for i := 0; i < 5; i++ {
+		number := fmt.Sprintf("rank%02d", i)
+		id, pw := studentWithBooks(e, w.t1, number, bookB)
+		pupil := e.client()
+		want(t, pupil.loginStudent(number, pw), 200, "sign in")
+		ids = append(ids, id)
+		pupils = append(pupils, pupil)
+	}
+	input := map[string]any{"studentIds": ids, "units": []any{map[string]any{"unitId": unitB1, "modules": []string{"learn"}}, map[string]any{"unitId": unitB2, "modules": []string{"learn"}}}}
+	task := w.t1.post(v1+"tasks", input)
+	want(t, task, 200, "multiple units")
+	for _, u := range []struct {
+		unit string
+		size int
+	}{{unitB1, 4}, {unitB2, 2}} {
+		e.setNow(e.clock().Add(time.Minute))
+		for _, pupil := range pupils {
+			var batch []any
+			for i := 1; i <= u.size; i++ {
+				a := attempt(fmt.Sprintf("%s-w%03d", u.unit, i), "unit_quiz", "MC_listen_spelling", u.unit == unitB2 || i > 1, 0, e.clock())
+				a["unitId"] = u.unit
+				batch = append(batch, a)
+			}
+			want(t, pupil.post(v1+"me/attempts:batch", map[string]any{"attempts": batch}), 200, "quiz")
+		}
+	}
+	rank := pupils[0].get(v1 + "me/tasks/" + task.body["id"].(string) + "/units/" + unitB2 + "/ranking")
+	want(t, rank, 200, "previous unit")
+	if rank.body["change"] != float64(25) {
+		t.Fatalf("change %v", rank.body["change"])
+	}
+	for stage, n := range []int{99, 100, 300, 500, 800, 1000} {
+		if _, err := e.pool.Exec(t.Context(), `INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
+ SELECT $1,$2,'demo'||i,'fixture',$3 FROM generate_series(1,$4::int) i ON CONFLICT DO NOTHING`, ids[0], unitB1, e.clock(), n); err != nil {
+			t.Fatal(err)
+		}
+		g := pupils[0].get(v1 + "me/garden")
+		want(t, g, 200, "growth")
+		if g.body["stage"] != float64(stage) {
+			t.Fatalf("threshold %d", n)
+		}
+	}
+}

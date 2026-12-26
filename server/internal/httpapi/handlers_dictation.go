@@ -142,7 +142,13 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 		return nil, err
 	}
 	if out.Status != api.Assigned {
-		return api.SubmitDictation200JSONResponse(out), nil
+		// The first FOR UPDATE can itself wait for a simultaneous submission.
+		// PostgreSQL rechecks the locked row but the photo subquery still uses
+		// the statement's earlier snapshot. Re-read after the writer committed.
+		if out.PhotoCount == 0 {
+			out, err = s.dictation(ctx, s.q, req.Id)
+		}
+		return api.SubmitDictation200JSONResponse(out), err
 	}
 	// Validate the entire batch before the first write. Every upload uses fresh
 	// keys, so a retry can never overwrite or clean up another request's pages.
@@ -272,6 +278,11 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 			if changed {
 				if _, err := q.UpsertWordState(ctx, upsertParams(d.StudentId, next)); err != nil {
 					return err
+				}
+				if next.HasMasteredOnce && next.FirstMasteredAt != nil {
+					if err := s.awardLeaf(ctx, q, d.StudentId, next.UnitID, next.WordID, *next.FirstMasteredAt); err != nil {
+						return err
+					}
 				}
 			}
 		}

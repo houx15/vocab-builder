@@ -10,6 +10,10 @@ SELECT sqlc.embed(d), s.display_name, s.student_number,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > @cutoff) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE s.deleted_at IS NULL AND
+  (d.submitted_at IS NOT NULL OR NOT EXISTS (
+   SELECT 1 FROM task_papers tp JOIN learning_tasks t ON t.id=tp.task_id
+   WHERE tp.dictation_id=d.id AND t.cancelled_at IS NOT NULL
+  )) AND
   ((@is_teacher::boolean AND d.teacher_id = @viewer_id) OR (NOT @is_teacher::boolean AND d.student_id = @viewer_id))
 ORDER BY d.created_at DESC, d.id;
 
@@ -19,6 +23,10 @@ SELECT sqlc.embed(d), s.display_name, s.student_number,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > @cutoff) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE d.id = @id AND s.deleted_at IS NULL AND
+  (d.submitted_at IS NOT NULL OR NOT EXISTS (
+   SELECT 1 FROM task_papers tp JOIN learning_tasks t ON t.id=tp.task_id
+   WHERE tp.dictation_id=d.id AND t.cancelled_at IS NOT NULL
+  )) AND
   ((@is_teacher::boolean AND d.teacher_id = @viewer_id) OR (NOT @is_teacher::boolean AND d.student_id = @viewer_id))
 FOR UPDATE OF d;
 

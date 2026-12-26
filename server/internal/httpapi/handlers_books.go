@@ -313,40 +313,7 @@ func (s *Server) UndoBookGrant(ctx context.Context, req api.UndoBookGrantRequest
 		return nil, err
 	}
 	err = s.tx(ctx, func(q *db.Queries) error {
-		g, err := s.grantsOf(ctx, q, st.ID)
-		if err != nil {
-			return err
-		}
-		grant, ok := g[req.BookId]
-		if !ok {
-			return errNotFound("开通记录")
-		}
-		used, err := s.booksWithRecords(ctx, q, st.ID, true)
-		if err != nil {
-			return err
-		}
-		if used[req.BookId] {
-			return errConflict("grant_locked", "学生已经在这一册学习过（或有这一册的任务），不能取消开通。")
-		}
-		if len(g) == 1 {
-			return errConflict("last_book", "这是学生唯一开通的册，不能取消。")
-		}
-		if _, err := q.DeleteBookGrant(ctx, db.DeleteBookGrantParams{StudentID: st.ID, BookID: req.BookId}); err != nil {
-			return err
-		}
-		if err := q.InsertBookGrantEvent(ctx, db.InsertBookGrantEventParams{StudentID: st.ID, BookID: req.BookId, Action: "undo", Source: grant.Source, TeacherID: teacher, CreatedAt: s.now()}); err != nil {
-			return err
-		}
-		// the current book must stay a granted one: the first remaining book (textbook order)
-		if st.CurrentBookID != nil && *st.CurrentBookID == req.BookId {
-			delete(g, req.BookId)
-			var to *string
-			if books := s.grantedBooks(st.TextbookID, g); len(books) > 0 {
-				to = &books[0].ID
-			}
-			return s.setCurrentBook(ctx, q, st, to, "system", nil)
-		}
-		return nil
+		return s.revokeBook(ctx, q, teacher, st, req.BookId)
 	})
 	if err != nil {
 		return nil, err
@@ -500,6 +467,9 @@ const backfillBookGrants = "book_grants_v1"
 // textbook's first book) plus every book in which they have learning records or an
 // assignment (docs/book-access-design.md §2.2). Runs once, ever (data_backfills).
 func (s *Server) RunBackfills(ctx context.Context) error {
+	if err := s.backfillLeaves(ctx); err != nil {
+		return err
+	}
 	done, err := s.q.BackfillDone(ctx, backfillBookGrants)
 	if err != nil || done {
 		return err
@@ -591,4 +561,41 @@ func (s *Server) studentBookDetails(ctx context.Context, st db.Student, g grantS
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+func (s *Server) revokeBook(ctx context.Context, q *db.Queries, teacher uuid.UUID, st db.Student, bookID string) error {
+	g, err := s.grantsOf(ctx, q, st.ID)
+	if err != nil {
+		return err
+	}
+	grant, ok := g[bookID]
+	if !ok {
+		return errNotFound("开通记录")
+	}
+	used, err := s.booksWithRecords(ctx, q, st.ID, true)
+	if err != nil {
+		return err
+	}
+	if used[bookID] {
+		return errConflict("grant_locked", "学生已经在这一册学习过（或有这一册的任务），不能取消开通。")
+	}
+	if len(g) == 1 {
+		return errConflict("last_book", "这是学生唯一开通的册，不能取消。")
+	}
+	if _, err := q.DeleteBookGrant(ctx, db.DeleteBookGrantParams{StudentID: st.ID, BookID: bookID}); err != nil {
+		return err
+	}
+	if err := q.InsertBookGrantEvent(ctx, db.InsertBookGrantEventParams{StudentID: st.ID, BookID: bookID, Action: "undo", Source: grant.Source, TeacherID: teacher, CreatedAt: s.now()}); err != nil {
+		return err
+	}
+	// the current book must stay a granted one: the first remaining book (textbook order)
+	if st.CurrentBookID != nil && *st.CurrentBookID == bookID {
+		delete(g, bookID)
+		var to *string
+		if books := s.grantedBooks(st.TextbookID, g); len(books) > 0 {
+			to = &books[0].ID
+		}
+		return s.setCurrentBook(ctx, q, st, to, "system", nil)
+	}
+	return nil
 }

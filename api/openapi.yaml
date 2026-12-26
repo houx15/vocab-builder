@@ -35,6 +35,163 @@ security:
   - cookieAuth: []
 
 paths:
+  /tasks:
+    get:
+      tags: ["teacher"]
+      operationId: "listTasks"
+      parameters:
+        - {"in": "query", "name": "scope", "schema": {"type": "string", "enum": ["active", "all"]}}
+        - {"in": "query", "name": "from", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
+        - {"in": "query", "name": "to", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskBoard"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+    post:
+      tags: ["teacher"]
+      operationId: "createTask"
+      security: [{"cookieAuth": [], "csrfHeader": []}]
+      requestBody:
+        required: true
+        content: {"application/json": {"schema": {"$ref": "#/components/schemas/LearningTaskInput"}}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/LearningTask"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /tasks/{id}:
+    get:
+      tags: ["teacher"]
+      operationId: "getTask"
+      parameters: [{"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/LearningTask"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+    patch:
+      tags: ["teacher"]
+      operationId: "changeTask"
+      parameters: [{"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      security: [{"cookieAuth": [], "csrfHeader": []}]
+      requestBody:
+        required: true
+        content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskChange"}}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/LearningTask"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /tasks/{id}/recipients:
+    post:
+      tags: ["teacher"]
+      operationId: "addTaskRecipients"
+      parameters: [{"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      security: [{"cookieAuth": [], "csrfHeader": []}]
+      requestBody:
+        required: true
+        content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskRecipients"}}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/LearningTask"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /tasks/{id}/report:
+    get:
+      tags: ["teacher"]
+      operationId: "taskReport"
+      parameters:
+        - {"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"in": "query", "name": "studentId", "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/LearningTask"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /students/{studentId}/report:
+    get:
+      tags: ["teacher"]
+      operationId: "pupilReport"
+      parameters:
+        - {"in": "path", "name": "studentId", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"in": "query", "name": "from", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
+        - {"in": "query", "name": "to", "schema": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskBoard"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /book-access:
+    get:
+      tags: ["teacher"]
+      operationId: "getBookAccess"
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/AccessMatrix"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+    post:
+      tags: ["teacher"]
+      operationId: "changeBookAccess"
+      security: [{"cookieAuth": [], "csrfHeader": []}]
+      requestBody:
+        required: true
+        content: {"application/json": {"schema": {"$ref": "#/components/schemas/AccessChange"}}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/AccessMatrix"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /me/tasks:
+    get:
+      tags: ["student"]
+      operationId: "myTasks"
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskBoard"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /me/readings:
+    post:
+      tags: ["student"]
+      operationId: "recordReading"
+      security: [{"cookieAuth": [], "csrfHeader": []}]
+      requestBody:
+        required: true
+        content: {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingReceipt"}}}
+      responses: {"204": {"description": "Saved"}, "default": {"$ref": "#/components/responses/DefaultError"}}
+  /me/garden:
+    get:
+      tags: ["student"]
+      operationId: "getGarden"
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/Garden"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /me/sprout:
+    put:
+      tags: ["student"]
+      operationId: "setSprout"
+      security: [{"cookieAuth": [], "csrfHeader": []}]
+      requestBody:
+        required: true
+        content: {"application/json": {"schema": {"$ref": "#/components/schemas/SproutChoice"}}}
+      responses: {"204": {"description": "Saved"}, "default": {"$ref": "#/components/responses/DefaultError"}}
+  /me/tasks/{id}/units/{unitId}/ranking:
+    get:
+      tags: ["student"]
+      operationId: "getTaskRanking"
+      parameters:
+        - {"in": "path", "name": "id", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        - {"in": "path", "name": "unitId", "required": true, "schema": {"type": "string"}}
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskRanking"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+
   # ---------------------------------------------------------------- auth
   /auth/teacher/login:
     post:
@@ -1447,6 +1604,213 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    TaskUnitInput:
+      type: "object"
+      properties:
+        unitId: {"type": "string", "minLength": 1}
+        modules:
+          type: "array"
+          items: {"type": "string", "enum": ["read", "learn", "dictate"]}
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+      required: ["unitId", "modules"]
+      additionalProperties: false
+    LearningTaskInput:
+      type: "object"
+      properties:
+        studentIds:
+          type: "array"
+          items: {"type": "string", "format": "uuid"}
+          minItems: 1
+          maxItems: 1000
+          uniqueItems: true
+        groupId: {"type": "string", "format": "uuid"}
+        units:
+          type: "array"
+          items: {"$ref": "#/components/schemas/TaskUnitInput"}
+          minItems: 1
+          maxItems: 100
+        dueDate: {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+        rankEnabled: {"type": "boolean"}
+        pace: {"type": "string", "enum": ["slow", "normal", "fast"]}
+        shuffle: {"type": "boolean"}
+      required: ["units"]
+      additionalProperties: false
+    TaskChange:
+      type: "object"
+      properties:
+        cancel: {"type": "boolean"}
+        rankEnabled: {"type": "boolean"}
+        note: {"type": "string", "maxLength": 1000}
+        studentId: {"type": "string", "format": "uuid"}
+      required: []
+      additionalProperties: false
+    TaskRecipients:
+      type: "object"
+      properties:
+        studentIds:
+          type: "array"
+          items: {"type": "string", "format": "uuid"}
+          minItems: 1
+          maxItems: 1000
+          uniqueItems: true
+      required: ["studentIds"]
+      additionalProperties: false
+    ModuleResult:
+      type: "object"
+      properties:
+        unitId: {"type": "string"}
+        module: {"type": "string"}
+        completedAt: {"type": "string", "format": "date-time", "nullable": true}
+        dictationIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        marked: {"type": "boolean"}
+        done: {"type": "integer"}
+        total: {"type": "integer"}
+        accuracy: {"type": "number", "format": "double"}
+        stats: {"$ref": "#/components/schemas/StudyStats"}
+      required: ["unitId", "module", "completedAt", "dictationIds", "marked", "done", "total", "stats"]
+      additionalProperties: false
+    TaskRecipient:
+      type: "object"
+      properties:
+        studentId: {"type": "string", "format": "uuid"}
+        nickname: {"type": "string"}
+        assignedAt: {"type": "string", "format": "date-time"}
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/ModuleResult"}}
+        note: {"type": "string"}
+        stats: {"$ref": "#/components/schemas/StudyStats"}
+      required: ["studentId", "nickname", "assignedAt", "items", "note", "stats"]
+      additionalProperties: false
+    TaskMistake:
+      type: "object"
+      properties:
+        unitId: {"type": "string"}
+        wordId: {"type": "string"}
+        errors: {"type": "integer"}
+        word: {"type": "string"}
+        meaning: {"type": "string"}
+        attempts: {"type": "integer"}
+        studentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        spellings: {"type": "array", "items": {"type": "string"}}
+      required: ["unitId", "wordId", "errors", "word", "meaning", "attempts", "studentIds", "spellings"]
+      additionalProperties: false
+    LearningTask:
+      type: "object"
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        groupId: {"type": "string", "format": "uuid", "nullable": true}
+        groupName: {"type": "string", "nullable": true}
+        assignedAt: {"type": "string", "format": "date-time"}
+        dueAt: {"type": "string", "format": "date-time", "nullable": true}
+        cancelledAt: {"type": "string", "format": "date-time", "nullable": true}
+        rankEnabled: {"type": "boolean"}
+        recipients: {"type": "array", "items": {"$ref": "#/components/schemas/TaskRecipient"}}
+        done: {"type": "integer"}
+        total: {"type": "integer"}
+        behind: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        pendingMark: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        mistakes: {"type": "array", "items": {"$ref": "#/components/schemas/TaskMistake"}}
+        note: {"type": "string"}
+        pace: {"type": "string"}
+        shuffle: {"type": "boolean"}
+        stats: {"$ref": "#/components/schemas/StudyStats"}
+      required: ["id", "groupId", "groupName", "assignedAt", "dueAt", "cancelledAt", "rankEnabled", "recipients", "done", "total", "behind", "pendingMark", "mistakes", "note", "pace", "shuffle", "stats"]
+      additionalProperties: false
+    TaskBoard:
+      type: "object"
+      properties:
+        timezone: {"type": "string"}
+        tasks: {"type": "array", "items": {"$ref": "#/components/schemas/LearningTask"}}
+        reviewCount: {"type": "integer"}
+        stats: {"$ref": "#/components/schemas/StudyStats"}
+        weakWords: {"type": "array", "items": {"$ref": "#/components/schemas/TaskMistake"}}
+        checkedIn: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        inactive: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+      required: ["timezone", "tasks", "weakWords", "checkedIn", "inactive", "stats"]
+      additionalProperties: false
+    ReadingReceipt:
+      type: "object"
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        unitId: {"type": "string"}
+        clientTs: {"type": "string", "format": "date-time"}
+      required: ["id", "unitId", "clientTs"]
+      additionalProperties: false
+    SproutChoice:
+      type: "object"
+      properties: {"sproutKind": {"type": "string", "enum": ["sprout1", "sprout2", "sprout3"]}}
+      required: ["sproutKind"]
+      additionalProperties: false
+    Garden:
+      type: "object"
+      properties:
+        leaves: {"type": "integer"}
+        days: {"type": "integer"}
+        streak: {"type": "integer"}
+        stage: {"type": "integer"}
+        drooping: {"type": "boolean"}
+        lastDay: {"type": "string", "nullable": true}
+        sproutKind: {"type": "string", "nullable": true}
+        companion: {"type": "string"}
+        mood: {"type": "string"}
+      required: ["leaves", "days", "streak", "stage", "drooping", "lastDay", "sproutKind", "companion", "mood"]
+      additionalProperties: false
+    TopScore:
+      type: "object"
+      properties:
+        nickname: {"type": "string"}
+        place: {"type": "integer"}
+        accuracy: {"type": "number", "format": "double"}
+      required: ["nickname", "place", "accuracy"]
+      additionalProperties: false
+    TaskRanking:
+      type: "object"
+      properties:
+        visible: {"type": "boolean"}
+        top: {"type": "array", "items": {"$ref": "#/components/schemas/TopScore"}}
+        place: {"type": "integer", "nullable": true}
+        accuracy: {"type": "number", "format": "double", "nullable": true}
+        change: {"type": "number", "format": "double", "nullable": true}
+      required: ["visible", "top", "place", "accuracy", "change"]
+      additionalProperties: false
+    AccessChange:
+      type: "object"
+      properties:
+        studentIds:
+          type: "array"
+          items: {"type": "string", "format": "uuid"}
+          minItems: 1
+          maxItems: 1000
+          uniqueItems: true
+        groupId: {"type": "string", "format": "uuid"}
+        bookIds: {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 100, "uniqueItems": true}
+        action: {"type": "string", "enum": ["grant", "revoke"]}
+      required: ["bookIds", "action"]
+      additionalProperties: false
+    AccessRow:
+      type: "object"
+      properties:
+        studentId: {"type": "string", "format": "uuid"}
+        bookIds: {"type": "array", "items": {"type": "string"}}
+        currentBookId: {"type": "string"}
+      required: ["studentId", "bookIds", "currentBookId"]
+      additionalProperties: false
+    AccessMatrix:
+      type: "object"
+      properties: {"students": {"type": "array", "items": {"$ref": "#/components/schemas/AccessRow"}}}
+      required: ["students"]
+      additionalProperties: false
+    StudyStats:
+      type: "object"
+      properties:
+        words: {"type": "array", "items": {"$ref": "#/components/schemas/TaskMistake"}}
+        wrongWords: {"type": "array", "items": {"$ref": "#/components/schemas/TaskMistake"}}
+        accuracy: {"type": "number", "format": "double", "nullable": true}
+        responseMs: {"type": "integer", "format": "int64", "nullable": true}
+        leaves: {"type": "integer"}
+      required: ["words", "wrongWords", "accuracy", "responseMs", "leaves"]
+      additionalProperties: false
     DictationPace:
       type: string
       enum: [slow, normal, fast]
@@ -2419,6 +2783,7 @@ components:
       type: object
       required: [id, studentNumber, displayName, textbookId, currentBookId, groupIds, createdAt, books]
       properties:
+        leaves: { type: integer, minimum: 0 }
         id: { type: string, format: uuid }
         studentNumber: { $ref: '#/components/schemas/StudentNumber' }
         displayName: { type: string }

@@ -27,6 +27,30 @@ func (q *Queries) AddBookTestTaker(ctx context.Context, arg AddBookTestTakerPara
 	return err
 }
 
+const awardLeaf = `-- name: AwardLeaf :exec
+INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
+VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING
+`
+
+type AwardLeafParams struct {
+	StudentID uuid.UUID
+	UnitID    string
+	Spelling  string
+	Meaning   string
+	EarnedAt  time.Time
+}
+
+func (q *Queries) AwardLeaf(ctx context.Context, arg AwardLeafParams) error {
+	_, err := q.db.Exec(ctx, awardLeaf,
+		arg.StudentID,
+		arg.UnitID,
+		arg.Spelling,
+		arg.Meaning,
+		arg.EarnedAt,
+	)
+	return err
+}
+
 const backfillDone = `-- name: BackfillDone :one
 SELECT EXISTS (SELECT 1 FROM data_backfills WHERE name = $1)
 `
@@ -751,11 +775,52 @@ func (q *Queries) ListLearningUnitIDsForStudent(ctx context.Context, studentID u
 	return items, nil
 }
 
+const listMasteredForLeaves = `-- name: ListMasteredForLeaves :many
+SELECT student_id, unit_id, word_id, coalesce(first_mastered_at,updated_at)::timestamptz AS earned_at
+FROM word_states WHERE has_mastered_once ORDER BY earned_at,word_id
+`
+
+type ListMasteredForLeavesRow struct {
+	StudentID uuid.UUID
+	UnitID    string
+	WordID    string
+	EarnedAt  time.Time
+}
+
+func (q *Queries) ListMasteredForLeaves(ctx context.Context) ([]ListMasteredForLeavesRow, error) {
+	rows, err := q.db.Query(ctx, listMasteredForLeaves)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMasteredForLeavesRow{}
+	for rows.Next() {
+		var i ListMasteredForLeavesRow
+		if err := rows.Scan(
+			&i.StudentID,
+			&i.UnitID,
+			&i.WordID,
+			&i.EarnedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnitIDsUsedByStudent = `-- name: ListUnitIDsUsedByStudent :many
 SELECT unit_id FROM unit_progress WHERE unit_progress.student_id = $1
 UNION SELECT unit_id FROM word_states WHERE word_states.student_id = $1
 UNION SELECT unit_id FROM attempts WHERE attempts.student_id = $1
 UNION SELECT unit_id FROM student_assignments WHERE student_assignments.student_id = $1
+UNION SELECT rr.unit_id FROM reading_receipts rr WHERE rr.student_id = $1
+UNION SELECT tm.unit_id FROM task_modules tm JOIN task_recipients tr USING(task_id)
+JOIN learning_tasks lt ON lt.id=tm.task_id
+WHERE tr.student_id = $1 AND lt.cancelled_at IS NULL AND NOT lt.legacy
 UNION SELECT unnest(t.unit_ids) FROM book_test_takers k JOIN book_tests t ON t.id = k.test_id
 WHERE k.student_id = $1
 `

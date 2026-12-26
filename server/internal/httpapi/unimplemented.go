@@ -246,3 +246,59 @@ func (Unimplemented) SetCheckin(context.Context, api.SetCheckinRequestObject) (a
 func (Unimplemented) SuggestDictation(context.Context, api.SuggestDictationRequestObject) (api.SuggestDictationResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) ListTasks(context.Context, api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CreateTask(context.Context, api.CreateTaskRequestObject) (api.CreateTaskResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetTask(context.Context, api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) ChangeTask(context.Context, api.ChangeTaskRequestObject) (api.ChangeTaskResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) AddTaskRecipients(context.Context, api.AddTaskRecipientsRequestObject) (api.AddTaskRecipientsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) TaskReport(context.Context, api.TaskReportRequestObject) (api.TaskReportResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) PupilReport(context.Context, api.PupilReportRequestObject) (api.PupilReportResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetBookAccess(context.Context, api.GetBookAccessRequestObject) (api.GetBookAccessResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) ChangeBookAccess(context.Context, api.ChangeBookAccessRequestObject) (api.ChangeBookAccessResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) MyTasks(context.Context, api.MyTasksRequestObject) (api.MyTasksResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) RecordReading(context.Context, api.RecordReadingRequestObject) (api.RecordReadingResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetGarden(context.Context, api.GetGardenRequestObject) (api.GetGardenResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) SetSprout(context.Context, api.SetSproutRequestObject) (api.SetSproutResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetTaskRanking(context.Context, api.GetTaskRankingRequestObject) (api.GetTaskRankingResponseObject, error) {
+	return nil, ErrNotImplemented
+}

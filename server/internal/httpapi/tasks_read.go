@@ -1,0 +1,301 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/houx15/vocab-builder/server/internal/api"
+)
+
+// A single scoped query supplies both dashboards. First answers are ordered by
+// occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
+const boardSQL = `
+WITH selected AS (
+ SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
+ r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
+ least(t.cancelled_at,$5::timestamptz) AS until
+ FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id
+ JOIN students s ON s.id=r.student_id AND s.teacher_id=t.teacher_id AND s.deleted_at IS NULL
+ JOIN task_modules m ON m.task_id=t.id
+ WHERE t.teacher_id=$1 AND ($2::uuid IS NULL OR t.id=$2) AND ($3::uuid IS NULL OR r.student_id=$3)
+ AND ($4::timestamptz IS NULL OR coalesce(t.due_at,'infinity')>$4 AND coalesce(t.cancelled_at,'infinity')>$4)
+ AND ($5::timestamptz IS NULL OR r.assigned_at<$5)
+ AND (NOT $6 OR t.cancelled_at IS NULL AND (t.due_at IS NULL OR t.due_at>$7))
+ AND (NOT $8 OR t.cancelled_at IS NULL)
+)
+SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
+ b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
+ cardinality(b.word_ids),up.completed_at,rr.at,
+ a.spelled,a.answered,a.correct,a.finished,a.answers,
+ p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,
+ (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
+ (b.module='learn' OR (b.module='dictate' AND NOT EXISTS (SELECT 1 FROM task_modules lm WHERE lm.task_id=b.id AND lm.unit_id=b.unit_id AND lm.module='learn'))) AND l.student_id=b.student_id AND l.unit_id=b.unit_id AND l.earned_at>=b.received AND (b.until IS NULL OR l.earned_at<b.until))
+FROM selected b
+LEFT JOIN unit_progress up ON b.legacy AND up.student_id=b.student_id AND up.unit_id=b.unit_id
+LEFT JOIN LATERAL (
+ SELECT min(occurred_at) AS at FROM reading_receipts
+ WHERE student_id=b.student_id AND unit_id=b.unit_id AND occurred_at>=b.received AND (b.until IS NULL OR occurred_at<b.until)
+) rr ON true
+LEFT JOIN LATERAL (
+ SELECT count(*) FILTER(WHERE context='learn') spelled,
+ count(*) FILTER(WHERE context='unit_quiz') answered,
+ count(*) FILTER(WHERE context='unit_quiz' AND correct) correct,
+ max(client_ts) finished,jsonb_agg(jsonb_build_object('id',id,'word',word_id,'correct',correct,'ms',response_ms,
+ 'answer',CASE WHEN context='learn' AND NOT correct THEN answer END)) answers
+ FROM (
+  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
+  FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
+  AND (word_id=ANY(b.word_ids) OR b.legacy) AND client_ts>=b.received AND (b.until IS NULL OR client_ts<b.until)
+  AND ((context='learn' AND activity='S5_spell') OR (context='unit_quiz' AND activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning')))
+  ORDER BY word_id,context,client_ts,server_ts,id
+ ) first_answers
+) a ON true
+LEFT JOIN LATERAL (
+ SELECT array_agg(d.id ORDER BY own.part) ids,count(d.submitted_at) submitted,count(d.published_at) marked,
+ max(d.submitted_at) finished,array_agg(d.id) FILTER(WHERE d.submitted_at IS NOT NULL AND d.published_at IS NULL) pending,
+ array_agg(d.answers::text) FILTER(WHERE d.answers IS NOT NULL) answers
+ FROM task_papers own
+ JOIN LATERAL (
+  SELECT paper.id,CASE WHEN b.until IS NULL OR paper.submitted_at<b.until THEN paper.submitted_at END AS submitted_at,CASE WHEN b.until IS NULL OR paper.published_at<b.until THEN paper.published_at END published_at,
+   CASE WHEN paper.published_at IS NOT NULL AND (b.until IS NULL OR paper.published_at<b.until)
+   THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(paper.verdicts) WITH ORDINALITY AS v(value,n) ) END answers
+  FROM task_papers other JOIN dictations paper ON paper.id=other.dictation_id
+  JOIN task_modules m ON m.task_id=other.task_id AND m.unit_id=other.unit_id AND m.module='dictate'
+  WHERE other.student_id=b.student_id AND other.unit_id=b.unit_id AND other.part=own.part AND m.version=b.version
+   AND ((paper.submitted_at>=b.received AND (b.until IS NULL OR paper.submitted_at<b.until)) OR paper.id=own.dictation_id)
+  ORDER BY submitted_at NULLS LAST,paper.id LIMIT 1
+ ) d ON true
+ WHERE b.module='dictate' AND own.task_id=b.id AND own.student_id=b.student_id AND own.unit_id=b.unit_id
+) p ON true
+ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
+
+type taskFilter struct {
+	teacher             uuid.UUID
+	task, student       *uuid.UUID
+	from, to            *string
+	active, studentView bool
+}
+
+func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, error) {
+	out := api.TaskBoard{Timezone: s.mp.Location.String(), Tasks: []api.LearningTask{}}
+	var from, to *time.Time
+	if f.from != nil {
+		d, err := localDay(*f.from, s.mp.Location)
+		if err != nil {
+			return out, err
+		}
+		from = &d
+	}
+	if f.to != nil {
+		d, err := localDay(*f.to, s.mp.Location)
+		if err != nil {
+			return out, err
+		}
+		d = d.AddDate(0, 0, 1)
+		to = &d
+	}
+	if from != nil && to != nil && !from.Before(*to) {
+		return out, errBadRequest("请核对日期范围。")
+	}
+	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	var t *api.LearningTask
+	var r *api.TaskRecipient
+	var taskStats, pupilStats *studyTotals
+	boardStats := newTotals()
+	out.CheckedIn = []uuid.UUID{}
+	out.Inactive = []uuid.UUID{}
+	finishPupil := func() {
+		if r != nil {
+			r.Stats = pupilStats.summary()
+		}
+	}
+	finishTask := func() {
+		if t != nil {
+			t.Stats = taskStats.summary()
+			t.Mistakes = t.Stats.WrongWords[:min(10, len(t.Stats.WrongWords))]
+		}
+	}
+	for rows.Next() {
+		var task api.LearningTask
+		var who api.TaskRecipient
+		item := api.ModuleResult{DictationIds: []uuid.UUID{}}
+		var legacy bool
+		var size, spell, answered, correct, submitted, marked int
+		var prior, read, learned, handed *time.Time
+		var answers []answerEvent
+		var paperAnswers []string
+		var leaves []string
+		var papers, pending []uuid.UUID
+		err = rows.Scan(&task.Id, &task.GroupId, &task.GroupName, &task.AssignedAt, &task.DueAt, &task.CancelledAt, &task.RankEnabled, &task.Pace, &task.Shuffle, &task.Note, &who.Note,
+			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &size, &prior, &read,
+			&spell, &answered, &correct, &learned, &answers, &papers, &submitted, &marked, &handed, &pending, &paperAnswers, &leaves)
+		if err != nil {
+			return out, err
+		}
+		if t == nil || t.Id != task.Id {
+			finishPupil()
+			finishTask()
+			taskStats = newTotals()
+			task.PendingMark = []uuid.UUID{}
+			task.Behind = []uuid.UUID{}
+			task.Mistakes = []api.TaskMistake{}
+			out.Tasks = append(out.Tasks, task)
+			t = &out.Tasks[len(out.Tasks)-1]
+			r = nil
+		}
+		if r == nil || r.StudentId != who.StudentId {
+			finishPupil()
+			pupilStats = newTotals()
+			t.Recipients = append(t.Recipients, who)
+			r = &t.Recipients[len(t.Recipients)-1]
+		}
+		switch {
+		case legacy:
+			item.Total = 1
+			if prior != nil && (to == nil || prior.Before(*to)) && (t.CancelledAt == nil || prior.Before(*t.CancelledAt)) {
+				item.Done = 1
+				item.CompletedAt = prior
+			}
+		case item.Module == "read":
+			item.Total = 1
+			if read != nil {
+				item.Done = 1
+				item.CompletedAt = read
+			}
+		case item.Module == "learn":
+			item.Total = size * 2
+			item.Done = spell + answered
+			if size > 0 && answered == size {
+				pct := 100 * float64(correct) / float64(size)
+				item.Accuracy = &pct
+			}
+			if size > 0 && item.Done == item.Total {
+				item.CompletedAt = learned
+			}
+		case item.Module == "dictate":
+			item.Total = len(papers)
+			item.Done = submitted
+			item.DictationIds = append(item.DictationIds, papers...)
+			if submitted == item.Total && item.Total > 0 {
+				item.CompletedAt = handed
+				item.Marked = marked == item.Total
+			}
+			t.PendingMark = append(t.PendingMark, pending...)
+			for _, raw := range paperAnswers {
+				var paper []answerEvent
+				if err := json.Unmarshal([]byte(raw), &paper); err != nil {
+					return out, err
+				}
+				answers = append(answers, paper...)
+			}
+		}
+		totals := newTotals()
+		for _, sum := range []*studyTotals{totals, pupilStats, taskStats, boardStats} {
+			for _, leaf := range leaves {
+				sum.leaves[leaf] = true
+			}
+			for _, event := range answers {
+				sum.add(s, item.UnitId, who.StudentId, event)
+			}
+		}
+		item.Stats = totals.summary()
+		if item.Module == "dictate" && item.Marked {
+			item.Accuracy = item.Stats.Accuracy
+		}
+		r.Items = append(r.Items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	finishPupil()
+	finishTask()
+	out.Stats = boardStats.summary()
+	out.WeakWords = out.Stats.WrongWords
+	for i := range out.Tasks {
+		t = &out.Tasks[i]
+		t.Total = len(t.Recipients)
+		for _, who := range t.Recipients {
+			done := true
+			for _, it := range who.Items {
+				if it.CompletedAt == nil {
+					done = false
+					break
+				}
+			}
+			if done {
+				t.Done++
+			} else {
+				t.Behind = append(t.Behind, who.StudentId)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) teacherTask(ctx context.Context, id uuid.UUID, student *uuid.UUID) (api.LearningTask, error) {
+	board, err := s.taskBoard(ctx, taskFilter{teacher: mustTeacher(ctx), task: &id, student: student})
+	if err != nil {
+		return api.LearningTask{}, err
+	}
+	if len(board.Tasks) == 0 {
+		return api.LearningTask{}, errNotFound("任务")
+	}
+	return board.Tasks[0], nil
+}
+
+func (s *Server) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
+	p := req.Params
+	board, err := s.taskBoard(ctx, taskFilter{teacher: mustTeacher(ctx), from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
+	if err == nil {
+		err = s.attendance(ctx, &board)
+	}
+	return api.ListTasks200JSONResponse(board), err
+}
+
+func (s *Server) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {
+	t, err := s.teacherTask(ctx, req.Id, nil)
+	return api.GetTask200JSONResponse(t), err
+}
+
+func (s *Server) TaskReport(ctx context.Context, req api.TaskReportRequestObject) (api.TaskReportResponseObject, error) {
+	t, err := s.teacherTask(ctx, req.Id, req.Params.StudentId)
+	return api.TaskReport200JSONResponse(t), err
+}
+
+func (s *Server) PupilReport(ctx context.Context, req api.PupilReportRequestObject) (api.PupilReportResponseObject, error) {
+	if _, err := s.ownStudent(ctx, req.StudentId); err != nil {
+		return nil, err
+	}
+	board, err := s.taskBoard(ctx, taskFilter{teacher: mustTeacher(ctx), student: &req.StudentId, from: req.Params.From, to: req.Params.To})
+	return api.PupilReport200JSONResponse(board), err
+}
+
+func (s *Server) MyTasks(ctx context.Context, _ api.MyTasksRequestObject) (api.MyTasksResponseObject, error) {
+	st, err := s.currentStudent(ctx)
+	if err != nil {
+		return nil, err
+	}
+	board, err := s.taskBoard(ctx, taskFilter{teacher: st.TeacherID, student: &st.ID, studentView: true})
+	if err != nil {
+		return nil, err
+	}
+	reviews, _, err := s.ensureDailyReview(ctx, st.ID, s.now())
+	if err != nil {
+		return nil, err
+	}
+	count := 0
+	for _, review := range reviews {
+		if review.CompletedAt == nil {
+			count++
+		}
+	}
+	board.ReviewCount = &count
+	return api.MyTasks200JSONResponse(board), nil
+}

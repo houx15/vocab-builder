@@ -142,6 +142,9 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 			if a.HintsUsed != nil {
 				hints = *a.HintsUsed
 			}
+			if a.ClientTs.After(now) {
+				a.ClientTs = now
+			}
 			n, err := q.InsertAttempt(ctx, db.InsertAttemptParams{
 				ID: a.Id, StudentID: st.ID, WordID: a.WordId, UnitID: a.UnitId, Context: string(a.Context), Activity: string(a.Activity),
 				Correct: a.Correct, HintsUsed: int32(hints), ErrorBlockIndex: int32Ptr(a.ErrorBlockIndex), ErrorGrapheme: truncPtr(a.ErrorGrapheme, 32),
@@ -158,10 +161,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 			if a.WordId == nil {
 				continue
 			}
-			at := a.ClientTs // effective time: when it happened, but never in the future
-			if at.After(now) {
-				at = now
-			}
+			at := a.ClientTs
 			ma := mastery.Attempt{WordID: *a.WordId, UnitID: a.UnitId, Context: string(a.Context), Activity: string(a.Activity), Correct: a.Correct, HintsUsed: hints, At: at}
 			perWord[*a.WordId] = append(perWord[*a.WordId], ma)
 			if a.Context == "review" {
@@ -196,6 +196,11 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 				}
 				if _, err := q.UpsertWordState(ctx, upsertParams(st.ID, next)); err != nil {
 					return err
+				}
+				if next.HasMasteredOnce && next.FirstMasteredAt != nil {
+					if err := s.awardLeaf(ctx, q, st.ID, next.UnitID, next.WordID, *next.FirstMasteredAt); err != nil {
+						return err
+					}
 				}
 			}
 		}

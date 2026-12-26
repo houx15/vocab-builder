@@ -41,6 +41,10 @@ SELECT unit_id FROM unit_progress WHERE unit_progress.student_id = @student_id
 UNION SELECT unit_id FROM word_states WHERE word_states.student_id = @student_id
 UNION SELECT unit_id FROM attempts WHERE attempts.student_id = @student_id
 UNION SELECT unit_id FROM student_assignments WHERE student_assignments.student_id = @student_id
+UNION SELECT rr.unit_id FROM reading_receipts rr WHERE rr.student_id = @student_id
+UNION SELECT tm.unit_id FROM task_modules tm JOIN task_recipients tr USING(task_id)
+JOIN learning_tasks lt ON lt.id=tm.task_id
+WHERE tr.student_id = @student_id AND lt.cancelled_at IS NULL AND NOT lt.legacy
 UNION SELECT unnest(t.unit_ids) FROM book_test_takers k JOIN book_tests t ON t.id = k.test_id
 WHERE k.student_id = @student_id;
 
@@ -129,3 +133,11 @@ SELECT * FROM attempts WHERE book_test_id = $1 ORDER BY student_id, client_ts;
 
 -- name: ListBookTestAttemptsForStudent :many
 SELECT * FROM attempts WHERE book_test_id = $1 AND student_id = $2 ORDER BY client_ts;
+
+-- name: AwardLeaf :exec
+INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
+VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING;
+
+-- name: ListMasteredForLeaves :many
+SELECT student_id, unit_id, word_id, coalesce(first_mastered_at,updated_at)::timestamptz AS earned_at
+FROM word_states WHERE has_mastered_once ORDER BY earned_at,word_id;

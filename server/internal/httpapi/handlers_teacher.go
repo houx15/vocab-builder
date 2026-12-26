@@ -156,9 +156,29 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
 	if err != nil {
 		return nil, err
 	}
+	awards, err := s.pool.Query(ctx, "SELECT a.student_id,count(*) FROM leaf_awards a JOIN students s ON s.id=a.student_id WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY a.student_id", mustTeacher(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer awards.Close()
+	counts := map[uuid.UUID]int{}
+	for awards.Next() {
+		var id uuid.UUID
+		var n int
+		if err := awards.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		counts[id] = n
+	}
+	if err := awards.Err(); err != nil {
+		return nil, err
+	}
 	out := api.StudentList{Items: []api.Student{}}
 	for _, r := range rows {
-		out.Items = append(out.Items, studentDTO(r, groups[r.ID], grants[r.ID]))
+		student := studentDTO(r, groups[r.ID], grants[r.ID])
+		n := counts[r.ID]
+		student.Leaves = &n
+		out.Items = append(out.Items, student)
 	}
 	return api.ListStudents200JSONResponse(out), nil
 }
