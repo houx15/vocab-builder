@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { GradeGroupedBookOptions, groupBooksByGrade } from '../../components/BookPicker'
+import { GradeGroupedBookOptions } from '../../components/BookPicker'
 import {
   ActionButton,
   DataTable,
@@ -31,6 +31,7 @@ import {
   updateStudent,
   useAction,
   useBookAccess,
+  useCommonBooks,
   useContentIndex,
   useGroups,
   useLatestBatch,
@@ -56,6 +57,15 @@ function effectiveBookOf(idx: ReturnType<typeof useContentIndex>['data'], s: Stu
   return booksOf(idx).find((b) => ids.includes(b.id))?.id ?? null
 }
 
+/**
+ * Compact book list text (e.g. `三年级上册、下册` or `未开通`) instead of noisy chip walls.
+ */
+function formatShortBooks(idx: ReturnType<typeof useContentIndex>['data'], bookIds: string[]): string {
+  if (bookIds.length === 0) return '未开通'
+  const names = bookIds.map((bid) => bookName(idx, bid))
+  return names.join('、')
+}
+
 export function StudentsPage() {
   const base = useTeacherBase()
   const nav = useNavigate()
@@ -67,7 +77,7 @@ export function StudentsPage() {
   const listQ = useStudents(groupId)
   const idxQ = useContentIndex()
   const accessQ = useBookAccess()
-  const activeTasksQ = useTasks({ scope: 'active' })
+  const activeTasksQ = useTasks({ view: 'desk' })
   const latest = useLatestBatch().data
   const act = useAction()
 
@@ -114,7 +124,8 @@ export function StudentsPage() {
   const [resetting, setResetting] = useState<Student | null>(null)
   const [deleting, setDeleting] = useState<Student | null>(null)
   const [eraseAll, setEraseAll] = useState(false)
-  const [groupDialog, setGroupDialog] = useState<{ group: Group | null } | null>(null)
+  const [creatingClass, setCreatingClass] = useState(false)
+  const [renamingGroup, setRenamingGroup] = useState<Group | null>(null)
   const [deletingGroup, setDeletingGroup] = useState<Group | null>(null)
   const [bulkBookOpen, setBulkBookOpen] = useState(false)
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false)
@@ -147,7 +158,6 @@ export function StudentsPage() {
     return filtered[0] ?? null
   }, [activeId, filtered, allStudents])
 
-  // Books granted to ALL students in the selected class
   const classGrantedBookIds = useMemo(() => {
     const res = new Set<string>()
     if (!currentGroup || students.length === 0) return res
@@ -250,7 +260,6 @@ export function StudentsPage() {
 
   return (
     <div className="mx-auto max-w-[1220px]">
-      {/* Header */}
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">学生</h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -271,7 +280,6 @@ export function StudentsPage() {
         </div>
       </header>
 
-      {/* Latest printable credential batch notice */}
       {latest && latestCount > 0 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--brand-soft)] px-4 py-2.5 text-xs font-medium text-[var(--brand)]">
           <span>
@@ -308,9 +316,13 @@ export function StudentsPage() {
         </div>
       )}
 
-      {/* Class filter pills row */}
+      {/* Class filter pills */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="toolbar" aria-label="按班级筛选">
+        <div
+          className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+          role="toolbar"
+          aria-label="按班级筛选"
+        >
           <FilterChip active={!groupId} onClick={() => pickGroup(null)} count={allStudents.length}>
             全部
           </FilterChip>
@@ -321,7 +333,7 @@ export function StudentsPage() {
           ))}
           <button
             type="button"
-            onClick={() => setGroupDialog({ group: null })}
+            onClick={() => setCreatingClass(true)}
             className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold text-[var(--ink-soft)] hover:bg-[var(--bg-deep)] hover:text-ink"
           >
             <Icon name="plus" size={14} />
@@ -330,8 +342,11 @@ export function StudentsPage() {
         </div>
 
         {currentGroup && (
-          <div className="flex shrink-0 items-center gap-2">
-            <ActionButton variant="secondary" size="sm" onClick={() => setGroupDialog({ group: currentGroup })}>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link to={`${base}/groups/${currentGroup.id}`} className="y-btn y-btn-soft y-btn-sm">
+              班级学情 →
+            </Link>
+            <ActionButton variant="secondary" size="sm" onClick={() => setRenamingGroup(currentGroup)}>
               重命名班级
             </ActionButton>
             <ActionButton variant="quiet" size="sm" onClick={() => setDeletingGroup(currentGroup)} className="text-[var(--terra-ink)]">
@@ -341,10 +356,10 @@ export function StudentsPage() {
         )}
       </div>
 
-      {/* Class-level textbook bar */}
+      {/* Compact class textbook strip */}
       {currentGroup && books.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[#d6e2cd] bg-[var(--meadow)]/70 px-4 py-2.5 text-xs">
-          <span className="font-bold text-[var(--brand)]">{currentGroup.name}教材：</span>
+          <span className="font-bold text-[var(--brand)]">全班共同教材：</span>
           {books
             .filter((b) => classGrantedBookIds.has(b.id))
             .map((b) => (
@@ -357,7 +372,9 @@ export function StudentsPage() {
                 <button
                   type="button"
                   aria-label={`为全班收回 ${b.name}`}
-                  onClick={() => setRevokingBook({ groupId: currentGroup.id, groupName: currentGroup.name, bookId: b.id, bookName: b.name })}
+                  onClick={() =>
+                    setRevokingBook({ groupId: currentGroup.id, groupName: currentGroup.name, bookId: b.id, bookName: b.name })
+                  }
                   className="ml-0.5 text-[var(--ink-muted)] hover:text-[var(--terra-ink)]"
                 >
                   ×
@@ -378,16 +395,14 @@ export function StudentsPage() {
                 className="h-8 max-w-full cursor-pointer rounded-full border border-dashed border-[var(--brand)]/50 bg-transparent px-3 text-xs font-semibold text-[var(--brand)] outline-none hover:bg-card"
               >
                 <option value="">+ 给整班再开一册</option>
-                <GradeGroupedBookOptions
-                  books={books.filter((b) => !classGrantedBookIds.has(b.id))}
-                />
+                <GradeGroupedBookOptions books={books.filter((b) => !classGrantedBookIds.has(b.id))} />
               </select>
             </label>
           )}
         </div>
       )}
 
-      {/* Dark-green Bulk Selection Bar */}
+      {/* Bulk action bar */}
       {selected.length > 0 && (
         <div
           className="sticky top-2 z-20 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--brand)] px-4 py-2.5 text-[#fffdf8] shadow-md"
@@ -431,7 +446,6 @@ export function StudentsPage() {
         </div>
       )}
 
-      {/* Main split: Roster table + Single-student inspector */}
       {allStudents.length === 0 ? (
         <div className="y-card p-6">
           <EmptyState
@@ -452,8 +466,8 @@ export function StudentsPage() {
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_344px]">
-          {/* Left: Roster */}
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_336px]">
+          {/* Left: Roster with books as short text */}
           <section className="y-card overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-3">
               <input
@@ -465,7 +479,7 @@ export function StudentsPage() {
                 className="h-9 w-full rounded-xl border border-[var(--line-strong)] bg-[#faf7ef] px-3 text-sm text-ink outline-none focus:border-[var(--brand)] sm:w-56"
               />
               <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                显示{currentGroup ? currentGroup.name : '全部'} {filtered.length} 人
+                {currentGroup ? currentGroup.name : '全部'} · {filtered.length} 人
               </span>
             </div>
 
@@ -473,7 +487,7 @@ export function StudentsPage() {
               <EmptyState title={query ? '没有匹配的学生' : '这个班级还没有学生'} />
             ) : (
               <>
-                {/* Phone: one block per pupil */}
+                {/* Phone */}
                 <ul className="divide-y divide-[#f0eadc] md:hidden">
                   {filtered.map((s) => {
                     const checked = sel.has(s.id)
@@ -491,7 +505,13 @@ export function StudentsPage() {
                             />
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate text-[15px] font-bold text-ink">{s.displayName}</span>
+                                <Link
+                                  to={`${base}/students/${s.id}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="truncate text-[15px] font-bold text-[var(--brand)] hover:underline"
+                                >
+                                  {s.displayName}
+                                </Link>
                                 {(s.missingTaskIds?.length ?? 0) > 0 && (
                                   <span className="rounded-md bg-[var(--sun-soft)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--sun-ink)]">
                                     可补发 {s.missingTaskIds!.length} 项
@@ -499,7 +519,10 @@ export function StudentsPage() {
                                 )}
                               </div>
                               <div className="font-word text-xs text-[var(--ink-muted)] tabular-nums">
-                                {s.studentNumber} · {s.leaves ?? 0} 片 · {fmtRelative(s.lastActiveAt)}
+                                {s.studentNumber} · {fmtRelative(s.lastActiveAt)}
+                              </div>
+                              <div className="mt-1 truncate text-xs text-[var(--ink-soft)]">
+                                {formatShortBooks(idx, sBooks)}
                               </div>
                             </div>
                           </label>
@@ -514,26 +537,12 @@ export function StudentsPage() {
                             管理
                           </ActionButton>
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-1 pl-6">
-                          {sBooks.map((bid) => (
-                            <span
-                              key={bid}
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                                currentGroup && !classGrantedBookIds.has(bid)
-                                  ? 'bg-[var(--sun-soft)] text-[var(--sun-ink)]'
-                                  : 'bg-[var(--bg-deep)] text-[var(--ink-soft)]'
-                              }`}
-                            >
-                              {bookName(idx, bid)}
-                            </span>
-                          ))}
-                        </div>
                       </li>
                     )
                   })}
                 </ul>
 
-                {/* Tablet / Desktop: roster table */}
+                {/* Desktop / Tablet */}
                 <div className="hidden md:block">
                   <DataTable>
                     <thead>
@@ -548,8 +557,7 @@ export function StudentsPage() {
                           />
                         </th>
                         <th>学生与学号</th>
-                        <th>已授权教材</th>
-                        <th>单词叶片</th>
+                        <th>已开通教材</th>
                         <th>最近活跃</th>
                         <th className="text-right">操作</th>
                       </tr>
@@ -582,33 +590,25 @@ export function StudentsPage() {
                             </td>
                             <td>
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-bold text-ink">{s.displayName}</span>
+                                <Link
+                                  to={`${base}/students/${s.id}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="font-bold text-[var(--brand)] hover:underline"
+                                >
+                                  {s.displayName}
+                                </Link>
                                 {(s.missingTaskIds?.length ?? 0) > 0 && (
                                   <span className="rounded-md bg-[var(--sun-soft)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--sun-ink)]">
                                     可补发 {s.missingTaskIds!.length} 项
                                   </span>
                                 )}
                               </div>
-                              <div className="font-word text-[11.5px] text-[var(--ink-muted)] tabular-nums">{s.studentNumber}</div>
-                            </td>
-                            <td>
-                              <div className="flex flex-wrap gap-1">
-                                {sBooks.map((bid) => (
-                                  <span
-                                    key={bid}
-                                    className={`rounded-md px-2 py-0.5 text-[11.5px] font-semibold ${
-                                      currentGroup && !classGrantedBookIds.has(bid)
-                                        ? 'bg-[var(--sun-soft)] text-[var(--sun-ink)]'
-                                        : 'bg-[var(--bg-deep)] text-[var(--ink-soft)]'
-                                    }`}
-                                  >
-                                    {bookName(idx, bid)}
-                                  </span>
-                                ))}
+                              <div className="font-word text-[11.5px] text-[var(--ink-muted)] tabular-nums">
+                                {s.studentNumber}
                               </div>
                             </td>
-                            <td className="whitespace-nowrap font-semibold text-ink tabular-nums">
-                              {s.leaves ?? 0} 片
+                            <td className="max-w-[260px] truncate text-xs text-[var(--ink-soft)]" title={formatShortBooks(idx, sBooks)}>
+                              {formatShortBooks(idx, sBooks)}
                             </td>
                             <td className="whitespace-nowrap text-xs text-[var(--ink-soft)]">
                               {fmtRelative(s.lastActiveAt)}
@@ -625,7 +625,7 @@ export function StudentsPage() {
                                   isInspected ? 'text-[var(--brand)]' : 'text-[var(--ink-soft)] hover:text-[var(--brand)]'
                                 }`}
                               >
-                                {isInspected ? '管理 →' : '管理'}
+                                管理
                               </button>
                             </td>
                           </tr>
@@ -638,16 +638,15 @@ export function StudentsPage() {
             )}
           </section>
 
-          {/* Right: Sticky Single-Student Inspector (xl+) */}
+          {/* Right: Compact Single-Student Panel (granted books + one compact `+ 开通其他教材…` dropdown) */}
           {inspected && (
-            <aside className="y-card hidden p-4 xl:sticky xl:top-6 xl:block" aria-label="学生详情管理">
+            <aside className="y-card hidden p-4 xl:sticky xl:top-6 xl:block" aria-label="学生管理">
               <StudentInspectorBody
                 student={inspected}
                 base={base}
                 idx={idx}
                 books={books}
                 grantedIds={booksForStudent(inspected)}
-                classGrantedBookIds={classGrantedBookIds}
                 currentBookId={effectiveBookOf(idx, inspected)}
                 classNames={inspected.groupIds.map((gid) => groupNameMap.get(gid)).filter((n): n is string => !!n)}
                 missingTasks={(inspected.missingTaskIds ?? [])
@@ -666,7 +665,7 @@ export function StudentsPage() {
         </div>
       )}
 
-      {/* Responsive Inspector Drawer for tablet / phone (<1280px) */}
+      {/* Drawer for tablet / phone */}
       {drawerOpen && inspected && (
         <div className="xl:hidden">
           <Drawer open onClose={() => setDrawerOpen(false)} title={inspected.displayName}>
@@ -676,7 +675,6 @@ export function StudentsPage() {
               idx={idx}
               books={books}
               grantedIds={booksForStudent(inspected)}
-              classGrantedBookIds={classGrantedBookIds}
               currentBookId={effectiveBookOf(idx, inspected)}
               classNames={inspected.groupIds.map((gid) => groupNameMap.get(gid)).filter((n): n is string => !!n)}
               missingTasks={(inspected.missingTaskIds ?? [])
@@ -697,7 +695,6 @@ export function StudentsPage() {
         </div>
       )}
 
-      {/* Unified Book Revocation Preview Modal (Cause B: class, bulk, and single student) */}
       {revokingBook && (
         <RevokeClassBookModal
           {...revokingBook}
@@ -710,7 +707,6 @@ export function StudentsPage() {
         />
       )}
 
-      {/* Bulk Book Access Modal */}
       {bulkBookOpen && (
         <BulkBookModal
           count={selected.length}
@@ -740,7 +736,6 @@ export function StudentsPage() {
         />
       )}
 
-      {/* Bulk Class Modal */}
       {bulkGroupOpen && (
         <BulkGroupModal
           count={selected.length}
@@ -761,7 +756,6 @@ export function StudentsPage() {
         />
       )}
 
-      {/* Existing dialogs reused cleanly */}
       {adding && (
         <AddStudentDialog
           defaultGroupIds={groupId ? [groupId] : []}
@@ -779,17 +773,33 @@ export function StudentsPage() {
           }}
         />
       )}
-      {groupDialog && (
-        <GroupNameDialog
-          group={groupDialog.group}
-          onClose={() => setGroupDialog(null)}
-          onDone={(g, created) => {
-            setGroupDialog(null)
-            if (created) pickGroup(g.id)
-            setFlash(created ? `已新建班级「${g.name}」` : `班级已改名为「${g.name}」`)
+
+      {/* 新建班级 with live common-book check */}
+      {creatingClass && (
+        <CreateClassDialog
+          students={allStudents}
+          idx={idx}
+          booksForStudent={booksForStudent}
+          onClose={() => setCreatingClass(false)}
+          onCreated={(g) => {
+            setCreatingClass(false)
+            pickGroup(g.id)
+            setFlash(`已新建班级「${g.name}」`)
           }}
         />
       )}
+
+      {renamingGroup && (
+        <RenameGroupDialog
+          group={renamingGroup}
+          onClose={() => setRenamingGroup(null)}
+          onDone={(g) => {
+            setRenamingGroup(null)
+            setFlash(`班级已改名为「${g.name}」`)
+          }}
+        />
+      )}
+
       {renaming && (
         <RenameDialog
           student={renaming}
@@ -809,9 +819,7 @@ export function StudentsPage() {
         title="删除班级"
         confirmLabel="删除班级"
         message={
-          deletingGroup && (
-            <>删除班级「{deletingGroup.name}」？班里的 {deletingGroup.memberCount} 名学生不会被删除。</>
-          )
+          deletingGroup && <>删除班级「{deletingGroup.name}」？班里的 {deletingGroup.memberCount} 名学生不会被删除。</>
         }
         onCancel={() => setDeletingGroup(null)}
         onConfirm={() => {
@@ -866,13 +874,16 @@ export function StudentsPage() {
   )
 }
 
+/**
+ * Compact Student Inspector:
+ * Shows ONLY granted books + ONE compact `+ 开通其他教材…` selector (no 18-button wall!).
+ */
 function StudentInspectorBody({
   student,
   base,
   idx,
   books,
   grantedIds,
-  classGrantedBookIds,
   currentBookId,
   classNames,
   missingTasks,
@@ -889,7 +900,6 @@ function StudentInspectorBody({
   idx: ReturnType<typeof useContentIndex>['data']
   books: { id: string; name: string }[]
   grantedIds: string[]
-  classGrantedBookIds: Set<string>
   currentBookId: string | null
   classNames: string[]
   missingTasks: TaskCard[]
@@ -902,77 +912,8 @@ function StudentInspectorBody({
   onDelete: () => void
 }) {
   const grantedSet = new Set(grantedIds)
-  const { hasGrades, groups: gradeGroups } = useMemo(() => groupBooksByGrade(books), [books])
-  const defaultGradeKey = useMemo(() => {
-    const cur = currentBookId ?? grantedIds[0]
-    if (cur) {
-      const hit = gradeGroups.find((g) => g.books.some((b) => b.id === cur))
-      if (hit) return hit.key
-    }
-    return gradeGroups[0]?.key ?? ''
-  }, [currentBookId, grantedIds, gradeGroups])
-  const [pickedGradeKey, setPickedGradeKey] = useState<string>('')
-  const activeGradeKey =
-    pickedGradeKey && gradeGroups.some((g) => g.key === pickedGradeKey) ? pickedGradeKey : defaultGradeKey
   const grantedBooks = books.filter((b) => grantedSet.has(b.id))
-  const ungrantedInGrade =
-    (gradeGroups.find((g) => g.key === activeGradeKey)?.books ?? []).filter((b) => !grantedSet.has(b.id))
-  const useGradeSplit = books.length > 6 && hasGrades
-
-  const renderBookRow = (b: { id: string; name: string }) => {
-    const has = grantedSet.has(b.id)
-    const isCurrent = currentBookId === b.id
-    const isClassWide = classGrantedBookIds.has(b.id)
-    const statusText = !has
-      ? '未授权'
-      : isCurrent
-        ? '当前册'
-        : isClassWide
-          ? '全班开通'
-          : '单独授权'
-    return (
-      <div
-        key={b.id}
-        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
-          has ? 'border-[#d6e2cd] bg-[#f4f8ee]' : 'border-[var(--line)] bg-[#faf7ef]'
-        }`}
-      >
-        <div className="min-w-0">
-          <div className="truncate text-[13.5px] font-bold text-ink">{b.name}</div>
-          <div className="flex items-center gap-2 text-[11.5px] text-[var(--ink-soft)]">
-            <span className={!isClassWide && has && !isCurrent ? 'font-semibold text-[var(--sun-ink)]' : ''}>
-              {statusText}
-            </span>
-            {has && !isCurrent && (
-              <button
-                type="button"
-                onClick={() => onSetCurrentBook(b.id)}
-                className="font-semibold text-[var(--brand)] hover:underline"
-              >
-                设为当前册
-              </button>
-            )}
-          </div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={has}
-          aria-label={`${has ? '收回' : '开通'} ${student.displayName} 的 ${b.name}`}
-          onClick={() => onToggleBook(b.id, has)}
-          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-            has ? 'bg-[var(--brand)]' : 'bg-[#d0d6cc]'
-          }`}
-        >
-          <span
-            className={`absolute top-0.5 h-4 w-4 rounded-full bg-[#fffdf8] transition-all ${
-              has ? 'right-0.5' : 'left-0.5'
-            }`}
-          />
-        </button>
-      </div>
-    )
-  }
+  const ungrantedBooks = books.filter((b) => !grantedSet.has(b.id))
 
   return (
     <div className="flex flex-col gap-4">
@@ -985,11 +926,10 @@ function StudentInspectorBody({
           </div>
         </div>
         <Link to={`${base}/students/${student.id}`} className="y-btn y-btn-secondary y-btn-sm shrink-0">
-          看学习档案
+          学生详情
         </Link>
       </div>
 
-      {/* Backfill missing active class tasks for late joiners */}
       {missingTasks.length > 0 && (
         <div className="rounded-xl border border-[#ebd7a4] bg-[var(--sun-soft)]/70 p-3">
           <div className="mb-2 text-xs font-bold text-[var(--sun-ink)]">
@@ -1016,15 +956,12 @@ function StudentInspectorBody({
         </div>
       )}
 
-      {/* Account & Password */}
       <div>
         <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">账号与密码</div>
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[#faf7ef] px-3 py-2.5">
           <div className="min-w-0">
-            <div className="text-[11px] text-[var(--ink-muted)]">登录学号 / 密码</div>
-            <div className="font-word text-sm font-bold text-ink tabular-nums">
-              {student.studentNumber} · ••••••
-            </div>
+            <div className="text-[11px] text-[var(--ink-muted)]">登录学号</div>
+            <div className="font-word text-sm font-bold text-ink tabular-nums">{student.studentNumber}</div>
           </div>
           <ActionButton variant="secondary" size="sm" onClick={onResetPw}>
             <Icon name="key" size={14} />
@@ -1033,55 +970,68 @@ function StudentInspectorBody({
         </div>
       </div>
 
-      {/* Per-book toggles */}
       <div>
-        <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">已授权教材（单人开关）</div>
-        {!useGradeSplit ? (
-          <div className="flex flex-col gap-2">{books.map(renderBookRow)}</div>
+        <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">已开通教材</div>
+        {grantedBooks.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[var(--line)] bg-[#faf7ef] px-3 py-2.5 text-xs text-[var(--ink-muted)]">
+            暂未开通教材
+          </p>
         ) : (
-          <div className="flex flex-col gap-3">
-            {grantedBooks.length > 0 ? (
-              <div className="flex flex-col gap-2">{grantedBooks.map(renderBookRow)}</div>
-            ) : (
-              <p className="rounded-xl border border-dashed border-[var(--line)] bg-[#faf7ef] px-3 py-2 text-xs text-[var(--ink-muted)]">
-                暂未开通教材，可在下方按年级开通
-              </p>
-            )}
-
-            <div className="rounded-xl border border-[var(--line)] bg-[#faf7ef] p-2.5">
-              <div className="mb-2 text-[11.5px] font-semibold text-[var(--ink-muted)]">按年级开通更多册</div>
-              <div className="mb-2 grid grid-cols-3 gap-1" role="radiogroup" aria-label="选择年级">
-                {gradeGroups.map((g) => {
-                  const active = g.key === activeGradeKey
-                  return (
-                    <button
-                      key={g.key}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => setPickedGradeKey(g.key)}
-                      className={`h-7 rounded-lg border text-[11.5px] font-semibold transition-colors ${
-                        active
-                          ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                          : 'border-[var(--line)] bg-card text-[var(--ink-soft)] hover:text-ink'
-                      }`}
-                    >
-                      {g.label}
-                    </button>
-                  )
-                })}
-              </div>
-              {ungrantedInGrade.length === 0 ? (
-                <p className="py-1 text-center text-xs text-[var(--ink-muted)]">该年级教材已全部开通</p>
-              ) : (
-                <div className="flex flex-col gap-1.5">{ungrantedInGrade.map(renderBookRow)}</div>
-              )}
-            </div>
+          <div className="flex flex-col gap-2">
+            {grantedBooks.map((b) => {
+              const isCurrent = currentBookId === b.id
+              return (
+                <div
+                  key={b.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[#d6e2cd] bg-[#f4f8ee] px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-[13.5px] font-bold text-ink">{b.name}</div>
+                    <div className="flex items-center gap-2 text-[11.5px] text-[var(--ink-soft)]">
+                      <span>{isCurrent ? '当前册' : '已开通'}</span>
+                      {!isCurrent && (
+                        <button
+                          type="button"
+                          onClick={() => onSetCurrentBook(b.id)}
+                          className="font-semibold text-[var(--brand)] hover:underline"
+                        >
+                          设为当前册
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`收回 ${student.displayName} 的 ${b.name}`}
+                    onClick={() => onToggleBook(b.id, true)}
+                    className="shrink-0 text-xs font-semibold text-[var(--terra-ink)] hover:underline"
+                  >
+                    收回
+                  </button>
+                </div>
+              )
+            })}
           </div>
+        )}
+
+        {ungrantedBooks.length > 0 && (
+          <label className="mt-2.5 block">
+            <span className="sr-only">开通其他教材</span>
+            <select
+              aria-label={`为 ${student.displayName} 开通其他教材`}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) onToggleBook(e.target.value, false)
+              }}
+              className="h-9 w-full cursor-pointer rounded-xl border border-dashed border-[var(--brand)]/50 bg-card px-3 text-xs font-semibold text-[var(--brand)] outline-none hover:bg-[#faf7ef]"
+            >
+              <option value="">+ 开通其他教材…</option>
+              <GradeGroupedBookOptions books={ungrantedBooks} />
+            </select>
+          </label>
         )}
       </div>
 
-      {/* Footer secondary actions */}
       <div className="flex items-center justify-between border-t border-[var(--line)] pt-3">
         <button type="button" onClick={onRename} className="text-xs font-semibold text-[var(--ink-soft)] hover:text-ink">
           修改姓名
@@ -1091,6 +1041,261 @@ function StudentInspectorBody({
         </button>
       </div>
     </div>
+  )
+}
+
+/**
+ * 新建班级 dialog with live common-book check (`POST /books/common`).
+ * If selected members share no book, highlights missing pupils and offers one-click grant + create or remove.
+ */
+function CreateClassDialog({
+  students,
+  idx,
+  booksForStudent,
+  onClose,
+  onCreated,
+}: {
+  students: Student[]
+  idx: ReturnType<typeof useContentIndex>['data']
+  booksForStudent: (s: Student) => string[]
+  onClose: () => void
+  onCreated: (g: Group) => void
+}) {
+  const [name, setName] = useState('')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const { busy, error, setError, run } = useAction()
+
+  const pickedIds = useMemo(() => [...picked], [picked])
+  const commonQ = useCommonBooks(pickedIds)
+
+  const commonBookIds = commonQ.data?.bookIds ?? []
+  const needsCommonFix = pickedIds.length >= 2 && commonQ.data != null && commonBookIds.length === 0
+
+  // Suggest the most widely held book among selected pupils so one click aligns the class
+  const suggestedBook = useMemo(() => {
+    if (!needsCommonFix) return null
+    const counts = new Map<string, number>()
+    for (const id of pickedIds) {
+      const s = students.find((x) => x.id === id)
+      if (!s) continue
+      for (const bid of booksForStudent(s)) {
+        counts.set(bid, (counts.get(bid) ?? 0) + 1)
+      }
+    }
+    let bestId = ''
+    let bestCount = 0
+    for (const [bid, c] of counts) {
+      if (c > bestCount) {
+        bestId = bid
+        bestCount = c
+      }
+    }
+    if (!bestId) {
+      const firstBook = booksOf(idx)[0]
+      if (!firstBook) return null
+      bestId = firstBook.id
+    }
+    const lacking = pickedIds
+      .map((id) => students.find((x) => x.id === id))
+      .filter((s): s is Student => !!s && !booksForStudent(s).includes(bestId))
+    return {
+      bookId: bestId,
+      bookName: bookName(idx, bestId),
+      heldCount: pickedIds.length - lacking.length,
+      lacking,
+    }
+  }, [needsCommonFix, pickedIds, students, booksForStudent, idx])
+
+  const lackingSet = useMemo(
+    () => new Set((suggestedBook?.lacking ?? []).map((s) => s.id)),
+    [suggestedBook],
+  )
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const createWithOptionalGrant = async (grantBookId?: string, grantStudentIds?: string[]) => {
+    if (busy) return
+    if (!name.trim()) return setError('请填写班级名称')
+    const created = await run(async () => {
+      if (grantBookId && grantStudentIds && grantStudentIds.length > 0) {
+        await changeBookAccess({ studentIds: grantStudentIds, bookIds: [grantBookId], action: 'grant' })
+      }
+      const g = await createGroup(name.trim())
+      if (pickedIds.length > 0) {
+        await updateGroupMembers(g.id, { add: pickedIds })
+      }
+      return g
+    })
+    if (created) onCreated(created)
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="新建班级"
+      footer={
+        <>
+          <TButton onClick={onClose}>取消</TButton>
+          <TButton
+            variant="primary"
+            disabled={busy || needsCommonFix || (pickedIds.length >= 2 && commonQ.loading)}
+            onClick={() => void createWithOptionalGrant()}
+          >
+            {busy ? '创建中…' : '创建班级'}
+          </TButton>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Field label="班级名称" error={error}>
+          {(id) => (
+            <TextInput
+              id={id}
+              value={name}
+              maxLength={32}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例如 三年级秋季提高班"
+            />
+          )}
+        </Field>
+
+        {students.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-bold text-ink">选择班级学生（可选）</span>
+              <span className="text-[var(--ink-muted)] tabular-nums">已选 {pickedIds.length} 人</span>
+            </div>
+            <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto pr-0.5">
+              {students.map((s) => {
+                const on = picked.has(s.id)
+                const lacks = on && lackingSet.has(s.id)
+                const sBooks = booksForStudent(s)
+                return (
+                  <label
+                    key={s.id}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition-colors ${
+                      lacks
+                        ? 'border-[#e6bfb2] bg-[var(--terra-soft)]'
+                        : on
+                          ? 'border-[var(--brand)] bg-[var(--brand-soft)]/50'
+                          : 'border-[var(--line)] bg-[#faf7ef]'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => toggle(s.id)}
+                        className="h-4 w-4 accent-[var(--brand)]"
+                      />
+                      <b className="truncate text-[13px] text-ink">{s.displayName}</b>
+                    </span>
+                    <span
+                      className={`truncate ${
+                        lacks ? 'font-bold text-[var(--terra-ink)]' : 'text-[var(--ink-soft)]'
+                      }`}
+                    >
+                      {formatShortBooks(idx, sBooks)}
+                      {lacks && suggestedBook ? `（缺少${suggestedBook.bookName}）` : ''}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {needsCommonFix && suggestedBook && (
+          <div role="alert" className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-3.5 text-xs">
+            <div className="text-sm font-bold text-[var(--terra-ink)]">班级成员需至少共享一本教材</div>
+            <div className="mt-1 text-[var(--ink-soft)]">
+              {suggestedBook.heldCount > 0 ? `${suggestedBook.heldCount} 人已开通《${suggestedBook.bookName}》，` : ''}
+              <b>{suggestedBook.lacking.map((s) => s.displayName).join('、')}</b> 尚未开通《{suggestedBook.bookName}》。
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <ActionButton
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                onClick={() =>
+                  void createWithOptionalGrant(
+                    suggestedBook.bookId,
+                    suggestedBook.lacking.map((s) => s.id),
+                  )
+                }
+              >
+                为{suggestedBook.lacking.map((s) => s.displayName).join('、')}开通《{suggestedBook.bookName}》并创建班级
+              </ActionButton>
+              <ActionButton
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  setPicked((prev) => {
+                    const next = new Set(prev)
+                    for (const s of suggestedBook.lacking) next.delete(s.id)
+                    return next
+                  })
+                }
+              >
+                先移出{suggestedBook.lacking.map((s) => s.displayName).join('、')}
+              </ActionButton>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+function RenameGroupDialog({
+  group,
+  onClose,
+  onDone,
+}: {
+  group: Group
+  onClose: () => void
+  onDone: (g: Group) => void
+}) {
+  const [name, setName] = useState(group.name)
+  const { busy, error, setError, run } = useAction()
+  const submit = async () => {
+    if (busy) return
+    if (!name.trim()) return setError('请填写班级名称')
+    const r = await run(() => renameGroup(group.id, name.trim()))
+    if (r) onDone(r)
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="重命名班级"
+      footer={
+        <>
+          <TButton onClick={onClose}>取消</TButton>
+          <TButton variant="primary" disabled={busy} onClick={() => void submit()}>
+            保存
+          </TButton>
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <Field label="班级名称" error={error}>
+          {(id) => <TextInput id={id} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+      </form>
+    </Modal>
   )
 }
 
@@ -1165,51 +1370,6 @@ function BulkGroupModal({
           </li>
         ))}
       </ul>
-    </Modal>
-  )
-}
-
-function GroupNameDialog({
-  group,
-  onClose,
-  onDone,
-}: {
-  group: Group | null
-  onClose: () => void
-  onDone: (g: Group, created: boolean) => void
-}) {
-  const [name, setName] = useState(group?.name ?? '')
-  const { busy, error, setError, run } = useAction()
-  const submit = async () => {
-    if (busy) return
-    if (!name.trim()) return setError('请填写班级名称')
-    const r = await run(() => (group ? renameGroup(group.id, name.trim()) : createGroup(name.trim())))
-    if (r) onDone(r, !group)
-  }
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={group ? '重命名班级' : '新建班级'}
-      footer={
-        <>
-          <TButton onClick={onClose}>取消</TButton>
-          <TButton variant="primary" disabled={busy} onClick={() => void submit()}>
-            {group ? '保存' : '新建'}
-          </TButton>
-        </>
-      }
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-      >
-        <Field label="班级名称" error={error}>
-          {(id) => <TextInput id={id} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="例如 三(1) 芽芽班" />}
-        </Field>
-      </form>
     </Modal>
   )
 }

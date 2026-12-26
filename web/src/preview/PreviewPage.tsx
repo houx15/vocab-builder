@@ -87,7 +87,7 @@ function PreviewBook({ bookId, target, taskId, returnTo, books }: {
   const intro = target && matchingUnit(edition.book, bookId, target.unitId, target.unitTitle ?? '')
   if (target && !intro) return <main className="preview-status" role="alert">这节课暂无对应的点读内容。<ReturnLink fallback={returnTo}>返回</ReturnLink></main>
   const task = intro && target ? { unit: intro, id: target.unitId, taskId } : undefined
-  return <Reader edition={edition} task={task} returnTo={returnTo} books={books} />
+  return <PreviewReader mode="pupil" edition={edition} task={task} returnTo={returnTo} books={books} />
 }
 
 function boxStyle([x, y, width, height]: PreviewBox): CSSProperties {
@@ -98,14 +98,24 @@ type Passage = { unit: PreviewUnit; sentence: ReadingTurn }
 type Card = Passage & { above: boolean }
 type Assignment = { unit: PreviewUnit; id: string; taskId?: string | null }
 
-/** Read-only embedded pupil textbook page reader for teacher 教材 preview (zero writes). */
-export function EmbeddedPreviewReader({ edition, unit }: { edition: Edition; unit?: PreviewUnit }) {
-  return <Reader edition={edition} embeddedUnit={unit} returnTo="/home" books={null} />
+export interface PreviewReaderProps {
+  mode?: 'pupil' | 'teacher'
+  edition: Edition
+  task?: Assignment
+  /** Unit scope for teacher read-only preview (no progress, no bookmarks, no recording). */
+  unit?: PreviewUnit
+  returnTo?: string
+  books?: ReactNode
 }
 
-function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home', books }: { edition: Edition; task?: Assignment; embeddedUnit?: PreviewUnit; returnTo?: string; books: ReactNode }) {
-  const assigned = task?.unit ?? embeddedUnit
-  const readOnly = !!embeddedUnit
+/**
+ * Shared textbook page reader used directly by BOTH pupil (`PreviewPage`) and teacher (`ContentPage`).
+ * In `mode="teacher"`, keeps zero session/bookmark/progress/recording/receipt writes and marks only `预览`.
+ */
+export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, unit: teacherUnit, returnTo = '/home', books = null }: PreviewReaderProps) {
+  const isTeacher = mode === 'teacher'
+  const assigned = isTeacher ? teacherUnit : task?.unit
+  const readOnly = isTeacher
   // Some printed pages contain multiple passages, including neighbouring units on glossary pages.
   const { entries, numbers, sentenceIds, turns } = useMemo(() => {
     const entries = new Map<number, Passage[]>()
@@ -122,10 +132,10 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     const numbers = Object.keys(book.pages).map(Number).filter(n => !assigned || entries.has(n)).sort((a, b) => a - b)
     return { entries, numbers, turns, sentenceIds: turns.flatMap(t => t.partIds) }
   }, [book, assigned])
-  const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds, task?.taskId)
+  const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds, readOnly ? null : task?.taskId)
   const { done, ready, saved } = progress
-  const student = useSession(s => s.student?.id)
-  const bookmark = task && student ? `vb.page.${student}.${task.id}.${task.taskId ?? 'self'}` : null
+  const student = useSession(s => (readOnly ? undefined : s.student?.id))
+  const bookmark = !readOnly && task && student ? `vb.page.${student}.${task.id}.${task.taskId ?? 'self'}` : null
   const [pickedIndex, setIndex] = useState<number | undefined>(() => {
     if (!bookmark) return
     try {
@@ -301,15 +311,15 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     {progress.error ? <p role="alert">{progress.error} <button className="btn" onClick={progress.retry}>重试</button></p>
       : <p role="status">正在加载点读进度…</p>}
   </main>
-  const title = task?.unit.title ?? embeddedUnit?.title ?? book.book.title
+  const title = task?.unit.title ?? teacherUnit?.title ?? book.book.title
   const pageLabel = (n: number) => book.pages[n].printedPage != null ? `第 ${book.pages[n].printedPage} 页` : `书页 ${n}`
   const label = double ? visible.map(i => book.pages[numbers[i]].printedPage ?? numbers[i]).join(' – ') : pageLabel(number)
   const heardTurn = card && heard === card.sentence.id
   const words = card && (heardTurn || readOnly) ? turnWords(card.unit, card.sentence) : []
-  const finished = task && nextUnfinished < 0 && saved
+  const finished = !readOnly && task && nextUnfinished < 0 && saved
   const Root = readOnly ? 'div' : 'main'
   return (
-    <Root className={`preview preview-reader${readOnly ? ' preview-embedded' : ''}`} aria-label="点读预习" data-mode={task?.taskId ? 'task' : task ? 'self' : 'book'}
+    <Root className={`preview preview-reader${readOnly ? ' preview-embedded' : ''}`} aria-label="点读预习" data-component="preview-reader" data-mode={readOnly ? 'teacher' : task?.taskId ? 'task' : task ? 'self' : 'book'}
       onClickCapture={e => {
         if ((card || contents) && !(e.target as Element).closest('.preview-card, .preview-contents, button, a')) close()
       }}>
@@ -320,7 +330,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
           const partIds = pending.current?.partIds
           if (turn) {
             setHeard(turn)
-            if (task && partIds?.length) progress.markDone(partIds)
+            if (!readOnly && task && partIds?.length) progress.markDone(partIds)
           }
         }}
         onError={e => {
@@ -341,7 +351,8 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
         {!readOnly && <ReturnLink fallback={returnTo} aria-label="返回"><Icon name="arrow-left" size={21} /></ReturnLink>}
         {!readOnly && !task && <button aria-expanded={contents} onClick={() => { close(); setContents(!contents) }}><Icon name="book" size={19} />目录</button>}
         <h1>{title}</h1>
-        {task && <small className="preview-count" aria-label="单元点读进度">{turns.filter(t => turnDone(t, done)).length} / {turns.length}</small>}
+        {readOnly && <span className="rounded-full bg-[#f0ece0] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ink-muted)]">预览</span>}
+        {!readOnly && task && <small className="preview-count" aria-label="单元点读进度">{turns.filter(t => turnDone(t, done)).length} / {turns.length}</small>}
         <button onClick={() => { close(); setIndex(index); setLarge(!large); scan.current?.scrollTo(0, 0) }}><Icon name="search" size={18} />{large ? '整页' : '放大'}</button>
       </header>
       <section className="preview-scan" ref={scan} aria-label="教材原页" data-page={number} data-index={index}

@@ -276,7 +276,6 @@ export function UnitHubPage() {
   const [packErr, setPackErr] = useState(false)
   const [dictBusy, setDictBusy] = useState(false)
   const [dictErr, setDictErr] = useState<string | null>(null)
-  const [playingWordId, setPlayingWordId] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
@@ -331,18 +330,6 @@ export function UnitHubPage() {
       setDictErr(e instanceof ApiFailure ? e.message : '听写暂时打不开，请再试一次。')
     } finally {
       setDictBusy(false)
-    }
-  }
-
-  const playWord = async (wordId: string, audio?: string) => {
-    if (!audio) return
-    setPlayingWordId(wordId)
-    try {
-      await play(assetUrl(audio))
-    } catch {
-      /* ignore audio error */
-    } finally {
-      setPlayingWordId(null)
     }
   }
 
@@ -438,33 +425,57 @@ export function UnitHubPage() {
               正在加载词表…
             </p>
           ) : (
-            <ul className="divide-y divide-[#f0eadc]">
-              {pack.words.map((w) => (
-                <li key={w.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => void playWord(w.id, w.audio)}
-                      aria-label={`朗读 ${w.text}`}
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e8f1e2] text-[var(--brand)] hover:brightness-95"
-                    >
-                      <Icon name="speaker" size={15} className={playingWordId === w.id ? 'animate-pulse' : ''} />
-                    </button>
-                    <div className="min-w-0">
-                      <span className="font-word text-[16px] font-bold text-ink">{w.text}</span>
-                      {w.ipa && <span className="ml-2 font-word text-xs text-[var(--ink-muted)]">{w.ipa}</span>}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right text-sm text-[var(--ink-soft)]">
-                    {w.pos && <span className="mr-1.5 font-word text-xs text-[var(--ink-muted)]">{w.pos}</span>}
-                    <span>{w.zh}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <UnitWordList pack={pack} />
           )}
         </section>
       </main>
     </StudentShell>
+  )
+}
+
+/**
+ * Shared unit word list with pronunciation playback, reused directly by BOTH
+ * pupil (`UnitHubPage`) and teacher (`ContentPage`). Purely read-only (zero writes).
+ */
+export function UnitWordList({ pack }: { pack: Pack }) {
+  const [playingWordId, setPlayingWordId] = useState<string | null>(null)
+
+  const playWord = async (wordId: string, audio?: string) => {
+    if (!audio) return
+    setPlayingWordId(wordId)
+    try {
+      await play(assetUrl(audio))
+    } catch {
+      /* ignore audio error */
+    } finally {
+      setPlayingWordId(null)
+    }
+  }
+
+  return (
+    <ul className="divide-y divide-[#f0eadc]" data-component="unit-word-list">
+      {pack.words.map((w) => (
+        <li key={w.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void playWord(w.id, w.audio)}
+              aria-label={`朗读 ${w.text}`}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e8f1e2] text-[var(--brand)] hover:brightness-95"
+            >
+              <Icon name="speaker" size={15} className={playingWordId === w.id ? 'animate-pulse' : ''} />
+            </button>
+            <div className="min-w-0">
+              <span className="font-word text-[16px] font-bold text-ink">{w.text}</span>
+              {w.ipa && <span className="ml-2 font-word text-xs text-[var(--ink-muted)]">{w.ipa}</span>}
+            </div>
+          </div>
+          <div className="shrink-0 text-right text-sm text-[var(--ink-soft)]">
+            {w.pos && <span className="mr-1.5 font-word text-xs text-[var(--ink-muted)]">{w.pos}</span>}
+            <span>{w.zh}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }

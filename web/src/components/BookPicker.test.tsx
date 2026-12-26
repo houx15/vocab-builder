@@ -11,6 +11,7 @@ vi.mock('../teacher/data', async (importOriginal) => {
     useGroups: vi.fn(),
     useStudents: vi.fn(),
     useContentIndex: vi.fn(),
+    useCommonBooks: vi.fn(),
     createTask: vi.fn(),
     invalidate: vi.fn(),
     usePack: vi.fn(() => ({ data: null })),
@@ -160,6 +161,16 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
       ],
     })
     vi.mocked(data.useStudents).mockReturnValue(roster)
+    vi.mocked(data.useCommonBooks).mockImplementation((ids: string[]) => {
+      const members = roster.data.items.filter((s) => ids.includes(s.id))
+      if (members.length === 0) return ok({ bookIds: [], missing: [] })
+      let shared = members[0].books.map((b) => b.bookId)
+      for (const m of members.slice(1)) {
+        const set = new Set(m.books.map((b) => b.bookId))
+        shared = shared.filter((bid) => set.has(bid))
+      }
+      return ok({ bookIds: shared, missing: shared.length ? [] : members.map((m) => ({ studentId: m.id, name: m.displayName, bookIds: m.books.map((b) => b.bookId) })) })
+    })
     vi.mocked(data.useTasks).mockReturnValue(
       ok({ rankThreshold: 3, timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
     )
@@ -199,7 +210,7 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
     vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g3', name: '三年级演示班', memberCount: 2, createdAt: '' }] }))
     const { rerender } = render(<MemoryRouter><AssignPage /></MemoryRouter>)
     expect(screen.getByRole('radio', { name: /三年级演示班.*1 人/ })).toBeTruthy()
-    const publish = () => screen.getByRole('button', { name: /发布给三年级演示班（1 人）/ })
+    const publish = () => screen.getAllByRole('button', { name: '发布给 1 人' })[0]
     expect(publish().hasAttribute('disabled')).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '刷新名单' }))
     expect(data.invalidate).toHaveBeenCalledWith('students:all', 'groups')
@@ -221,7 +232,7 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
     expect(data.invalidate).toHaveBeenCalledWith('students:all', 'groups')
   })
 
-  it('opens on the active class book (三年级上册) instead of books[0] (一年级上册), and follows class switch before manual edits', () => {
+  it('shows only shared books from POST /books/common for the selected class and updates on class switch', () => {
     setup18BookAssign()
     render(
       <MemoryRouter initialEntries={['/teacher/assign']}>
@@ -231,13 +242,14 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
       </MemoryRouter>,
     )
 
-    // Opens on 三年级上册 (not 一年级上册)
-    expect(screen.getByRole('button', { name: '三年级上册', pressed: true })).toBeTruthy()
+    // Opens on 三年级上册 (shared book of 三年级演示班) without rendering an 18-book wall
+    expect(screen.getByText('三年级上册')).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /三年级上册 Unit 1/ }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('button', { name: /全部 18 册/ })).toBeNull()
 
-    // Switching class before manually touching units smoothly updates to 四年级上册
+    // Switching class updates to 四年级上册 (shared book of 四年级提高班)
     fireEvent.click(screen.getByRole('radio', { name: /四年级提高班/ }))
-    expect(screen.getByRole('button', { name: '四年级上册', pressed: true })).toBeTruthy()
+    expect(screen.getByText('四年级上册')).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /四年级上册 Unit 1/ }).getAttribute('aria-checked')).toBe('true')
   })
 
@@ -251,37 +263,22 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('该生教材：')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '四年级上册', pressed: true })).toBeTruthy()
+    expect(screen.getByText('四年级上册')).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: /四年级上册 Unit 1/ })).toBeTruthy()
   })
 
-  it('preserves a teacher manual unit choice when switching classes and offers an explicit switch button', () => {
+  it('blocks publishing and names pupils when selected students share zero common books', () => {
     setup18BookAssign()
     render(
-      <MemoryRouter initialEntries={['/teacher/assign']}>
+      <MemoryRouter initialEntries={['/teacher/assign?students=s3a,s4a']}>
         <Routes>
           <Route path="/teacher/assign" element={<AssignPage />} />
         </Routes>
       </MemoryRouter>,
     )
 
-    // Teacher manually ticks 三年级上册 Unit 2
-    fireEvent.click(screen.getByRole('checkbox', { name: /三年级上册 Unit 2/ }))
-    expect(screen.getByRole('checkbox', { name: /三年级上册 Unit 2/ }).getAttribute('aria-checked')).toBe('true')
-
-    fireEvent.click(screen.getByRole('button', { name: '三年级上册', pressed: true }))
-    expect(screen.getByRole('checkbox', { name: /三年级上册 Unit 2/ }).getAttribute('aria-checked')).toBe('true')
-
-    // Switch to 四年级提高班 -> MUST keep 三年级上册 Unit 2 AND tell the teacher explicitly
-    fireEvent.click(screen.getByRole('radio', { name: /四年级提高班/ }))
-    expect(screen.getByRole('checkbox', { name: /三年级上册 Unit 2/ }).getAttribute('aria-checked')).toBe('true')
-    const notice = screen.getByRole('status')
-    expect(notice.textContent).toContain('已保留当前所选《三年级上册》')
-    expect(notice.textContent).toContain('四年级提高班常用《四年级上册》')
-
-    // Clicking the explicit switch button changes cleanly to 四年级上册
-    fireEvent.click(screen.getByRole('button', { name: '切换到《四年级上册》' }))
-    expect(screen.getByRole('button', { name: '四年级上册', pressed: true })).toBeTruthy()
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByText('所选学生没有共同教材')).toBeTruthy()
+    expect(screen.getByText('去学生页开通教材')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '发布给 2 人' })[0].hasAttribute('disabled')).toBe(true)
   })
 })
