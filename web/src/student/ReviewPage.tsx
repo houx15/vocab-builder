@@ -1,4 +1,11 @@
+import { useLocation } from 'react-router-dom'
 import { usePupilBack } from './pupilBack'
+import {
+  BANK_PRACTICE_CONTEXT,
+  clearBankPracticeQueue,
+  loadBankPracticeQueue,
+  type BankPracticeQueue,
+} from './bankPractice'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { loadPack, packAudioUrls, preloadImages, packImageUrls, wordById, type Pack, type Word } from '../lib/content'
@@ -23,18 +30,65 @@ type QuizItem = Entry & { mc: MCType }
  * "再学一次" basket after the quiz.
  */
 export function ReviewPage() {
-  const { back } = usePupilBack()
+  const { back, to } = usePupilBack()
+  const location = useLocation()
   const studentId = useSession((s) => s.student?.id)
-  const [data, setData] = useState<{ items: QuizItem[]; carried: Entry[] } | null>(null)
+  const [data, setData] = useState<{ items: QuizItem[]; carried: Entry[]; title: string; isBankPractice: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const statePractice = location.state as { practiceWords?: BankPracticeQueue['words']; title?: string; repeat?: number } | null
+  const isBankMode =
+    Boolean(statePractice?.practiceWords?.length) ||
+    new URLSearchParams(location.search).get('practice') === 'bank'
+
   useEffect(() => {
     if (!studentId) return
     let alive = true
     void (async () => {
       try {
         await flushAttempts() // so earlier answers are reflected in the list
-        // today's list is cached so review works offline once fetched (spec 10.12)
         if (!alive) return
+
+        // Custom Word Bank practice (e.g. 常错词立刻练一遍 or single word practice)
+        if (isBankMode) {
+          const queue: BankPracticeQueue | null = statePractice?.practiceWords?.length
+            ? {
+                words: statePractice.practiceWords,
+                title: statePractice.title ?? '常错词练习',
+                repeat: statePractice.repeat ?? 2,
+              }
+            : loadBankPracticeQueue()
+
+          if (!queue || queue.words.length === 0) {
+            if (alive) setData({ items: [], carried: [], title: '常错词练习', isBankPractice: true })
+            return
+          }
+
+          const unitIds = [...new Set(queue.words.map((x) => x.unitId))]
+          const packs = new Map<string, Pack>()
+          await Promise.all(unitIds.map(async (u) => packs.set(u, await loadPack(u))))
+          await Promise.all([...packs.values()].flatMap((p) => [preload(packAudioUrls(p)), preloadImages(packImageUrls(p))]))
+
+          const baseEntries = queue.words
+            .map((x) => {
+              const pack = packs.get(x.unitId)
+              const w = pack && wordById(pack, x.wordId)
+              return pack && w ? { w, pack } : null
+            })
+            .filter((x): x is Entry => x !== null)
+
+          const passes = Math.max(1, Math.min(2, queue.repeat))
+          const items: QuizItem[] = []
+          for (let pass = 0; pass < passes; pass++) {
+            baseEntries.forEach((e, idx) => {
+              items.push({ ...e, mc: MC_TYPES[(idx + pass) % 3] })
+            })
+          }
+          if (alive) setData({ items, carried: [], title: queue.title, isBankPractice: true })
+          return
+        }
+
+        // Default: today's review list cached so review works offline once fetched (spec 10.12)
         const [today, relearn] = await loadReviewLists(studentId)
         const unitIds = [...new Set([...today.items.map((x) => x.unitId), ...relearn.items.map((x) => x.unitId)])]
         const packs = new Map<string, Pack>()
@@ -53,7 +107,7 @@ export function ReviewPage() {
           })
           .filter((x): x is QuizItem => x !== null)
         const carried = relearn.items.map((x) => entry(x.unitId, x.wordId)).filter((x): x is Entry => x !== null)
-        if (alive) setData({ items, carried })
+        if (alive) setData({ items, carried, title: '今日复习', isBankPractice: false })
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : '加载失败')
       }
@@ -63,13 +117,13 @@ export function ReviewPage() {
       stopAudio()
       void flushAttempts()
     }
-  }, [studentId])
+  }, [studentId, isBankMode, statePractice])
   if (error)
     return (
       <div className="paper h-full flex flex-col items-center justify-center gap-4">
         <Mascot size={120} mood="encourage" />
         <p className="text-xl">{error}</p>
-        <Button tone="white" onClick={back}>回到首页</Button>
+        <Button tone="white" onClick={back}>{to.startsWith('/growth') ? '回到成长' : '回到首页'}</Button>
       </div>
     )
   if (!data)
@@ -78,10 +132,36 @@ export function ReviewPage() {
         <Mascot size={140} mood="think" />
       </div>
     )
-  return <ReviewSession items={data.items} carried={data.carried} onExit={back} />
+  return (
+    <ReviewSession
+      items={data.items}
+      carried={data.carried}
+      title={data.title}
+      isBankPractice={data.isBankPractice}
+      backLabel={data.isBankPractice ? '回到单词银行' : '回到首页'}
+      onExit={() => {
+        if (data.isBankPractice) clearBankPracticeQueue()
+        back()
+      }}
+    />
+  )
 }
 
-function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried: Entry[]; onExit: () => void }) {
+function ReviewSession({
+  items,
+  carried,
+  title,
+  isBankPractice,
+  backLabel,
+  onExit,
+}: {
+  items: QuizItem[]
+  carried: Entry[]
+  title: string
+  isBankPractice: boolean
+  backLabel: string
+  onExit: () => void
+}) {
   const record = useSession((s) => s.record)
   const allDone = useSession((s) => s.home?.review.allDone)
   const [missed, setMissed] = useState(0)
@@ -93,7 +173,7 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
   const [ri, setRi] = useState(0)
   const [burst, setBurst] = useState(0)
 
-  const didReview = items.length > 0 || carried.length > 0 || allDone === true
+  const didReview = items.length > 0 || carried.length > 0 || (!isBankPractice && allDone === true)
   const item = items[i]
   // today's misses first, then words still waiting from earlier days (no duplicates)
   const fullBasket = [...basket, ...carried.filter((c) => !basket.some((b) => b.w.id === c.w.id))]
@@ -102,11 +182,11 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
     <div className="paper min-h-full flex flex-col">
       <header className="lesson-top">
         <div className="lesson-toolbar">
-          <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={onExit} aria-label="回到首页">
+          <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={onExit} aria-label={backLabel}>
             <Icon name="arrow-left" size={28} />
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2 text-sm"><h1 className="font-semibold">今日复习</h1>{phase === 'quiz' && <span className="text-ink-soft">{i + 1} / {items.length}</span>}</div>
+            <div className="flex items-center justify-between gap-2 text-sm"><h1 className="font-semibold">{title}</h1>{phase === 'quiz' && <span className="text-ink-soft">{i + 1} / {items.length}</span>}</div>
             {(phase !== 'done' || didReview) && (
               <div className="lesson-track" role="progressbar" aria-label="复习进度" aria-valuemax={items.length || 1} aria-valuenow={phase === 'quiz' ? i : items.length || 1}>
                 <motion.div animate={{ width: `${(phase === 'quiz' ? i / items.length : 1) * 100}%` }} />
@@ -127,14 +207,23 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
       <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-6 relative">
         {phase === 'quiz' && item && (
           <AnimatePresence mode="wait">
-            <motion.div key={item.w.id} initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -60, opacity: 0 }} transition={{ duration: 0.2 }} className="w-full max-w-[900px] relative">
+            <motion.div key={`${item.w.id}-${i}`} initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -60, opacity: 0 }} transition={{ duration: 0.2 }} className="w-full max-w-[900px] relative">
               <StarBurst show={burst > 0 && burst === i} count={8} />
               <MCQuestion
                 pack={item.pack}
                 word={item.w}
                 type={item.mc}
                 onAnswer={(ok, answer, ms) => {
-                  record({ unitId: item.pack.unit.id, wordId: item.w.id, context: 'review', activity: MC_ACTIVITY[item.mc], correct: ok, hintsUsed: 0, answer, responseMs: ms })
+                  record({
+                    unitId: item.pack.unit.id,
+                    wordId: item.w.id,
+                    context: isBankPractice ? BANK_PRACTICE_CONTEXT : 'review',
+                    activity: MC_ACTIVITY[item.mc],
+                    correct: ok,
+                    hintsUsed: 0,
+                    answer,
+                    responseMs: ms,
+                  })
                   if (ok) {
                     setCombo((c) => {
                       setBest((b) => Math.max(b, c + 1))
@@ -144,7 +233,7 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
                   } else {
                     setCombo(0)
                     setMissed((m) => m + 1)
-                    setBasket((b) => [...b, { w: item.w, pack: item.pack }])
+                    setBasket((b) => (b.some((x) => x.w.id === item.w.id) ? b : [...b, { w: item.w, pack: item.pack }]))
                   }
                   if (i + 1 >= items.length) {
                     void flushAttempts()
@@ -182,7 +271,7 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
               key={fullBasket[ri].w.id}
               pack={fullBasket[ri].pack}
               word={fullBasket[ri].w}
-              context="relearn"
+              context={isBankPractice ? BANK_PRACTICE_CONTEXT : 'relearn'}
               onDone={() => {
                 void flushAttempts()
                 if (ri + 1 >= fullBasket.length) {
@@ -198,7 +287,9 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
           <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="welcome-card gap-4 mt-4 relative">
             <StarBurst show={didReview} count={16} />
             <div className="welcome-art"><Mascot size={178} mood={didReview ? 'celebrate' : 'idle'} /></div>
-            <h2 className="font-display text-3xl">{didReview ? '今天的复习完成啦！' : '今天没有要复习的词'}</h2>
+            <h2 className="font-display text-3xl">
+              {didReview ? (isBankPractice ? '这组词练完啦！' : '今天的复习完成啦！') : '暂时没有要练的词'}
+            </h2>
             {items.length > 0 && (
               <p className="text-2xl text-ink-soft">
                 答对 {items.length - missed} / {items.length} · 最高连击 {best}
@@ -213,7 +304,7 @@ function ReviewSession({ items, carried, onExit }: { items: QuizItem[]; carried:
                   .then(onExit)
               }
             >
-              回到首页
+              {backLabel}
             </Button>
           </motion.div>
         )}

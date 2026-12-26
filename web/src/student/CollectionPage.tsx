@@ -41,6 +41,20 @@ function StickerArt({ pack, size }: { pack: Pack; size: number }) {
  */
 export function CollectionPage() {
   const { to } = usePupilBack()
+  return (
+    <StudentShell>
+      <main className="self-study-page" aria-labelledby="collection-title">
+        <ReturnLink className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline">
+          <Icon name="arrow-left" size={16} />
+          {to === '/home' ? '返回任务' : '返回'}
+        </ReturnLink>
+        <SproutAlbumSection standalone />
+      </main>
+    </StudentShell>
+  )
+}
+
+export function SproutAlbumSection({ standalone = false }: { standalone?: boolean }) {
   const home = useSession((s) => s.home)
   const garden = useSession((s) => s.garden)
   const chooseSprout = useSession((s) => s.chooseSprout)
@@ -129,31 +143,39 @@ export function CollectionPage() {
   }
 
   return (
-    <StudentShell>
-      <main className="self-study-page" aria-labelledby="collection-title">
-        <ReturnLink className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline">
-          <Icon name="arrow-left" size={16} />
-          {to === '/home' ? '返回任务' : '返回'}
-        </ReturnLink>
-
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div data-testid="sprout-album-tab">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d5e4c8] bg-gradient-to-b from-[#eff6e7] to-[#e4f0d8] px-4 py-3.5">
+        <div className="flex items-center gap-3">
+          <img
+            src={sproutImageUrl(kind, currentStage, 'well')}
+            alt=""
+            width={48}
+            height={48}
+            className="h-12 w-12 shrink-0 object-contain"
+            draggable={false}
+          />
           <div>
-            <h1 id="collection-title" className="font-display text-[24px] font-bold text-ink">
-              收集册
-            </h1>
-            <p className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
-              {info.name} · 已收集 {leaves} 片叶子 · {completedUnits.size} 枚单元贴纸
+            {standalone ? (
+              <h1 id="collection-title" className="font-display text-[20px] font-bold text-[var(--brand)]">
+                小芽相册
+              </h1>
+            ) : (
+              <div className="font-display text-[17px] font-bold text-[var(--brand)]">{info.name}</div>
+            )}
+            <p className="mt-0.5 text-xs text-[#486653] tabular-nums">
+              {leaves} 片叶子 · {completedUnits.size} 枚单元贴纸
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setSwitchingOpen((v) => !v)}
-            className="self-study-sub-btn"
-          >
-            <Icon name="leaf" size={15} className="text-[var(--brand)]" />
-            换一颗芽
-          </button>
-        </header>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSwitchingOpen((v) => !v)}
+          className="self-study-sub-btn"
+        >
+          <Icon name="leaf" size={15} className="text-[var(--brand)]" />
+          换一颗芽
+        </button>
+      </header>
 
         {switchMsg && (
           <p role="status" className="mb-4 rounded-2xl bg-[#e7f2e2] px-4 py-2.5 text-sm font-semibold text-[var(--brand)]">
@@ -207,8 +229,8 @@ export function CollectionPage() {
         {/* Section 1: 6-stage Growth Album */}
         <section className="mb-5 rounded-2xl border border-[var(--line)] bg-card p-5" aria-labelledby="album-stages-heading">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 id="album-stages-heading" className="font-display text-[18px] font-bold text-ink">
-              {info.name}的成长画册
+            <h2 id="album-stages-heading" className="font-display text-[17px] font-bold text-ink">
+              成长形态
             </h2>
             <span className="text-xs text-[var(--ink-soft)] tabular-nums">已解锁 {currentStage + 1} / 6 个形态</span>
           </div>
@@ -324,7 +346,6 @@ export function CollectionPage() {
             </div>
           </section>
         )}
-      </main>
-    </StudentShell>
+      </div>
   )
 }

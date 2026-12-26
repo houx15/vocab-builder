@@ -5,6 +5,7 @@ import { useSession } from '../lib/session'
 export type TaskBoard = Schemas['TaskBoard']
 export type LearningTask = Schemas['LearningTask']
 export type TaskRanking = Schemas['TaskRanking']
+export type WeeklyRanking = Schemas['WeeklyRanking']
 export type DictationItem = Schemas['Dictation']
 export type PupilHomeBundle = Schemas['PupilHomeBundle']
 
@@ -59,6 +60,8 @@ export function usePupilHomeData(studentId: string | undefined) {
     data: null,
   })
   const [bundleRanking, setBundleRanking] = useState<KeyedRanking | null>(null)
+  const [weeklyRanking, setWeeklyRanking] = useState<WeeklyRanking | null>(null)
+  const [usedSplitFallback, setUsedSplitFallback] = useState(false)
   const [pollTick, setPollTick] = useState(0)
 
   const inFlightRef = useRef(false)
@@ -91,6 +94,7 @@ export function usePupilHomeData(studentId: string | undefined) {
             setDictState({ status: 'ready', data: bundle.dictations ?? [] })
           }
           useSession.getState().applyBundle(bundle.home, bundle.garden)
+          setWeeklyRanking(bundle.weeklyRanking ?? null)
           if (bundle.rankingTaskId && bundle.rankingUnitId && bundle.ranking) {
             setBundleRanking({
               taskId: bundle.rankingTaskId,
@@ -118,6 +122,7 @@ export function usePupilHomeData(studentId: string | undefined) {
           }
           return
         }
+        setUsedSplitFallback(true)
 
         const tasksP = call(api.GET('/me/tasks')).then(
           (data) => {
@@ -178,6 +183,8 @@ export function usePupilHomeData(studentId: string | undefined) {
     tasksState,
     dictState,
     bundleRanking,
+    weeklyRanking,
+    usedSplitFallback,
     pollTick,
     allReady,
     anyLoading,
@@ -190,14 +197,15 @@ export function usePupilHomeData(studentId: string | undefined) {
  * Keyed unit ranking hook (Codex 8):
  * - Immediately returns null whenever (taskId, unitId) changes so old Task A names
  *   can NEVER render under Task B's heading while Task B's ranking is in flight.
- * - Uses atomic bundleRanking when its (taskId, unitId) matches; otherwise fetches and
- *   refreshes automatically on every pollTick (so when the 5th pupil finishes, the ranking appears!).
+ * - Uses atomic bundleRanking from the single GET /me/pupil-home request; only fetches
+ *   the standalone ranking route when running against legacy 404 fallback mocks (`allowSeparateFetch=true`).
  */
 export function useUnitRanking(
   taskId: string | null,
   unitId: string | null,
   bundleRanking: KeyedRanking | null = null,
   pollTick = 0,
+  allowSeparateFetch = false,
 ): TaskRanking | null {
   const [fetched, setFetched] = useState<KeyedRanking | null>(null)
   const bundleMatches =
@@ -208,7 +216,7 @@ export function useUnitRanking(
     bundleRanking.unitId === unitId
 
   useEffect(() => {
-    if (!taskId || !unitId || bundleMatches) return
+    if (!taskId || !unitId || bundleMatches || !allowSeparateFetch) return
     let live = true
     void call(
       api.GET('/me/tasks/{id}/units/{unitId}/ranking', {
@@ -224,11 +232,11 @@ export function useUnitRanking(
     return () => {
       live = false
     }
-  }, [taskId, unitId, bundleMatches, pollTick])
+  }, [taskId, unitId, bundleMatches, allowSeparateFetch, pollTick])
 
   if (!taskId || !unitId) return null
   if (bundleMatches) return bundleRanking.data
-  if (fetched && fetched.taskId === taskId && fetched.unitId === unitId) return fetched.data
+  if (allowSeparateFetch && fetched && fetched.taskId === taskId && fetched.unitId === unitId) return fetched.data
   return null
 }
 
