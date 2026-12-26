@@ -108,7 +108,7 @@ describe('OverviewPage behavior', () => {
         timezone: 'Asia/Shanghai',
         pendingMark: 2,
         checkedIn: ['s1'],
-        inactive: ['s2'],
+        inactive: [{ studentId: 's2', missedDays: 4, neverStarted: false }],
         weakWords: [{ unitId: 'u1', wordId: 'w1', word: 'sheep', meaning: '绵羊', errors: 3, attempts: 6 }],
         tasks: [
           {
@@ -178,6 +178,7 @@ describe('OverviewPage behavior', () => {
 
     expect(screen.getByText('没有快到期的')).toBeTruthy()
     expect(screen.getByText('好几天没学')).toBeTruthy()
+    expect(screen.getByText(/4 天未学/)).toBeTruthy()
     expect(screen.getByText('4/16 完成')).toBeTruthy()
     const links = screen.getAllByRole('link').map((l) => l.textContent)
     expect(links.indexOf('Unit 1 Farm')).toBeLessThan(links.indexOf('Unit 2 Garden'))

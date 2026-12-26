@@ -36,8 +36,15 @@ func TestLearningCalendarIgnoresViewsAndVisits(t *testing.T) {
 		if g.body["days"] != float64(2) || g.body["streak"] != float64(0) || g.body["mood"] != tc.mood {
 			t.Fatal(g.body)
 		}
-		if len(w.t1.get(v1 + "tasks").body["inactive"].([]any)) != tc.away {
+		board := w.t1.get(v1 + "tasks")
+		if len(board.body["inactive"].([]any)) != tc.away {
 			t.Fatal("attendance diverged")
+		}
+		if tc.away == 1 {
+			a := objAt(board.body, "inactive", 0)
+			if a["studentId"] != w.s1id || a["missedDays"] != float64(3) || a["neverStarted"] != false {
+				t.Fatal(a)
+			}
 		}
 	}
 }
@@ -250,4 +257,87 @@ func TestTaskOverviewScale(t *testing.T) {
 			t.Fatal("overlapping events double counted")
 		}
 	}
+
+	// The original roster has its 2,000 allocations. Also exercise a pupil in
+	// every class with 4,000 missing assignments across the same 150 pupils.
+	for _, allClasses := range []bool{false, true} {
+		if allClasses {
+			if _, err := conn.Exec(t.Context(), `INSERT INTO student_group_members(group_id,student_id) SELECT c.gid,p.sid FROM cohort c CROSS JOIN pupils p ON CONFLICT DO NOTHING`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		start := time.Now()
+		r := c.get(v1 + "students")
+		want(t, r, 200, "student roster")
+		t.Logf("students allClasses=%t %d bytes %v", allClasses, len(r.raw), time.Since(start))
+		missing := 0
+		for _, item := range r.body["items"].([]any) {
+			missing += len(item.(map[string]any)["missingTaskIds"].([]any))
+		}
+		if len(r.body["items"].([]any)) != 150 || len(r.raw) >= 300000 || (!allClasses && missing != 0) || (allClasses && missing != 4000) {
+			t.Fatalf("missing=%d bytes=%d", missing, len(r.raw))
+		}
+	}
+}
+
+func TestMissingClassTasksForLateJoiner(t *testing.T) {
+	e := setupWithTimezone(t, "../../../content", nil, "Asia/Shanghai")
+	w := makeWorld(e)
+	group := w.t1.post(v1+"groups", map[string]string{"name": "demo-two"})
+	want(t, group, 201, "second class")
+	second := group.body["id"].(string)
+	join := func(g, id string) {
+		want(t, w.t1.post(v1+"groups/"+g+"/members", map[string]any{"add": []string{id}}), 200, "join")
+	}
+	join(second, w.s1id)
+	assign := func(group, day string) string {
+		b := taskInput(nil, "read")
+		delete(b, "studentIds")
+		b["groupId"] = group
+		b["dueDate"] = day
+		r := w.t1.post(v1+"tasks", b)
+		want(t, r, 200, "class task")
+		return r.body["id"].(string)
+	}
+	endsToday := assign(w.group1, "2026-12-01")
+	later := assign(second, "2026-12-03")
+	withdrawn := assign(second, "2026-12-02")
+	want(t, w.t1.patch(v1+"tasks/"+withdrawn, map[string]bool{"cancel": true}), 200, "cancel")
+	want(t, w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "read")), 200, "individual task")
+	late, _ := studentWithBooks(e, w.t1, "late-two", bookA)
+	join(w.group1, late)
+	join(second, late)
+	assertMissing := func(expected ...string) {
+		t.Helper()
+		r := w.t1.get(v1 + "students?groupId=" + w.group1)
+		want(t, r, 200, "roster")
+		if len(r.body["items"].([]any)) != 2 {
+			t.Fatal("roster size")
+		}
+		for _, entry := range r.body["items"].([]any) {
+			pupil := entry.(map[string]any)
+			got := pupil["missingTaskIds"].([]any)
+			if pupil["id"] == w.s1id && len(got) == 0 {
+				continue
+			}
+			if pupil["id"] != late || len(got) != len(expected) {
+				t.Fatalf("unexpected missing tasks %v", got)
+			}
+			for i, id := range expected {
+				if got[i] != id {
+					t.Fatalf("missing tasks %v", got)
+				}
+			}
+		}
+	}
+	assertMissing(endsToday, later)
+	want(t, w.t2.get(v1+"students?groupId="+w.group1), 404, "other class")
+	foreign := w.t2.get(v1 + "students")
+	if len(foreign.body["items"].([]any)) != 1 || len(objAt(foreign.body, "items", 0)["missingTaskIds"].([]any)) != 0 {
+		t.Fatal("other teacher")
+	}
+	e.setNow(time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC))
+	assertMissing(later)
+	want(t, w.t1.post(v1+"tasks/"+later+"/recipients", map[string]any{"studentIds": []string{late}}), 200, "offer")
+	assertMissing()
 }

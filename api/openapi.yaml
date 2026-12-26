@@ -1775,8 +1775,15 @@ components:
         tasks: {type: array, items: {$ref: '#/components/schemas/TaskCard'}}
         weakWords: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/TaskWeakWord'}}
         checkedIn: {type: array, items: {type: string, format: uuid}}
-        inactive: {type: array, items: {type: string, format: uuid}}
+        inactive: {type: array, items: {$ref: '#/components/schemas/InactiveStudent'}}
         pendingMark: {type: integer}
+    InactiveStudent:
+      type: object
+      required: [studentId, missedDays, neverStarted]
+      properties:
+        studentId: {type: string, format: uuid}
+        missedDays: {type: integer, minimum: 3, description: 中国时间上次学习后完整的空白日数，未开始则从建号次日算起。}
+        neverStarted: {type: boolean}
     TaskWeakWord:
       type: object
       required: [unitId, wordId, word, meaning, attempts, errors]
@@ -2884,6 +2891,10 @@ components:
       required: [id, studentNumber, displayName, textbookId, currentBookId, groupIds, createdAt, books]
       properties:
         leaves: { type: integer, minimum: 0 }
+        missingTaskIds:
+          type: array
+          description: GET /students 返回该生当前各班可补发的任务 ID，按截止时间升序。
+          items: { type: string, format: uuid }
         id: { type: string, format: uuid }
         studentNumber: { $ref: '#/components/schemas/StudentNumber' }
         displayName: { type: string }

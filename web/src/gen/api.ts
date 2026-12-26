@@ -1279,8 +1279,15 @@ export interface components {
             tasks: components["schemas"]["TaskCard"][];
             weakWords: components["schemas"]["TaskWeakWord"][];
             checkedIn: string[];
-            inactive: string[];
+            inactive: components["schemas"]["InactiveStudent"][];
             pendingMark: number;
+        };
+        InactiveStudent: {
+            /** Format: uuid */
+            studentId: string;
+            /** @description 中国时间上次学习后完整的空白日数，未开始则从建号次日算起。 */
+            missedDays: number;
+            neverStarted: boolean;
         };
         TaskWeakWord: {
             unitId: string;
@@ -2000,6 +2007,8 @@ export interface components {
         BookId: string;
         Student: {
             leaves?: number;
+            /** @description GET /students 返回该生当前各班可补发的任务 ID，按截止时间升序。 */
+            missingTaskIds?: string[];
             /** Format: uuid */
             id: string;
             studentNumber: components["schemas"]["StudentNumber"];

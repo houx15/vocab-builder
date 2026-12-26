@@ -318,7 +318,7 @@ func TestTaskGroupSnapshotAttendanceAndMidnight(t *testing.T) {
 		}
 	}
 	want(t, w.t1.put(v1+"students/"+w.s1id+"/checkin", map[string]any{"day": "2026-12-01", "checkedIn": true}), 204, "attendance")
-	if _, err := e.pool.Exec(t.Context(), "UPDATE students SET created_at=$1 WHERE id=$2", e.clock().Add(-96*time.Hour), lateID); err != nil {
+	if _, err := e.pool.Exec(t.Context(), "UPDATE students SET created_at=$1 WHERE id IN ($2,$3)", e.clock().Add(-96*time.Hour), lateID, w.s2id); err != nil {
 		t.Fatal(err)
 	}
 	end := time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC)
@@ -327,6 +327,10 @@ func TestTaskGroupSnapshotAttendanceAndMidnight(t *testing.T) {
 	want(t, board, 200, "before midnight")
 	if len(board.body["tasks"].([]any)) != 1 || len(board.body["checkedIn"].([]any)) != 1 || len(board.body["inactive"].([]any)) != 1 {
 		t.Fatal("summary")
+	}
+	inactive := objAt(board.body, "inactive", 0)
+	if inactive["studentId"] != lateID || inactive["missedDays"] != float64(3) || inactive["neverStarted"] != true {
+		t.Fatal(inactive)
 	}
 	e.setNow(end)
 	if len(w.t1.get(v1 + "tasks").body["tasks"].([]any)) != 0 {

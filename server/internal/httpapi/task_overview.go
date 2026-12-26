@@ -35,7 +35,7 @@ LEFT JOIN LATERAL (
 ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
 
 func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOverview, error) {
-	out := api.TaskOverview{Timezone: s.mp.Location.String(), Tasks: []api.TaskCard{}, WeakWords: []api.TaskWeakWord{}, CheckedIn: []uuid.UUID{}, Inactive: []uuid.UUID{}}
+	out := api.TaskOverview{Timezone: s.mp.Location.String(), Tasks: []api.TaskCard{}, WeakWords: []api.TaskWeakWord{}, CheckedIn: []uuid.UUID{}, Inactive: []api.InactiveStudent{}}
 	from, to, err := s.taskDates(f)
 	if err != nil {
 		return out, err

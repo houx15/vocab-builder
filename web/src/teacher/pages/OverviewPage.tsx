@@ -78,10 +78,11 @@ export function OverviewPage() {
   }, [students, groupId])
 
   const inactiveList = useMemo(() => {
-    const ids = overview?.inactive ?? []
-    return ids
-      .map((id) => studentMap.get(id))
-      .filter((s): s is NonNullable<typeof s> => !!s && (!groupId || s.groupIds.includes(groupId)))
+    return (overview?.inactive ?? []).flatMap(({ studentId, missedDays, neverStarted }) => {
+      const student = studentMap.get(studentId)
+      if (!student || (groupId && !student.groupIds.includes(groupId))) return []
+      return [{ student, missedDays, neverStarted }]
+    })
   }, [overview, studentMap, groupId])
 
   const stats = useMemo(() => {
@@ -382,14 +383,14 @@ export function OverviewPage() {
                     <span className="text-xs text-[var(--ink-muted)]">3 天以上</span>
                   </div>
                   <ul className="divide-y divide-[#f0eadc]">
-                    {inactiveList.slice(0, 5).map((s) => {
+                    {inactiveList.slice(0, 5).map(({ student: s, missedDays, neverStarted }) => {
                       const clsName = s.groupIds[0] ? groupNameById.get(s.groupIds[0]) : undefined
                       return (
                         <li key={s.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
                           <div className="min-w-0">
                             <div className="truncate text-[13.5px] font-semibold text-ink">{s.displayName}</div>
                             <div className="truncate text-xs text-[var(--ink-soft)]">
-                              {clsName ? `${clsName} · ` : ''}3 天以上未学 · 芽已枯萎
+                              {clsName ? `${clsName} · ` : ''}{neverStarted ? `建号 ${missedDays} 天，尚未开始` : `${missedDays} 天未学`}
                             </div>
                           </div>
                           <Link to={`${base}/students/${s.id}`} className="y-btn y-btn-secondary y-btn-sm shrink-0">

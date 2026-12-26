@@ -156,28 +156,46 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
 	if err != nil {
 		return nil, err
 	}
-	awards, err := s.pool.Query(ctx, "SELECT a.student_id,count(*) FROM leaf_awards a JOIN students s ON s.id=a.student_id WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY a.student_id", mustTeacher(ctx))
+	// Aggregate awards and missing assignments separately so class memberships
+	// cannot multiply leaf counts. Match the eligibility of AddTaskRecipients.
+	summaries, err := s.pool.Query(ctx, `WITH missing AS (
+  SELECT m.student_id,array_agg(t.id ORDER BY t.due_at,t.id) AS ids
+  FROM learning_tasks t JOIN student_group_members m ON m.group_id=t.group_id
+  WHERE t.teacher_id=$1 AND t.cancelled_at IS NULL AND NOT t.legacy AND t.due_at>$2
+  AND NOT EXISTS (SELECT 1 FROM task_recipients r WHERE r.task_id=t.id AND r.student_id=m.student_id)
+  GROUP BY m.student_id
+ )
+ SELECT s.id,count(a.student_id),coalesce(m.ids,'{}'::uuid[])
+ FROM students s LEFT JOIN leaf_awards a ON a.student_id=s.id
+ LEFT JOIN missing m ON m.student_id=s.id
+ WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY s.id,m.ids`, mustTeacher(ctx), s.now())
 	if err != nil {
 		return nil, err
 	}
-	defer awards.Close()
-	counts := map[uuid.UUID]int{}
-	for awards.Next() {
+	defer summaries.Close()
+	type summary struct {
+		leaves  int
+		missing []uuid.UUID
+	}
+	byStudent := map[uuid.UUID]*summary{}
+	for summaries.Next() {
 		var id uuid.UUID
-		var n int
-		if err := awards.Scan(&id, &n); err != nil {
+		var result summary
+		if err := summaries.Scan(&id, &result.leaves, &result.missing); err != nil {
 			return nil, err
 		}
-		counts[id] = n
+		byStudent[id] = &result
 	}
-	if err := awards.Err(); err != nil {
+	if err := summaries.Err(); err != nil {
 		return nil, err
 	}
 	out := api.StudentList{Items: []api.Student{}}
 	for _, r := range rows {
 		student := studentDTO(r, groups[r.ID], grants[r.ID])
-		n := counts[r.ID]
-		student.Leaves = &n
+		if result := byStudent[r.ID]; result != nil {
+			student.Leaves = &result.leaves
+			student.MissingTaskIds = &result.missing
+		}
 		out.Items = append(out.Items, student)
 	}
 	return api.ListStudents200JSONResponse(out), nil

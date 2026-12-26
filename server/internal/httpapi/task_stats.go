@@ -110,25 +110,25 @@ func (a *studyTotals) summary() api.StudyStats {
 
 func (s *Server) attendance(ctx context.Context, out *api.TaskOverview) error {
 	rows, err := s.pool.Query(ctx, learningCalendar+`student_id IN (SELECT id FROM students WHERE teacher_id=$1 AND deleted_at IS NULL)
- ) SELECT s.id,c.checked_in_at IS NOT NULL,`+missedDays+`>=3
+ ) SELECT s.id,c.checked_in_at IS NOT NULL,`+missedDays+` AS missed,max(d) IS NULL
  FROM students s LEFT JOIN days ON days.student_id=s.id
  LEFT JOIN student_checkins c ON c.student_id=s.id AND c.teacher_id=s.teacher_id AND c.local_day=($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date
- WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY s.id,c.checked_in_at ORDER BY s.id`, mustTeacher(ctx), s.now())
+ WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY s.id,c.checked_in_at ORDER BY missed DESC,s.id`, mustTeacher(ctx), s.now())
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id uuid.UUID
-		var checked, away bool
-		if err := rows.Scan(&id, &checked, &away); err != nil {
+		var pupil api.InactiveStudent
+		var checked bool
+		if err := rows.Scan(&pupil.StudentId, &checked, &pupil.MissedDays, &pupil.NeverStarted); err != nil {
 			return err
 		}
 		if checked {
-			out.CheckedIn = append(out.CheckedIn, id)
+			out.CheckedIn = append(out.CheckedIn, pupil.StudentId)
 		}
-		if away {
-			out.Inactive = append(out.Inactive, id)
+		if pupil.MissedDays >= 3 {
+			out.Inactive = append(out.Inactive, pupil)
 		}
 	}
 	return rows.Err()
