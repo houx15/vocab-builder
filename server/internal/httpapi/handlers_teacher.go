@@ -177,6 +177,9 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
   SELECT m.student_id,array_agg(t.id ORDER BY t.due_at,t.id) AS ids
   FROM learning_tasks t JOIN student_group_members m ON m.group_id=t.group_id
   WHERE t.teacher_id=$1 AND t.cancelled_at IS NULL AND NOT t.legacy AND t.due_at>$2
+  -- A personal paper is deliberately omitted for an existing member with
+  -- no candidate words. Only later members missed the original selection.
+  AND (t.weak_word_count IS NULL OR m.created_at>t.assigned_at)
   AND NOT EXISTS (SELECT 1 FROM task_recipients r WHERE r.task_id=t.id AND r.student_id=m.student_id)
   GROUP BY m.student_id
  )

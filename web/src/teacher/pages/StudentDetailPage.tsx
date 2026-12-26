@@ -164,7 +164,7 @@ function StudentBody({
   setShowMore,
 }: {
   detail: StudentProgressDetail
-  overview: ReturnType<typeof usePupilOverview>['data']
+  overview: NonNullable<ReturnType<typeof usePupilOverview>['data']>
   idx: ReturnType<typeof useContentIndex>['data']
   base: string
   showMore: boolean
@@ -176,17 +176,7 @@ function StudentBody({
 
   const totalSeconds = overview?.time?.reduce((sum, item) => sum + item.seconds, 0) ?? 0
 
-  const wordSummary = useMemo(() => {
-    if (overview?.words) {
-      return overview.words
-    }
-    const total = detail.books.reduce((n, b) => n + b.wordCounts.total, 0)
-    const mastered = detail.books.reduce((n, b) => n + b.wordCounts.mastered + b.wordCounts.graduated, 0)
-    const consolidating = detail.books.reduce((n, b) => n + b.wordCounts.learning, 0)
-    const tricky = detail.books.reduce((n, b) => n + b.wordCounts.dormant, 0)
-    return { total, mastered, consolidating, tricky }
-  }, [overview, detail.books])
-
+  const wordSummary = overview.words
   const calendarDays = useMemo(() => overview?.calendar ?? [], [overview])
   const checkedDaysTotal = useMemo(
     () => calendarDays.filter((d) => d.completed.length > 0).length,

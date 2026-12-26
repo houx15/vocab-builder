@@ -54,8 +54,8 @@ function buildSummaryStats(recipient: TaskRecipient): SummaryStat[] {
 }
 
 function buildWordColumns(recipient: TaskRecipient): { weak: WordRow[]; mastered: WordRow[] } {
-  const weak: WordRow[] = recipient.stats.wrongWords.map((w) => ({ text: w.word, meaning: w.meaning }))
-  const mastered = (recipient.summary?.newWords ?? []).map(w => ({ text: w.text, meaning: w.meaning }))
+  const weak: WordRow[] = recipient.summary?.weakWords ?? []
+  const mastered = recipient.summary?.newWords ?? []
   return { weak, mastered }
 }
 

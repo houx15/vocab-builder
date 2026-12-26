@@ -188,6 +188,36 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	st, err := s.ownStudent(ctx, r.StudentId)
+	if err != nil {
+		return err
+	}
+	records, err := s.studentBank(ctx, st, "")
+	if err != nil {
+		return err
+	}
+	mastered := map[lexeme]bool{}
+	weak := []api.ReportWord{}
+	for _, record := range records {
+		k := lexeme{spelling.Normalize(record.Text), record.Zh}
+		text, ok := words[k]
+		if !ok {
+			continue
+		}
+		switch record.Status {
+		case "tricky":
+			weak = append(weak, api.ReportWord{Text: text, Meaning: k.meaning})
+		case "mastered":
+			mastered[k] = true
+		}
+	}
+	sort.Slice(weak, func(i, j int) bool {
+		if weak[i].Text == weak[j].Text {
+			return weak[i].Meaning < weak[j].Meaning
+		}
+		return weak[i].Text < weak[j].Text
+	})
+	x.WeakWords = &weak
 	rows, err = s.pool.Query(ctx, `SELECT spelling,meaning FROM leaf_awards WHERE student_id=$1 AND proven_at BETWEEN $2 AND $3 ORDER BY proven_at,spelling,meaning`, r.StudentId, r.AssignedAt, end)
 	if err != nil {
 		return err
@@ -198,7 +228,7 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 			rows.Close()
 			return err
 		}
-		if text, ok := words[k]; ok {
+		if text, ok := words[k]; ok && mastered[k] {
 			x.NewWords = append(x.NewWords, api.ReportWord{Text: text, Meaning: k.meaning})
 		}
 	}

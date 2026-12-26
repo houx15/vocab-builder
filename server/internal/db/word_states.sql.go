@@ -54,6 +54,43 @@ func (q *Queries) GetWordStatesForUpdate(ctx context.Context, arg GetWordStatesF
 	return items, nil
 }
 
+const listBankStates = `-- name: ListBankStates :many
+SELECT student_id, word_id, unit_id, has_mastered_once, review_stage, next_review_at, needs_relearn, last_correct_at, first_mastered_at, graduated_at, lapse_count, updated_at FROM word_states WHERE student_id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListBankStates(ctx context.Context, ids []uuid.UUID) ([]WordState, error) {
+	rows, err := q.db.Query(ctx, listBankStates, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WordState{}
+	for rows.Next() {
+		var i WordState
+		if err := rows.Scan(
+			&i.StudentID,
+			&i.WordID,
+			&i.UnitID,
+			&i.HasMasteredOnce,
+			&i.ReviewStage,
+			&i.NextReviewAt,
+			&i.NeedsRelearn,
+			&i.LastCorrectAt,
+			&i.FirstMasteredAt,
+			&i.GraduatedAt,
+			&i.LapseCount,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWordStatesForStudent = `-- name: ListWordStatesForStudent :many
 SELECT student_id, word_id, unit_id, has_mastered_once, review_stage, next_review_at, needs_relearn, last_correct_at, first_mastered_at, graduated_at, lapse_count, updated_at FROM word_states WHERE student_id = $1
 `

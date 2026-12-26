@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"slices"
 	"sort"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/db"
 	"github.com/houx15/vocab-builder/server/internal/spelling"
@@ -12,7 +15,8 @@ import (
 type lexeme struct{ spelling, meaning string }
 type bankRecord struct {
 	api.BankWord
-	events []api.WordEvent
+	events           []api.WordEvent
+	recent, mistakes int
 }
 
 // A detail lookup accepts any encountered edition of the same spelling + meaning.
@@ -25,19 +29,21 @@ func (s *Server) bank(ctx context.Context, detail string) ([]*bankRecord, error)
 	}
 	return s.studentBank(ctx, st, detail)
 }
+
 func (s *Server) studentBank(ctx context.Context, st db.Student, detail string) ([]*bankRecord, error) {
 	grants, err := s.grantsOf(ctx, s.q, st.ID)
 	if err != nil {
 		return nil, err
 	}
-	states, err := s.q.ListWordStatesForStudent(ctx, st.ID)
+	reader := readerBooks{ID: st.ID, Textbook: st.TextbookID}
+	for id := range grants {
+		reader.Books = append(reader.Books, id)
+	}
+	banks, err := s.readBanks(ctx, []readerBooks{reader}, s.now(), bankScope{detail: detail})
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]*db.WordState{}
-	for i := range states {
-		byID[states[i].WordID] = &states[i]
-	}
+	records := banks[st.ID]
 	leaves := map[lexeme]bool{}
 	rows, err := s.pool.Query(ctx, "SELECT spelling,meaning FROM leaf_awards WHERE student_id=$1", st.ID)
 	if err != nil {
@@ -54,28 +60,108 @@ func (s *Server) studentBank(ctx context.Context, st db.Student, detail string) 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	now := s.now()
-	rows, err = s.pool.Query(ctx, `
- SELECT unit_id,word_id,client_ts,correct,context,
- CASE WHEN NOT correct AND activity IN ('S5_spell','BT_spell') THEN nullif(answer,'') END
- FROM attempts WHERE student_id=$1 AND word_id IS NOT NULL AND client_ts<=$2
- AND activity NOT IN ('S1_view','T2_view','FLASHCARD_self')
- ORDER BY client_ts DESC,server_ts DESC,id DESC`, st.ID, now)
+	items := make([]*bankRecord, 0, len(records))
+	for k, r := range records {
+		r.HasLeaf = leaves[k]
+		items = append(items, r)
+	}
+	return items, nil
+}
+
+type bankView map[lexeme]*bankRecord
+
+// The book and dashboard contracts predate the bank. Adapt their display
+// buckets only, without changing any stored state or the review scheduler.
+func (view bankView) display(k lexeme, original api.WordStatus) api.WordStatus {
+	r := view[k]
+	if r == nil {
+		return original
+	}
+	switch r.Status {
+	case "mastered":
+		if original == api.WordStatusGraduated {
+			return original
+		}
+		return api.WordStatusMastered
+	case "tricky":
+		return api.WordStatusDormant
+	default:
+		return api.WordStatusLearning
+	}
+}
+
+func (s *Server) displayBank(ctx context.Context, st db.Student, grants grantSet, states []db.WordState, now time.Time) (bankView, error) {
+	reader := readerBooks{ID: st.ID, Textbook: st.TextbookID}
+	for id := range grants {
+		reader.Books = append(reader.Books, id)
+	}
+	banks, err := s.readBanks(ctx, []readerBooks{reader}, now, bankScope{states: states})
+	return banks[st.ID], err
+}
+
+type bankScope struct {
+	states  []db.WordState // reuse states loaded by the book or home page
+	detail  string         // a single pupil's history, selected by any edition
+	group   *uuid.UUID     // class weak words count answers after joining
+	wordIDs []string       // unit grid, including matching editions
+}
+
+// readBanks is the common projection for pupil and teacher views. A class
+// needs only recent mistakes after joining. A grid loads a whole roster in
+// bulk, never one query per pupil. Callers supply their authorised roster.
+func (s *Server) readBanks(ctx context.Context, readers []readerBooks, now time.Time, scope bankScope) (map[uuid.UUID]bankView, error) {
+	banks := make(map[uuid.UUID]bankView, len(readers))
+	ids := make([]uuid.UUID, 0, len(readers))
+	byID := map[uuid.UUID]map[string]*db.WordState{}
+	access := map[uuid.UUID]readerBooks{}
+	for _, r := range readers {
+		ids = append(ids, r.ID)
+		banks[r.ID] = map[lexeme]*bankRecord{}
+		byID[r.ID] = map[string]*db.WordState{}
+		access[r.ID] = r
+	}
+	if len(ids) == 0 {
+		return banks, nil
+	}
+	if scope.group == nil {
+		states := scope.states
+		if states == nil {
+			var err error
+			states, err = s.q.ListBankStates(ctx, ids)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for i := range states {
+			st := &states[i]
+			byID[st.StudentID][st.WordID] = st
+		}
+	}
+	cutoff := now.Add(-30 * 24 * time.Hour)
+	rows, err := s.pool.Query(ctx, `
+ SELECT a.student_id,a.unit_id,a.word_id,a.client_ts,a.correct,a.context,
+ CASE WHEN $3 AND NOT a.correct AND a.activity IN ('S5_spell','BT_spell') THEN nullif(a.answer,'') END
+ FROM attempts a LEFT JOIN student_group_members m ON m.student_id=a.student_id AND m.group_id=$4
+ WHERE a.student_id=ANY($1::uuid[]) AND a.word_id IS NOT NULL AND a.client_ts<=$2
+ AND ($4::uuid IS NULL OR (a.client_ts >= $5 AND a.client_ts >= m.created_at))
+ AND ($6::text[] IS NULL OR a.word_id=ANY($6::text[]))
+ AND a.activity NOT IN ('S1_view','T2_view','FLASHCARD_self')
+ ORDER BY a.student_id,a.client_ts DESC,a.server_ts DESC,a.id DESC`, ids, now, scope.detail != "", scope.group, cutoff, scope.wordIDs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	records := map[lexeme]*bankRecord{}
 	var selected *bankRecord
 	for rows.Next() {
-		var unit, id string
+		var sid uuid.UUID
+		var unit, id, kind string
 		var ev api.WordEvent
-		var kind string
-		if err := rows.Scan(&unit, &id, &ev.OccurredAt, &ev.Correct, &kind, &ev.TypedAnswer); err != nil {
+		if err := rows.Scan(&sid, &unit, &id, &ev.OccurredAt, &ev.Correct, &kind, &ev.TypedAnswer); err != nil {
 			return nil, err
 		}
-		u, ok := s.studentUnit(st, grants, unit)
-		if !ok {
+		u, ok := s.content.PublishedUnit(unit)
+		reader := access[sid]
+		if !ok || u.TextbookID != reader.Textbook || !slices.Contains(reader.Books, u.BookID) {
 			continue
 		}
 		w, ok := u.Word(id)
@@ -83,32 +169,36 @@ func (s *Server) studentBank(ctx context.Context, st db.Student, detail string) 
 			continue
 		}
 		k := lexeme{spelling.Normalize(w.Text), w.Zh}
-		r := records[k]
+		r := banks[sid][k]
 		if r == nil {
-			r = &bankRecord{BankWord: api.BankWord{WordId: id, UnitId: unit, BookId: u.BookID, Text: w.Text, Zh: w.Zh, Pos: w.Pos, HasLeaf: leaves[k], Status: "consolidating"}}
-			records[k] = r
+			r = &bankRecord{BankWord: api.BankWord{WordId: id, UnitId: unit, BookId: u.BookID, Text: w.Text, Zh: w.Zh, Pos: w.Pos, Status: "consolidating"}}
+			banks[sid][k] = r
 		}
-		// Keep the newest playable edition, but carry mastery and the earliest
-		// active review from every edition of this spelling and meaning.
-		if state := byID[id]; state != nil {
-			if countsAsMastered(s.wordStateDTO(state, id, unit, now).Status) && r.Status != "tricky" {
+		// Newest two scored answers across editions take precedence over current
+		// mastery in any one edition. Permanent leaves never set current status.
+		if r.recent < 2 && !ev.OccurredAt.Before(cutoff) {
+			r.recent++
+			if !ev.Correct {
+				r.mistakes++
+				r.Status = "tricky"
+			}
+		}
+		if state := byID[sid][id]; state != nil {
+			if r.Status != "tricky" && countsAsMastered(s.wordStateDTO(state, id, unit, now).Status) {
 				r.Status = "mastered"
 			}
 			if due := state.NextReviewAt; state.GraduatedAt == nil && due != nil && (r.NextReviewAt == nil || due.Before(*r.NextReviewAt)) {
 				r.NextReviewAt = due
 			}
-			delete(byID, id)
+			delete(byID[sid], id)
 		}
 		r.FirstLearnedAt = ev.OccurredAt
 		r.TotalCount++
 		if !ev.Correct {
 			r.WrongCount++
-			if r.TotalCount <= 2 && !ev.OccurredAt.Before(now.AddDate(0, 0, -30)) {
-				r.Status = "tricky"
-			}
 		}
-		if detail != "" {
-			if id == detail {
+		if scope.detail != "" {
+			if id == scope.detail {
 				selected = r
 			}
 			ev.Kind = api.WordEventKind(kind)
@@ -124,17 +214,13 @@ func (s *Server) studentBank(ctx context.Context, st db.Student, detail string) 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if detail != "" {
+	if scope.detail != "" {
 		if selected == nil {
 			return nil, errNotFound("单词")
 		}
-		return []*bankRecord{selected}, nil
+		banks[ids[0]] = map[lexeme]*bankRecord{{spelling.Normalize(selected.Text), selected.Zh}: selected}
 	}
-	items := make([]*bankRecord, 0, len(records))
-	for _, r := range records {
-		items = append(items, r)
-	}
-	return items, nil
+	return banks, nil
 }
 
 func (s *Server) GetWordBank(ctx context.Context, _ api.GetWordBankRequestObject) (api.GetWordBankResponseObject, error) {

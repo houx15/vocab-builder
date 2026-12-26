@@ -18,6 +18,7 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/db"
 	"github.com/houx15/vocab-builder/server/internal/mastery"
+	"github.com/houx15/vocab-builder/server/internal/spelling"
 )
 
 // ---------------------------------------------------------------- state mapping
@@ -413,7 +414,11 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	if err != nil {
 		return nil, err
 	}
-	units, err := s.unitProgressList(st.TextbookID, grants, states, progress, now)
+	view, err := s.displayBank(ctx, st, grants, states, now)
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.unitProgressList(st.TextbookID, grants, states, progress, now, view)
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +443,7 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	books := []api.StudentBook{}
 	for _, b := range s.grantedBooks(st.TextbookID, grants) {
 		bu, _, _ := s.bookUnits(st.TextbookID, b.ID)
-		books = append(books, api.StudentBook{BookId: b.ID, BookName: b.Name, GrantedAt: grants[b.ID].GrantedAt, WordCounts: s.wordCounts(bu, byWord, now)})
+		books = append(books, api.StudentBook{BookId: b.ID, BookName: b.Name, GrantedAt: grants[b.ID].GrantedAt, WordCounts: s.wordCounts(bu, byWord, now, view)})
 	}
 	tests, err := s.studentTestSummaries(ctx, st.ID)
 	if err != nil {
@@ -495,7 +500,7 @@ func (s *Server) studentAssignments(ctx context.Context, studentID uuid.UUID, un
 }
 
 // unitProgressList builds per-unit progress + word status counts for the granted books of a textbook.
-func (s *Server) unitProgressList(textbookID string, g grantSet, states []db.WordState, progress []db.UnitProgress, now time.Time) ([]api.UnitProgress, error) {
+func (s *Server) unitProgressList(textbookID string, g grantSet, states []db.WordState, progress []db.UnitProgress, now time.Time, view bankView) ([]api.UnitProgress, error) {
 	tb, ok := s.content.Textbook(textbookID)
 	if !ok {
 		return []api.UnitProgress{}, nil
@@ -525,7 +530,7 @@ func (s *Server) unitProgressList(textbookID string, g grantSet, states []db.Wor
 		}
 		counts := api.WordStatusCounts{Total: len(u.Words)}
 		for _, w := range u.Words {
-			switch s.wordStateDTO(byWord[w.ID], w.ID, u.ID, now).Status {
+			switch view.display(lexeme{spelling.Normalize(w.Text), w.Zh}, s.wordStateDTO(byWord[w.ID], w.ID, u.ID, now).Status) {
 			case api.WordStatusNotStarted:
 				counts.NotStarted++
 			case api.WordStatusLearning:

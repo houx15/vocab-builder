@@ -316,7 +316,7 @@ func TestClassErrorsAndTaskGrid(t *testing.T) {
 			t.Fatal("wrong roster or unit")
 		}
 		row := objAt(r.body, "rows", 0)
-		if id == firstID && (row["studentId"] != w.s1id || row["masteredCount"] != float64(0)) || id == secondID && (row["studentId"] != sid || row["masteredCount"] != float64(13)) {
+		if id == firstID && (row["studentId"] != w.s1id || row["masteredCount"] != float64(0)) || id == secondID && (row["studentId"] != sid || row["masteredCount"] != float64(12)) {
 			t.Fatal("wrong mastery")
 		}
 	}

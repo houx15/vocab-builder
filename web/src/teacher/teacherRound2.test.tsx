@@ -266,7 +266,8 @@ describe('Round-2 picture-notes & decisions invariants', () => {
             note: '',
             stats: emptyStats,
             summary: {
-              newWords: [{ text: 'meadow', meaning: '草地' }],
+              newWords: Array.from({ length: 8 }, (_, i) => ({ text: 'clear' + i, meaning: '甲' })),
+              weakWords: Array.from({ length: 7 }, (_, i) => ({ text: 'again' + i, meaning: '乙' })),
               reviewed: 0,
               readUnits: 1,
               dictationTotal: 0,
@@ -292,6 +293,10 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     )
 
     expect(screen.getByText('18 分钟')).toBeTruthy()
+    expect(screen.getAllByText('8 词')).toHaveLength(2)
+    expect(screen.getByText('7 词')).toBeTruthy()
+    expect(screen.getAllByText(/^again[0-6]$/)).toHaveLength(7)
+    expect(screen.queryByText('lantern')).toBeNull()
     expect(screen.getByText('1 个单元')).toBeTruthy()
     // Missing numbers (reviewed=0, dictationTotal=0) MUST have no row
     expect(screen.queryByText('复习')).toBeNull()

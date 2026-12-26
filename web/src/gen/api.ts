@@ -1436,6 +1436,7 @@ export interface components {
             completedAt?: string;
             sproutKind?: string;
             sproutStage?: number;
+            weakWords?: components["schemas"]["ReportWord"][];
         };
         ReportWord: {
             text: string;
@@ -2752,6 +2753,8 @@ export interface components {
             studentId: string;
             studentNumber: string;
             displayName: string;
+            /** @description Current word bank status in column order. Legacy cells remain available. */
+            current?: ("mastered" | "consolidating" | "tricky" | "not_started")[];
             cells: components["schemas"]["WordStatus"][];
             masteredCount: number;
             /** Format: double */

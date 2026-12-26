@@ -4,7 +4,7 @@ import (
 	"context"
 	"github.com/google/uuid"
 	"github.com/houx15/vocab-builder/server/internal/api"
-	"github.com/houx15/vocab-builder/server/internal/spelling"
+
 	"github.com/jackc/pgx/v5"
 	"sort"
 	"time"
@@ -93,53 +93,22 @@ func (s *Server) ClassOverview(ctx context.Context, req api.ClassOverviewRequest
 		}
 		sort.Slice(out.Members, func(i, j int) bool { return out.Members[i].Name < out.Members[j].Name })
 	}
-	// Latest two scored answers per spelling and meaning, after joining.
-	rows, err = s.pool.Query(ctx, `SELECT a.student_id,a.unit_id,a.word_id,a.correct FROM student_group_members m
- JOIN students s ON s.id=m.student_id JOIN attempts a ON a.student_id=s.id
- WHERE m.group_id=$1 AND s.teacher_id=$2 AND s.deleted_at IS NULL AND a.word_id IS NOT NULL
- AND a.client_ts BETWEEN greatest(m.created_at,$3::timestamptz-interval '720 hours') AND $3
- AND a.activity NOT IN ('S1_view','T2_view','FLASHCARD_self') ORDER BY a.student_id,a.client_ts DESC,a.server_ts DESC,a.id DESC`, req.Id, mustTeacher(ctx), now)
+	banks, err := s.readBanks(ctx, groups[req.Id], now, bankScope{group: &req.Id})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	weak := map[lexeme]*api.TaskMistake{}
-	var previous uuid.UUID
-	seen := map[lexeme]int{}
-	for rows.Next() {
-		var id uuid.UUID
-		var unit, word string
-		var correct bool
-		if err := rows.Scan(&id, &unit, &word, &correct); err != nil {
-			return nil, err
-		}
-		if id != previous {
-			clear(seen)
-			previous = id
-		}
-		u, ok := s.content.PublishedUnit(unit)
-		if !ok {
-			continue
-		}
-		w, ok := u.Word(word)
-		if !ok {
-			continue
-		}
-		k := lexeme{spelling.Normalize(w.Text), w.Zh}
-		if seen[k] >= 2 {
-			continue
-		}
-		seen[k]++
-		m := weak[k]
-		if m == nil {
-			m = &api.TaskMistake{WordId: word, UnitId: unit, Word: w.Text, Meaning: w.Zh, Spellings: []string{}}
-			weak[k] = m
-		}
-		m.Attempts++
-		if !correct {
-			m.Errors++
-			if len(m.StudentIds) == 0 || m.StudentIds[len(m.StudentIds)-1] != id {
-				m.StudentIds = append(m.StudentIds, id)
+	for _, p := range groups[req.Id] {
+		for k, r := range banks[p.ID] {
+			m := weak[k]
+			if m == nil {
+				m = &api.TaskMistake{WordId: r.WordId, UnitId: r.UnitId, Word: r.Text, Meaning: r.Zh, Spellings: []string{}}
+				weak[k] = m
+			}
+			m.Attempts += r.recent
+			if r.Status == "tricky" {
+				m.Errors += r.mistakes
+				m.StudentIds = append(m.StudentIds, p.ID)
 			}
 		}
 	}
@@ -158,5 +127,5 @@ func (s *Server) ClassOverview(ctx context.Context, req api.ClassOverviewRequest
 		}
 		return x.WordId < y.WordId
 	})
-	return out, rows.Err()
+	return out, nil
 }

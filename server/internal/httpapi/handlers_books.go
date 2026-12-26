@@ -205,6 +205,7 @@ func (s *Server) booksWithRecords(ctx context.Context, q *db.Queries, studentID 
 // bookWord is one distinct word of a book: the same word in two units (a revision unit
 // repeats earlier words: same spelling and meaning) is one word, shown under its first unit, with its best status.
 type bookWord struct {
+	key    lexeme
 	unitID string
 	wordID string
 	ids    []string // every occurrence (word ids)
@@ -213,17 +214,17 @@ type bookWord struct {
 // distinctWords lists the distinct words of some units (by spelling + meaning, decisions.md #75a).
 func distinctWords(units []*content.Unit) []bookWord {
 	var out []bookWord
-	at := map[string]int{}
+	at := map[lexeme]int{}
 	for _, u := range units {
 		for _, w := range u.Words {
 			// same spelling AND meaning: orange (橙子, Unit 4) and orange (橙色的, Unit 5) are two words
-			k := spelling.Normalize(w.Text) + "|" + w.Zh
+			k := lexeme{spelling.Normalize(w.Text), w.Zh}
 			if i, ok := at[k]; ok {
 				out[i].ids = append(out[i].ids, w.ID)
 				continue
 			}
 			at[k] = len(out)
-			out = append(out, bookWord{unitID: u.ID, wordID: w.ID, ids: []string{w.ID}})
+			out = append(out, bookWord{key: k, unitID: u.ID, wordID: w.ID, ids: []string{w.ID}})
 		}
 	}
 	return out
@@ -253,11 +254,11 @@ func (s *Server) bestState(bw bookWord, byWord map[string]*db.WordState, now tim
 }
 
 // wordCounts counts the statuses of the distinct words of some units (a book).
-func (s *Server) wordCounts(units []*content.Unit, byWord map[string]*db.WordState, now time.Time) api.WordStatusCounts {
+func (s *Server) wordCounts(units []*content.Unit, byWord map[string]*db.WordState, now time.Time, view bankView) api.WordStatusCounts {
 	c := api.WordStatusCounts{}
 	for _, bw := range distinctWords(units) {
 		c.Total++
-		switch s.bestState(bw, byWord, now).Status {
+		switch view.display(bw.key, s.bestState(bw, byWord, now).Status) {
 		case api.WordStatusNotStarted:
 			c.NotStarted++
 		case api.WordStatusLearning:
@@ -365,9 +366,19 @@ func (s *Server) bookWordStates(ctx context.Context, st db.Student, bookID strin
 	}
 	byWord := wordStateIndex(states)
 	now := s.now()
+	grants, err := s.grantsOf(ctx, s.q, st.ID)
+	if err != nil {
+		return api.BookWordStates{}, err
+	}
+	view, err := s.displayBank(ctx, st, grants, states, now)
+	if err != nil {
+		return api.BookWordStates{}, err
+	}
 	out := api.BookWordStates{BookId: bookID, BookName: name, Items: []api.WordState{}}
 	for _, bw := range distinctWords(units) {
-		out.Items = append(out.Items, s.bestState(bw, byWord, now))
+		item := s.bestState(bw, byWord, now)
+		item.Status = view.display(bw.key, item.Status)
+		out.Items = append(out.Items, item)
 	}
 	return out, nil
 }
@@ -437,6 +448,22 @@ func (s *Server) GetBookProgress(ctx context.Context, req api.GetBookProgressReq
 	for _, w := range states {
 		byStudent[w.StudentID] = append(byStudent[w.StudentID], w)
 	}
+	var readers []readerBooks
+	for _, st := range students {
+		r := readerBooks{ID: st.ID, Textbook: st.TextbookID}
+		hasBook := false
+		for _, g := range grants[st.ID] {
+			r.Books = append(r.Books, g.BookID)
+			hasBook = hasBook || g.BookID == req.BookId
+		}
+		if hasBook {
+			readers = append(readers, r)
+		}
+	}
+	banks, err := s.readBanks(ctx, readers, now, bankScope{})
+	if err != nil {
+		return nil, err
+	}
 	latest, err := s.latestTestScores(ctx, teacher, req.BookId)
 	if err != nil {
 		return nil, err
@@ -455,7 +482,7 @@ func (s *Server) GetBookProgress(ctx context.Context, req api.GetBookProgressReq
 		}
 		row := api.BookStudentProgress{
 			StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, GrantedAt: grant.GrantedAt,
-			WordCounts: s.wordCounts(units, wordStateIndex(byStudent[st.ID]), now),
+			WordCounts: s.wordCounts(units, wordStateIndex(byStudent[st.ID]), now, banks[st.ID]),
 		}
 		if sc, ok := latest[st.ID]; ok {
 			row.LatestTest = &sc
@@ -542,7 +569,7 @@ func (s *Server) grantedUnit(ctx context.Context, st db.Student, unitID string) 
 
 // studentBookDetails: the student's granted books for the teacher's detail page, with the
 // undo rule and word counts.
-func (s *Server) studentBookDetails(ctx context.Context, st db.Student, g grantSet, states []db.WordState, now time.Time) ([]api.StudentBookDetail, error) {
+func (s *Server) studentBookDetails(ctx context.Context, st db.Student, g grantSet, states []db.WordState, now time.Time, view bankView) ([]api.StudentBookDetail, error) {
 	used, err := s.booksWithRecords(ctx, s.q, st.ID, true)
 	if err != nil {
 		return nil, err
@@ -555,7 +582,7 @@ func (s *Server) studentBookDetails(ctx context.Context, st db.Student, g grantS
 		units, _, _ := s.bookUnits(st.TextbookID, b.ID)
 		d := api.StudentBookDetail{
 			BookId: b.ID, BookName: b.Name, GrantedAt: gr.GrantedAt, Source: api.BookGrantSource(gr.Source),
-			Undoable: !used[b.ID] && len(g) > 1, WordCounts: s.wordCounts(units, byWord, now),
+			Undoable: !used[b.ID] && len(g) > 1, WordCounts: s.wordCounts(units, byWord, now, view),
 		}
 		if _, ok := names[gr.GrantedBy]; !ok {
 			if t, err := s.q.GetTeacherByID(ctx, gr.GrantedBy); err == nil {

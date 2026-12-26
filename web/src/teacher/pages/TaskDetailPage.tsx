@@ -589,8 +589,10 @@ function QuietModuleCell({ items, base }: { items: ModuleResult[]; base: string 
   )
 }
 
-const WORD_CELL_META: Record<WordStatus, { label: string; bg: string; fg: string; sym: string }> = {
-  graduated: { label: '已稳固', bg: '#e3f1df', fg: '#2b6427', sym: '●' },
+const WORD_CELL_META: Record<WordStatus | 'consolidating' | 'tricky', { label: string; bg: string; fg: string; sym: string }> = {
+  tricky: { label: '需加强', bg: '#fcece7', fg: '#963f29', sym: '!' },
+  consolidating: { label: '巩固中', bg: '#fdf4d8', fg: '#8a5e0f', sym: '◐' },
+  graduated: { label: '已掌握', bg: '#e3f1df', fg: '#2b6427', sym: '●' },
   mastered: { label: '已掌握', bg: '#e8f3e3', fg: '#2b6427', sym: '●' },
   learning: { label: '学习中', bg: '#fdf4d8', fg: '#8a5e0f', sym: '◐' },
   dormant: { label: '待复习', bg: '#fcece7', fg: '#963f29', sym: '!' },
@@ -614,7 +616,7 @@ function TaskWordGridPanel({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3 border-b border-[var(--line)] bg-[#faf7ef] px-4 py-2 text-[11.5px] text-[var(--ink-soft)]">
-        {(['mastered', 'learning', 'dormant', 'not_started'] as WordStatus[]).map((st) => (
+        {(['mastered', 'consolidating', 'tricky', 'not_started'] as const).map((st) => (
           <span key={st} className="inline-flex items-center gap-1">
             <span
               className="inline-grid h-4 w-4 place-items-center rounded text-[10px] font-bold"
@@ -656,7 +658,7 @@ function TaskWordGridPanel({
                   </Link>
                 </td>
                 {row.cells.map((st, ci) => {
-                  const meta = WORD_CELL_META[st] ?? WORD_CELL_META.not_started
+                  const meta = WORD_CELL_META[row.current?.[ci] ?? st] ?? WORD_CELL_META.not_started
                   const col = grid.words[ci]
                   return (
                     <td key={col?.wordId ?? ci} className="px-1.5 py-2 text-center">
