@@ -108,11 +108,12 @@ func (a *studyTotals) summary() api.StudyStats {
 	return out
 }
 
-func (s *Server) attendance(ctx context.Context, out *api.TaskBoard) error {
-	rows, err := s.pool.Query(ctx, `SELECT s.id,c.checked_in_at IS NOT NULL,
- coalesce(s.last_active_at,s.created_at)<=$2::timestamptz-interval '72 hours'
- FROM students s LEFT JOIN student_checkins c ON c.student_id=s.id AND c.teacher_id=s.teacher_id AND c.local_day=($2::timestamptz AT TIME ZONE $3)::date
- WHERE s.teacher_id=$1 AND s.deleted_at IS NULL ORDER BY s.id`, mustTeacher(ctx), s.now(), s.mp.Location.String())
+func (s *Server) attendance(ctx context.Context, out *api.TaskOverview) error {
+	rows, err := s.pool.Query(ctx, learningCalendar+`student_id IN (SELECT id FROM students WHERE teacher_id=$1 AND deleted_at IS NULL)
+ ) SELECT s.id,c.checked_in_at IS NOT NULL,`+missedDays+`>=3
+ FROM students s LEFT JOIN days ON days.student_id=s.id
+ LEFT JOIN student_checkins c ON c.student_id=s.id AND c.teacher_id=s.teacher_id AND c.local_day=($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date
+ WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY s.id,c.checked_in_at ORDER BY s.id`, mustTeacher(ctx), s.now())
 	if err != nil {
 		return err
 	}

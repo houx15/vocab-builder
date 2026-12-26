@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -150,23 +149,8 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 			if m.Module != "dictate" {
 				continue
 			}
-			for start := 0; start < len(u.Words); start += 50 {
-				part := start/50 + 1
-				title := []rune(u.Title)
-				label := fmt.Sprintf("%s · 听写 %d", string(title[:min(len(title), 43)]), part)
-				d := api.Dictation{Id: uuid.New(), StudentId: st.ID, Title: label, CreatedAt: now, DueAt: due, Pace: api.DictationPace(pace)}
-				for _, w := range u.Words[start:min(start+50, len(u.Words))] {
-					d.Words = append(d.Words, api.DictationItem{WordId: w.ID, UnitId: u.ID, Text: w.Text, Zh: w.Zh, Pos: w.Pos})
-				}
-				if shuffle {
-					newRand().Shuffle(len(d.Words), func(i, j int) { d.Words[i], d.Words[j] = d.Words[j], d.Words[i] })
-				}
-				if err = saveDictation(ctx, q, teacher, d, nil); err != nil {
-					return err
-				}
-				if _, err = tx.Exec(ctx, "INSERT INTO task_papers(task_id,student_id,unit_id,part,dictation_id) VALUES($1,$2,$3,$4,$5)", id, st.ID, u.ID, part, d.Id); err != nil {
-					return err
-				}
+			if _, err := s.unitPapers(ctx, tx, st, u, &id, now, due, pace, shuffle); err != nil {
+				return err
 			}
 		}
 	}

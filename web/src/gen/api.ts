@@ -1105,6 +1105,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/dictations/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startUnitDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/dictations/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["checkUnitDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/dictations": {
         parameters: {
             query?: never;
@@ -1241,6 +1273,54 @@ export interface components {
             pace: string;
             shuffle: boolean;
             stats: components["schemas"]["StudyStats"];
+        };
+        TaskOverview: {
+            timezone: string;
+            tasks: components["schemas"]["TaskCard"][];
+            weakWords: components["schemas"]["TaskWeakWord"][];
+            checkedIn: string[];
+            inactive: string[];
+            pendingMark: number;
+        };
+        TaskWeakWord: {
+            unitId: string;
+            wordId: string;
+            word: string;
+            meaning: string;
+            attempts: number;
+            errors: number;
+        };
+        TaskAttention: {
+            /** Format: uuid */
+            studentId: string;
+            nickname: string;
+            errors: number;
+            pendingMark: number;
+            notStarted: boolean;
+        };
+        TaskCard: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            groupId: string | null;
+            groupName: string | null;
+            /** Format: date-time */
+            assignedAt: string;
+            /** Format: date-time */
+            dueAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            rankEnabled: boolean;
+            units: components["schemas"]["TaskUnitInput"][];
+            total: number;
+            done: number;
+            inProgress: number;
+            notStarted: number;
+            onTime: number;
+            pendingMark: number;
+            /** Format: double */
+            accuracy: number | null;
+            attention: components["schemas"]["TaskAttention"][];
         };
         TaskBoard: {
             timezone: string;
@@ -1429,6 +1509,7 @@ export interface components {
             status: components["schemas"]["DictationStatus"];
             words: components["schemas"]["DictationItem"][];
             suggestionsEnabled?: boolean;
+            selfCheck?: boolean;
             photoCount: number;
             photos?: string[];
             verdicts: components["schemas"]["DictationVerdict"][];
@@ -1613,7 +1694,7 @@ export interface components {
          * @description 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
          *     `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
          *     `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
-         *     `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
+         *     `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改或自学听写自批时写入）。
          * @enum {string}
          */
         AttemptActivity: "S1_view" | "S2_tap" | "S3_blank" | "S4_assemble" | "S5_spell" | "S6_discriminate" | "FLASHCARD_self" | "MC_listen_spelling" | "MC_meaning_word" | "MC_word_meaning" | "T1_find" | "T2_view" | "T3_complete" | "T4_order" | "T4_cloze" | "T4_roleplay" | "BT_spell" | "D_spell";
@@ -2548,7 +2629,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskBoard"];
+                    "application/json": components["schemas"]["TaskOverview"];
                 };
             };
             default: components["responses"]["DefaultError"];
@@ -4345,6 +4426,62 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    startUnitDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    unitId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 按分卷顺序返回待交卷 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationList"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    checkUnitDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    verdicts: components["schemas"]["DictationVerdict"][];
+                };
+            };
+        };
+        responses: {
+            /** @description 自批结果 */
             200: {
                 headers: {
                     [name: string]: unknown;

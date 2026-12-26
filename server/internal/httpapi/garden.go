@@ -26,19 +26,30 @@ func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID
 }
 
 func (s *Server) backfillLeaves(ctx context.Context) error {
-	// Rerunnable: an unavailable edition may be restored on a later startup.
-	rows, err := s.q.ListMasteredForLeaves(ctx)
-	if err != nil {
-		return err
-	}
-	return s.tx(ctx, func(q *db.Queries) error {
-		for _, w := range rows {
-			if err := s.awardLeaf(ctx, q, w.StudentID, w.UnitID, w.WordID, w.EarnedAt); err != nil {
-				return err
+	// Resolve lexical identities once per pack, not once per student's word.
+	var units, ids, spellings, meanings []string
+	for _, id := range s.content.TextbookIDs() {
+		tb, ok := s.content.Textbook(id)
+		if !ok {
+			continue
+		}
+		for _, u := range tb.Units {
+			for _, w := range u.Words {
+				units = append(units, u.ID)
+				ids = append(ids, w.ID)
+				spellings = append(spellings, spelling.Normalize(w.Text))
+				meanings = append(meanings, w.Zh)
 			}
 		}
-		return nil
-	})
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
+ SELECT w.student_id,w.unit_id,c.spelling,c.meaning,coalesce(w.first_mastered_at,w.updated_at)
+ FROM word_states w JOIN unnest($1::text[],$2::text[],$3::text[],$4::text[]) AS c(unit_id,word_id,spelling,meaning)
+ USING(unit_id,word_id)
+ WHERE w.has_mastered_once AND NOT EXISTS (SELECT 1 FROM leaf_awards l
+ WHERE l.student_id=w.student_id AND l.spelling=c.spelling AND l.meaning=c.meaning)
+ ORDER BY 5,w.word_id ON CONFLICT DO NOTHING`, units, ids, spellings, meanings)
+	return err
 }
 
 func (s *Server) SetSprout(ctx context.Context, req api.SetSproutRequestObject) (api.SetSproutResponseObject, error) {
@@ -50,23 +61,24 @@ func (s *Server) SetSprout(ctx context.Context, req api.SetSproutRequestObject) 
 	return api.SetSprout204Response{}, err
 }
 
-const gardenSQL = `
-WITH activity(at) AS (
- SELECT client_ts FROM attempts WHERE student_id=$1 AND context<>'dictation' AND activity NOT IN ('S1_view','FLASHCARD')
- UNION ALL SELECT occurred_at FROM reading_receipts WHERE student_id=$1
- UNION ALL SELECT submitted_at FROM dictations WHERE student_id=$1 AND submitted_at IS NOT NULL
- UNION ALL SELECT completed_at FROM unit_progress WHERE student_id=$1 AND completed_at IS NOT NULL
-), days AS (
- SELECT DISTINCT (at AT TIME ZONE $2)::date AS d FROM activity WHERE at<=$3
+// Both dashboards use the same event filter and complete calendar-day boundary.
+const learningCalendar = `
+WITH days AS (
+ SELECT DISTINCT student_id,(occurred_at AT TIME ZONE 'Asia/Shanghai')::date AS d
+ FROM learning_events WHERE occurred_at<=$2 AND `
+const missedDays = `greatest(0,($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date-
+ coalesce(max(d),(s.created_at AT TIME ZONE 'Asia/Shanghai')::date)-1)`
+
+const gardenSQL = learningCalendar + `student_id=$1
 ), streak AS (
  SELECT d, max(d) OVER () - d AS age,row_number() OVER(ORDER BY d DESC)-1 AS n FROM days
 )
 SELECT (SELECT count(*) FROM leaf_awards WHERE student_id=$1),
  (SELECT kind FROM student_sprouts WHERE student_id=$1),
- count(*),to_char(max(d),'YYYY-MM-DD'),
- CASE WHEN max(d)>=($3::timestamptz AT TIME ZONE $2)::date-1 THEN count(*) FILTER(WHERE age=n) ELSE 0 END,
- greatest(0,($3::timestamptz AT TIME ZONE $2)::date-max(d)-1)
-FROM streak`
+ count(d),to_char(max(d),'YYYY-MM-DD'),
+ CASE WHEN max(d)>=($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date-1 THEN count(*) FILTER(WHERE age=n) ELSE 0 END,
+ ` + missedDays + `
+FROM students s LEFT JOIN streak ON true WHERE s.id=$1 GROUP BY s.id`
 
 func (s *Server) GetGarden(ctx context.Context, _ api.GetGardenRequestObject) (api.GetGardenResponseObject, error) {
 	st, err := s.currentStudent(ctx)
@@ -78,7 +90,7 @@ func (s *Server) GetGarden(ctx context.Context, _ api.GetGardenRequestObject) (a
 		out.Companion = *st.Companion
 	}
 	var missed int
-	err = s.pool.QueryRow(ctx, gardenSQL, st.ID, s.mp.Location.String(), s.now()).Scan(&out.Leaves, &out.SproutKind, &out.Days, &out.LastDay, &out.Streak, &missed)
+	err = s.pool.QueryRow(ctx, gardenSQL, st.ID, s.now()).Scan(&out.Leaves, &out.SproutKind, &out.Days, &out.LastDay, &out.Streak, &missed)
 	if err != nil {
 		return nil, err
 	}

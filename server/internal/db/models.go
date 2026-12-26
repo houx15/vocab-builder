@@ -148,6 +148,11 @@ type LeafAward struct {
 	EarnedAt  time.Time
 }
 
+type LearningEvent struct {
+	StudentID  uuid.UUID
+	OccurredAt time.Time
+}
+
 type LearningTask struct {
 	ID          uuid.UUID
 	TeacherID   uuid.UUID
@@ -170,6 +175,12 @@ type LoginThrottle struct {
 	FirstFailedAt time.Time
 	LastFailedAt  time.Time
 	LockedUntil   *time.Time
+}
+
+type PaperAccess struct {
+	DictationID uuid.UUID
+	Practice    bool
+	Assigned    bool
 }
 
 type ReadingReceipt struct {
@@ -281,6 +292,15 @@ type Teacher struct {
 	CreatedAt     time.Time
 	PreviewFirst  bool
 	DictationSize int32
+}
+
+type UnitPaper struct {
+	DictationID uuid.UUID
+	StudentID   uuid.UUID
+	UnitID      string
+	Version     string
+	Part        int32
+	Practice    bool
 }
 
 type UnitProgress struct {

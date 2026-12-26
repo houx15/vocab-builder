@@ -302,3 +302,11 @@ func (Unimplemented) SetSprout(context.Context, api.SetSproutRequestObject) (api
 func (Unimplemented) GetTaskRanking(context.Context, api.GetTaskRankingRequestObject) (api.GetTaskRankingResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) StartUnitDictation(context.Context, api.StartUnitDictationRequestObject) (api.StartUnitDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) CheckUnitDictation(context.Context, api.CheckUnitDictationRequestObject) (api.CheckUnitDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}

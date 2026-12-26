@@ -177,14 +177,15 @@ func (q *Queries) DictationRedoID(ctx context.Context, redoOf *uuid.UUID) (uuid.
 }
 
 const getDictation = `-- name: GetDictation :one
-SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, s.display_name, s.student_number,
+SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE d.id = $2 AND s.deleted_at IS NULL AND
-  (d.submitted_at IS NOT NULL OR NOT EXISTS (
-   SELECT 1 FROM task_papers tp JOIN learning_tasks t ON t.id=tp.task_id
-   WHERE tp.dictation_id=d.id AND t.cancelled_at IS NOT NULL
-  )) AND
+  NOT EXISTS (
+   SELECT 1 FROM paper_access a WHERE a.dictation_id=d.id AND
+   (($3::boolean AND a.practice) OR
+    (d.submitted_at IS NULL AND NOT a.assigned AND NOT a.practice))
+  ) AND
   (($3::boolean AND d.teacher_id = $4) OR (NOT $3::boolean AND d.student_id = $4))
 FOR UPDATE OF d
 `
@@ -200,6 +201,7 @@ type GetDictationRow struct {
 	Dictation     Dictation
 	DisplayName   string
 	StudentNumber string
+	SelfCheck     bool
 	PhotoCount    int64
 }
 
@@ -228,6 +230,7 @@ func (q *Queries) GetDictation(ctx context.Context, arg GetDictationParams) (Get
 		&i.Dictation.Comment,
 		&i.DisplayName,
 		&i.StudentNumber,
+		&i.SelfCheck,
 		&i.PhotoCount,
 	)
 	return i, err
@@ -255,14 +258,15 @@ func (q *Queries) InsertDictationPhoto(ctx context.Context, arg InsertDictationP
 }
 
 const listDictations = `-- name: ListDictations :many
-SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, s.display_name, s.student_number,
+SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE s.deleted_at IS NULL AND
-  (d.submitted_at IS NOT NULL OR NOT EXISTS (
-   SELECT 1 FROM task_papers tp JOIN learning_tasks t ON t.id=tp.task_id
-   WHERE tp.dictation_id=d.id AND t.cancelled_at IS NOT NULL
-  )) AND
+  NOT EXISTS (
+   SELECT 1 FROM paper_access a WHERE a.dictation_id=d.id AND
+   (($2::boolean AND a.practice) OR
+    (d.submitted_at IS NULL AND NOT a.assigned AND NOT a.practice))
+  ) AND
   (($2::boolean AND d.teacher_id = $3) OR (NOT $2::boolean AND d.student_id = $3))
 ORDER BY d.created_at DESC, d.id
 `
@@ -277,6 +281,7 @@ type ListDictationsRow struct {
 	Dictation     Dictation
 	DisplayName   string
 	StudentNumber string
+	SelfCheck     bool
 	PhotoCount    int64
 }
 
@@ -305,6 +310,7 @@ func (q *Queries) ListDictations(ctx context.Context, arg ListDictationsParams) 
 			&i.Dictation.Comment,
 			&i.DisplayName,
 			&i.StudentNumber,
+			&i.SelfCheck,
 			&i.PhotoCount,
 		); err != nil {
 			return nil, err

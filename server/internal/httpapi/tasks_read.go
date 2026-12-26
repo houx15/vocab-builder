@@ -10,9 +10,9 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/api"
 )
 
-// A single scoped query supplies both dashboards. First answers are ordered by
+// Both dashboards use the same roster and cutoffs. First answers are ordered by
 // occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
-const boardSQL = `
+const selectedTasks = `
 WITH selected AS (
  SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
  r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
@@ -26,13 +26,40 @@ WITH selected AS (
  AND (NOT $6 OR t.cancelled_at IS NULL AND (t.due_at IS NULL OR t.due_at>$7))
  AND (NOT $8 OR t.cancelled_at IS NULL)
 )
-SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
+`
+const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
+  FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
+  AND (word_id=ANY(b.word_ids) OR b.legacy) AND client_ts>=b.received AND (b.until IS NULL OR client_ts<b.until)
+  AND ((context='learn' AND activity='S5_spell') OR (context='unit_quiz' AND activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning')))
+  ORDER BY word_id,context,client_ts,server_ts,id
+`
+
+// Withdrawal closes submissions. Only an explicit historical report cutoff
+// can hide a later grade for work that was handed in on time.
+const creditedPapers = ` FROM task_papers own
+ JOIN dictations paper ON paper.id=own.dictation_id
+ CROSS JOIN LATERAL (
+  SELECT paper.id,
+   CASE WHEN b.until IS NULL OR paper.submitted_at<b.until THEN paper.submitted_at END submitted_at,
+   CASE WHEN $5::timestamptz IS NULL OR paper.published_at<$5 THEN paper.published_at END published_at,
+   CASE WHEN paper.published_at IS NOT NULL AND ($5::timestamptz IS NULL OR paper.published_at<$5)
+    AND (b.until IS NULL OR paper.submitted_at<b.until)
+   THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(paper.verdicts) WITH ORDINALITY AS v(value,n)) END answers
+ ) d
+ WHERE b.module='dictate' AND own.task_id=b.id AND own.student_id=b.student_id AND own.unit_id=b.unit_id
+`
+
+const boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
  b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
  cardinality(b.word_ids),up.completed_at,rr.at,
  a.spelled,a.answered,a.correct,a.finished,a.answers,
  p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,
  (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
- (b.module='learn' OR (b.module='dictate' AND NOT EXISTS (SELECT 1 FROM task_modules lm WHERE lm.task_id=b.id AND lm.unit_id=b.unit_id AND lm.module='learn'))) AND l.student_id=b.student_id AND l.unit_id=b.unit_id AND l.earned_at>=b.received AND (b.until IS NULL OR l.earned_at<b.until))
+ (b.module='learn' OR (b.module='dictate' AND NOT EXISTS (SELECT 1 FROM task_modules lm WHERE lm.task_id=b.id AND lm.unit_id=b.unit_id AND lm.module='learn'))) AND l.student_id=b.student_id AND l.unit_id=b.unit_id AND l.earned_at>=b.received AND ($5::timestamptz IS NULL OR l.earned_at<$5)
+ AND (b.cancelled_at IS NULL OR l.earned_at<b.cancelled_at OR EXISTS (
+ SELECT 1 FROM task_papers tp JOIN dictations dp ON dp.id=tp.dictation_id
+ WHERE tp.task_id=b.id AND tp.student_id=b.student_id AND tp.unit_id=b.unit_id
+ AND dp.submitted_at<b.cancelled_at AND dp.published_at=l.earned_at)))
 FROM selected b
 LEFT JOIN unit_progress up ON b.legacy AND up.student_id=b.student_id AND up.unit_id=b.unit_id
 LEFT JOIN LATERAL (
@@ -46,30 +73,13 @@ LEFT JOIN LATERAL (
  max(client_ts) finished,jsonb_agg(jsonb_build_object('id',id,'word',word_id,'correct',correct,'ms',response_ms,
  'answer',CASE WHEN context='learn' AND NOT correct THEN answer END)) answers
  FROM (
-  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
-  FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
-  AND (word_id=ANY(b.word_ids) OR b.legacy) AND client_ts>=b.received AND (b.until IS NULL OR client_ts<b.until)
-  AND ((context='learn' AND activity='S5_spell') OR (context='unit_quiz' AND activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning')))
-  ORDER BY word_id,context,client_ts,server_ts,id
- ) first_answers
+` + firstAnswers + ` ) first_answers
 ) a ON true
 LEFT JOIN LATERAL (
  SELECT array_agg(d.id ORDER BY own.part) ids,count(d.submitted_at) submitted,count(d.published_at) marked,
  max(d.submitted_at) finished,array_agg(d.id) FILTER(WHERE d.submitted_at IS NOT NULL AND d.published_at IS NULL) pending,
  array_agg(d.answers::text) FILTER(WHERE d.answers IS NOT NULL) answers
- FROM task_papers own
- JOIN LATERAL (
-  SELECT paper.id,CASE WHEN b.until IS NULL OR paper.submitted_at<b.until THEN paper.submitted_at END AS submitted_at,CASE WHEN b.until IS NULL OR paper.published_at<b.until THEN paper.published_at END published_at,
-   CASE WHEN paper.published_at IS NOT NULL AND (b.until IS NULL OR paper.published_at<b.until)
-   THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(paper.verdicts) WITH ORDINALITY AS v(value,n) ) END answers
-  FROM task_papers other JOIN dictations paper ON paper.id=other.dictation_id
-  JOIN task_modules m ON m.task_id=other.task_id AND m.unit_id=other.unit_id AND m.module='dictate'
-  WHERE other.student_id=b.student_id AND other.unit_id=b.unit_id AND other.part=own.part AND m.version=b.version
-   AND ((paper.submitted_at>=b.received AND (b.until IS NULL OR paper.submitted_at<b.until)) OR paper.id=own.dictation_id)
-  ORDER BY submitted_at NULLS LAST,paper.id LIMIT 1
- ) d ON true
- WHERE b.module='dictate' AND own.task_id=b.id AND own.student_id=b.student_id AND own.unit_id=b.unit_id
-) p ON true
+` + creditedPapers + `) p ON true
 ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
 
 type taskFilter struct {
@@ -79,26 +89,34 @@ type taskFilter struct {
 	active, studentView bool
 }
 
-func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, error) {
-	out := api.TaskBoard{Timezone: s.mp.Location.String(), Tasks: []api.LearningTask{}}
+func (s *Server) taskDates(f taskFilter) (*time.Time, *time.Time, error) {
 	var from, to *time.Time
 	if f.from != nil {
 		d, err := localDay(*f.from, s.mp.Location)
 		if err != nil {
-			return out, err
+			return nil, nil, err
 		}
 		from = &d
 	}
 	if f.to != nil {
 		d, err := localDay(*f.to, s.mp.Location)
 		if err != nil {
-			return out, err
+			return nil, nil, err
 		}
 		d = d.AddDate(0, 0, 1)
 		to = &d
 	}
 	if from != nil && to != nil && !from.Before(*to) {
-		return out, errBadRequest("请核对日期范围。")
+		return nil, nil, errBadRequest("请核对日期范围。")
+	}
+	return from, to, nil
+}
+
+func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, error) {
+	out := api.TaskBoard{Timezone: s.mp.Location.String(), Tasks: []api.LearningTask{}}
+	from, to, err := s.taskDates(f)
+	if err != nil {
+		return out, err
 	}
 	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView)
 	if err != nil {
@@ -252,7 +270,7 @@ func (s *Server) teacherTask(ctx context.Context, id uuid.UUID, student *uuid.UU
 
 func (s *Server) ListTasks(ctx context.Context, req api.ListTasksRequestObject) (api.ListTasksResponseObject, error) {
 	p := req.Params
-	board, err := s.taskBoard(ctx, taskFilter{teacher: mustTeacher(ctx), from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
+	board, err := s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
 	if err == nil {
 		err = s.attendance(ctx, &board)
 	}

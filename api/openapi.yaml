@@ -46,7 +46,7 @@ paths:
       responses:
         '200':
           description: "OK"
-          content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskBoard"}}}
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/TaskOverview"}}}
         default: {"$ref": "#/components/responses/DefaultError"}
     post:
       tags: ["teacher"]
@@ -1450,6 +1450,56 @@ paths:
               schema: { $ref: '#/components/schemas/Dictation' }
         default: { $ref: '#/components/responses/DefaultError' }
 
+  /me/dictations/start:
+    post:
+      tags: [student]
+      operationId: startUnitDictation
+      security: [{cookieAuth: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [unitId]
+              properties:
+                unitId: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: 按分卷顺序返回待交卷
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DictationList' }
+        default: { $ref: '#/components/responses/DefaultError' }
+  /me/dictations/{id}/check:
+    post:
+      tags: [student]
+      operationId: checkUnitDictation
+      security: [{cookieAuth: [], csrfHeader: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [verdicts]
+              properties:
+                verdicts:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/DictationVerdict' }
+      responses:
+        '200':
+          description: 自批结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dictation' }
+        default: { $ref: '#/components/responses/DefaultError' }
   /me/dictations:
     get:
       tags: [student]
@@ -1717,6 +1767,55 @@ components:
         stats: {"$ref": "#/components/schemas/StudyStats"}
       required: ["id", "groupId", "groupName", "assignedAt", "dueAt", "cancelledAt", "rankEnabled", "recipients", "done", "total", "behind", "pendingMark", "mistakes", "note", "pace", "shuffle", "stats"]
       additionalProperties: false
+    TaskOverview:
+      type: object
+      required: [timezone, tasks, weakWords, checkedIn, inactive, pendingMark]
+      properties:
+        timezone: {type: string}
+        tasks: {type: array, items: {$ref: '#/components/schemas/TaskCard'}}
+        weakWords: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/TaskWeakWord'}}
+        checkedIn: {type: array, items: {type: string, format: uuid}}
+        inactive: {type: array, items: {type: string, format: uuid}}
+        pendingMark: {type: integer}
+    TaskWeakWord:
+      type: object
+      required: [unitId, wordId, word, meaning, attempts, errors]
+      properties:
+        unitId: {type: string}
+        wordId: {type: string}
+        word: {type: string}
+        meaning: {type: string}
+        attempts: {type: integer}
+        errors: {type: integer}
+    TaskAttention:
+      type: object
+      required: [studentId, nickname, errors, pendingMark, notStarted]
+      properties:
+        studentId: {type: string, format: uuid}
+        nickname: {type: string}
+        errors: {type: integer}
+        pendingMark: {type: integer}
+        notStarted: {type: boolean}
+    TaskCard:
+      type: object
+      required: [id, groupId, groupName, assignedAt, dueAt, cancelledAt, rankEnabled, units, total, done, inProgress, notStarted, accuracy, attention, pendingMark, onTime]
+      properties:
+        id: {type: string, format: uuid}
+        groupId: {type: string, format: uuid, nullable: true}
+        groupName: {type: string, nullable: true}
+        assignedAt: {type: string, format: date-time}
+        dueAt: {type: string, format: date-time, nullable: true}
+        cancelledAt: {type: string, format: date-time, nullable: true}
+        rankEnabled: {type: boolean}
+        units: {type: array, items: {$ref: '#/components/schemas/TaskUnitInput'}}
+        total: {type: integer}
+        done: {type: integer}
+        inProgress: {type: integer}
+        notStarted: {type: integer}
+        onTime: {type: integer}
+        pendingMark: {type: integer}
+        accuracy: {type: number, format: double, nullable: true}
+        attention: {type: array, maxItems: 3, items: {$ref: '#/components/schemas/TaskAttention'}}
     TaskBoard:
       type: "object"
       properties:
@@ -1954,6 +2053,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/DictationItem' }
         suggestionsEnabled: { type: boolean }
+        selfCheck: {type: boolean}
         photoCount: { type: integer }
         photos:
           type: array
@@ -2258,7 +2358,7 @@ components:
         作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
         `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
         `BT_spell` 是毕业测试的听写作答（context = book_test，只由服务端写入，不能通过 /me/attempts:batch 上传）。
-        `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改时写入）。
+        `D_spell` 是纸笔听写的拼写判定（context = dictation，只在教师批改或自学听写自批时写入）。
       enum:
         - S1_view
         - S2_tap

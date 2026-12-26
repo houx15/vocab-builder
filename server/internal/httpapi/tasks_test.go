@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,7 +152,7 @@ func TestTaskFirstAnswersPrivacyAndReports(t *testing.T) {
 	}
 	for _, v := range ranking.body["top"].([]any) {
 		row := v.(map[string]any)
-		if row["studentId"] != nil || row["place"] != float64(1) {
+		if !strings.HasPrefix(row["nickname"].(string), "学生fixture") || row["nickname"] == "学生fixture0" || row["studentId"] != nil || row["place"] != float64(1) {
 			t.Fatal("ranking privacy")
 		}
 	}
@@ -170,7 +171,7 @@ func TestTaskFirstAnswersPrivacyAndReports(t *testing.T) {
 	}
 	board := w.t1.get(v1 + "tasks")
 	want(t, board, 200, "summary")
-	if objAt(board.body, "tasks", 0)["done"] != float64(5) || objAt(board.body, "tasks", 1)["done"] != float64(5) || len(objAt(board.body, "tasks", 0)["mistakes"].([]any)) != 0 {
+	if objAt(board.body, "tasks", 0)["done"] != float64(5) || objAt(board.body, "tasks", 1)["done"] != float64(5) || objAt(board.body, "tasks", 0)["accuracy"] != float64(100) {
 		t.Fatal("assignment boundaries")
 	}
 	if objAt(board.body, "weakWords", 0)["errors"] != float64(2) {
@@ -317,7 +318,7 @@ func TestTaskGroupSnapshotAttendanceAndMidnight(t *testing.T) {
 		}
 	}
 	want(t, w.t1.put(v1+"students/"+w.s1id+"/checkin", map[string]any{"day": "2026-12-01", "checkedIn": true}), 204, "attendance")
-	if _, err := e.pool.Exec(t.Context(), "UPDATE students SET last_active_at=$1 WHERE id=$2", e.clock().Add(-72*time.Hour), lateID); err != nil {
+	if _, err := e.pool.Exec(t.Context(), "UPDATE students SET created_at=$1 WHERE id=$2", e.clock().Add(-96*time.Hour), lateID); err != nil {
 		t.Fatal(err)
 	}
 	end := time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC)

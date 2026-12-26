@@ -775,43 +775,6 @@ func (q *Queries) ListLearningUnitIDsForStudent(ctx context.Context, studentID u
 	return items, nil
 }
 
-const listMasteredForLeaves = `-- name: ListMasteredForLeaves :many
-SELECT student_id, unit_id, word_id, coalesce(first_mastered_at,updated_at)::timestamptz AS earned_at
-FROM word_states WHERE has_mastered_once ORDER BY earned_at,word_id
-`
-
-type ListMasteredForLeavesRow struct {
-	StudentID uuid.UUID
-	UnitID    string
-	WordID    string
-	EarnedAt  time.Time
-}
-
-func (q *Queries) ListMasteredForLeaves(ctx context.Context) ([]ListMasteredForLeavesRow, error) {
-	rows, err := q.db.Query(ctx, listMasteredForLeaves)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListMasteredForLeavesRow{}
-	for rows.Next() {
-		var i ListMasteredForLeavesRow
-		if err := rows.Scan(
-			&i.StudentID,
-			&i.UnitID,
-			&i.WordID,
-			&i.EarnedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listUnitIDsUsedByStudent = `-- name: ListUnitIDsUsedByStudent :many
 SELECT unit_id FROM unit_progress WHERE unit_progress.student_id = $1
 UNION SELECT unit_id FROM word_states WHERE word_states.student_id = $1

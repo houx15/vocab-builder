@@ -24,7 +24,7 @@ import (
 // opening one paper, never when listing tasks or displaying student results.
 func dictationDTO(row db.GetDictationRow) (api.Dictation, error) {
 	d := row.Dictation
-	out := api.Dictation{Id: d.ID, StudentId: d.StudentID, DisplayName: row.DisplayName, StudentNumber: row.StudentNumber, Title: d.Title,
+	out := api.Dictation{SelfCheck: &row.SelfCheck, Id: d.ID, StudentId: d.StudentID, DisplayName: row.DisplayName, StudentNumber: row.StudentNumber, Title: d.Title,
 		Pace: api.DictationPace(d.Pace), CreatedAt: d.CreatedAt, DueAt: d.DueAt, PhotoCount: int(row.PhotoCount), Comment: d.Comment, Status: api.Assigned}
 	if d.PublishedAt != nil {
 		out.Status = api.Published
@@ -140,6 +140,9 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 	out, err := s.dictation(ctx, s.q, req.Id)
 	if err != nil {
 		return nil, err
+	}
+	if out.SelfCheck != nil && *out.SelfCheck {
+		return nil, errConflict("self_check", "请自行核对这份听写。")
 	}
 	if out.Status != api.Assigned {
 		// The first FOR UPDATE can itself wait for a simultaneous submission.
@@ -270,6 +273,12 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 		if _, err := q.InsertAttempt(ctx, db.InsertAttemptParams{ID: uuid.New(), StudentID: d.StudentId, WordID: &w.WordId, UnitID: w.UnitId,
 			Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: correct, ClientTs: now}); err != nil {
 			return err
+		}
+		if correct && index[w.WordId] == nil {
+			// An unheard word has no review schedule yet. A correct spelling still earns its leaf.
+			if err := s.awardLeaf(ctx, q, d.StudentId, w.UnitId, w.WordId, now); err != nil {
+				return err
+			}
 		}
 		if row := index[w.WordId]; row != nil {
 			before := toMastery(*row)

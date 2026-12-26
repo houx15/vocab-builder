@@ -137,7 +137,3 @@ SELECT * FROM attempts WHERE book_test_id = $1 AND student_id = $2 ORDER BY clie
 -- name: AwardLeaf :exec
 INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
 VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING;
-
--- name: ListMasteredForLeaves :many
-SELECT student_id, unit_id, word_id, coalesce(first_mastered_at,updated_at)::timestamptz AS earned_at
-FROM word_states WHERE has_mastered_once ORDER BY earned_at,word_id;
