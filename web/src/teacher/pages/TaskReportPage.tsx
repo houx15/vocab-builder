@@ -41,7 +41,7 @@ export function TaskReportPage() {
   const recipient = task?.recipients.find((r) => r.studentId === selectedId) ?? task?.recipients[0]
 
   const [now] = useState(() => new Date())
-  const [anonymous, setAnonymous] = useState(true)
+  const [anonymous, setAnonymous] = useState(false)
   const [noteDraft, setNoteDraft] = useState<string | null>(null)
   const [brand, setBrand] = useState<BrandPrefs>(() => readBrandPrefs(brandKey))
   const [brandOpen, setBrandOpen] = useState(false)

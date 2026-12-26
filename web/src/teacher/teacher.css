@@ -31,7 +31,7 @@
 }
 
 /* ---------- Shared primitives ---------- */
-
+@layer components {
 .y-card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -44,6 +44,9 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 40px;
+  padding: 0 15px;
+  font-size: 14px;
   border-radius: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -475,6 +478,7 @@
   box-shadow: var(--shadow-card);
 }
 .t-task-card.urgent-border { border-color: rgba(49, 86, 72, 0.3); }
+}
 
 @media print {
   .t-rail,

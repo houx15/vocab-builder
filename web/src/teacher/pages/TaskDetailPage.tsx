@@ -264,78 +264,137 @@ export function TaskDetailPage() {
           {filteredRecipients.length === 0 ? (
             <EmptyState title="这一筛选下没有学生" />
           ) : (
-            <DataTable>
-              <thead>
-                <tr>
-                  <th>学生</th>
-                  {modules.map((m) => (
-                    <th key={m}>{MODULE_META[m].label}</th>
-                  ))}
-                  <th>错词</th>
-                  <th>用时</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
+            <>
+              {/* Phone: one block per pupil (no squished table) */}
+              <ul className="divide-y divide-[#f0eadc] md:hidden">
                 {filteredRecipients.map((r) => {
                   const pendingItem = r.items.find((i) => i.dictationIds.length > 0 && i.completedAt && !i.marked)
-                  const warnRow = behindSet.has(r.studentId) || !!pendingItem
                   return (
-                    <tr key={r.studentId} className={warnRow ? 'row-warn' : ''}>
-                      <td>
-                        <Link to={`${base}/students/${r.studentId}`} className="font-bold text-ink hover:text-[var(--brand)]">
-                          {r.nickname}
-                        </Link>
-                        <div className="font-word text-[11.5px] text-[var(--ink-muted)]">{studentNumMap.get(r.studentId) ?? ''}</div>
-                      </td>
-
-                      {modules.map((m) => (
-                        <td key={m}>
-                          <ModuleCell items={r.items.filter((i) => i.module === m)} base={base} />
-                        </td>
-                      ))}
-
-                      <td>
-                        {r.stats.wrongWords.length === 0 ? (
-                          behindSet.has(r.studentId) ? (
-                            <span className="text-[var(--ink-muted)]">—</span>
-                          ) : (
-                            <StatusChip tone="done">全对</StatusChip>
-                          )
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
-                            {r.stats.wrongWords.slice(0, 2).map((w) => (
-                              <span key={`${w.unitId}:${w.wordId}`} className="rounded-md bg-[var(--terra-soft)] px-1.5 py-0.5 font-word text-xs font-bold text-[var(--terra-ink)]">
-                                {w.word}
-                              </span>
-                            ))}
-                            {r.stats.wrongWords.length > 2 && (
-                              <span className="rounded-md bg-[var(--terra-soft)] px-1.5 py-0.5 text-xs font-bold text-[var(--terra-ink)] tabular-nums">
-                                +{r.stats.wrongWords.length - 2}
-                              </span>
-                            )}
+                    <li key={r.studentId} className="px-4 py-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link to={`${base}/students/${r.studentId}`} className="block truncate text-[15px] font-bold text-ink">
+                            {r.nickname}
+                          </Link>
+                          <div className="font-word text-xs text-[var(--ink-muted)] tabular-nums">
+                            {studentNumMap.get(r.studentId) ?? ''}
+                            {r.stats.responseMs ? ` · ${fmtMinutes(r.stats.responseMs)}` : ''}
                           </div>
-                        )}
-                      </td>
-
-                      <td className="whitespace-nowrap text-xs text-[var(--ink-soft)] tabular-nums">{fmtMinutes(r.stats.responseMs)}</td>
-
-                      <td className="text-right">
+                        </div>
                         {pendingItem?.dictationIds[0] ? (
-                          <Link to={`${base}/dictation/review/${pendingItem.dictationIds[0]}`} className="y-btn y-btn-primary y-btn-sm">
+                          <Link to={`${base}/dictation/review/${pendingItem.dictationIds[0]}`} className="y-btn y-btn-primary y-btn-sm shrink-0">
                             去复核
                           </Link>
                         ) : (
-                          <Link to={`${base}/reports/${task.id}?student=${r.studentId}`} className="y-btn y-btn-secondary y-btn-sm">
+                          <Link to={`${base}/reports/${task.id}?student=${r.studentId}`} className="y-btn y-btn-secondary y-btn-sm shrink-0">
                             家长卡
                           </Link>
                         )}
-                      </td>
-                    </tr>
+                      </div>
+
+                      <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl bg-[#faf7ef] p-2.5">
+                        {modules.map((m) => (
+                          <div key={m} className="flex flex-col gap-1">
+                            <span className="text-[11px] font-semibold text-[var(--ink-muted)]">{MODULE_META[m].label}</span>
+                            <ModuleCell items={r.items.filter((i) => i.module === m)} base={base} />
+                          </div>
+                        ))}
+                      </div>
+
+                      {r.stats.wrongWords.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1">
+                          <span className="text-[11px] text-[var(--ink-muted)]">错词</span>
+                          {r.stats.wrongWords.slice(0, 4).map((w) => (
+                            <span key={`${w.unitId}:${w.wordId}`} className="rounded-md bg-[var(--terra-soft)] px-1.5 py-0.5 font-word text-xs font-bold text-[var(--terra-ink)]">
+                              {w.word}
+                            </span>
+                          ))}
+                          {r.stats.wrongWords.length > 4 && (
+                            <span className="text-xs font-bold text-[var(--terra-ink)]">+{r.stats.wrongWords.length - 4}</span>
+                          )}
+                        </div>
+                      )}
+                    </li>
                   )
                 })}
-              </tbody>
-            </DataTable>
+              </ul>
+
+              {/* Tablet / Desktop: full matrix table */}
+              <div className="hidden md:block">
+                <DataTable>
+                  <thead>
+                    <tr>
+                      <th>学生</th>
+                      {modules.map((m) => (
+                        <th key={m}>{MODULE_META[m].label}</th>
+                      ))}
+                      <th>错词</th>
+                      <th>用时</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredRecipients.map((r) => {
+                      const pendingItem = r.items.find((i) => i.dictationIds.length > 0 && i.completedAt && !i.marked)
+                      const warnRow = behindSet.has(r.studentId) || !!pendingItem
+                      return (
+                        <tr key={r.studentId} className={warnRow ? 'row-warn' : ''}>
+                          <td>
+                            <Link to={`${base}/students/${r.studentId}`} className="font-bold text-ink hover:text-[var(--brand)]">
+                              {r.nickname}
+                            </Link>
+                            <div className="font-word text-[11.5px] text-[var(--ink-muted)]">{studentNumMap.get(r.studentId) ?? ''}</div>
+                          </td>
+
+                          {modules.map((m) => (
+                            <td key={m}>
+                              <ModuleCell items={r.items.filter((i) => i.module === m)} base={base} />
+                            </td>
+                          ))}
+
+                          <td>
+                            {r.stats.wrongWords.length === 0 ? (
+                              behindSet.has(r.studentId) ? (
+                                <span className="text-[var(--ink-muted)]">—</span>
+                              ) : (
+                                <StatusChip tone="done">全对</StatusChip>
+                              )
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {r.stats.wrongWords.slice(0, 2).map((w) => (
+                                  <span key={`${w.unitId}:${w.wordId}`} className="rounded-md bg-[var(--terra-soft)] px-1.5 py-0.5 font-word text-xs font-bold text-[var(--terra-ink)]">
+                                    {w.word}
+                                  </span>
+                                ))}
+                                {r.stats.wrongWords.length > 2 && (
+                                  <span className="rounded-md bg-[var(--terra-soft)] px-1.5 py-0.5 text-xs font-bold text-[var(--terra-ink)] tabular-nums">
+                                    +{r.stats.wrongWords.length - 2}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="whitespace-nowrap text-xs text-[var(--ink-soft)] tabular-nums">{fmtMinutes(r.stats.responseMs)}</td>
+
+                          <td className="text-right">
+                            {pendingItem?.dictationIds[0] ? (
+                              <Link to={`${base}/dictation/review/${pendingItem.dictationIds[0]}`} className="y-btn y-btn-primary y-btn-sm">
+                                去复核
+                              </Link>
+                            ) : (
+                              <Link to={`${base}/reports/${task.id}?student=${r.studentId}`} className="y-btn y-btn-secondary y-btn-sm">
+                                家长卡
+                              </Link>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </DataTable>
+              </div>
+            </>
           )}
 
           {task.groupId && !task.cancelledAt && (

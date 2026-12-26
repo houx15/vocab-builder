@@ -64,8 +64,12 @@ export function OverviewPage() {
 
   const visibleTasks = useMemo(() => {
     const list = overview?.tasks ?? []
-    if (!groupId) return list
-    return list.filter((t) => t.groupId === groupId)
+    const filtered = groupId ? list.filter((t) => t.groupId === groupId) : list
+    return [...filtered].sort((a, b) => {
+      const ta = a.dueAt ? new Date(a.dueAt).getTime() : Number.MAX_SAFE_INTEGER
+      const tb = b.dueAt ? new Date(b.dueAt).getTime() : Number.MAX_SAFE_INTEGER
+      return ta - tb
+    })
   }, [overview, groupId])
 
   const visibleStudents = useMemo(() => {
@@ -81,29 +85,38 @@ export function OverviewPage() {
   }, [overview, studentMap, groupId])
 
   const stats = useMemo(() => {
-    let notStarted = 0
+    let urgentNotStarted = 0
     let pendingMark = 0
-    let total = 0
-    let onTime = 0
+    let closedTotal = 0
+    let closedOnTime = 0
+    let closedCount = 0
     let firstPendingTaskId: string | null = null
-    let firstNotStartedTaskId: string | null = null
+    let firstUrgentTaskId: string | null = null
+    const nowMs = now.getTime()
     for (const t of visibleTasks) {
-      notStarted += t.notStarted
+      const due = fmtDue(t.dueAt, tz)
+      if (due.urgent && !t.cancelledAt) {
+        urgentNotStarted += t.notStarted
+        if (!firstUrgentTaskId && t.notStarted > 0) firstUrgentTaskId = t.id
+      }
       pendingMark += t.pendingMark
-      total += t.total
-      onTime += t.onTime
+      if (t.dueAt && new Date(t.dueAt).getTime() <= nowMs && !t.cancelledAt) {
+        closedCount++
+        closedTotal += t.total
+        closedOnTime += t.onTime
+      }
       if (!firstPendingTaskId && t.pendingMark > 0) firstPendingTaskId = t.id
-      if (!firstNotStartedTaskId && t.notStarted > 0) firstNotStartedTaskId = t.id
     }
-    const onTimeRate = total > 0 ? Math.round((onTime / total) * 100) : null
+    const onTimeRate = closedCount > 0 && closedTotal > 0 ? Math.round((closedOnTime / closedTotal) * 100) : null
     return {
-      notStarted,
+      urgentNotStarted,
       pendingMark: groupId ? pendingMark : (overview?.pendingMark ?? pendingMark),
       onTimeRate,
+      closedCount,
       firstPendingTaskId,
-      firstNotStartedTaskId,
+      firstUrgentTaskId,
     }
-  }, [visibleTasks, groupId, overview])
+  }, [visibleTasks, groupId, overview, tz, now])
 
   const checkedInVisible = useMemo(
     () => visibleStudents.filter((s) => checkedInSet.has(s.id)).length,
@@ -128,33 +141,40 @@ export function OverviewPage() {
   return (
     <div>
       {/* Header */}
-      <header className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[24px] font-bold leading-tight tracking-tight text-ink">学情</h1>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--ink-soft)] tabular-nums">
-            <span>{fmtTodayHeading(tz)}</span>
-            {overview && (
-              <>
-                <span aria-hidden>·</span>
-                <span>{visibleTasks.length} 项任务</span>
-              </>
-            )}
-            {visibleStudents.length > 0 && (
-              <>
-                <span aria-hidden>·</span>
-                <button
-                  type="button"
-                  onClick={() => setCheckinOpen(true)}
-                  className="font-semibold text-[var(--brand)] underline-offset-4 hover:underline"
-                >
-                  今日签到 {checkedInVisible}/{visibleStudents.length}
-                </button>
-              </>
-            )}
+      <header className="mb-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-[24px] font-bold leading-tight tracking-tight text-ink">学情</h1>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[var(--ink-soft)] tabular-nums">
+              <span>{fmtTodayHeading(tz)}</span>
+              {overview && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{visibleTasks.length} 项任务</span>
+                </>
+              )}
+              {visibleStudents.length > 0 && (
+                <>
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    onClick={() => setCheckinOpen(true)}
+                    className="font-semibold text-[var(--brand)] underline-offset-4 hover:underline"
+                  >
+                    今日签到 {checkedInVisible}/{visibleStudents.length}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
+
+          <ActionButton variant="primary" size="sm" onClick={() => nav(`${base}/assign`)} className="shrink-0 lg:hidden">
+            <Icon name="plus" size={15} />
+            布置任务
+          </ActionButton>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center gap-2.5">
           <Segmented
             label="切换时段"
             value={period}
@@ -166,16 +186,16 @@ export function OverviewPage() {
               { value: 'all', label: '全部' },
             ]}
           />
-          <ActionButton variant="primary" onClick={() => nav(`${base}/assign`)}>
+          <ActionButton variant="primary" onClick={() => nav(`${base}/assign`)} className="hidden lg:inline-flex">
             <Icon name="plus" size={16} />
             布置任务
           </ActionButton>
         </div>
       </header>
 
-      {/* Class filter pills */}
+      {/* Class filter pills — single horizontal row on phone */}
       {groups.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="按班级筛选">
+        <div className="mb-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" role="toolbar" aria-label="按班级筛选">
           <FilterChip active={!groupId} onClick={() => setGroupId('')} count={students.length}>
             全部班级
           </FilterChip>
@@ -209,25 +229,37 @@ export function OverviewPage() {
         <>
           {/* 3-second attention strip */}
           <section className="t-att-grid" aria-label="关键提醒">
-            <button
-              type="button"
-              disabled={!stats.firstNotStartedTaskId}
-              onClick={() => stats.firstNotStartedTaskId && nav(`${base}/tasks/${stats.firstNotStartedTaskId}?filter=attention`)}
-              className={`t-att-card urgent ${stats.firstNotStartedTaskId ? 'interactive' : ''}`}
-            >
-              <span className="t-att-ico">
-                <Icon name="alert-dot" size={20} />
-              </span>
-              <div className="min-w-0">
-                <div className="text-[21px] font-bold leading-none text-[var(--terra-ink)] tabular-nums">{stats.notStarted} 人</div>
-                <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">尚未开始</div>
-              </div>
-              {stats.firstNotStartedTaskId && (
-                <span className="ml-auto hidden items-center gap-0.5 text-[12.5px] font-semibold text-[var(--terra-ink)] sm:inline-flex">
-                  查看 <Icon name="arrow-right" size={13} />
+            {stats.urgentNotStarted > 0 ? (
+              <button
+                type="button"
+                disabled={!stats.firstUrgentTaskId}
+                onClick={() => stats.firstUrgentTaskId && nav(`${base}/tasks/${stats.firstUrgentTaskId}?filter=attention`)}
+                className={`t-att-card urgent ${stats.firstUrgentTaskId ? 'interactive' : ''}`}
+              >
+                <span className="t-att-ico">
+                  <Icon name="alert-dot" size={20} />
                 </span>
-              )}
-            </button>
+                <div className="min-w-0">
+                  <div className="text-[21px] font-bold leading-none text-[var(--terra-ink)] tabular-nums">{stats.urgentNotStarted} 人</div>
+                  <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">临期尚未开始</div>
+                </div>
+                {stats.firstUrgentTaskId && (
+                  <span className="ml-auto hidden items-center gap-0.5 text-[12.5px] font-semibold text-[var(--terra-ink)] sm:inline-flex">
+                    查看 <Icon name="arrow-right" size={13} />
+                  </span>
+                )}
+              </button>
+            ) : (
+              <div className="t-att-card calm">
+                <span className="t-att-ico">
+                  <Icon name="check-circle" size={20} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[18px] font-bold leading-none text-[var(--brand)]">进展顺利</div>
+                  <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">暂无临期未开始</div>
+                </div>
+              </div>
+            )}
 
             <button
               type="button"
@@ -249,15 +281,17 @@ export function OverviewPage() {
               )}
             </button>
 
-            <div className="t-att-card calm col-span-2 md:col-span-1">
+            <div className="t-att-card calm hidden md:flex">
               <span className="t-att-ico">
                 <Icon name="check-circle" size={20} />
               </span>
               <div className="min-w-0">
                 <div className="text-[21px] font-bold leading-none text-[var(--brand)] tabular-nums">
-                  {stats.onTimeRate != null ? `${stats.onTimeRate}%` : '—'}
+                  {stats.onTimeRate != null ? `${stats.onTimeRate}%` : `${visibleTasks.length} 项`}
                 </div>
-                <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">按时完成率</div>
+                <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">
+                  {stats.onTimeRate != null ? '按时完成率' : '进行中任务'}
+                </div>
               </div>
               {visibleTasks[0] && (
                 <Link
@@ -344,7 +378,7 @@ export function OverviewPage() {
               {inactiveList.length > 0 && (
                 <div className="y-card p-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <h2 className="text-[14.5px] font-bold text-ink">久未上线</h2>
+                    <h2 className="text-[14.5px] font-bold text-ink">好几天没学</h2>
                     <span className="text-xs text-[var(--ink-muted)]">3 天以上</span>
                   </div>
                   <ul className="divide-y divide-[#f0eadc]">
@@ -430,7 +464,11 @@ function TaskOverviewCard({
   const { title, sub } = taskHeading(idx, task.units)
   const mods = uniqueModules(task.units)
   const due = fmtDue(task.dueAt, tz)
-  const donePct = task.total > 0 ? Math.round((task.done / task.total) * 100) : 0
+  // Only show red notStarted chips when the deadline is urgent (today/tomorrow/overdue).
+  // Tasks with days left only surface pending marks or word mistakes.
+  const shownAttention = task.attention.filter((a) =>
+    a.pendingMark > 0 || a.errors > 0 || (due.urgent && a.notStarted),
+  )
 
   return (
     <article className={`t-task-card ${due.urgent && task.notStarted > 0 ? 'urgent-border' : ''}`}>
@@ -494,16 +532,18 @@ function TaskOverviewCard({
             )}
           </div>
         </div>
-        <div className="font-display text-[19px] font-semibold text-[var(--brand)] tabular-nums">{donePct}%</div>
+        <div className="text-right font-display text-[15px] font-semibold text-[var(--brand)] tabular-nums whitespace-nowrap">
+          {task.done}/{task.total} 完成
+        </div>
       </div>
 
       {/* Attention row */}
-      {(task.attention.length > 0 || sub) && (
+      {(shownAttention.length > 0 || sub) && (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--line)] pt-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            {task.attention.length > 0 && <span className="text-xs font-semibold text-[var(--ink-muted)]">需关注</span>}
-            {task.attention.map((a) => {
-              const reason = a.pendingMark > 0 ? '待复核' : a.notStarted ? '未开始' : `错 ${a.errors} 词`
+            {shownAttention.length > 0 && <span className="text-xs font-semibold text-[var(--ink-muted)]">需关注</span>}
+            {shownAttention.map((a) => {
+              const reason = a.pendingMark > 0 ? '待复核' : a.errors > 0 ? `错 ${a.errors} 词` : '未开始'
               const tone = a.pendingMark > 0 ? 'prog' : 'warn'
               return (
                 <Link key={a.studentId} to={`${base}/tasks/${task.id}?student=${a.studentId}`}>
