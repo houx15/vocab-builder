@@ -6,7 +6,6 @@ import { BookSelect, GroupChips } from '../pickers'
 import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmtTime, zhLabel } from '../format'
 import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, Student, StudentAssignment, StudentProgressDetail, WordState } from '../types'
 import { ConfirmDialog, Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, TButton, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
-import { AssignDialog } from './AssignDialog'
 import { BooksPanel } from './BooksPanel'
 
 const ACTIVITY: Record<AttemptActivity, string> = {
@@ -67,7 +66,7 @@ export function StudentDetailPage() {
       </Link>
       <PageHeader
         title={student.displayName}
-        actions={<Link className="btn bg-grass inline-flex items-center px-4 text-white" to={`${base}/today?student=${student.id}`}>今日任务与家长卡片</Link>}
+        actions={<Link className="y-btn y-btn-primary" to={`${base}/assign?students=${student.id}`}>布置任务</Link>}
         subtitle={
           <>
             学号 <span className="font-word text-ink">{student.studentNumber}</span> · 最近活跃 {fmtRelative(student.lastActiveAt)}
@@ -200,16 +199,16 @@ function SettingsPanel({ student }: { student: Student }) {
 }
 
 function AssignmentsPanel({ student, assignments }: { student: Student; assignments: StudentAssignment[] }) {
-  const [assigning, setAssigning] = useState(false)
+  const base = useTeacherBase()
   const [removing, setRemoving] = useState<StudentAssignment | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   return (
     <Panel
       title="布置的单元"
       actions={
-        <TButton size="sm" onClick={() => setAssigning(true)}>
-          ＋ 布置单元
-        </TButton>
+        <Link to={`${base}/assign?students=${student.id}`} className="y-btn y-btn-secondary y-btn-sm">
+          + 布置任务
+        </Link>
       }
     >
       {msg && <Notice className="mx-5 mt-4">{msg}</Notice>}
@@ -232,16 +231,6 @@ function AssignmentsPanel({ student, assignments }: { student: Student; assignme
             </li>
           ))}
         </ul>
-      )}
-      {assigning && (
-        <AssignDialog
-          initialStudentIds={[student.id]}
-          onClose={() => setAssigning(false)}
-          onDone={(m) => {
-            setAssigning(false)
-            setMsg(m)
-          }}
-        />
       )}
       <ConfirmDialog
         open={!!removing}

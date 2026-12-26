@@ -1,0 +1,262 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Drawer, FilterChip, Segmented } from '../components/DesignPrimitives'
+import { addDays, dateInTz, fmtDue, fmtMinutes, fmtPct, uniqueModules } from './taskFormat'
+
+vi.mock('./data', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./data')>()
+  return {
+    ...actual,
+    useTasks: vi.fn(),
+    useGroups: vi.fn(),
+    useStudents: vi.fn(),
+    useContentIndex: vi.fn(),
+    useTaskReport: vi.fn(),
+    useTeacherBase: () => '/teacher',
+  }
+})
+
+import * as data from './data'
+import { OverviewPage } from './pages/OverviewPage'
+import { TaskReportPage } from './pages/TaskReportPage'
+
+function ok<T>(v: T) {
+  return { loading: false, error: null, errorStatus: null, data: v }
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('taskFormat helpers', () => {
+  it('computes dates in timezone and adds days cleanly', () => {
+    const d = new Date('2026-12-26T04:00:00Z') // 12:00 Asia/Shanghai
+    expect(dateInTz(d, 'Asia/Shanghai')).toBe('2026-12-26')
+    expect(addDays('2026-12-26', 7)).toBe('2027-01-02')
+  })
+
+  it('treats dueAt as exclusive midnight upper bound and marks <=1 day left urgent', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const dueTomorrowMidnight = `${addDays(today, 2)}T00:00:00+08:00`
+    const res = fmtDue(dueTomorrowMidnight, 'Asia/Shanghai')
+    expect(res.urgent).toBe(true)
+    expect(res.short).toContain('明天')
+
+    const dueWeekMidnight = `${addDays(today, 8)}T00:00:00+08:00`
+    const far = fmtDue(dueWeekMidnight, 'Asia/Shanghai')
+    expect(far.urgent).toBe(false)
+    expect(far.short).toContain('7 天')
+  })
+
+  it('formats percentages, minutes, and unique ordered modules', () => {
+    expect(fmtPct(0.846)).toBe('85%')
+    expect(fmtPct(null)).toBe('—')
+    expect(fmtMinutes(null)).toBe('—')
+    expect(fmtMinutes(30_000)).toBe('<1 分')
+    expect(fmtMinutes(420_000)).toBe('7 分')
+    expect(
+      uniqueModules([
+        { unitId: 'u1', modules: ['dictate', 'read'] },
+        { unitId: 'u2', modules: ['learn', 'read'] },
+      ]),
+    ).toEqual(['read', 'learn', 'dictate'])
+  })
+})
+
+describe('DesignPrimitives accessibility', () => {
+  it('supports Segmented radiogroup, FilterChip pressed state, and Drawer Escape key', () => {
+    const onSeg = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <>
+        <Segmented
+          label="切换"
+          value="a"
+          onChange={onSeg}
+          options={[
+            { value: 'a', label: '进行中' },
+            { value: 'b', label: '全部' },
+          ]}
+        />
+        <FilterChip active onClick={() => {}} count={12}>
+          三(1)班
+        </FilterChip>
+        <Drawer open onClose={onClose} title="今日签到">
+          <p>内容</p>
+        </Drawer>
+      </>,
+    )
+    expect(screen.getByRole('tablist', { name: '切换' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: '全部' }))
+    expect(onSeg).toHaveBeenCalledWith('b')
+    expect(screen.getByRole('button', { name: /三\(1\)班/ }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('OverviewPage behavior', () => {
+  it('shows calm state when no task is urgent, orders earliest due first, and labels 好几天没学', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const farDue1 = `${addDays(today, 6)}T00:00:00+08:00`
+    const farDue2 = `${addDays(today, 3)}T00:00:00+08:00`
+
+    vi.mocked(data.useTasks).mockReturnValue(
+      ok({
+        timezone: 'Asia/Shanghai',
+        pendingMark: 2,
+        checkedIn: ['s1'],
+        inactive: ['s2'],
+        weakWords: [{ unitId: 'u1', wordId: 'w1', word: 'sheep', meaning: '绵羊', errors: 3, attempts: 6 }],
+        tasks: [
+          {
+            id: 't-later',
+            groupId: 'g1',
+            groupName: '三(2)班',
+            assignedAt: `${today}T08:00:00+08:00`,
+            dueAt: farDue1,
+            cancelledAt: null,
+            rankEnabled: true,
+            units: [{ unitId: 'u2', modules: ['read'] }],
+            total: 16,
+            done: 0,
+            onTime: 0,
+            inProgress: 2,
+            notStarted: 14,
+            accuracy: null,
+            pendingMark: 0,
+            attention: [{ studentId: 's2', nickname: '周小禾', notStarted: true, errors: 0, pendingMark: 0 }],
+          },
+          {
+            id: 't-sooner',
+            groupId: 'g1',
+            groupName: '三(1)班',
+            assignedAt: `${today}T08:00:00+08:00`,
+            dueAt: farDue2,
+            cancelledAt: null,
+            rankEnabled: true,
+            units: [{ unitId: 'u1', modules: ['read', 'learn', 'dictate'] }],
+            total: 16,
+            done: 4,
+            onTime: 4,
+            inProgress: 6,
+            notStarted: 6,
+            accuracy: 0.9,
+            pendingMark: 2,
+            attention: [],
+          },
+        ],
+      }),
+    )
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g1', name: '三(1)班', memberCount: 2, createdAt: '' }] }))
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({
+        items: [
+          { id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '', leaves: 12 },
+          { id: 's2', studentNumber: '102', displayName: '周小禾', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '', leaves: 4 },
+        ],
+      }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [
+          { unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' },
+          { unit: { id: 'u2', title: 'Unit 2 Garden', order: 2, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' },
+        ],
+      }),
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/data']}>
+        <OverviewPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('没有快到期的')).toBeTruthy()
+    expect(screen.getByText('好几天没学')).toBeTruthy()
+    expect(screen.getByText('4/16 完成')).toBeTruthy()
+    const links = screen.getAllByRole('link').map((l) => l.textContent)
+    expect(links.indexOf('Unit 1 Farm')).toBeLessThan(links.indexOf('Unit 2 Garden'))
+    expect(screen.queryByText('周小禾 · 未开始')).toBeNull()
+  })
+
+  it('shows onboarding CTA for a new teacher with zero students', () => {
+    vi.mocked(data.useTasks).mockReturnValue(
+      ok({ timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
+    )
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [] }))
+    vi.mocked(data.useStudents).mockReturnValue(ok({ items: [] }))
+    vi.mocked(data.useContentIndex).mockReturnValue({ loading: false, error: null, errorStatus: null, data: null })
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/data']}>
+        <OverviewPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('先添加你的第一批学生')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '添加学生' })).toBeTruthy()
+  })
+})
+
+describe('TaskReportPage parent card default', () => {
+  it('shows child real name by default and anonymizes when 隐藏姓名 is checked', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    vi.mocked(data.useTaskReport).mockReturnValue(
+      ok({
+        id: 't1',
+        groupId: 'g1',
+        groupName: '三(1)班',
+        assignedAt: `${today}T08:00:00+08:00`,
+        dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
+        cancelledAt: null,
+        rankEnabled: true,
+        pace: 'normal',
+        shuffle: false,
+        note: '',
+        total: 1,
+        done: 1,
+        behind: [],
+        pendingMark: [],
+        mistakes: [],
+        stats: emptyStats,
+        recipients: [
+          {
+            studentId: 's1',
+            nickname: '陈雨桐',
+            assignedAt: `${today}T08:00:00+08:00`,
+            note: '',
+            stats: emptyStats,
+            items: [{ unitId: 'u1', module: 'read', done: 1, total: 1, completedAt: `${today}T09:00:00+08:00`, dictationIds: [], marked: false, stats: emptyStats }],
+          },
+        ],
+      }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [{ unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' }],
+      }),
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/reports/t1']}>
+        <Routes>
+          <Route path="/teacher/reports/:taskId" element={<TaskReportPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('陈雨桐的学习单')).toBeTruthy()
+    const cb = screen.getByLabelText('隐藏姓名') as HTMLInputElement
+    expect(cb.checked).toBe(false)
+    fireEvent.click(cb)
+    expect(screen.getByText('小芽同学的学习单')).toBeTruthy()
+  })
+})

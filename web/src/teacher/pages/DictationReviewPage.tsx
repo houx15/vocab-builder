@@ -42,7 +42,7 @@ function Review({ id }: { id: string }) {
 
   return (
     <div className="[overflow-wrap:anywhere]">
-      <Link to={`${base}/dictation`} className="mb-2 inline-flex min-h-11 items-center font-display text-ink-soft hover:underline">← 返回听写列表</Link>
+      <Link to={`${base}/data`} className="mb-2 inline-flex min-h-11 items-center font-display text-ink-soft hover:underline">← 返回学情</Link>
       {error ? <LoadError message={error} onRetry={() => { setError(''); setVersion(version + 1) }} /> : !work ? <Spinner /> : (
         <Grading work={work} onPublished={(result) => setWork({ ...result, photos: work.photos })} />
       )}
@@ -117,7 +117,7 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
       const body = { verdicts: completed, comment: comment.trim() }
       const result = await run(() => call(api.POST('/dictations/{id}/publish', { params, body })))
       if (!result) return
-      invalidate(`progress:${work.studentId}`, `bookWords:${work.studentId}:`, 'bookProgress:', 'dashboard:')
+      invalidate(`progress:${work.studentId}`, `bookWords:${work.studentId}:`, 'bookProgress:', 'dashboard:', 'tasks:', 'task:', 'taskReport:')
       onPublished(result)
     } else if (confirm === 'redo' && published && !redo) {
       const result = await run(() => call(api.POST('/dictations/{id}/redo', { params })))
