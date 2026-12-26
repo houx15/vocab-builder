@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-const BASE = process.env.E2E_BASE || 'http://100.109.120.56:18492'
-const TEACHER_USER = process.env.E2E_TEACHER_USER || 'lin-demo'
-const TEACHER_PASS = process.env.E2E_TEACHER_PASS || 'GardenRoom42'
+const BASE = process.env.E2E_BASE
+const TEACHER_USER = process.env.E2E_TEACHER_USER
+const TEACHER_PASS = process.env.E2E_TEACHER_PASS
 
 async function apiLoginTeacher(request: APIRequestContext): Promise<{ 'X-CSRF-Token': string }> {
   const res = await request.post(`${BASE}/api/v1/auth/teacher/login`, {
@@ -56,6 +56,11 @@ async function loginStudentUI(page: Page, studentNumber: string, password: strin
 }
 
 test.describe('Growth pages, two-list Home ranking & child end-to-end journey', () => {
+  test.skip(
+    !BASE || !TEACHER_USER || !TEACHER_PASS,
+    'Set E2E_BASE, E2E_TEACHER_USER and E2E_TEACHER_PASS to run against a dedicated test site.',
+  )
+
   test('Full child journey: login -> Home single request + waiting ranking -> 成长 calendar day -> Word Bank tricky practice -> count falls -> Back always returns to origin', async ({
     browser,
     request,
