@@ -116,23 +116,19 @@ function setupPreview(status: 'not_started' | 'in_progress') {
   const reader = vi.spyOn(preview, 'loadPreview').mockResolvedValue({
     base: '', version: 'v1', book: {
       schemaVersion: 1, coordinateSystem: 'normalized-top-left-xywh', book: { title: book.name }, pages: {},
-      units: [{ id: 'u2', title: unit.title, words: [], sections: [{ id: 's1', title: '课文', sentences: [] }] }],
+      units: [{ id: 'u2', title: unit.title, words: [], sections: [{ id: 's1', title: '课文', sentences: [{ id: 's1', text: 'Hello', zh: '你好', audio: '', pdfPage: 1, targets: [], boxes: [], semanticChunks: [] }] }] }],
     },
   })
   return { reader, unit }
 }
 
-it('lets a child skip once and start the same unit on the next visit', async () => {
+it('offers a single unit reading task without a skip control', async () => {
   const { unit, reader } = setupPreview('not_started')
-  const view = render(<MemoryRouter><HomePage /></MemoryRouter>)
-  const intro = await hero().findByRole('link', { name: '先读课文' })
-  expect(intro.getAttribute('href')).toBe('/books/pep-test-g3a/preview?unit=' + unit.id)
-  fireEvent.click(hero().getByRole('link', { name: '直接学单词' }))
-  view.unmount()
   render(<MemoryRouter><HomePage /></MemoryRouter>)
-  await screen.findByText('老师还没有布置作业。')
-  expect(reader).toHaveBeenCalledTimes(2)
-  expect(hero().getByRole('link').getAttribute('href')).toBe('/unit/' + unit.id)
+  const intro = await hero().findByRole('link', { name: '开始点读' })
+  expect(intro.getAttribute('href')).toBe('/books/pep-test-g3a/preview?unit=' + unit.id)
+  expect(hero().queryByRole('link', { name: '直接学单词' })).toBeNull()
+  expect(reader).toHaveBeenCalled()
 })
 
 it('does not suggest reading again once learning has started', async () => {
@@ -157,7 +153,7 @@ it('refreshes a stale catalog before offering a newly granted lesson', async () 
     schemaVersion: '1.0', textbook: { id: 'pep-test', name: 'PEP' }, units: [],
   })
   render(<MemoryRouter><HomePage /></MemoryRouter>)
-  const link = await hero().findByRole('link', { name: '先读课文' })
+  const link = await hero().findByRole('link', { name: '开始点读' })
   expect(link.getAttribute('href')).toContain('unit=' + unit.id)
   expect(content.loadIndex).toHaveBeenCalledTimes(2)
 })

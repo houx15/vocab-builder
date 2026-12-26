@@ -235,10 +235,11 @@ export const progressStore = {
     lastSave.set(key, now)
     // time actually spent on this screen; long idle gaps (tab left open) count at most 5 min
     const delta = Math.max(0, Math.min(now - prev, 5 * 60_000))
+    const reading = useSession.getState().home?.units.find(u => u.unitId === unitId)?.position?.reading
     return call(
       api.PUT('/me/units/{unitId}/progress', {
         params: { path: { unitId } },
-        body: { clientTs: updatedAt, position: { stepIndex, updatedAt }, timeSpentDeltaMs: delta, completed: !!opts.completed },
+        body: { clientTs: updatedAt, position: { stepIndex, updatedAt, ...(reading ? { reading } : {}) }, timeSpentDeltaMs: delta, completed: !!opts.completed },
       }),
     ).catch(() => undefined) // offline: the local copy is enough to resume
   },

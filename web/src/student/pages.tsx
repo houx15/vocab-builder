@@ -11,7 +11,8 @@ import './student.css'
 import { DEMO_ID, loadDemoState, readProgress, type Assignment } from '../dictation/practice'
 import { hasTextbookPreview } from '../preview/available'
 import { loadPreview } from '../preview/content'
-import { matchingUnit, previewStatus, savePreview, sectionKey, type CatalogUnit } from '../preview/intro'
+import { hasFinishedReading, readingState, taskSentences } from '../preview/readingProgress'
+import { matchingUnit, type CatalogUnit } from '../preview/intro'
 import { prefetchReview } from '../lib/prefetch'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
@@ -227,7 +228,7 @@ function useUnitCards(unitIds: string[]) {
 
 /** Preview is optional. A missing, slow, inaccessible or mismatched book never blocks learning. */
 function useIntro(student: string, unit?: CatalogUnit) {
-  const [intro, setIntro] = useState<{ student: string; unit: CatalogUnit; key: string }>()
+  const [intro, setIntro] = useState<{ student: string; unit: CatalogUnit; ids: string[] }>()
   useEffect(() => {
     if (!unit || !hasTextbookPreview(unit.book.id)) return
     const controller = new AbortController()
@@ -235,12 +236,15 @@ function useIntro(student: string, unit?: CatalogUnit) {
       if (controller.signal.aborted) return
       const lesson = matchingUnit(edition.book, unit.book.id, unit.unit.id, unit.unit.title)
       if (!lesson) return
-      const key = sectionKey(student, unit.book.id, edition, lesson, lesson.sections[0])
-      setIntro({ student, unit, key })
+      const ids = taskSentences(lesson).map(s => s.id)
+      if (ids.length) setIntro({ student, unit, ids })
     }).catch(() => { /* fall back to the regular unit link */ })
     return () => controller.abort()
   }, [student, unit])
-  return intro && intro.student === student && intro.unit === unit && !previewStatus(intro.key) ? intro : null
+  const reading = useSession(s => s.home?.units.find(u => u.unitId === unit?.unit.id)?.position?.reading)
+  if (!intro || intro.student !== student || intro.unit !== unit) return null
+  const status = readingState(student, unit.unit.id, intro.ids, reading)
+  return status.complete ? null : { unit, resume: status.done.size > 0 }
 }
 
 export function HomePage() {
@@ -289,11 +293,18 @@ export function HomePage() {
     const row = bookOptions.current
     const selected = row?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
     if (!row || !selected) return
-    const bounds = row.getBoundingClientRect()
-    const item = selected.getBoundingClientRect()
-    if (item.left < bounds.left || item.right > bounds.right) {
-      row.scrollLeft += item.left - bounds.left - 4
+    const reveal = () => {
+      const bounds = row.getBoundingClientRect()
+      const item = selected.getBoundingClientRect()
+      if (item.left < bounds.left || item.right > bounds.right) {
+        row.scrollLeft += item.left - bounds.left - 4
+      }
     }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(row)
+    return () => observer.disconnect()
   }, [bookId])
   const bookUnits = index?.units.filter((u) => u.book.id === bookId) ?? []
   const { progressOf, packs } = useUnitCards([...new Set([...bookUnits.map((u) => u.unit.id), ...(home?.assignments ?? []).map((a) => a.unitId)])])
@@ -324,8 +335,9 @@ export function HomePage() {
   const nextProgress = nextUnit ? progressOf(nextUnit.unit.id) : 0
   const unitState = nextUnit && home?.units.find((u) => u.unitId === nextUnit.unit.id)
   const started = !!nextUnit && (nextProgress > 0 || !!progressStore.load(nextUnit.unit.id)
-    || unitState?.status === 'in_progress' || (!!unitState?.wordCounts && unitState.wordCounts.notStarted < unitState.wordCounts.total))
-  const nextLabel = nextProgress >= 1 ? '再学一遍' : started ? '继续学习' : '开始学习'
+    || (unitState?.status === 'in_progress' && !unitState.position?.reading) || (!!unitState?.wordCounts && unitState.wordCounts.notStarted < unitState.wordCounts.total))
+  const readingDone = hasFinishedReading(unitState?.position?.reading)
+  const nextLabel = nextProgress >= 1 ? '再学一遍' : started ? '继续学习' : readingDone ? '学单词' : '开始学习'
 
   const homework = assignments.filter((a) => a.progressStatus !== 'completed').length + openTests.length + waiting.length
   const homeError = useSession((s) => s.homeError)
@@ -353,9 +365,9 @@ export function HomePage() {
     prompt: `${firstTest.bookName}的毕业测试，共 ${firstTest.wordCount} 个词。`,
   } : intro ? {
     to: `/books/${intro.unit.book.id}/preview?unit=${encodeURIComponent(intro.unit.unit.id)}`,
-    label: '先读课文', prompt: `先听一听课文，再学这单元的 ${intro.unit.wordCount} 个单词。`,
+    label: intro.resume ? '继续点读' : '开始点读', prompt: intro.unit.unit.title,
   } : nextUnit ? {
-    to: `/unit/${nextUnit.unit.id}`, label: nextLabel, prompt: `这次和${companionName(companion)}一起学 ${nextUnit.wordCount} 个单词。`,
+    to: `/unit/${nextUnit.unit.id}`, label: nextLabel, prompt: readingDone && !started ? `${nextUnit.unit.title} · 点读已完成` : `这次和${companionName(companion)}一起学 ${nextUnit.wordCount} 个单词。`,
   } : null
   const unitPath = (id: string) => intro?.unit.unit.id === id && action ? action.to : '/unit/' + id
   const [refreshingHome, setRefreshingHome] = useState(false)
@@ -381,7 +393,6 @@ export function HomePage() {
               : action?.prompt ?? '和伙伴一起，学会新的英语单词。'}</p>
             {action && <div className="garden-actions">
               <Link className="btn garden-action" to={action.to}>{action.label} <Icon name="arrow-right" size={21} /></Link>
-              {intro && <Link className="garden-direct" to={`/unit/${intro.unit.unit.id}`} onClick={() => savePreview(intro.key, 'skipped')}>直接学单词</Link>}
             </div>}
           </div>
           <img className="garden-image" src="/art/reading-garden.webp" alt="" width={1080} height={551} fetchPriority="high" />
@@ -420,7 +431,8 @@ export function HomePage() {
                 const pct = progressOf(id)
                 const pack = packs[id]
                 const art = pack?.words.find((w) => w.image)?.image ?? pack?.unit.sticker
-                const n = starsFor(home?.units.find((x) => x.unitId === id)?.wordCounts)
+                const state = home?.units.find((x) => x.unitId === id)
+                const n = starsFor(state?.wordCounts)
                 return (
                   <Link key={id} to={unitPath(id)} className="unit-card" data-tone={i % 3}>
                     <span className="unit-illustration">
@@ -428,7 +440,7 @@ export function HomePage() {
                     </span>
                     <span className="min-w-0">
                       <span className="unit-title font-display">{u.unit.title}</span>
-                      <span className="unit-meta">{u.wordCount} 个词 {pct >= 1 ? <Stars n={n} /> : pct > 0 && `· 学习中 ${Math.round(pct * 100)}%`}</span>
+                      <span className="unit-meta">{hasFinishedReading(state?.position?.reading) && pct === 0 && '点读已完成 · '}{u.wordCount} 个词 {pct >= 1 ? <Stars n={n} /> : pct > 0 && `· 学习中 ${Math.round(pct * 100)}%`}</span>
                       {pct > 0 && pct < 1 && <span className="unit-progress" aria-hidden="true"><span style={{ width: `${pct * 100}%` }} /></span>}
                     </span>
                     <span className="unit-arrow"><Icon name="arrow-right" size={21} /></span>
@@ -485,11 +497,12 @@ export function HomePage() {
               })}
               {assignments.map((a) => {
                 const pct = Math.round(progressOf(a.unitId) * 100)
+                const read = hasFinishedReading(home?.units.find(u => u.unitId === a.unitId)?.position?.reading)
                 return (
                   <Link key={a.id} to={unitPath(a.unitId)} className="assignment-card">
                     <span>
                       <strong>{a.unit.unit.title}</strong>
-                      <small className={a.overdue ? 'entry-error' : ''}>{a.dueLabel} · {a.progressStatus === 'completed' ? '已完成' : pct > 0 ? `进行中 ${Math.min(99,pct)}%` : intro?.unit.unit.id === a.unitId ? '先读课文' : '未开始'}</small>
+                      <small className={a.overdue ? 'entry-error' : ''}>{a.dueLabel} · {a.progressStatus === 'completed' ? '已完成' : pct > 0 ? `进行中 ${Math.min(99,pct)}%` : intro?.unit.unit.id === a.unitId ? (intro.resume ? '继续点读' : '开始点读') : read ? '点读已完成' : '未开始'}</small>
                     </span>
                     <Icon name="arrow-right" size={18} />
                   </Link>
