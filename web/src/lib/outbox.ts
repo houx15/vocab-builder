@@ -41,16 +41,17 @@ const round = () => new URLSearchParams(location.search).get('task') ?? undefine
 let connection: Promise<IDBPDatabase | null> | undefined
 function db() {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null)
-  return connection ??= openDB('vb-pupil-outbox-v1', 1, {
+  return connection ??= Promise.resolve().then(() => openDB('vb-pupil-outbox-v1', 1, {
     upgrade(d) {
       d.createObjectStore('outbox', { keyPath: 'id' })
       d.createObjectStore('drafts', { keyPath: 'key' })
     },
-  }).catch(() => null)
+  })).catch(() => null)
 }
 
 export function hasVolatileWork(studentId: string) {
-  return [...memory.values(), ...drafts.values()].some(e => e.studentId === studentId)
+  return [...memory.values()].some(e => e.studentId === studentId && e.state === 'pending') ||
+    [...drafts.values()].some(d => d.studentId === studentId)
 }
 export function useStorageWarning(studentId?: string) {
   const [, rerender] = useState(0)
@@ -116,20 +117,28 @@ async function persist(e: OutboxEntry) {
   notify()
   return !memory.has(e.id)
 }
+// Only needed while a failed delete leaves a settled revision visible on disk.
+// Newer edits have a different version and must still be delivered.
+const settled = new Map<string, string>()
 export async function listOutbox(studentId: string): Promise<OutboxEntry[]> {
   const all = new Map<string, OutboxEntry>()
   const d = await db()
-  if (d) for (const e of await d.getAll('outbox').catch(() => [])) all.set(e.id, e)
+  try {
+    if (d) for (const e of await d.getAll('outbox')) {
+      if (settled.get(e.id) !== (e.version ?? e.id)) all.set(e.id, e)
+    }
+  } catch { /* a closed database can throw even before getAll returns a promise */ }
   memory.forEach((e, key) => all.set(key, e))
   return [...all.values()].filter(e => e.studentId === studentId).sort((a, b) => a.createdAt - b.createdAt)
 }
 export async function dismissOutboxEntry(id: string) {
   const d = await db()
-  if (d) await d.delete('outbox', id)
+  try { await d?.delete('outbox', id) } catch { /* still dismiss the in-memory notice */ }
   memory.delete(id)
   notify()
 }
 export async function resetOutboxForTests() {
+  settled.clear()
   memory.clear()
   drafts.clear()
   waiting.clear()
@@ -158,19 +167,38 @@ async function settle(e: OutboxEntry, error?: ApiFailure) {
   const fallback = memory.get(e.id)
   if (fallback && fallback.version !== e.version) return
   const clear = !error || error.code === 'already_published'
-  if (d && d.objectStoreNames?.contains('outbox')) {
-    const tx = d.transaction(['outbox', 'drafts'], 'readwrite')
-    const box = tx.objectStore('outbox')
-    const ds = tx.objectStore('drafts')
-    const current = await box.get(e.id)
-    if ((!fallback && (!current || current.version !== e.version)) || (fallback && current?.createdAt > e.createdAt)) {
-      await tx.done
-      return
+  let noticeStored = false
+  if (d) {
+    // A quota error may abort the entire transaction. Retry the removal
+    // without allocating a notice, checking the revision again in that transaction.
+    const remove = async (saveNotice: boolean) => {
+      const tx = d.transaction(['outbox', 'drafts'], 'readwrite')
+      try {
+        const box = tx.objectStore('outbox')
+        const ds = tx.objectStore('drafts')
+        const current = await box.get(e.id)
+        if ((!fallback && (!current || current.version !== e.version)) || (fallback && current?.createdAt > e.createdAt)) {
+          await tx.done
+          return false
+        }
+        if (saveNotice && notice) await box.put(notice)
+        await box.delete(e.id)
+        if (clear && matches(await ds.get(e.id), e)) await ds.delete(e.id)
+        await tx.done
+        return true
+      } catch (err) {
+        await tx.done.catch(() => {})
+        throw err
+      }
     }
-    await box.delete(e.id)
-    if (notice) await box.put(notice)
-    if (clear && matches(await ds.get(e.id), e)) await ds.delete(e.id)
-    await tx.done
+    try {
+      if (!await remove(!!notice)) return
+      noticeStored = !!notice
+    } catch {
+      try {
+        if (!await remove(false)) return
+      } catch { settled.set(e.id, revision) }
+    }
   }
   if (memory.get(e.id) === fallback) memory.delete(e.id)
   if (fallback) {
@@ -179,7 +207,7 @@ async function settle(e: OutboxEntry, error?: ApiFailure) {
       if (JSON.parse(localStorage.getItem(key) ?? 'null')?.version === e.version) localStorage.removeItem(key)
     } catch { /* unavailable */ }
   }
-  if ((!d || fallback) && notice) memory.set(notice.id, notice)
+  if (notice && !noticeStored) memory.set(notice.id, notice)
   if (clear && matches(drafts.get(e.id), e)) drafts.delete(e.id)
   if (clear && e.kind === 'dictation_check' && matches(quickDraft(e.id), e)) {
     try { localStorage.removeItem(quickKey(e.id)) } catch { /* unavailable */ }
@@ -219,7 +247,12 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]) {
         result.progress = await call(api.PUT('/me/units/{unitId}/progress', { headers, params: { path: { unitId: e.unitId } }, body: e.body }))
         break
       case 'dictation_photos': {
-        const photos = await Promise.all(e.photos.map(p => typeof p === 'string' ? p : photoBase64(p)))
+        let photos: string[]
+        try {
+          photos = await Promise.all(e.photos.map(p => typeof p === 'string' ? p : photoBase64(p)))
+        } catch {
+          throw new ApiFailure(400, { code: 'unreadable_photo', message: '照片无法读取，请重新拍照后提交。' })
+        }
         result.paper = await call(api.POST('/me/dictations/{id}/submit', { headers, params: { path: { id: e.dictationId } }, body: { photos } }))
         break
       }
@@ -327,7 +360,8 @@ export async function enqueueDictationPhotos(id: string, photos: string[]) {
 
 async function draft(key: string): Promise<Draft | undefined> {
   const d = await db()
-  return drafts.get(key) ?? quickDraft(key) ?? await d?.get('drafts', key).catch(() => undefined)
+  try { return drafts.get(key) ?? quickDraft(key) ?? await d?.get('drafts', key) }
+  catch { return undefined }
 }
 async function saveDraft(rec: Draft) {
   if (rec.kind === 'check') {

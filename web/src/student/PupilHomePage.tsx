@@ -381,7 +381,7 @@ export function PupilHomePage() {
             {items.map((it) => {
               const chip = moduleChipState(it)
               const queued = outbox.entries.some(e => e.state === 'pending' && (
-                (e.kind === 'progress' && e.body.readingComplete && it.module === 'read' && e.unitId === it.unitId && e.body.clientTs >= task.assignedAt) ||
+                (e.kind === 'progress' && e.body.readingComplete && it.module === 'read' && e.unitId === it.unitId && Date.parse(e.body.clientTs) >= Date.parse(task.assignedAt)) ||
                 ('dictationId' in e && it.dictationIds?.includes(e.dictationId))
               ))
               return (

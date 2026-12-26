@@ -199,16 +199,9 @@ export function UnitReadPage() {
                 const active = playingId === item.id
                 const highlighted = highlightId === item.id
                 return (
-                  <li key={item.id}>
-                    <button
-                      ref={(el) => {
-                        itemRefs.current[item.id] = el
-                      }}
-                      type="button"
-                      data-read-item={item.id}
-                      data-heard={heard ? '1' : '0'}
-                      onClick={() => void hear(item)}
-                      className={`flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition-colors ${
+                  <li
+                    key={item.id}
+                    className={`rounded-2xl border transition-colors ${
                         active
                           ? 'border-[var(--brand)] bg-[#ebf4e5]'
                           : highlighted
@@ -217,6 +210,16 @@ export function UnitReadPage() {
                               ? 'border-[#d3e2c8] bg-[#f7faf3]'
                               : 'border-[var(--line)] bg-card hover:border-[#c2d2b8]'
                       }`}
+                  >
+                    <button
+                      ref={(el) => {
+                        itemRefs.current[item.id] = el
+                      }}
+                      type="button"
+                      data-read-item={item.id}
+                      data-heard={heard ? '1' : '0'}
+                      onClick={() => void hear(item)}
+                      className="flex w-full items-center gap-3 rounded-2xl p-4 text-left"
                     >
                       <span
                         className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${
@@ -238,12 +241,16 @@ export function UnitReadPage() {
                         <div className="mt-0.5 pl-5 text-xs text-[var(--ink-soft)]">{item.zh}</div>
                       </div>
                     </button>
-                    {!heard && failures[item.id] > 0 && <div role="alert">
-                      音频暂时无法播放。
-                      <button onClick={() => void hear(item)}>重试</button>
-                      {failures[item.id] >= 2 && <button onClick={() => progress.markDone([item.id], true)}>无声读完</button>}
-                    </div>}
-                    {progress.silent.has(item.id) && <small>无声读完</small>}
+                    {!heard && failures[item.id] > 0 && (
+                      <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-[var(--ink-soft)] sm:pl-[68px]">
+                        <span>音频暂时无法播放。</span>
+                        <button type="button" className="pupil-note-btn secondary" onClick={() => void hear(item)}>重试</button>
+                        {failures[item.id] >= 2 && (
+                          <button type="button" className="pupil-note-btn secondary" onClick={() => progress.markDone([item.id], true)}>无声读完</button>
+                        )}
+                      </div>
+                    )}
+                    {progress.silent.has(item.id) && <small className="block pb-3 pl-[68px] text-[var(--ink-soft)]">无声读完</small>}
                   </li>
                 )
               })}

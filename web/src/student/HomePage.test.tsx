@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api } from '../lib/api'
 import * as content from '../lib/content'
-import { useSession } from '../lib/session'
+import { progressStore, useSession } from '../lib/session'
 import { effectiveMood, stageFromLeaves } from '../lib/sprout'
 import { StartPage } from './pages'
 import { CollectionPage } from './CollectionPage'
@@ -946,4 +946,34 @@ describe('Piece D: Keyed ranking & slow-network single-flight polling (Codex 8 &
     expect(screen.getByText('老师今天没有布置新任务')).toBeTruthy()
     vi.useRealTimers()
   })
+})
+
+it('shows pending reading only for assignments already issued at the UTC completion instant', async () => {
+  const { savePosition, resetOutboxForTests } = await import('../lib/outbox')
+  const tasks = ['2026-12-25T16:13:42.514793+08:00', '2026-12-25T08:13:46Z'].map((assignedAt, i) => ({
+    id: 'round-' + i, assignedAt, rankEnabled: false,
+    recipients: [{ studentId: 'child', assignedAt, items: [
+      { unitId: 'u1', module: 'read', done: 0, total: 1, completedAt: null, dictationIds: [] },
+    ] }],
+  }))
+  mockGetRoutes({ '/me/tasks': { tasks, timezone: 'Asia/Shanghai' }, '/me/dictations': { items: [] } })
+  vi.spyOn(api, 'PUT').mockRejectedValue(new Error('offline'))
+  await savePosition('child', 'u1', {
+    clientTs: '2026-12-25T08:13:45.000Z', readingComplete: true,
+    position: { reading: { read: [0], total: 1 } }, completed: false, timeSpentDeltaMs: 1,
+  })
+  const view = render(<MemoryRouter><PupilHomePage /></MemoryRouter>)
+  try {
+    expect((await screen.findByText('点读 · 待交')).closest('article')?.dataset.taskId).toBe('round-0')
+    expect(screen.getByText('点读').closest('article')?.dataset.taskId).toBe('round-1')
+  } finally {
+    view.unmount()
+    await resetOutboxForTests()
+  }
+})
+
+it('resumes the later lesson cursor across UTC and China offsets', () => {
+  localStorage.setItem('vb.progress.u1.task.child', JSON.stringify({ stepIndex: 5, updatedAt: '2026-12-25T08:13:45Z' }))
+  expect(progressStore.load('u1', 'task', { stepIndex: 3, updatedAt: '2026-12-25T16:13:42+08:00' })?.stepIndex).toBe(5)
+  expect(progressStore.load('u1', 'task', { stepIndex: 8, updatedAt: '2026-12-25T16:13:46+08:00' })?.stepIndex).toBe(8)
 })

@@ -78,7 +78,7 @@ function StudentAccountGate() {
 
 function StorageNotice() {
   const warning = useStorageWarning(useSession(s => s.student?.id))
-  return warning ? <p role="alert" className="fixed top-0 z-[999] w-full bg-card p-3 text-center">{warning}</p> : null
+  return warning ? <p role="alert" className="storage-notice w-full px-4 py-2 text-center text-sm font-semibold">{warning}</p> : null
 }
 
 export function App() {

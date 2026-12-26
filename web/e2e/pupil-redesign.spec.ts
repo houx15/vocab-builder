@@ -578,6 +578,8 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       // Home displays quiet pending outbox line while offline!
       await expect(page.getByText(/还有 1 份没交上，联网后会自动交/)).toBeVisible()
 
+      await expect(page.locator(`[data-task-id="${createdTask.id}"]`).getByText('点读 · 待交')).toBeVisible()
+
       // Reconnect -> outbox flushes automatically -> pending notice disappears & server records completion!
       await ctx.setOffline(false)
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
@@ -853,9 +855,8 @@ test('Upgrade from 7dd7b57 keeps waiting receipts and migrates each only once', 
       await ctx.setOffline(true)
       await submit.click()
     } else {
-      await page.evaluate(k => localStorage.setItem(k, JSON.stringify([
-        { id: crypto.randomUUID(), unitId: 'tb1-g3a-u1', clientTs: new Date().toISOString() },
-      ])), key)
+      const receipt = { id: crypto.randomUUID(), unitId: 'tb1-g3a-u1', clientTs: new Date().toISOString() }
+      await page.evaluate(({ key, receipt }) => localStorage.setItem(key, JSON.stringify([receipt])), { key, receipt })
     }
     await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBeTruthy()
     const id = await page.evaluate(k => JSON.parse(localStorage.getItem(k)!)[0].id, key)

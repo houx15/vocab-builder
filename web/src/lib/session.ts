@@ -305,7 +305,11 @@ export const progressStore = {
     const srv = useSession.getState().home?.units.find((u) => u.unitId === unitId)
     const pos = (taskId ? taskPosition : srv?.position) as { stepIndex?: number; updatedAt?: string } | null | undefined
     const remote = pos && typeof pos.stepIndex === 'number' ? { stepIndex: pos.stepIndex, updatedAt: pos.updatedAt ?? '' } : null
-    if (local && remote) return local.updatedAt >= remote.updatedAt ? local : remote
+    if (local && remote) {
+      const serverTime = Date.parse(remote.updatedAt)
+      const localTime = Date.parse(local.updatedAt)
+      return Number.isFinite(serverTime) && (!Number.isFinite(localTime) || serverTime > localTime) ? remote : local
+    }
     return local ?? remote
   },
   save: (unitId: string, stepIndex: number, opts: { completed?: boolean; taskId?: string | null } = {}) => {

@@ -87,9 +87,9 @@ function Session({ id, student }: { id: string; student: string }) {
         <div className="lesson-toolbar">
           <button type="button" className="btn bg-white px-3" aria-label="离开听写" onClick={close}><Icon name="home" size={22} /></button>
           <span className="lesson-part font-display">{demo ? '自己练听写' : '听写作业'}</span>
-          <div className="lesson-track flex-1" role="progressbar" aria-label="听写进度" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={completed}>
+          {completed > 0 && <div className="lesson-track flex-1" role="progressbar" aria-label="听写进度" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={completed}>
             <div style={{ width: `${completed * 100 / (total || 1)}%` }} />
-          </div>
+          </div>}
           {!demo && <span className="dictation-title font-display text-ink-soft">{d?.title}</span>}
         </div>
       </header>

@@ -116,6 +116,11 @@ textarea {
 .btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgb(49 86 72 / .18); }
 .btn:disabled { opacity: .52; cursor: default; }
 
+.storage-notice { background: #fbf4dd; color: #7d5712; border-bottom: 1px solid #ebd7a4; }
+#root:has(> .storage-notice) { display: flex; flex-direction: column; }
+#root > .storage-notice { flex: none; }
+#root > .storage-notice ~ .paper:has(> .lesson-top) { flex: 1; min-height: 0; height: auto; }
+
 .lesson-top { border-bottom: 1px solid var(--line); background: var(--card); }
 .lesson-toolbar {
   display: flex;
