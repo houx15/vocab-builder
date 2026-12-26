@@ -82,13 +82,19 @@ func (s *Server) bank(ctx context.Context, detail string) ([]*bankRecord, error)
 		k := lexeme{spelling.Normalize(w.Text), w.Zh}
 		r := records[k]
 		if r == nil {
-			state := s.wordStateDTO(byID[id], id, unit, now)
-			status := api.BankWordStatus("consolidating")
-			if countsAsMastered(state.Status) {
-				status = "mastered"
-			}
-			r = &bankRecord{BankWord: api.BankWord{WordId: id, UnitId: unit, BookId: u.BookID, Text: w.Text, Zh: w.Zh, Pos: w.Pos, HasLeaf: leaves[k], Status: status, NextReviewAt: state.NextReviewAt}}
+			r = &bankRecord{BankWord: api.BankWord{WordId: id, UnitId: unit, BookId: u.BookID, Text: w.Text, Zh: w.Zh, Pos: w.Pos, HasLeaf: leaves[k], Status: "consolidating"}}
 			records[k] = r
+		}
+		// Keep the newest playable edition, but carry mastery and the earliest
+		// active review from every edition of this spelling and meaning.
+		if state := byID[id]; state != nil {
+			if state.HasMasteredOnce && r.Status != "tricky" {
+				r.Status = "mastered"
+			}
+			if due := state.NextReviewAt; state.GraduatedAt == nil && due != nil && (r.NextReviewAt == nil || due.Before(*r.NextReviewAt)) {
+				r.NextReviewAt = due
+			}
+			delete(byID, id)
 		}
 		r.FirstLearnedAt = ev.OccurredAt
 		r.TotalCount++

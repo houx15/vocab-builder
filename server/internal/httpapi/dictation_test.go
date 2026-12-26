@@ -117,6 +117,7 @@ func TestDictation(t *testing.T) {
 	if e.count("SELECT count(*) FROM dictation_photos") != 0 {
 		t.Fatal("invalid upload partially saved")
 	}
+	handedIn := e.clock()
 	for _, r := range doublePost(sc, student+"/submit", upload) {
 		want(t, r, 200, "submit")
 		if r.body["status"] != "submitted" || r.body["photoCount"] != float64(2) || r.body["photos"] != nil {
@@ -154,7 +155,7 @@ func TestDictation(t *testing.T) {
 	}
 	if e.count("SELECT count(*) FROM attempts WHERE context='dictation' AND activity='D_spell'") != 2 ||
 		e.count("SELECT count(*) FROM word_states WHERE word_id=$1 AND needs_relearn AND lapse_count=1", first) != 1 ||
-		e.count("SELECT count(*) FROM word_states WHERE word_id=$1 AND review_stage=0 AND last_correct_at=$2 AND next_review_at=$3", second, e.clock(), e.clock().Add(23*time.Hour)) != 1 {
+		e.count("SELECT count(*) FROM word_states WHERE word_id=$1 AND review_stage=0 AND last_correct_at=$2 AND next_review_at=$3", second, handedIn, e.clock().Add(23*time.Hour)) != 1 {
 		t.Fatal("only wrong spellings trigger relearn; right answer must not advance schedule")
 	}
 	retries := doublePost(w.t1, teacher+"/redo", nil)

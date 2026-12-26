@@ -25,6 +25,7 @@ WITH answers AS (
  SELECT (client_ts AT TIME ZONE 'Asia/Shanghai')::date d,unit_id,word_id,context,correct,
  row_number() OVER(PARTITION BY (client_ts AT TIME ZONE 'Asia/Shanghai')::date,unit_id,word_id,context ORDER BY client_ts,server_ts,id) seq
  FROM attempts WHERE student_id=$1 AND client_ts>=$2 AND client_ts<$3 AND client_ts<=$4
+ AND (context<>'unit_quiz' OR activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning'))
  AND context NOT IN ('dictation','book_test') AND activity NOT IN ('S1_view','T2_view','FLASHCARD_self')
 ), first_quiz AS (
  SELECT unit_id, (max(client_ts) AT TIME ZONE 'Asia/Shanghai')::date d,
@@ -42,10 +43,10 @@ WITH answers AS (
  SELECT d,jsonb_build_object('type','learn','unitId',unit_id,'wordsLearned',count(distinct word_id),
  'quizTotal',count(*) FILTER(WHERE context='unit_quiz' AND seq=1 AND word_id IS NOT NULL),
  'quizCorrect',count(*) FILTER(WHERE context='unit_quiz' AND seq=1 AND word_id IS NOT NULL AND correct))
- FROM answers WHERE context<>'review' GROUP BY d,unit_id
+ FROM answers WHERE context NOT IN ('review','practice') GROUP BY d,unit_id
  UNION ALL
  SELECT d,jsonb_build_object('type','review','totalCount',count(*),'correctCount',count(*) FILTER(WHERE correct))
- FROM answers WHERE context='review' GROUP BY d
+ FROM answers WHERE context IN ('review','practice') GROUP BY d
  UNION ALL
  SELECT (submitted_at AT TIME ZONE 'Asia/Shanghai')::date,jsonb_build_object(
  'type','dictation','dictationId',id,'unitId',u.unit_id,'totalCount',jsonb_array_length(words),

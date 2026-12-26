@@ -14,7 +14,7 @@ import (
 // occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
 const selectedTasks = `
 WITH selected AS (
- SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
+ SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled AND (NOT $8 OR ` + eligibleRoster + `) AS rank_enabled,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
  r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
  least(t.cancelled_at,$5::timestamptz) AS until
  FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id

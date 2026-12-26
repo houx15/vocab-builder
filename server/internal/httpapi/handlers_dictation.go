@@ -68,13 +68,21 @@ func (s *Server) ListMyDictations(ctx context.Context, _ api.ListMyDictationsReq
 	return api.ListMyDictations200JSONResponse(out), err
 }
 
-func (s *Server) dictation(ctx context.Context, q *db.Queries, id uuid.UUID) (api.Dictation, error) {
+func (s *Server) paperRow(ctx context.Context, q *db.Queries, id uuid.UUID) (db.GetDictationRow, error) {
 	p, _ := principalFrom(ctx)
 	r, err := q.GetDictation(ctx, db.GetDictationParams{ID: id, ViewerID: p.ID, IsTeacher: p.Type == "teacher", Cutoff: s.now().Add(-dictationPhotoRetention)})
 	if err != nil {
-		return api.Dictation{}, notFoundIfNoRows(err, "听写任务")
+		return r, notFoundIfNoRows(err, "听写任务")
 	}
-	return dictationDTO(r)
+	return r, nil
+}
+
+func (s *Server) dictation(ctx context.Context, q *db.Queries, id uuid.UUID) (api.Dictation, error) {
+	row, err := s.paperRow(ctx, q, id)
+	if err != nil {
+		return api.Dictation{}, err
+	}
+	return dictationDTO(row)
 }
 
 func (s *Server) GetMyDictation(ctx context.Context, req api.GetMyDictationRequestObject) (api.GetMyDictationResponseObject, error) {
@@ -240,7 +248,11 @@ func (s *Server) PublishDictation(ctx context.Context, req api.PublishDictationR
 		return nil, errBadRequest("评语中有无效字符。")
 	}
 	err := s.tx(ctx, func(q *db.Queries) error {
-		d, err := s.dictation(ctx, q, req.Id)
+		row, err := s.paperRow(ctx, q, req.Id)
+		if err != nil {
+			return err
+		}
+		d, err := dictationDTO(row)
 		if err != nil {
 			return err
 		}
@@ -263,7 +275,7 @@ func (s *Server) PublishDictation(ctx context.Context, req api.PublishDictationR
 		}
 		now := s.now()
 		d.Verdicts, d.Comment, d.Status = grade.Verdicts, grade.Comment, api.Published
-		if err := s.recordDictation(ctx, q, d, now); err != nil {
+		if err := s.recordDictation(ctx, q, d, *row.Dictation.SubmittedAt); err != nil {
 			return err
 		}
 		out = d
@@ -272,7 +284,7 @@ func (s *Server) PublishDictation(ctx context.Context, req api.PublishDictationR
 	return api.PublishDictation200JSONResponse(out), err
 }
 
-func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dictation, now time.Time) error {
+func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dictation, submitted time.Time) error {
 	ids := make([]string, len(d.Words))
 	for i, w := range d.Words {
 		ids[i] = w.WordId
@@ -282,28 +294,35 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 		return err
 	}
 	index := wordStateIndex(states)
+	self := d.SelfCheck != nil && *d.SelfCheck
 	for i, w := range d.Words {
 		correct := d.Verdicts[i].Spelling == api.DictationVerdictSpellingCorrect
 		if _, err := q.InsertAttempt(ctx, db.InsertAttemptParams{ID: uuid.New(), StudentID: d.StudentId, WordID: &w.WordId, UnitID: w.UnitId,
-			Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: correct, ClientTs: now}); err != nil {
+			Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: correct, ClientTs: submitted}); err != nil {
 			return err
 		}
-		if correct && index[w.WordId] == nil {
-			// An unheard word has no review schedule yet. A correct spelling still earns its leaf.
-			if err := s.awardLeaf(ctx, q, d.StudentId, w.UnitId, w.WordId, now); err != nil {
+		row := index[w.WordId]
+		// A view alone is not a spelling lesson. Keep the verdict in history,
+		// but only self-check words that have already entered the review schedule.
+		if self && (row == nil || row.ReviewStage == nil) {
+			continue
+		}
+		if correct && !self {
+			// A teacher can confirm a first spelling even when a later lesson arrived first.
+			if err := s.awardLeaf(ctx, q, d.StudentId, w.UnitId, w.WordId, submitted, false); err != nil {
 				return err
 			}
 		}
-		if row := index[w.WordId]; row != nil {
+		if row != nil && (row.LastCorrectAt == nil || !row.LastCorrectAt.After(submitted)) {
 			before := toMastery(*row)
 			next, changed := mastery.Apply(&before, mastery.Attempt{WordID: w.WordId, UnitID: w.UnitId, Context: mastery.ContextDictation,
-				Activity: mastery.ActivityDictation, Correct: correct, At: now}, s.mp)
+				Activity: mastery.ActivityDictation, Correct: correct, At: submitted}, s.mp)
 			if changed {
 				if _, err := q.UpsertWordState(ctx, upsertParams(d.StudentId, next)); err != nil {
 					return err
 				}
-				if next.HasMasteredOnce && next.FirstMasteredAt != nil {
-					if err := s.awardLeaf(ctx, q, d.StudentId, next.UnitID, next.WordID, *next.FirstMasteredAt); err != nil {
+				if self && !before.HasMasteredOnce && next.HasMasteredOnce && next.FirstMasteredAt != nil {
+					if err := s.awardLeaf(ctx, q, d.StudentId, next.UnitID, next.WordID, *next.FirstMasteredAt, true); err != nil {
 						return err
 					}
 				}

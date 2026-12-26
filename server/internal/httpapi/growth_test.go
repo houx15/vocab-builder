@@ -8,6 +8,8 @@ import (
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/houx15/vocab-builder/server/internal/migrate"
 )
 
 func TestGrowthHistoryAndCalendar(t *testing.T) {
@@ -141,11 +143,14 @@ func TestGrowthRepeatedWord(t *testing.T) {
 	for i, u := range []string{unitB1, unitB2} {
 		a := attempt(u+"-w001", "learn", "S5_spell", true, 0, e.clock().Add(time.Duration(i-1)*time.Minute))
 		a["unitId"] = u
+		if i == 1 {
+			a["activity"] = "S2_tap"
+		}
 		want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{a}}), 200, "practice")
 	}
 	bank := v1 + "me/word-bank"
 	b := p.get(bank)
-	if len(b.body["items"].([]any)) != 1 || objAt(b.body, "items", 0)["totalCount"] != float64(2) || objAt(b.body, "items", 0)["wordId"] != unitB2+"-w001" {
+	if objAt(b.body, "items", 0)["status"] != "mastered" || objAt(b.body, "items", 0)["nextReviewAt"] == nil || len(b.body["items"].([]any)) != 1 || objAt(b.body, "items", 0)["totalCount"] != float64(2) || objAt(b.body, "items", 0)["wordId"] != unitB2+"-w001" {
 		t.Fatal(b.body)
 	}
 	if p.get(bank + "/" + unitB1 + "-w001/history").body["correctCount"] != float64(2) {
@@ -244,6 +249,7 @@ func TestGrowthPaperAndBookTest(t *testing.T) {
 	if event["dictationId"] != id || event["correctCount"] != float64(12) || len(event["wrongWords"].([]any)) != 1 || objAt(r.body, "days", 0)["level"] != "milestone" {
 		t.Fatal("published paper did not match its score")
 	}
+	e.setNow(e.clock().Add(24 * time.Hour))
 	if _, err := e.pool.Exec(t.Context(), `WITH test AS (
  INSERT INTO book_tests(teacher_id,textbook_id,book_id,word_ids,unit_ids,requested_size,content_version)
  SELECT teacher_id,textbook_id,$2,ARRAY['fixture'],ARRAY[$3::text],1,'fixture' FROM students WHERE id=$1 RETURNING id)
@@ -253,6 +259,9 @@ func TestGrowthPaperAndBookTest(t *testing.T) {
 	}
 	r = p.get(v1 + "me/study-log")
 	want(t, r, 200, "book test")
+	if len(r.body["days"].([]any)) != 2 || p.get(v1 + "me/garden").body["days"] != float64(2) {
+		t.Fatal("midnight book test not on calendar")
+	}
 	for _, raw := range r.body["events"].([]any) {
 		x := raw.(map[string]any)
 		if x["type"] == "book_test" && x["bookId"] == bookA && x["correctCount"] == float64(1) {
@@ -260,4 +269,158 @@ func TestGrowthPaperAndBookTest(t *testing.T) {
 		}
 	}
 	t.Fatal("missing book score")
+}
+
+func TestLateGradeUsesHandInDay(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	now := time.Date(2026, 11, 30, 15, 59, 0, 0, time.UTC)
+	e.setNow(now)
+	r := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "dictate"))
+	want(t, r, 200, "assign")
+	id := objAt(objAt(r.body, "recipients", 0), "items", 0)["dictationIds"].([]any)[0].(string)
+	paper := p.get(v1 + "me/dictations/" + id)
+	word := objAt(paper.body, "words", 0)["wordId"].(string)
+	want(t, p.post(v1+"me/dictations/"+id+"/submit", map[string]any{"photos": []string{dictationPhoto(t, 20)}}), 200, "submit")
+	e.setNow(now.Add(time.Hour))
+	for range 2 {
+		want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{attempt(word, "learn", "S5_spell", true, 0, e.clock())}}), 200, "correct since")
+	}
+	e.setNow(now.Add(48 * time.Hour))
+	grade := gradeSheet(13)
+	grade["comment"] = ""
+	want(t, w.t1.post(v1+"dictations/"+id+"/publish", grade), 200, "grade")
+	log := p.get(v1 + "me/study-log?month=2026-11")
+	if objAt(log.body, "days", 0)["leavesEarned"] != float64(12) {
+		t.Error("paper leaves missing on submission day")
+	}
+	if p.get(v1 + "me/word-bank").body["summary"].(map[string]any)["tricky"] != float64(0) {
+		t.Error("late marking undid practice")
+	}
+	if e.count("SELECT count(*) FROM attempts WHERE context='dictation' AND client_ts=$1", now) != 13 {
+		t.Error("wrong attempt date")
+	}
+}
+
+func TestOptionalPractice(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	word := unitID + "-w001"
+	send := func(a map[string]any) {
+		t.Helper()
+		r := p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{a}})
+		want(t, r, 200, "practice")
+		if len(r.body["acceptedIds"].([]any)) != 1 {
+			t.Fatal("practice rejected")
+		}
+	}
+	send(attempt(word, "learn", "S5_spell", true, 1, e.clock()))
+	e.setNow(e.clock().Add(48 * time.Hour))
+	want(t, p.get(v1+"me/review/today"), 200, "daily")
+	if e.count("SELECT count(*) FROM daily_reviews WHERE student_id=$1 AND completed_at IS NULL", w.s1id) != 1 {
+		t.Fatal("missing due fixture")
+	}
+	for i, ok := range []bool{false, true, true} {
+		send(attempt(word, "practice", "MC_word_meaning", ok, 0, e.clock()))
+		if got := p.get(v1 + "me/word-bank").body["summary"].(map[string]any)["tricky"]; (got == float64(1)) != (i < 2) {
+			t.Fatal("wrong practice count")
+		}
+		e.setNow(e.clock().Add(time.Second))
+	}
+	if e.count("SELECT count(*) FROM daily_reviews WHERE student_id=$1 AND completed_at IS NULL", w.s1id) != 1 || e.count("SELECT count(*) FROM word_states WHERE student_id=$1 AND review_stage=0 AND NOT has_mastered_once AND next_review_at<$2", w.s1id, e.clock()) != 1 || p.get(v1 + "me/garden").body["leaves"] != float64(0) {
+		t.Fatal("optional practice changed schedule or leaves")
+	}
+	if p.get(v1 + "me/word-bank/" + word + "/history").body["totalAttempts"] != float64(4) || objAt(p.get(v1+"me/study-log").body, "events", 0)["totalCount"] != float64(3) {
+		t.Fatal("missing practice history")
+	}
+}
+func TestTinyTaskNoRanking(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	r := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "learn"))
+	want(t, r, 200, "assign")
+	path := v1 + "me/tasks/" + r.body["id"].(string) + "/units/" + unitID + "/ranking"
+	if p.get(path).body["rankEnabled"] != false || p.get(v1 + "me/pupil-home").body["ranking"] != nil {
+		t.Fatal("impossible waiting list")
+	}
+	peer, _ := studentWithBooks(e, w.t1, "secondpeer", bookA)
+	add := v1 + "tasks/" + r.body["id"].(string) + "/recipients"
+	want(t, w.t1.post(add, map[string]any{"studentIds": []string{peer}}), 200, "second recipient")
+	if p.get(path).body["rankEnabled"] != false {
+		t.Fatal("two pupils cannot open ranking")
+	}
+	third, _ := studentWithBooks(e, w.t1, "thirdpeer", bookA)
+	want(t, w.t1.post(add, map[string]any{"studentIds": []string{third}}), 200, "third recipient")
+	if p.get(path).body["rankEnabled"] != true || p.get(v1 + "me/pupil-home").body["ranking"] == nil {
+		t.Fatal("teacher switch should survive the small roster")
+	}
+}
+
+func TestSelfCheckWeeklyCredit(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	e.setNow(time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC))
+	if _, err := e.pool.Exec(t.Context(), "UPDATE student_group_members SET created_at=$1", e.clock().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	input := taskInput([]string{w.s1id}, "learn")
+	input["groupId"] = w.group1
+	want(t, w.t1.post(v1+"tasks", input), 200, "class")
+	r := p.post(v1+"me/dictations/start", map[string]string{"unitId": unitID})
+	want(t, r, 200, "practice paper")
+	d := objAt(r.body, "items", 0)
+	word := func(i int) string { return objAt(d, "words", i)["wordId"].(string) }
+	want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{
+		attempt(word(1), "learn", "S5_spell", true, 1, e.clock()), attempt(word(2), "learn", "S1_view", true, 0, e.clock()), attempt(word(3), "learn", "S5_spell", true, 0, e.clock())}}), 200, "hint, view and clean spell")
+	e.setNow(e.clock().Add(time.Minute))
+	want(t, p.post(v1+"me/dictations/"+d["id"].(string)+"/check", gradeSheet(13)), 200, "self check")
+	if p.get(v1 + "me/weekly-ranking").body["myWords"] != float64(1) {
+		t.Error("self-check entered weekly score")
+	}
+	if p.get(v1 + "me/garden").body["leaves"] != float64(2) {
+		t.Error("only previously spelled words can earn self-check leaves")
+	}
+}
+
+func TestExistingPaperCreditMigration(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	r := p.post(v1+"me/dictations/start", map[string]string{"unitId": unitID})
+	want(t, r, 200, "start")
+	d := objAt(r.body, "items", 0)
+	want(t, p.post(v1+"me/dictations/"+d["id"].(string)+"/check", gradeSheet(13)), 200, "check")
+	ctx := t.Context()
+	if err := migrate.DownTo(ctx, e.pool, 12); err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the previous convention with an award stamped at marking,
+	// and an answer in that same instant, one China day after hand-in.
+	if _, err := e.pool.Exec(ctx, `UPDATE dictations SET submitted_at=published_at-interval '24 hours';
+ INSERT INTO leaf_awards SELECT student_id,words->1->>'unitId',lower(words->1->>'text'),words->1->>'zh',published_at FROM dictations`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Up(ctx, e.pool); err != nil {
+		t.Fatal(err)
+	}
+	if e.count("SELECT count(*) FROM leaf_awards WHERE self_checked AND earned_at=$1", e.clock().Add(-24*time.Hour)) != 1 ||
+		e.count("SELECT count(*) FROM attempts WHERE client_ts=$1", e.clock().Add(-24*time.Hour)) != 13 || p.get(v1 + "me/garden").body["leaves"] != float64(1) {
+		t.Fatal("old self-check credit lost or misdated")
+	}
+}
+
+func TestLeafTimeIndex(t *testing.T) {
+	e := setup(t)
+	if e.count("SELECT count(*) FROM pg_indexes WHERE tablename='leaf_awards' AND indexdef LIKE '%student_id, earned_at%'") != 1 {
+		t.Fatal("weekly index missing")
+	}
 }

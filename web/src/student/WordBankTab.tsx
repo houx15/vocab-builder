@@ -27,6 +27,7 @@ const EVENT_LABELS: Record<WordHistory['events'][number]['kind'], string> = {
   quiz: '单元测验',
   review: '复习',
   dictation: '听写',
+  practice: '单词练习',
   book_test: '毕业测试',
 }
 

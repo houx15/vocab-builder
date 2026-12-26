@@ -15,7 +15,7 @@ import (
 
 // Keep the same lexical identity as the book progress bar, across all editions.
 // A lapse, a later hint or loss of access never reverses an award.
-func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID, unit, word string, earned time.Time) error {
+func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID, unit, word string, earned time.Time, selfChecked bool) error {
 	u, ok := s.content.Unit(unit)
 	if !ok {
 		return nil
@@ -24,7 +24,7 @@ func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID
 	if !ok {
 		return nil
 	}
-	return q.AwardLeaf(ctx, db.AwardLeafParams{StudentID: student, UnitID: unit, Spelling: spelling.Normalize(w.Text), Meaning: w.Zh, EarnedAt: earned})
+	return q.AwardLeaf(ctx, db.AwardLeafParams{StudentID: student, UnitID: unit, Spelling: spelling.Normalize(w.Text), Meaning: w.Zh, EarnedAt: earned, SelfChecked: selfChecked})
 }
 
 func (s *Server) backfillLeaves(ctx context.Context) error {

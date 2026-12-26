@@ -24,7 +24,7 @@ WITH candidates AS (
   SELECT count(*) n,100.0*avg(correct::int)::float8 accuracy,max(client_ts) finished
   FROM (SELECT DISTINCT ON (word_id) correct,client_ts FROM attempts
     WHERE student_id=c.student_id AND unit_id=c.unit_id AND word_id=ANY(c.word_ids)
-    AND client_ts>=c.assigned_at AND context='unit_quiz'
+    AND client_ts<=$6 AND client_ts>=c.assigned_at AND context='unit_quiz'
     AND activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning')
     ORDER BY word_id,client_ts,server_ts,id) a
  ) q ON q.n=cardinality(c.word_ids) AND q.n>0
@@ -44,13 +44,13 @@ func (s *Server) GetTaskRanking(ctx context.Context, req api.GetTaskRankingReque
 		return nil, err
 	}
 	var enabled bool
-	err = s.pool.QueryRow(ctx, `SELECT t.rank_enabled AND NOT t.legacy FROM learning_tasks t JOIN task_recipients r ON t.id=r.task_id JOIN task_modules m ON m.task_id=t.id
+	err = s.pool.QueryRow(ctx, `SELECT t.rank_enabled AND NOT t.legacy AND `+eligibleRoster+` FROM learning_tasks t JOIN task_recipients r ON t.id=r.task_id JOIN task_modules m ON m.task_id=t.id
  WHERE t.teacher_id=$1 AND t.id=$2 AND r.student_id=$3 AND m.unit_id=$4 AND m.module='learn' AND t.cancelled_at IS NULL`,
 		st.TeacherID, req.Id, st.ID, req.UnitId).Scan(&enabled)
 	if err != nil {
 		return nil, notFoundIfNoRows(err, "任务")
 	}
-	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID, rankThreshold)
+	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID, rankThreshold, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +82,11 @@ func (s *Server) GetTaskRanking(ctx context.Context, req api.GetTaskRankingReque
 
 const rankThreshold = 3
 
+// This predicate is only applied to pupil responses. A teacher can add more recipients later.
+const eligibleRoster = `(SELECT count(*) FROM task_recipients tr JOIN students pupil
+ ON pupil.id=tr.student_id AND pupil.deleted_at IS NULL AND pupil.teacher_id=t.teacher_id
+ WHERE tr.task_id=t.id)>=3`
+
 var china = time.FixedZone("Asia/Shanghai", 8*3600)
 
 // Membership is live. The newest class assignment controls the switch, including
@@ -98,7 +103,7 @@ WITH chosen AS (
  count(*) FILTER(WHERE a.earned_at < $3 AND a.earned_at <= $4::timestamptz-interval '168 hours') previous
  FROM chosen c JOIN student_group_members m USING(group_id)
  JOIN students s ON s.id=m.student_id AND s.teacher_id=$2 AND s.deleted_at IS NULL
- LEFT JOIN leaf_awards a ON a.student_id=s.id AND a.earned_at>=greatest(m.created_at,$3::timestamptz-interval '168 hours') AND a.earned_at<=$4
+ LEFT JOIN leaf_awards a ON a.student_id=s.id AND NOT a.self_checked AND a.earned_at>=greatest(m.created_at,$3::timestamptz-interval '168 hours') AND a.earned_at<=$4
  WHERE c.rank_enabled GROUP BY s.id
 ), ranked AS (
  SELECT *,rank() OVER(ORDER BY words DESC) place,row_number() OVER(ORDER BY words DESC,id) slot,

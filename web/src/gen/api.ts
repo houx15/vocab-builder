@@ -1531,7 +1531,7 @@ export interface components {
             /** Format: date-time */
             occurredAt: string;
             /** @enum {string} */
-            kind: "learn" | "quiz" | "review" | "book_test" | "dictation";
+            kind: "learn" | "quiz" | "review" | "book_test" | "dictation" | "practice";
             correct: boolean;
             typedAnswer?: string;
         };
@@ -1933,7 +1933,7 @@ export interface components {
             graduated: number;
         };
         /** @enum {string} */
-        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn" | "book_test" | "dictation";
+        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn" | "book_test" | "dictation" | "practice";
         /**
          * @description 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
          *     `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。

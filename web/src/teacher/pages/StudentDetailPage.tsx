@@ -35,6 +35,7 @@ const CONTEXT: Record<AttemptRecord['context'], string> = {
   group_quiz: '小测验：',
   unit_quiz: '单元小测：',
   review: '复习：',
+  practice: '单词练习：',
   relearn: '再学一次：',
   book_test: '毕业测试：',
   dictation: '听写：',

@@ -3,9 +3,9 @@ import type { AttemptContext } from '../lib/types'
 /**
  * Dedicated attempt context for practising chosen / tricky words from 单词银行.
  * Kept in one place so chosen-word practice never shifts spaced-repetition review schedules
- * or ticks off today's review list (until the server adds `practice` to OpenAPI, cast once here).
+ * or ticks off today's review list.
  */
-export const BANK_PRACTICE_CONTEXT = 'practice' as unknown as AttemptContext
+export const BANK_PRACTICE_CONTEXT = 'practice' satisfies AttemptContext
 
 export interface BankPracticeQueue {
   words: { unitId: string; wordId: string }[]

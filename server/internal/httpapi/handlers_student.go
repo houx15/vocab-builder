@@ -82,7 +82,7 @@ func (s *Server) studentUnit(st db.Student, g grantSet, unitID string) (*content
 
 // ---------------------------------------------------------------- attempts (SPEC 10.8, 10.10.3)
 
-var validContexts = map[api.AttemptContext]bool{"learn": true, "group_quiz": true, "unit_quiz": true, "review": true, "relearn": true}
+var validContexts = map[api.AttemptContext]bool{"learn": true, "group_quiz": true, "unit_quiz": true, "review": true, "relearn": true, "practice": true}
 
 func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttemptsBatchRequestObject) (api.UploadAttemptsBatchResponseObject, error) {
 	if len(req.Body.Attempts) > s.cfg.AttemptsBatchMax {
@@ -160,7 +160,8 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 				continue
 			}
 			resp.AcceptedIds = append(resp.AcceptedIds, a.Id)
-			if a.WordId == nil {
+			// Optional bank practice is history only, even if a daily item is due.
+			if a.WordId == nil || a.Context == "practice" {
 				continue
 			}
 			at := a.ClientTs
@@ -200,7 +201,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 					return err
 				}
 				if next.HasMasteredOnce && next.FirstMasteredAt != nil {
-					if err := s.awardLeaf(ctx, q, st.ID, next.UnitID, next.WordID, *next.FirstMasteredAt); err != nil {
+					if err := s.awardLeaf(ctx, q, st.ID, next.UnitID, next.WordID, *next.FirstMasteredAt, false); err != nil {
 						return err
 					}
 				}

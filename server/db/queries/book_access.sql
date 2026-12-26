@@ -135,8 +135,10 @@ SELECT * FROM attempts WHERE book_test_id = $1 ORDER BY student_id, client_ts;
 SELECT * FROM attempts WHERE book_test_id = $1 AND student_id = $2 ORDER BY client_ts;
 
 -- name: AwardLeaf :exec
-INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
-VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING;
+INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at,self_checked)
+VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (student_id,spelling,meaning) DO UPDATE
+SET earned_at=excluded.earned_at,unit_id=excluded.unit_id,self_checked=excluded.self_checked
+WHERE excluded.earned_at<leaf_awards.earned_at;
 
 -- name: RecordGrantSource :exec
 INSERT INTO book_grant_sources(student_id,book_id,group_id)

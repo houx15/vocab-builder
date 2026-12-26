@@ -91,15 +91,19 @@ test.describe('Growth pages, two-list Home ranking & child end-to-end journey', 
     const grp = (await grpRes.json()) as { id: string }
 
     const pupil = await createTempStudent(request, '成长小芽生', [firstUnit.book.id], [grp.id])
+    const roster = [pupil.id]
     let taskId: string | null = null
     try {
+      for (const name of ['同学甲', '同学乙']) {
+        roster.push((await createTempStudent(request, name, [firstUnit.book.id], [grp.id])).id)
+      }
       const taskCsrf = await apiLoginTeacher(request)
       const taskRes = await request.post(`${BASE}/api/v1/tasks`, {
         headers: taskCsrf,
         data: {
           requestId: crypto.randomUUID(),
           groupId: grp.id,
-          studentIds: [pupil.id],
+          studentIds: roster,
           dueDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
           rankEnabled: true,
           units: [{ unitId: firstUnit.unit.id, modules: ['learn'] }],
@@ -210,23 +214,12 @@ test.describe('Growth pages, two-list Home ranking & child end-to-end journey', 
       await expect(page.getByTestId('word-history-drawer')).toBeVisible()
       await expect(page.getByTestId('word-history-drawer')).toContainText('wrng')
 
-      // Intercept attempts:batch to verify chosen-word practice sends context="practice",
-      // bridging to current server ("review") until Codex ships the server "practice" context!
+      // Observe the actual request without modifying the submitted answers.
       const seenPracticeContexts: string[] = []
-      await page.route('**/api/v1/me/attempts:batch', async (route) => {
-        const req = route.request()
-        if (req.method() !== 'POST') return route.continue()
-        const body = req.postDataJSON() as { attempts?: { context: string }[] } | null
-        if (body?.attempts?.some((a) => a.context === 'practice')) {
-          for (const a of body.attempts) seenPracticeContexts.push(a.context)
-          const bridged = {
-            ...body,
-            attempts: body.attempts.map((a) => (a.context === 'practice' ? { ...a, context: 'review' } : a)),
-          }
-          await route.continue({ postData: JSON.stringify(bridged) })
-          return
-        }
-        await route.continue()
+      page.on('request', (req) => {
+        if (req.method() !== 'POST' || !req.url().endsWith('/me/attempts:batch')) return
+        const body = req.postDataJSON() as { attempts: { context: string }[] }
+        for (const a of body.attempts) seenPracticeContexts.push(a.context)
       })
 
       // Click 立刻练一遍 -> opens ReviewPage in 2-pass bank-practice mode!
@@ -274,7 +267,7 @@ test.describe('Growth pages, two-list Home ranking & child end-to-end journey', 
       if (taskId) {
         await request.delete(`${BASE}/api/v1/tasks/${taskId}`, { headers: csrf }).catch(() => undefined)
       }
-      await cleanupStudent(request, pupil.id)
+      for (const id of roster) await cleanupStudent(request, id)
       await cleanupGroup(request, grp.id)
     }
   })

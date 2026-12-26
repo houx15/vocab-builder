@@ -2015,7 +2015,7 @@ components:
       additionalProperties: false
       properties:
         occurredAt: {type: string, format: date-time}
-        kind: {type: string, enum: [learn, quiz, review, book_test, dictation]}
+        kind: {type: string, enum: [learn, quiz, review, book_test, dictation, practice]}
         correct: {type: boolean}
         typedAnswer: {type: string}
     WordHistory:
@@ -2582,7 +2582,7 @@ components:
     # ------------------------------------------------------------ attempts
     AttemptContext:
       type: string
-      enum: [learn, group_quiz, unit_quiz, review, relearn, book_test, dictation]
+      enum: [learn, group_quiz, unit_quiz, review, relearn, book_test, dictation, practice]
 
     AttemptActivity:
       type: string
