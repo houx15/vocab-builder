@@ -11,7 +11,8 @@ import { onOutboxDelivered } from '../lib/outbox'
 import { uuid } from '../lib/rng'
 import { useSession } from '../lib/session'
 import { isSproutKind, lessonPoseUrl } from '../lib/sprout'
-import { saveBankPracticeQueue } from './bankPractice'
+import { chinaTodayYmd, useChinaToday } from '../lib/chinaDay'
+import { saveBankPracticeQueue, loadBankPracticeQueue, complete } from './bankPractice'
 
 type WordBank = Schemas['WordBank']
 type BankWord = Schemas['BankWord']
@@ -69,7 +70,9 @@ export function WordBankTab({
   onSummaryChange?: (total: number) => void
 }) {
   const navigate = useNavigate()
+  const today = useChinaToday()
   const studentId = useSession((s) => s.student?.id)
+  const resume = useMemo(() => loadBankPracticeQueue(studentId), [studentId])
   const garden = useSession((s) => s.garden)
   const kind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
 
@@ -365,22 +368,22 @@ export function WordBankTab({
       words: batch,
       title,
       repeat,
-      cursor: 0,
-      missed: 0,
-      best: 0,
-      combo: 0,
-      basketWordIds: [],
-      phase: 'quiz',
-      relearnCursor: 0,
     })
     navigate('/review?practice=bank&return=%2Fgrowth%3Ftab%3Dbank', {
-      state: { from: '/growth?tab=bank', studentId, sessionId, practiceWords: batch, title, repeat },
+      state: { from: '/growth?tab=bank', studentId, sessionId },
     })
   }
+
+  const continuePractice = resume && !complete(resume) && (
+    <button className="bank-terra-btn mb-3" onClick={() => navigate('/review?practice=bank&return=%2Fgrowth%3Ftab%3Dbank', {
+      state: { from: '/growth?tab=bank', studentId, sessionId: resume.sessionId },
+    })}>继续上次练习</button>
+  )
 
   if (error) {
     return (
       <div role="alert" className="growth-empty-card">
+        {continuePractice}
         <p className="text-sm font-semibold text-[var(--terra-ink)]">单词银行暂时没加载出来</p>
         <button type="button" onClick={() => setReloadTick((n) => n + 1)} className="pupil-note-btn secondary mt-3">
           再试一次
@@ -400,6 +403,7 @@ export function WordBankTab({
   if (!bank || bank.summary.total === 0) {
     return (
       <div className="growth-empty-card" data-testid="word-bank-empty">
+        {continuePractice}
         <img
           src={lessonPoseUrl(kind, 'glad')}
           alt=""
@@ -421,6 +425,7 @@ export function WordBankTab({
   return (
     <div className={`bank-layout ${selectedWord ? 'has-drawer' : ''}`} data-testid="word-bank-tab">
       <div className="min-w-0">
+        {continuePractice}
         {/* Growing Savings Banner — zero coloured left-edge bars, no duplicate status breakdown */}
         <section className="bank-savings-banner">
           <div className="flex items-center gap-3">
@@ -718,7 +723,7 @@ export function WordBankTab({
                 )}
               </div>
               {selectedWord.nextReviewAt && (
-                <div className="mt-1.5 tabular-nums">下次复习：{formatShortDate(selectedWord.nextReviewAt)}</div>
+                <div className="mt-1.5 tabular-nums">{chinaTodayYmd(new Date(selectedWord.nextReviewAt)) < today ? '现在就可以复习' : '下次复习：' + formatShortDate(selectedWord.nextReviewAt)}</div>
               )}
             </div>
           </div>

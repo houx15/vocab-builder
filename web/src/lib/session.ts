@@ -18,7 +18,6 @@ import { configureAttempts, enqueueAttempt, setAttemptOwner, startAttemptSync } 
 import { clearContentCache } from './content'
 import { flushPendingReadings } from './readings'
 import { uuid } from './rng'
-import { clearBankPracticeQueue } from '../student/bankPractice'
 import type { Garden, SproutKind } from './sprout'
 import type { Attempt, ErrorStats, LearningConfig } from './types'
 
@@ -133,7 +132,6 @@ export function forgetStudent(broadcast = false) {
     /* storage unavailable */
   }
   clearContentCache()
-  clearBankPracticeQueue()
   setAttemptOwner(null)
   if (useSession.getState().student) setExpectedAccount(null)
   if (broadcast) broadcastAccountChange(null)

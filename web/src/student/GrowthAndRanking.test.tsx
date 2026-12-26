@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { api } from '../lib/api'
+import * as content from '../lib/content'
+import { api, ApiFailure } from '../lib/api'
 import { flushOutbox, resetOutboxForTests, setQueueOwner, storeAttempt } from '../lib/outbox'
 import { forgetStudent, useSession } from '../lib/session'
 import { moodSubtitle, nextStageInfo } from '../lib/sprout'
@@ -48,10 +49,11 @@ vi.mock('../lib/content', async (importOriginal) => ({
         audio: '/a/blossom.mp3',
         image: null,
         isException: false,
-        phonics: [{ text: 'bl', kind: 'consonant' }, { text: 'o', kind: 'vowel' }],
+        phonics: [{ grapheme: 'bl', type: 'consonant' }, { grapheme: 'ossom', type: 'vowel' }],
         readingChunks: ['blos', 'som'],
         exampleSentenceId: null,
         reviewDistractors: {
+          spelling: ['blosom'],
           wordOptions: [
             { text: 'sunny', zh: '晴朗的', pos: 'adj.' },
             { text: 'rainy', zh: '多雨的', pos: 'adj.' },
@@ -342,7 +344,7 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
                 wrongCount: 2,
                 totalCount: 5,
                 firstLearnedAt: '2026-12-18T09:00:00Z',
-                nextReviewAt: '2026-12-28T00:00:00Z',
+                nextReviewAt: '2020-01-01T00:00:00Z',
                 hasLeaf: true,
               },
             ],
@@ -357,7 +359,7 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
             correctCount: 3,
             wrongCount: 2,
             firstLearnedAt: '2026-12-18T09:00:00Z',
-            nextReviewAt: '2026-12-28T00:00:00Z',
+            nextReviewAt: '2020-01-01T00:00:00Z',
             events: [
               { occurredAt: '2026-12-25T10:00:00Z', kind: 'learn', correct: false, typedAnswer: 'blosom' },
               { occurredAt: '2026-12-24T10:00:00Z', kind: 'review', correct: true },
@@ -371,10 +373,10 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
 
     function ReviewProbe() {
       const loc = useLocation()
-      const state = loc.state as { practiceWords?: { wordId: string }[]; repeat?: number } | null
+      const state = loadBankPracticeQueue((loc.state as { studentId: string }).studentId)
       return (
         <div data-testid="review-probe">
-          {state?.practiceWords?.map((w) => w.wordId).join(',')}|repeat={state?.repeat}
+          {state?.words.map((w) => w.wordId).join(',')}|repeat={state?.repeat}
         </div>
       )
     }
@@ -424,6 +426,7 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
     expect(drawer.querySelectorAll('h2')).toHaveLength(1)
     expect(drawer.textContent).not.toContain('对 3 错 2')
     expect(drawer.textContent).toContain('练过 5 次')
+    expect(drawer.textContent).toContain('现在就可以复习')
 
     // Click 练错词 -> routes to /review with tricky words & repeat=2 using dedicated practice context
     expect(BANK_PRACTICE_CONTEXT).toBe('practice')
@@ -546,9 +549,9 @@ describe('Review HOLD repairs 1–6 (pupil ownership, outbox sync, month race, a
     expect(await screen.findByText('暂时没有要练的词')).toBeTruthy()
     expect(screen.queryByText('哥哥的错词')).toBeNull()
 
-    // forgetStudent sweeps all practice queues
+    // Sign-out detaches the pupil but preserves their own practice.
     forgetStudent(false)
-    expect(loadBankPracticeQueue('stu1')).toBeNull()
+    expect(loadBankPracticeQueue('stu1')?.sessionId).toBe('sess-1')
   })
 
   it('Repair 2: late outbox delivery automatically refetches WordBankTab, StudyRecordTab, and PupilHomePage', async () => {
@@ -870,7 +873,7 @@ describe('Review HOLD repairs 1–6 (pupil ownership, outbox sync, month race, a
     unmountRank()
 
     // 3. Reloading mid-practice resumes at cursor 1 (2 / 2) without re-asking item 1
-    saveBankPracticeQueue({
+    sessionStorage.setItem('vb.practice.bank.stu1', JSON.stringify({
       studentId: 'stu1',
       sessionId: 'sess-resume',
       words: [{ unitId: 'u1', wordId: 'w-blossom' }],
@@ -883,7 +886,7 @@ describe('Review HOLD repairs 1–6 (pupil ownership, outbox sync, month race, a
       basketWordIds: [],
       phase: 'quiz',
       relearnCursor: 0,
-    })
+    }))
     render(
       <MemoryRouter
         initialEntries={[
@@ -906,5 +909,112 @@ describe('Review HOLD repairs 1–6 (pupil ownership, outbox sync, month race, a
       </MemoryRouter>,
     )
     expect(await screen.findByText('2 / 2')).toBeTruthy()
+    expect(sessionStorage.getItem('vb.practice.bank.stu1')).toBeNull()
+    expect(loadBankPracticeQueue('stu1')?.questions[0].legacyAnswered).toBe(true)
   })
+})
+
+describe('durable word bank practice', () => {
+  const words = ['u1', 'u2'].map(unitId => ({ unitId, wordId: 'w-blossom' }))
+  const start = (count = 2, repeat = 2) => saveBankPracticeQueue({
+    studentId: 'stu1', sessionId: 'round', title: '练习', words: words.slice(0, count), repeat,
+  })
+  const open = (sessionId = 'round') => render(
+    <MemoryRouter initialEntries={[{ pathname: '/review', search: '?practice=bank',
+      state: { studentId: 'stu1', sessionId, practiceWords: words } }]}>
+      <Routes>
+        <Route path="/review" element={<ReviewPage />} />
+        <Route path="/growth" element={<p>单词银行</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  const answer = async () => {
+    await screen.findByTestId('mc')
+    fireEvent.click(document.querySelector('[data-option][data-qa-next]')!)
+  }
+  it('keeps original questions while a pack waits and retries only unanswered work', async () => {
+    start()
+    const first = open()
+    await answer()
+    first.unmount()
+    const original = content.loadPack
+    const pack = vi.spyOn(content, 'loadPack').mockImplementation(async id => {
+      if (id === 'u1') throw new ApiFailure(503, undefined)
+      return original(id)
+    })
+    const second = open()
+    expect(await screen.findByText('2 / 4')).toBeTruthy()
+    expect(screen.getByTestId('mc').dataset.mc).toBe('meaning_word')
+    await answer()
+    second.unmount()
+    const third = open()
+    expect(await screen.findByText('3 / 4')).toBeTruthy()
+    expect(screen.getByTestId('mc').dataset.mc).toBe('word_meaning')
+    await answer()
+    third.unmount()
+    open()
+    const retry = await screen.findByText('重试')
+    expect(screen.queryByTestId('mc')).toBeNull()
+    expect(screen.queryByText('这组词练完啦！')).toBeNull()
+    pack.mockRestore()
+    fireEvent.click(retry)
+    expect(await screen.findByText('4 / 4')).toBeTruthy()
+    expect(screen.getByTestId('mc').dataset.mc).toBe('meaning_word')
+  })
+  it('commits a choice before feedback and never resurrects completed or replaced history', async () => {
+    start(1, 1)
+    const first = open()
+    await answer()
+    first.unmount()
+    sessionStorage.clear()
+    const second = open()
+    expect(await screen.findByText(/答对 1 \/ 1/)).toBeTruthy()
+    second.unmount()
+    open('old')
+    expect(await screen.findByText('单词银行')).toBeTruthy()
+    expect(loadBankPracticeQueue('stu1')?.sessionId).toBe('round')
+  })
+  it('distinguishes withdrawal from temporary failure', async () => {
+    start()
+    vi.spyOn(content, 'loadPack').mockRejectedValueOnce(new ApiFailure(403, undefined))
+    open()
+    expect(await screen.findByText(/已取消授权/)).toBeTruthy()
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+    expect(screen.getByTestId('mc').dataset.mc).toBe('meaning_word')
+  })
+  it('expires abandoned work after a week even when another pupil opens the bank', () => {
+    start()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 8 * 86400000)
+    loadBankPracticeQueue('stu2')
+    expect(loadBankPracticeQueue('stu1')).toBeNull()
+  })
+})
+
+it('keeps a missed word through feedback and records a relearn stage only once across reloads', async () => {
+  const record = vi.fn()
+  useSession.setState({ record, config: { ...initial.config, relearnStages: ['S5'] } })
+  saveBankPracticeQueue({ studentId: 'stu1', sessionId: 'missed', title: '练习',
+    words: [{ unitId: 'u1', wordId: 'w-blossom' }], repeat: 1 })
+  const open = () => render(<MemoryRouter initialEntries={['/review?practice=bank']}><ReviewPage /></MemoryRouter>)
+  const first = open()
+  await screen.findByTestId('mc')
+  fireEvent.click(document.querySelector('[data-option="blosom"]')!)
+  first.unmount()
+  const second = open()
+  fireEvent.click(await screen.findByText(/开始 →/))
+  async function spell() {
+    await screen.findByText(/再学一次：/)
+    for (const key of [...'blossom', 'Enter']) fireEvent.keyDown(window, { key })
+    await screen.findByText(/一次就拼对了/)
+  }
+  await spell()
+  expect(record).toHaveBeenCalledTimes(2)
+  second.unmount()
+  const third = open()
+  await spell()
+  expect(record).toHaveBeenCalledTimes(2)
+  fireEvent.click(document.querySelector('[data-qa-next]')!)
+  third.unmount()
+  open()
+  expect(await screen.findByText(/答对 0 \/ 1/)).toBeTruthy()
 })

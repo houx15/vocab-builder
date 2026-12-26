@@ -1,15 +1,18 @@
-import { useLocation } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { usePupilBack } from './pupilBack'
 import {
   BANK_PRACTICE_CONTEXT,
-  clearBankPracticeQueue,
+  complete,
+  temporaryPractice,
   loadBankPracticeQueue,
   saveBankPracticeQueue,
-  type BankPracticePhase,
+  type BasketWord,
   type BankPracticeQueue,
 } from './bankPractice'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { ApiFailure } from '../lib/api'
+import { STORAGE_WARNING } from '../lib/outbox'
+import { useEffect, useRef, useState } from 'react'
 import { loadPack, packAudioUrls, preloadImages, packImageUrls, wordById, type Pack, type Word } from '../lib/content'
 import { preload, sfx, stopAudio } from '../lib/audio'
 import { loadReviewLists } from '../lib/prefetch'
@@ -33,7 +36,7 @@ type LoadedData = {
   title: string
   isBankPractice: boolean
   bankQueue: BankPracticeQueue | null
-  initialBasket: Entry[]
+  packs: Map<string, Pack>
 }
 
 /**
@@ -48,116 +51,63 @@ export function ReviewPage() {
   const [data, setData] = useState<LoadedData | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const statePractice = location.state as {
-    studentId?: string
-    sessionId?: string
-    practiceWords?: BankPracticeQueue['words']
-    title?: string
-    repeat?: number
-  } | null
-  // History entries belong strictly to the pupil who started them; ignore foreign or un-owned state.
-  const ownedStatePractice =
-    studentId && statePractice?.studentId === studentId && statePractice.practiceWords?.length
-      ? statePractice
-      : null
-  const isBankMode =
-    Boolean(ownedStatePractice) ||
-    new URLSearchParams(location.search).get('practice') === 'bank'
+  const history = location.state as { studentId?: string; sessionId?: string } | null
+  const isBankMode = new URLSearchParams(location.search).get('practice') === 'bank'
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (!studentId) return
     let alive = true
+    const controller = new AbortController()
     setData(null)
     setError(null)
     void (async () => {
       try {
-        await flushAttempts() // so earlier answers are reflected in the list
+        if (!isBankMode) await flushAttempts() // daily review comes from the server
         if (!alive) return
 
-        // Custom Word Bank practice (strictly scoped to THIS studentId; resumes cursor on reload!)
         if (isBankMode) {
+          // History points to a round. It must never recreate or replace one.
           const stored = loadBankPracticeQueue(studentId)
-          let queue: BankPracticeQueue | null = null
-          if (ownedStatePractice) {
-            if (stored && ownedStatePractice.sessionId && stored.sessionId === ownedStatePractice.sessionId) {
-              queue = stored
-            } else {
-              queue = {
-                studentId,
-                sessionId: ownedStatePractice.sessionId ?? `${Date.now()}`,
-                words: ownedStatePractice.practiceWords!,
-                title: ownedStatePractice.title ?? '错词练习',
-                repeat: ownedStatePractice.repeat ?? 2,
-                cursor: 0,
-                missed: 0,
-                best: 0,
-                combo: 0,
-                basketWordIds: [],
-                phase: 'quiz',
-                relearnCursor: 0,
+          const foreign = history?.studentId && history.studentId !== studentId
+          const replaced = history?.sessionId && history.sessionId !== stored?.sessionId
+          const queue = foreign || replaced ? null : stored
+          const packs = new Map<string, Pack>()
+          if (queue && !complete(queue)) {
+            const revoked = new Set<string>()
+            const needed = [
+              ...queue.questions.filter(q => !q.answer && !q.legacyAnswered),
+              ...queue.basket.filter(b => !b.done),
+            ]
+            // A stalled pack must also leave the rest of the round playable.
+            const timeout = window.setTimeout(() => controller.abort(), 10000)
+            await Promise.all([...new Set(needed.map(q => q.unitId))].map(async id => {
+              try {
+                const pack = await loadPack(id, { verifyGrant: true, signal: controller.signal })
+                packs.set(id, pack)
+                void preload(packAudioUrls(pack))
+                void preloadImages(packImageUrls(pack))
+              } catch (error) {
+                // Only an explicit refusal from the manifest proves access was withdrawn.
+                if (error instanceof ApiFailure && error.status === 403) revoked.add(id)
               }
+            }))
+            window.clearTimeout(timeout)
+            if (!alive) return
+            const latest = loadBankPracticeQueue(studentId)
+            if (latest?.sessionId !== queue.sessionId || latest.updated !== queue.updated) {
+              setRetry(n => n + 1)
+              return
+            }
+            if (revoked.size) {
+              queue.withdrawn = true
+              queue.questions = queue.questions.filter(q => q.answer || q.legacyAnswered || !revoked.has(q.unitId))
+              queue.basket = queue.basket.filter(w => !revoked.has(w.unitId))
               saveBankPracticeQueue(queue)
             }
-          } else {
-            queue = stored
           }
-
-          if (!queue || queue.words.length === 0) {
-            if (alive) {
-              setData({
-                studentId,
-                items: [],
-                carried: [],
-                title: '错词练习',
-                isBankPractice: true,
-                bankQueue: null,
-                initialBasket: [],
-              })
-            }
-            return
-          }
-
-          const unitIds = [...new Set(queue.words.map((x) => x.unitId))]
-          const packs = new Map<string, Pack>()
-          const settled = await Promise.allSettled(
-            unitIds.map(async (u) => {
-              const p = await loadPack(u)
-              packs.set(u, p)
-            }),
-          )
-          if (packs.size === 0 && settled.some((s) => s.status === 'rejected')) {
-            throw new Error('这组词的教材内容暂时没加载出来，请返回单词银行重试。')
-          }
-          await Promise.all([...packs.values()].flatMap((p) => [preload(packAudioUrls(p)), preloadImages(packImageUrls(p))]))
-
-          const baseEntries = queue.words
-            .map((x) => {
-              const pack = packs.get(x.unitId)
-              const w = pack && wordById(pack, x.wordId)
-              return pack && w ? { w, pack } : null
-            })
-            .filter((x): x is Entry => x !== null)
-
-          const passes = Math.max(1, Math.min(2, queue.repeat))
-          const items: QuizItem[] = []
-          for (let pass = 0; pass < passes; pass++) {
-            baseEntries.forEach((e, idx) => {
-              items.push({ ...e, mc: MC_TYPES[(idx + pass) % 3] })
-            })
-          }
-          const basketSet = new Set(queue.basketWordIds ?? [])
-          const initialBasket = baseEntries.filter((e) => basketSet.has(e.w.id))
-          if (alive) {
-            setData({
-              studentId,
-              items,
-              carried: [],
-              title: queue.title,
-              isBankPractice: true,
-              bankQueue: queue,
-              initialBasket,
-            })
-          }
+          setData({ studentId, items: [], carried: [], title: queue?.title ?? '错词练习',
+            isBankPractice: true, bankQueue: queue, packs })
           return
         }
 
@@ -188,7 +138,7 @@ export function ReviewPage() {
             title: '今日复习',
             isBankPractice: false,
             bankQueue: null,
-            initialBasket: [],
+            packs,
           })
         }
       } catch (e) {
@@ -197,10 +147,11 @@ export function ReviewPage() {
     })()
     return () => {
       alive = false
+      controller.abort()
       stopAudio()
       void flushAttempts()
     }
-  }, [studentId, isBankMode, ownedStatePractice])
+  }, [studentId, isBankMode, history, retry])
   if (error)
     return (
       <div className="paper h-full flex flex-col items-center justify-center gap-4">
@@ -215,20 +166,22 @@ export function ReviewPage() {
         <Mascot size={140} mood="think" />
       </div>
     )
+  // Expired or superseded history belonging to this pupil returns to the bank.
+  if (data.isBankPractice && !data.bankQueue && history?.studentId === studentId && history?.sessionId) {
+    return <Navigate to="/growth?tab=bank" replace />
+  }
   return (
     <ReviewSession
-      key={`${data.studentId}-${data.bankQueue?.sessionId ?? 'review'}`}
+      key={`${data.studentId}-${data.bankQueue?.sessionId ?? 'review'}-${location.key}`}
       items={data.items}
       carried={data.carried}
       title={data.title}
       isBankPractice={data.isBankPractice}
       bankQueue={data.bankQueue}
-      initialBasket={data.initialBasket}
+      packs={data.packs}
+      onRetry={() => setRetry(n => n + 1)}
       backLabel={data.isBankPractice ? '回到单词银行' : '回到首页'}
-      onExit={() => {
-        if (data.isBankPractice) clearBankPracticeQueue(data.studentId)
-        back()
-      }}
+      onExit={back}
     />
   )
 }
@@ -239,7 +192,8 @@ function ReviewSession({
   title,
   isBankPractice,
   bankQueue,
-  initialBasket,
+  packs,
+  onRetry,
   backLabel,
   onExit,
 }: {
@@ -248,63 +202,85 @@ function ReviewSession({
   title: string
   isBankPractice: boolean
   bankQueue: BankPracticeQueue | null
-  initialBasket: Entry[]
+  packs: Map<string, Pack>
+  onRetry: () => void
   backLabel: string
   onExit: () => void
 }) {
   const record = useSession((s) => s.record)
   const allDone = useSession((s) => s.home?.review.allDone)
-  const resumeCursor = bankQueue ? Math.min(items.length, Math.max(0, bankQueue.cursor ?? 0)) : 0
-  const initialPhase: Phase = (() => {
-    if (bankQueue) {
-      if (bankQueue.phase === 'done') return 'done'
-      if (bankQueue.phase === 'relearn' && initialBasket.length > 0) return 'relearn'
-      if (bankQueue.phase === 'basket' && initialBasket.length > 0) return 'basket'
-      if (resumeCursor < items.length) return 'quiz'
-      return initialBasket.length > 0 ? 'basket' : 'done'
-    }
-    return items.length > 0 ? 'quiz' : carried.length > 0 ? 'basket' : 'done'
-  })()
-
-  const [missed, setMissed] = useState(bankQueue?.missed ?? 0)
-  const [i, setI] = useState(resumeCursor)
-  const [combo, setCombo] = useState(bankQueue?.combo ?? 0)
-  const [best, setBest] = useState(bankQueue?.best ?? 0)
-  const [basket, setBasket] = useState<Entry[]>(initialBasket)
-  const [phase, setPhase] = useState<Phase>(initialPhase)
-  const [ri, setRi] = useState(bankQueue ? Math.min(Math.max(0, initialBasket.length - 1), bankQueue.relearnCursor ?? 0) : 0)
+  // Feedback may still be on screen after a choice is committed. Only advance
+  // the visible snapshot after the animation. No writes in the delayed callback.
+  const committed = useRef(bankQueue)
+  const [round, setRound] = useState(bankQueue)
+  const [dailyIndex, setDailyIndex] = useState(0)
+  const [dailyBasket, setDailyBasket] = useState<Entry[]>([])
+  const [dailyPhase, setDailyPhase] = useState<Phase>(items.length ? 'quiz' : carried.length ? 'basket' : 'done')
+  const [ri, setRi] = useState(0)
+  const [dailyScore, setDailyScore] = useState({ missed: 0, combo: 0, best: 0 })
   const [burst, setBurst] = useState(0)
-
-  const persistProgress = (patch: {
-    cursor: number
-    missed: number
-    best: number
-    combo: number
-    basketEntries: Entry[]
-    phase: BankPracticePhase
-    relearnCursor: number
-  }) => {
-    if (!isBankPractice || !bankQueue) return
-    if (patch.phase === 'done') {
-      clearBankPracticeQueue(bankQueue.studentId)
-      return
-    }
-    saveBankPracticeQueue({
-      ...bankQueue,
-      cursor: patch.cursor,
-      missed: patch.missed,
-      best: patch.best,
-      combo: patch.combo,
-      basketWordIds: patch.basketEntries.map((e) => e.w.id),
-      phase: patch.phase,
-      relearnCursor: patch.relearnCursor,
-    })
+  const { combo, missed, best } = round ?? dailyScore
+  const entry = ({ unitId, wordId }: { unitId: string; wordId: string }): Entry | undefined => {
+    const pack = packs.get(unitId)
+    const w = pack && wordById(pack, wordId)
+    return pack && w ? { pack, w } : undefined
   }
-
-  const didReview = items.length > 0 || carried.length > 0 || (!isBankPractice && allDone === true)
-  const item = items[i]
-  // today's misses first, then words still waiting from earlier days (no duplicates)
-  const fullBasket = [...basket, ...carried.filter((c) => !basket.some((b) => b.w.id === c.w.id))]
+  const pending = round?.questions.filter(q => !q.answer && !q.legacyAnswered) ?? []
+  const question = pending.find(q => entry(q))
+  const item = round ? question && { ...entry(question)!, mc: question.mc } : items[dailyIndex]
+  const total = round?.questions.length ?? items.length
+  const i = round ? total - pending.length : dailyIndex
+  const remaining = round?.basket.filter(b => !b.done) ?? []
+  const current = remaining.find(b => entry(b))
+  const fullBasket = round ? remaining.flatMap(b => entry(b) ?? []) :
+    [...dailyBasket, ...carried.filter(c => !dailyBasket.some(b => b.w.id === c.w.id))]
+  const unavailable = pending.some(q => !entry(q)) || remaining.some(b => !entry(b))
+  const phase: Phase = !round ? dailyPhase : pending.length ? 'quiz' :
+    complete(round) ? 'done' : round.learning ? 'relearn' : 'basket'
+  const didReview = total > 0 || carried.length > 0 || (!isBankPractice && allDone === true)
+  const commit = (patch: Partial<BankPracticeQueue>) => {
+    const previous = committed.current
+    if (!previous || useSession.getState().student?.id !== previous.studentId) return false
+    const stored = loadBankPracticeQueue(previous.studentId)
+    if (stored?.sessionId !== previous.sessionId || stored.updated !== previous.updated) {
+      onRetry()
+      return false
+    }
+    const next = { ...previous, ...patch }
+    saveBankPracticeQueue(next)
+    committed.current = next
+    return true
+  }
+  const updateWord = (patch: Partial<BasketWord>) => {
+    if (!round || !current || !committed.current) return false
+    const index = round.basket.indexOf(current)
+    const basket = committed.current.basket.slice()
+    if (patch.recorded && basket[index].recorded) return false
+    basket[index] = { ...basket[index], ...patch }
+    return commit({ basket })
+  }
+  const choose = (ok: boolean, answer: string, ms: number) => {
+    if (!item || (round && round !== committed.current)) return
+    const score = { combo: ok ? combo + 1 : 0, best: Math.max(best, ok ? combo + 1 : 0),
+      missed: missed + Number(!ok) }
+    if (round && question) {
+      const questions = round.questions.map(q => q === question
+        ? { ...q, answer: { value: answer, correct: ok, ms } } : q)
+      const basket = round.basket.slice()
+      if (!ok && !basket.some(b => b.wordId === question.wordId && b.unitId === question.unitId)) {
+        basket.push({ unitId: question.unitId, wordId: question.wordId, stage: 0 })
+      }
+      if (!commit({ ...score, questions, basket })) return
+    }
+    record({ unitId: item.pack.unit.id, wordId: item.w.id, context: round ? BANK_PRACTICE_CONTEXT : 'review',
+      activity: MC_ACTIVITY[item.mc], correct: ok, hintsUsed: 0, answer, responseMs: ms })
+    if (!round) {
+      setDailyScore(score)
+      if (!ok) setDailyBasket([...dailyBasket, item])
+      if (i + 1 < total) setDailyIndex(i + 1)
+      else setDailyPhase(!ok || fullBasket.length ? 'basket' : 'done')
+    }
+  }
 
   return (
     <div className="paper min-h-full flex flex-col">
@@ -314,10 +290,10 @@ function ReviewSession({
             <Icon name="arrow-left" size={28} />
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2 text-sm"><h1 className="font-semibold">{title}</h1>{phase === 'quiz' && <span className="text-ink-soft">{i + 1} / {items.length}</span>}</div>
+            <div className="flex items-center justify-between gap-2 text-sm"><h1 className="font-semibold">{title}</h1>{phase === 'quiz' && <span className="text-ink-soft">{i + Number(!!item)} / {total}</span>}</div>
             {(phase !== 'done' || didReview) && (
-              <div className="lesson-track" role="progressbar" aria-label="复习进度" aria-valuemax={items.length || 1} aria-valuenow={phase === 'quiz' ? i : items.length || 1}>
-                <motion.div animate={{ width: `${(phase === 'quiz' ? i / items.length : 1) * 100}%` }} />
+              <div className="lesson-track" role="progressbar" aria-label="复习进度" aria-valuemax={total || 1} aria-valuenow={phase === 'quiz' ? i : total || 1}>
+                <motion.div animate={{ width: `${(phase === 'quiz' ? i / total : 1) * 100}%` }} />
               </div>
             )}
           </div>
@@ -333,6 +309,11 @@ function ReviewSession({
       </header>
 
       <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-6 relative">
+        {round?.withdrawn && <p role="status">有些课本已取消授权，未完成的练习已跳过。</p>}
+        {round && temporaryPractice(round.studentId) && <p role="alert">{STORAGE_WARNING}</p>}
+        {unavailable && <div role="status" className="mb-4 flex items-center gap-3">
+          有些词暂时没加载出来。<Button tone="white" onClick={onRetry}>重试</Button>
+        </div>}
         {phase === 'quiz' && item && (
           <AnimatePresence mode="wait">
             <motion.div key={`${item.w.id}-${i}`} initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -60, opacity: 0 }} transition={{ duration: 0.2 }} className="w-full max-w-[900px] relative">
@@ -341,55 +322,14 @@ function ReviewSession({
                 pack={item.pack}
                 word={item.w}
                 type={item.mc}
+                onChoose={round ? choose : undefined}
                 onAnswer={(ok, answer, ms) => {
-                  record({
-                    unitId: item.pack.unit.id,
-                    wordId: item.w.id,
-                    context: isBankPractice ? BANK_PRACTICE_CONTEXT : 'review',
-                    activity: MC_ACTIVITY[item.mc],
-                    correct: ok,
-                    hintsUsed: 0,
-                    answer,
-                    responseMs: ms,
-                  })
-                  const nextCombo = ok ? combo + 1 : 0
-                  const nextBest = Math.max(best, nextCombo)
-                  const nextMissed = ok ? missed : missed + 1
-                  const nextBasket =
-                    ok || basket.some((x) => x.w.id === item.w.id) ? basket : [...basket, { w: item.w, pack: item.pack }]
-                  setCombo(nextCombo)
-                  setBest(nextBest)
-                  setMissed(nextMissed)
-                  setBasket(nextBasket)
+                  if (round) setRound(committed.current)
+                  else choose(ok, answer, ms)
                   if (ok) setBurst(i + 1)
-
-                  const nextCursor = i + 1
-                  if (nextCursor >= items.length) {
+                  if (i + 1 === total) {
                     void flushAttempts()
-                    const left = nextBasket.length + carried.length
-                    const nextPhase: Phase = left > 0 ? 'basket' : 'done'
-                    setPhase(nextPhase)
-                    persistProgress({
-                      cursor: nextCursor,
-                      missed: nextMissed,
-                      best: nextBest,
-                      combo: nextCombo,
-                      basketEntries: nextBasket,
-                      phase: nextPhase,
-                      relearnCursor: 0,
-                    })
-                    if (left === 0) sfx('win')
-                  } else {
-                    setI(nextCursor)
-                    persistProgress({
-                      cursor: nextCursor,
-                      missed: nextMissed,
-                      best: nextBest,
-                      combo: nextCombo,
-                      basketEntries: nextBasket,
-                      phase: 'quiz',
-                      relearnCursor: 0,
-                    })
+                    if (ok && !fullBasket.length && !unavailable) sfx('win')
                   }
                 }}
               />
@@ -397,7 +337,7 @@ function ReviewSession({
           </AnimatePresence>
         )}
 
-        {phase === 'basket' && (
+        {phase === 'basket' && fullBasket.length > 0 && (
           <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="sticker max-w-[640px] w-full p-8 flex flex-col items-center gap-5 mt-6">
             <Mascot size={120} mood="encourage" />
             <h2 className="font-display text-3xl">这几个词，我们再学一次吧！</h2>
@@ -413,16 +353,8 @@ function ReviewSession({
               tone="grass"
               size="lg"
               onClick={() => {
-                setPhase('relearn')
-                persistProgress({
-                  cursor: items.length,
-                  missed,
-                  best,
-                  combo,
-                  basketEntries: basket,
-                  phase: 'relearn',
-                  relearnCursor: 0,
-                })
+                if (!round) setDailyPhase('relearn')
+                else if (commit({ learning: true })) setRound(committed.current)
               }}
             >
               开始 →
@@ -433,36 +365,23 @@ function ReviewSession({
         {phase === 'relearn' && fullBasket[ri] && (
           <div className="w-full max-w-[1000px]">
             <Relearn
-              key={fullBasket[ri].w.id}
+              key={fullBasket[ri].pack.unit.id + fullBasket[ri].w.id}
               pack={fullBasket[ri].pack}
               word={fullBasket[ri].w}
               context={isBankPractice ? BANK_PRACTICE_CONTEXT : 'relearn'}
+              initialStage={current?.stage}
+              onStage={stage => updateWord({ stage, recorded: false })}
+              acceptAttempt={round ? () => updateWord({ recorded: true }) : undefined}
               onDone={() => {
                 void flushAttempts()
-                if (ri + 1 >= fullBasket.length) {
-                  setPhase('done')
-                  persistProgress({
-                    cursor: items.length,
-                    missed,
-                    best,
-                    combo,
-                    basketEntries: basket,
-                    phase: 'done',
-                    relearnCursor: fullBasket.length,
-                  })
+                if (round) {
+                  if (!updateWord({ done: true })) return
+                  setRound(committed.current)
+                  if (committed.current && complete(committed.current)) sfx('win')
+                } else if (ri + 1 >= fullBasket.length) {
+                  setDailyPhase('done')
                   sfx('win')
-                } else {
-                  setRi(ri + 1)
-                  persistProgress({
-                    cursor: items.length,
-                    missed,
-                    best,
-                    combo,
-                    basketEntries: basket,
-                    phase: 'relearn',
-                    relearnCursor: ri + 1,
-                  })
-                }
+                } else setRi(ri + 1)
               }}
             />
           </div>
@@ -475,9 +394,9 @@ function ReviewSession({
             <h2 className="font-display text-3xl">
               {didReview ? (isBankPractice ? '这组词练完啦！' : '今天的复习完成啦！') : '暂时没有要练的词'}
             </h2>
-            {items.length > 0 && (
+            {total > 0 && (
               <p className="text-2xl text-ink-soft">
-                答对 {items.length - missed} / {items.length} · 最高连击 {best}
+                答对 {total - missed} / {total} · 最高连击 {best}
               </p>
             )}
             <Button

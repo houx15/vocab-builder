@@ -63,12 +63,12 @@ export function loadIndex(textbookId?: string): Promise<ContentIndex> {
 }
 
 /** Loads (and validates with Zod) a unit's content pack via its manifest. */
-export async function loadPack(unitId: string): Promise<Pack> {
+export async function loadPack(unitId: string, options?: { verifyGrant?: boolean; signal?: AbortSignal }): Promise<Pack> {
   const hit = packCache.get(unitId)
-  if (hit) return hit
+  if (hit && !options?.verifyGrant) return hit
   const owner = contentOwner
-  const manifest = await withOfflineCache(`manifest.${owner}.${unitId}`, () => call(api.GET('/content/units/{unitId}/manifest', { params: { path: { unitId } } })))
-  const res = await fetch(manifest.packUrl, { credentials: 'same-origin' })
+  const manifest = await withOfflineCache(`manifest.${owner}.${unitId}`, () => call(api.GET('/content/units/{unitId}/manifest', { signal: options?.signal, params: { path: { unitId } } })))
+  const res = await fetch(manifest.packUrl, { credentials: 'same-origin', signal: options?.signal })
   if (!res.ok) throw new Error(`pack ${unitId}: ${res.status}`)
   const pack = ContentPackSchema.parse(await res.json())
   // Old immutable pilot packs may still be cached on a pupil's tablet.
