@@ -21,6 +21,9 @@ beforeEach(() => {
   useSession.setState({
     student: { id: 'child', displayName: '小禾', userType: 'student' },
     loadHome: async () => null,
+    loadGarden: async () => null,
+    gardenLoaded: true,
+    garden: { leaves: 0, days: 0, streak: 0, stage: 0, drooping: false, lastDay: null, sproutKind: null, companion: 'peach', mood: 'well' },
     home: { units: [], books: [], assignments: [], review: { remainingCount: 0 } } as unknown as NonNullable<typeof initial.home>,
   })
 })
@@ -31,15 +34,15 @@ afterEach(() => {
   useSession.setState(initial)
 })
 
-it('choosing a companion opens the intended page without a second start screen', async () => {
+it('choosing a sprout seed opens the intended page without a second start screen', async () => {
   vi.spyOn(api, 'PUT').mockResolvedValue({ response: new Response() })
   render(<MemoryRouter initialEntries={['/start?next=%2Fcollection']}><Routes>
     <Route path="/start" element={<StartPage />} />
     <Route path="/collection" element={<p>到了收集册</p>} />
   </Routes></MemoryRouter>)
-  fireEvent.click(screen.getByRole('radio', { name: /绒绒/ }))
-  fireEvent.click(screen.getByRole('button', { name: /就选/ }))
-  expect(screen.queryByText('到了收集册')).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: /小陶盆芽/ }))
+  fireEvent.click(screen.getByRole('button', { name: /种下小陶盆芽/ }))
+  expect(await screen.findByText('到了收集册')).toBeTruthy()
 })
 
 it('keeps optional dictation out of the teacher’s empty assignment list', async () => {

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { isAudioUnlocked, sfx, unlockAudio } from '../lib/audio'
+import { isAudioUnlocked, sfx } from '../lib/audio'
 import { assetUrl, clearIndexCache, loadIndex, loadPack, type Pack } from '../lib/content'
 import { BookProgressBar } from '../components/BookProgress'
 import { Icon, StarShape } from '../components/Icon'
@@ -16,8 +16,10 @@ import { matchingUnit, type CatalogUnit } from '../preview/intro'
 import { prefetchReview } from '../lib/prefetch'
 import { collectionStore, progressStore, useSession } from '../lib/session'
 import type { ContentIndex } from '../gen/content.zod'
+import { isSproutKind } from '../lib/sprout'
+import { SeedPickerScreen, WelcomeBackScreen } from './SeedPicker'
 import { Mascot } from '../components/Mascot'
-import { chooseCompanion, chosenCompanion, companionName, COMPANIONS, useCompanion, type CompanionId } from '../lib/companion'
+import { companionName, useCompanion } from '../lib/companion'
 import { ExceptionBuddy } from '../components/StudyArt'
 import { Button, StarBurst } from '../components/ui'
 import { JoinedWord } from '../components/Block'
@@ -29,6 +31,8 @@ import { api, call, ApiFailure } from '../lib/api'
 export function RequireStudent({ children }: { children: ReactNode }) {
   const student = useSession((s) => s.student)
   const status = useSession((s) => s.status)
+  const garden = useSession((s) => s.garden)
+  const gardenLoaded = useSession((s) => s.gardenLoaded)
   const loc = useLocation()
   const missingHome = useSession((s) => !s.home && s.homeError)
   if (status === 'unknown')
@@ -39,6 +43,10 @@ export function RequireStudent({ children }: { children: ReactNode }) {
     )
   if (!student) return <Navigate to="/login" replace />
   if (!isAudioUnlocked() && loc.pathname !== '/start') return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
+  // Brand-new pupil who has not picked a sprout yet always visits the 3-seed meadow first
+  if (gardenLoaded && garden && !garden.sproutKind && loc.pathname !== '/start') {
+    return <Navigate to={`/start?next=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
+  }
   if (missingHome && loc.pathname !== '/start') return (
     <StudentShell>
       <main className="dashboard">
@@ -111,76 +119,44 @@ export function StartPage() {
   const nav = useNavigate()
   const loc = useLocation()
   const student = useSession((s) => s.student)
+  const garden = useSession((s) => s.garden)
+  const gardenLoaded = useSession((s) => s.gardenLoaded)
   const params = new URLSearchParams(loc.search)
   const target = params.get('next') ?? ''
   const next = /^\/(?![/\\])/.test(target) ? target : '/home'
-  const [picking, setPicking] = useState(() => params.get('pick') === '1' || !chosenCompanion(student?.id))
-  const companion = useCompanion()
+  const wantsPick = params.get('pick') === '1'
+
+  useEffect(() => {
+    if (student && !gardenLoaded) void useSession.getState().loadGarden()
+  }, [student, gardenLoaded])
+
   if (!student) return <Navigate to="/login" replace />
-  if (picking)
+
+  if (!gardenLoaded && !garden) {
     return (
-      <CompanionPicker
-        initial={chosenCompanion(student.id)}
-        onDone={(id) => {
-          unlockAudio()
-          chooseCompanion(student.id, id)
-          sfx('win')
-          nav(next, { replace: true })
-        }}
+      <main className="seed-screen">
+        <p role="status" className="text-sm text-[var(--ink-soft)]">正在打开花园…</p>
+      </main>
+    )
+  }
+
+  const currentKind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : null
+  if (wantsPick || !currentKind) {
+    return (
+      <SeedPickerScreen
+        initial={currentKind}
+        switching={wantsPick && !!currentKind}
+        onDone={() => nav(next, { replace: true })}
       />
     )
-  return (
-    <main className="entry-screen">
-      <section className="welcome-card">
-        <div className="welcome-art"><Mascot size={204} mood="wave" /></div>
-        <h1 className="font-display">{student.displayName}，你好！</h1>
-        <p>{companionName(companion)}准备好和你一起学单词了。</p>
-        <Button
-          tone="grass"
-          className="inline-flex items-center gap-3"
-          onClick={() => {
-            unlockAudio()
-            sfx('win')
-            nav(next, { replace: true })
-          }}
-        >
-          开始 <Icon name="arrow-right" size={22} />
-        </Button>
-        <button type="button" className="entry-link" onClick={() => setPicking(true)}>换一个伙伴</button>
-      </section>
-    </main>
-  )
-}
+  }
 
-/** First visit (or 换伙伴): the child picks which companion learns with them. */
-function CompanionPicker({ initial, onDone }: { initial: CompanionId | null; onDone: (id: CompanionId) => void }) {
-  const [sel, setSel] = useState<CompanionId | null>(initial)
   return (
-    <main className="entry-screen">
-      <section className="picker">
-        <Brand />
-        <h1 className="font-display">选一个伙伴，陪你一起学！</h1>
-        <fieldset className="picker-grid">
-          <legend className="sr-only">选择伙伴</legend>
-          {COMPANIONS.map((c) => (
-            <label key={c.id} data-companion={c.id}>
-              <input type="radio" name="companion" value={c.id} checked={sel === c.id} onChange={() => { sfx('tap'); setSel(c.id) }} />
-              <span className="picker-option">
-                <span className="picker-art">
-                  <Mascot companion={c.id} mood={sel === c.id ? 'happy' : 'idle'} size={168} />
-                </span>
-                <strong>{c.name}</strong>
-                <span>{c.blurb}</span>
-                <span className="picker-check"><Icon name="check" size={18} /></span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <Button tone="grass" className="px-10" disabled={!sel} onClick={() => sel && onDone(sel)}>
-          {sel ? `就选${companionName(sel)}，出发！` : '点一个伙伴'}
-        </Button>
-      </section>
-    </main>
+    <WelcomeBackScreen
+      displayName={student.displayName}
+      garden={garden!}
+      onEnter={() => nav(next, { replace: true })}
+    />
   )
 }
 

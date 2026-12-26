@@ -3,6 +3,7 @@ import { api, ApiFailure, call, setUnauthorizedHandler, type Schemas } from './a
 import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, setAttemptOwner, startAttemptSync } from './attempts'
 import { clearContentCache } from './content'
 import { uuid } from './rng'
+import type { Garden, SproutKind } from './sprout'
 import type { Attempt, ErrorStats, LearningConfig } from './types'
 
 /**
@@ -62,6 +63,9 @@ interface SessionState {
   student: CurrentUser | null
   home: StudentHome | null
   homeError: boolean
+  garden: Garden | null
+  gardenLoaded: boolean
+  gardenError: boolean
   config: LearningConfig
   errorStats: ErrorStats
   /** latest server word states seen (wordId → state) */
@@ -70,12 +74,17 @@ interface SessionState {
   login: (studentNumber: string, password: string) => Promise<void>
   logout: () => Promise<void>
   loadHome: () => Promise<StudentHome | null>
+  loadGarden: () => Promise<Garden | null>
+  chooseSprout: (kind: SproutKind) => Promise<Garden | null>
   record: (a: Omit<Attempt, 'id' | 'clientTs'>) => void
 }
 
 const emptyProgress = {
   home: null,
   homeError: false,
+  garden: null as Garden | null,
+  gardenLoaded: false,
+  gardenError: false,
   config: DEFAULT_CONFIG,
   errorStats: { byGrapheme: {}, byType: {} },
   wordStates: {},
@@ -83,6 +92,7 @@ const emptyProgress = {
 
 let sessionVersion = 0
 let homeRequest = 0
+let gardenRequest = 0
 
 function enterStudent(student: CurrentUser) {
   sessionVersion++
@@ -127,12 +137,13 @@ export const useSession = create<SessionState>((set, get) => ({
       enterStudent(cached)
     }
     void get().loadHome()
+    void get().loadGarden()
   },
 
   login: async (studentNumber, password) => {
     const s = await call(api.POST('/auth/student/login', { body: { studentNumber, password } }))
     enterStudent(s.user)
-    await get().loadHome()
+    await Promise.all([get().loadHome(), get().loadGarden()])
   },
 
   logout: async () => {
@@ -167,6 +178,43 @@ export const useSession = create<SessionState>((set, get) => ({
       set({ homeError: true })
       return null
     }
+  },
+
+  loadGarden: async () => {
+    const student = get().student
+    if (!student) return null
+    const request = ++gardenRequest
+    const current = () => request === gardenRequest && student === get().student
+    const key = mineKey('vb.garden')
+    try {
+      const garden = await call(api.GET('/me/garden'))
+      if (!current()) return null
+      writeJSON(key, garden)
+      set({ garden, gardenLoaded: true, gardenError: false })
+      return garden
+    } catch (e) {
+      if (!current()) return null
+      const cached = readJSON<Garden | null>(key, null)
+      if (e instanceof ApiFailure && e.status === 0 && cached) {
+        set({ garden: cached, gardenLoaded: true, gardenError: false })
+        return cached
+      }
+      set({ gardenLoaded: true, gardenError: true })
+      return null
+    }
+  },
+
+  chooseSprout: async (sproutKind) => {
+    const student = get().student
+    if (!student) return null
+    await call(api.PUT('/me/sprout', { body: { sproutKind } }))
+    const prev = get().garden
+    if (prev) {
+      const next = { ...prev, sproutKind }
+      writeJSON(mineKey('vb.garden'), next)
+      set({ garden: next, gardenLoaded: true, gardenError: false })
+    }
+    return (await get().loadGarden()) ?? get().garden
   },
 
   record: (a) => {

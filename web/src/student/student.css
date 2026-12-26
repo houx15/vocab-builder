@@ -486,3 +486,320 @@
   }
   .book-test-answers { overflow-y: auto; overflow-wrap: anywhere; }
 }
+
+
+/* ==========================================================================
+   Redesigned Pupil Shell (2 tabs: 任务, 自学) + First-Visit 3-Seed Meadow
+   Wrapped in @layer components so Tailwind utility classes always win.
+   ========================================================================== */
+@layer components {
+  .student-shell-v2 {
+    display: grid;
+    grid-template-columns: 204px minmax(0, 1fr);
+    min-height: 100dvh;
+    background: var(--bg);
+  }
+
+  .student-rail-v2 {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 22px 14px 16px;
+    background: var(--card);
+    border-right: 1px solid var(--line);
+  }
+
+  .student-nav-v2 {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .student-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 46px;
+    padding: 0 13px;
+    border-radius: 13px;
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--ink-soft);
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .student-nav-link:hover {
+    background: var(--bg);
+    color: var(--ink);
+  }
+
+  .student-nav-link.active {
+    background: #e5efe0;
+    color: var(--brand);
+  }
+
+  .student-rail-footer {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 6px 2px;
+    border-top: 1px solid var(--line);
+  }
+
+  .student-logout-btn {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    color: var(--ink-muted);
+    cursor: pointer;
+    flex: none;
+  }
+
+  .student-logout-btn:hover {
+    background: var(--bg-deep);
+    color: var(--ink);
+  }
+
+  .student-main-v2 {
+    min-width: 0;
+  }
+
+  .student-tabbar-v2 {
+    display: none;
+  }
+
+  @media (max-width: 767px) {
+    .student-shell-v2 {
+      grid-template-columns: minmax(0, 1fr);
+      padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .student-rail-v2 {
+      display: none;
+    }
+
+    .student-tabbar-v2 {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+      background: rgba(255, 253, 248, 0.96);
+      border-top: 1px solid var(--line);
+      backdrop-filter: blur(8px);
+    }
+
+    .student-tabbar-link {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-height: 48px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--ink-muted);
+    }
+
+    .student-tabbar-link.active {
+      color: var(--brand);
+    }
+  }
+
+  /* First-visit 3-seed meadow & welcome-back card */
+  .seed-screen {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 20px 16px;
+    background: var(--bg);
+  }
+
+  .seed-card {
+    width: min(100%, 780px);
+    padding: clamp(20px, 3vw, 32px);
+    border-radius: 26px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    box-shadow: 0 10px 30px rgba(45, 58, 42, 0.06);
+    text-align: center;
+  }
+
+  .seed-meadow {
+    position: relative;
+    overflow: hidden;
+    border-radius: 22px;
+    border: 1px solid #d9e4cd;
+    background: linear-gradient(180deg, #eff5e7 0%, #e7f0dc 62%, #d8e6c7 100%);
+    padding: 20px 14px 18px;
+  }
+
+  .seed-meadow-sky {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 50% 15%, rgba(255, 252, 238, 0.65), transparent 65%);
+    pointer-events: none;
+  }
+
+  .seed-meadow-ground {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 112px;
+    pointer-events: none;
+  }
+
+  .seed-grid {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-items: end;
+  }
+
+  @media (max-width: 600px) {
+    .seed-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+  }
+
+  .seed-option {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 10px 14px;
+    border-radius: 18px;
+    border: 2px solid transparent;
+    background: rgba(255, 253, 248, 0.56);
+    cursor: pointer;
+    transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .seed-option:hover {
+    background: rgba(255, 253, 248, 0.82);
+  }
+
+  .seed-option.active {
+    border-color: var(--brand);
+    background: rgba(255, 253, 248, 0.94);
+    box-shadow: 0 8px 20px rgba(47, 107, 47, 0.12);
+  }
+
+  .seed-art-wrap {
+    display: grid;
+    place-items: end center;
+    height: 132px;
+  }
+
+  .seed-art {
+    width: 124px;
+    height: 124px;
+    object-fit: contain;
+  }
+
+  .seed-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-align: center;
+  }
+
+  .seed-check {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid #c9d5bf;
+    background: rgba(255, 253, 248, 0.85);
+    color: #fffdf8;
+  }
+
+  .seed-option.active .seed-check {
+    border-color: var(--brand);
+    background: var(--brand);
+  }
+
+  .seed-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 28px;
+    border-radius: 16px;
+    background: var(--brand);
+    color: #fffdf8;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(47, 107, 47, 0.22);
+    transition: transform 0.12s ease, filter 0.12s ease;
+  }
+
+  .seed-cta:hover:not(:disabled) {
+    filter: brightness(1.04);
+  }
+
+  .seed-cta:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .seed-cta:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .welcome-sprout-card {
+    width: min(100%, 420px);
+    padding: 24px;
+    border-radius: 26px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    box-shadow: 0 10px 28px rgba(45, 58, 42, 0.06);
+    text-align: center;
+  }
+
+  .welcome-meadow {
+    position: relative;
+    height: 196px;
+    border-radius: 20px;
+    overflow: hidden;
+    display: grid;
+    place-items: end center;
+    padding-bottom: 10px;
+    background: linear-gradient(180deg, #eff5e7 0%, #e4eed8 100%);
+  }
+
+  .welcome-meadow[data-mood="thirsty"],
+  .welcome-meadow[data-mood="wilting"] {
+    background: linear-gradient(180deg, #f6f0dd 0%, #ece2c5 100%);
+  }
+
+  .welcome-meadow-ground {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 76px;
+    pointer-events: none;
+  }
+}
