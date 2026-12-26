@@ -1,3 +1,5 @@
+import { serverNow } from '../../lib/serverClock'
+import { DateField } from '../DateField'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -79,6 +81,7 @@ function RosterErrorBanner({ studentsError, groupsError }: { studentsError: stri
  * Shared `布置给谁` selector — identical in both 单元任务 and 个性化布置 (picture-notes.md #9).
  */
 function RecipientPicker({
+  recipientCount,
   stepNumber,
   groups,
   students,
@@ -93,6 +96,7 @@ function RecipientPicker({
   fresh,
   onEdit,
 }: {
+  recipientCount?: number
   stepNumber?: number
   groups: Group[]
   students: Student[]
@@ -136,7 +140,7 @@ function RecipientPicker({
             </span>
           )}
           <h2 id="step-who" className="text-[15.5px] font-bold text-ink">
-            布置给谁
+            布置给谁{effectiveMode === 'students' && recipientCount != null && ` · ${recipientCount} 人`}
           </h2>
         </div>
         {groups.length > 0 && (
@@ -187,7 +191,7 @@ function RecipientPicker({
                 {active && <Icon name="check-circle" size={16} className="shrink-0" />}
                 <span className="min-w-0 truncate">{g.name}</span>
                 <span className="shrink-0 text-xs font-normal text-[var(--ink-soft)] tabular-nums">
-                  {membersByGroup.get(g.id)?.length ?? 0} 人
+                  {recipientCount != null && active ? `发布给 ${recipientCount} 人` : `${membersByGroup.get(g.id)?.length ?? 0} 人`}
                 </span>
               </button>
             )
@@ -373,7 +377,7 @@ function UnitTaskComposer({
   const base = useTeacherBase()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const [now] = useState(() => new Date())
+  const now = serverNow()
 
   const groupsQ = useGroups()
   const studentsQ = useStudents()
@@ -523,6 +527,7 @@ function UnitTaskComposer({
 
   const canPublish =
     studentsQ.fresh &&
+    commonQ.fresh &&
     groupsQ.fresh &&
     !rosterMismatch &&
     !act.busy &&
@@ -909,9 +914,8 @@ function UnitTaskComposer({
                 截止日期
               </label>
             </div>
-            <input
+            <DateField
               id="unit-due"
-              type="date"
               min={todayYmd}
               value={dueYmd}
               onChange={(e) => {
@@ -1213,7 +1217,7 @@ function WeakDictationFlow({
 }) {
   const base = useTeacherBase()
   const navigate = useNavigate()
-  const [now] = useState(() => new Date())
+  const now = serverNow()
   const todayYmd = dateInTz(now)
   const [count, setCount] = useState<number>(15)
   const [pace, setPace] = useState<DictationPace>('normal')
@@ -1224,19 +1228,21 @@ function WeakDictationFlow({
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewErr, setPreviewErr] = useState<string | null>(null)
   const act = useAction()
+  const [retry, setRetry] = useState(0)
   const reqSeq = useRef(0)
 
   const studentIdsKey = useMemo(() => targetStudents.map((s) => s.id).join(','), [targetStudents])
 
   // Auto-preview whenever recipients / count / pace / shuffle / dueDate change
   useEffect(() => {
+    const seq = ++reqSeq.current
+    setPreview(null)
     const ids = studentIdsKey ? studentIdsKey.split(',') : []
     if (ids.length === 0 || !fresh || rosterMismatch) {
-      setPreview(null)
+      setPreviewLoading(false)
       setPreviewErr(null)
       return
     }
-    const seq = ++reqSeq.current
     setPreviewLoading(true)
     setPreviewErr(null)
     void personalDictation({
@@ -1260,7 +1266,7 @@ function WeakDictationFlow({
         setPreviewLoading(false)
       },
     )
-  }, [studentIdsKey, effectiveTargetMode, activeGroupId, count, pace, shuffle, dueYmd, fresh, rosterMismatch, requestId])
+  }, [studentIdsKey, effectiveTargetMode, activeGroupId, count, pace, shuffle, dueYmd, fresh, rosterMismatch, requestId, retry])
 
   const withWords = useMemo(() => (preview?.items ?? []).filter((it) => it.words.length > 0), [preview])
   const withoutWords = useMemo(() => (preview?.items ?? []).filter((it) => it.words.length === 0), [preview])
@@ -1297,6 +1303,7 @@ function WeakDictationFlow({
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="flex min-w-0 flex-col gap-3.5">
         <RecipientPicker
+          recipientCount={preview ? withWords.length : undefined}
           groups={groups}
           students={students}
           membersByGroup={membersByGroup}
@@ -1332,9 +1339,8 @@ function WeakDictationFlow({
               <label htmlFor="personal-due" className="text-xs font-bold text-ink">
                 截止日期
               </label>
-              <input
+              <DateField
                 id="personal-due"
-                type="date"
                 min={todayYmd}
                 value={dueYmd}
                 onChange={(e) => setDueYmd(e.target.value)}
@@ -1374,32 +1380,30 @@ function WeakDictationFlow({
       <aside className="y-card p-4 lg:sticky lg:top-6">
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="text-[14.5px] font-bold text-ink">每人独立词表预览</h2>
-          <span className="text-xs text-[var(--ink-muted)] tabular-nums">{targetStudents.length} 人</span>
+          {preview && <span className="text-xs text-[var(--ink-muted)] tabular-nums">{withWords.length} 人</span>}
         </div>
 
         {targetStudents.length === 0 ? (
           <p className="py-6 text-center text-xs text-[var(--ink-muted)]">请先选择学生</p>
         ) : previewErr ? (
-          <ErrorState message={previewErr} />
+          <ErrorState message={previewErr} onRetry={() => setRetry(n => n + 1)} />
         ) : previewLoading && !preview ? (
           <LoadingState rows={2} label="正在生成每人词表…" />
         ) : preview ? (
           <div className="flex flex-col gap-2.5">
             {withoutWords.length > 0 && (
               <div className="rounded-xl border border-[#ebd7a4] bg-[var(--sun-soft)] px-3 py-2 text-xs text-[var(--sun-ink)]">
-                暂无可抽选词（将跳过）：{withoutWords.map((w) => w.name).join('、')}
+                暂无可选词，跳过：{withoutWords.map((w) => w.name).join('、')}
               </div>
             )}
 
             <div className="flex max-h-[340px] flex-col gap-2 overflow-y-auto pr-0.5">
-              {preview.items.map((item) => (
+              {withWords.map((item) => (
                 <div key={item.studentId} className="rounded-xl border border-[var(--line)] bg-[#faf7ef] px-3 py-2.5">
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <b className="text-ink">{item.name}</b>
                     <span className="text-[var(--ink-soft)] tabular-nums">
-                      {item.words.length === 0
-                        ? '0 词（跳过）'
-                        : item.words.length < count
+                      {item.words.length < count
                           ? `${item.words.length} 词（不足 ${count} 词）`
                           : `${item.words.length} 词`}
                     </span>
@@ -1431,7 +1435,7 @@ function WeakDictationFlow({
           onClick={() => void handlePublish()}
           className="mt-4 h-11 w-full text-[14.5px]"
         >
-          {act.busy ? '发布中…' : `发布给 ${withWords.length} 人`}
+          {act.busy ? '发布中…' : preview ? `发布给 ${withWords.length} 人` : '发布任务'}
         </ActionButton>
       </aside>
     </div>
@@ -1471,7 +1475,7 @@ function BookTestFlow({
   const idx = useContentIndex().data
   const testsQ = useBookTests()
   const act = useAction()
-  const [now] = useState(() => new Date())
+  const now = serverNow()
   const todayYmd = dateInTz(now)
 
   const books = useMemo(() => booksOf(idx), [idx])
@@ -1494,8 +1498,8 @@ function BookTestFlow({
   const tests = testsQ.data?.items ?? []
 
   const onCreate = async () => {
-    if (!book || targetStudents.length === 0 || act.busy) return
-    const dueAt = dueYmd ? new Date(`${dueYmd}T23:59:00`).toISOString() : null
+    if (!book || targetStudents.length === 0 || act.busy || !fresh || !commonQ.fresh || rosterMismatch || dueYmd < todayYmd) return
+    const dueAt = dueYmd ? new Date(`${dueYmd}T23:59:59+08:00`).toISOString() : null
     const created = await act.run(() =>
       createBookTest({ bookId, studentIds: targetStudents.map((s) => s.id), size, dueAt }),
     )
@@ -1530,7 +1534,13 @@ function BookTestFlow({
             </div>
           )}
 
-          {noCommonBook ? (
+          {targetStudents.length === 0 ? (
+            <EmptyState title="请先选择学生" />
+          ) : commonQ.error ? (
+            <ErrorState message={commonQ.error} onRetry={() => invalidate('students:common:')} />
+          ) : !commonQ.fresh ? (
+            <LoadingState label="正在核对教材…" />
+          ) : noCommonBook ? (
             <div className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-4 text-xs text-[var(--terra-ink)]">
               <b className="text-sm">所选学生没有共同教材</b>
               <div className="mt-2">
@@ -1578,8 +1588,7 @@ function BookTestFlow({
 
                 <label className="flex flex-col gap-1 text-xs font-bold text-ink">
                   <span>截止日期</span>
-                  <input
-                    type="date"
+                  <DateField
                     min={todayYmd}
                     value={dueYmd}
                     onChange={(e) => setDueYmd(e.target.value)}
@@ -1597,7 +1606,7 @@ function BookTestFlow({
               <div className="flex justify-end">
                 <ActionButton
                   variant="primary"
-                  disabled={!book || targetStudents.length === 0 || act.busy || rosterMismatch}
+                  disabled={!book || targetStudents.length === 0 || act.busy || rosterMismatch || !fresh || !commonQ.fresh || dueYmd < todayYmd}
                   onClick={() => void onCreate()}
                 >
                   {act.busy ? '发布中…' : `发布给 ${targetStudents.length} 人`}
@@ -1611,9 +1620,11 @@ function BookTestFlow({
       <aside className="y-card p-4">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-[15px] font-bold text-ink">已布置的毕业测试</h2>
-          <span className="text-xs text-[var(--ink-muted)] tabular-nums">{tests.length} 份</span>
+          {testsQ.fresh && <span className="text-xs text-[var(--ink-muted)] tabular-nums">{tests.length} 份</span>}
         </div>
-        {tests.length === 0 ? (
+        {testsQ.error ? (
+          <ErrorState message={testsQ.error} onRetry={() => invalidate('bookTests')} />
+        ) : !testsQ.data ? <LoadingState /> : tests.length === 0 ? (
           <p className="py-8 text-center text-xs text-[var(--ink-muted)]">暂无毕业测试</p>
         ) : (
           <ul className="divide-y divide-[#f0eadc]">

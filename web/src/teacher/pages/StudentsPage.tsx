@@ -42,7 +42,7 @@ import {
 import { fmtRelative, fmtTime } from '../format'
 import { BookChips, GroupChips } from '../pickers'
 import { RevokeClassBookModal } from '../RevokeClassBookModal'
-import { taskHeading } from '../taskFormat'
+import { taskTitleAndParts } from '../TaskOverviewCard'
 import type { Credential, Group, Student, TaskCard } from '../types'
 import { ConfirmDialog, Field, Modal, TButton, TextInput } from '../ui'
 import { ImportCsvDialog } from './ImportCsvDialog'
@@ -231,7 +231,7 @@ export function StudentsPage() {
     setBackfillBusyId(task.id)
     try {
       await addTaskRecipients(task.id, [student.id], task.groupId ?? undefined)
-      setFlash(`已为 ${student.displayName} 补发「${taskHeading(idx, task.units).title}」`)
+      setFlash(`已为 ${student.displayName} 补发「${taskTitleAndParts(task, idx).title}」`)
     } catch (e) {
       if (e instanceof ApiFailure && e.status === 409) {
         const detail = (e.body?.fieldErrors ?? []).map((f) => f.message).join('；')
@@ -514,7 +514,7 @@ export function StudentsPage() {
                                 </Link>
                                 {(s.missingTaskIds?.length ?? 0) > 0 && (
                                   <span className="rounded-md bg-[var(--sun-soft)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--sun-ink)]">
-                                    可补发 {s.missingTaskIds!.length} 项
+                                    未收到 {s.missingTaskIds!.length} 项
                                   </span>
                                 )}
                               </div>
@@ -599,7 +599,7 @@ export function StudentsPage() {
                                 </Link>
                                 {(s.missingTaskIds?.length ?? 0) > 0 && (
                                   <span className="rounded-md bg-[var(--sun-soft)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--sun-ink)]">
-                                    可补发 {s.missingTaskIds!.length} 项
+                                    未收到 {s.missingTaskIds!.length} 项
                                   </span>
                                 )}
                               </div>
@@ -933,13 +933,13 @@ function StudentInspectorBody({
       {missingTasks.length > 0 && (
         <div className="rounded-xl border border-[#ebd7a4] bg-[var(--sun-soft)]/70 p-3">
           <div className="mb-2 text-xs font-bold text-[var(--sun-ink)]">
-            班级进行中任务可补发（{missingTasks.length}）
+            未收到的班级任务（{missingTasks.length}）
           </div>
           <ul className="flex flex-col gap-1.5">
             {missingTasks.map((t) => (
               <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg bg-card px-2.5 py-1.5 text-xs">
                 <div className="min-w-0">
-                  <div className="truncate font-bold text-ink">{taskHeading(idx, t.units).title}</div>
+                  <div className="truncate font-bold text-ink">{taskTitleAndParts(t, idx).title}</div>
                   {t.groupName && <div className="text-[11px] text-[var(--ink-muted)]">{t.groupName}</div>}
                 </div>
                 <ActionButton
@@ -1145,7 +1145,7 @@ function CreateClassDialog({
           <TButton onClick={onClose}>取消</TButton>
           <TButton
             variant="primary"
-            disabled={busy || needsCommonFix || (pickedIds.length >= 2 && commonQ.loading)}
+            disabled={busy || needsCommonFix || (pickedIds.length >= 2 && !commonQ.fresh)}
             onClick={() => void createWithOptionalGrant()}
           >
             {busy ? '创建中…' : '创建班级'}
@@ -1212,6 +1212,9 @@ function CreateClassDialog({
           </div>
         )}
 
+        {pickedIds.length >= 2 && commonQ.error && (
+          <ErrorState message={commonQ.error} onRetry={() => invalidate('students:common:')} />
+        )}
         {needsCommonFix && suggestedBook && (
           <div role="alert" className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-3.5 text-xs">
             <div className="text-sm font-bold text-[var(--terra-ink)]">班级成员需至少共享一本教材</div>

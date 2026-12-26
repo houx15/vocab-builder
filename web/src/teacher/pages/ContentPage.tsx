@@ -11,7 +11,7 @@ import {
 import { Icon } from '../../components/Icon'
 import { hasTextbookPreview } from '../../preview/available'
 import { loadPreview, type PreviewUnit } from '../../preview/content'
-import type { Edition } from '../../preview/intro'
+import { matchingUnit, type Edition } from '../../preview/intro'
 import { PreviewReader } from '../../preview/PreviewPage'
 import { UnitWordList } from '../../student/SelfStudyPage'
 import { UnitReadView } from '../../student/UnitReadPage'
@@ -72,6 +72,8 @@ export function ContentPage() {
   const [flash, setFlash] = useState<string | null>(null)
   const [previewState, setPreviewState] = useState<{ bookId: string; edition: Edition } | null>(null)
 
+  const [previewError, setPreviewError] = useState('')
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
     if (!bookId || !hasTextbookPreview(bookId)) return
     const ac = new AbortController()
@@ -80,21 +82,17 @@ export function ContentPage() {
         if (!ac.signal.aborted) setPreviewState({ bookId, edition: res })
       })
       .catch(() => {
-        if (!ac.signal.aborted) setPreviewState(null)
+        if (!ac.signal.aborted) setPreviewError(bookId)
       })
     return () => ac.abort()
-  }, [bookId])
+  }, [bookId, retry])
 
   const previewEdition = bookId && previewState?.bookId === bookId ? previewState.edition : null
 
   const previewUnit: PreviewUnit | undefined = useMemo(() => {
-    if (!previewEdition || !packQ.data) return undefined
-    return (
-      previewEdition.book.units.find((u) => u.id === packQ.data!.unit.id) ??
-      previewEdition.book.units[packQ.data.unit.order - 1] ??
-      previewEdition.book.units[0]
-    )
-  }, [previewEdition, packQ.data])
+    if (!bookId || !previewEdition || !packQ.data) return undefined
+    return matchingUnit(previewEdition.book, bookId, packQ.data.unit.id, packQ.data.unit.title)
+  }, [bookId, previewEdition, packQ.data])
 
   if (idxQ.error && !idx) return <ErrorState message={idxQ.error} />
   if (!idx) return <LoadingState label="正在加载教材目录…" />
@@ -164,7 +162,11 @@ export function ContentPage() {
       </div>
 
       {/* Single unit selector (the ONE way to choose a unit on 教材) */}
-      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="单元列表">
+      {bookUnits.length > 0 && <select aria-label="选择单元" className="mb-3 h-10 w-full rounded-xl border border-[var(--line)] bg-card px-3 text-sm sm:hidden"
+        value={unitId ?? ''} onChange={e => setParams({ book: bookId!, unit: e.target.value }, { replace: true })}>
+        {bookUnits.map(u => <option key={u.unit.id} value={u.unit.id}>{u.unit.title} · {u.wordCount} 词</option>)}
+      </select>}
+      <div className="mb-5 hidden flex-wrap gap-2 sm:flex" role="tablist" aria-label="单元列表">
         {bookUnits.map((u) => {
           const active = u.unit.id === unitId
           return (
@@ -193,7 +195,9 @@ export function ContentPage() {
         </div>
       ) : packQ.error && !packQ.data ? (
         <ErrorState message={packQ.error} />
-      ) : !packQ.data || packQ.data.unit.id !== unitId ? (
+      ) : bookId && previewError === bookId && !previewEdition ? (
+        <ErrorState message="教材页加载失败" onRetry={() => { setPreviewError(''); setRetry(n => n + 1) }} />
+      ) : !packQ.data || packQ.data.unit.id !== unitId || (bookId && hasTextbookPreview(bookId) && !previewEdition) ? (
         <LoadingState label="正在加载单元内容…" />
       ) : (
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_390px]">
@@ -206,6 +210,8 @@ export function ContentPage() {
                 edition={previewEdition}
                 unit={previewUnit}
               />
+            ) : previewEdition ? (
+              <EmptyState title="这节课暂无对应的点读内容" />
             ) : (
               <UnitReadView key={packQ.data.unit.id} mode="teacher" pack={packQ.data} />
             )}

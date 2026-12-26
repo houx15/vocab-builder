@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ActionButton,
@@ -19,7 +19,8 @@ import {
   useTeacherBase,
 } from '../data'
 import { fmtDateTime } from '../format'
-import { fmtDue } from '../taskFormat'
+import { serverNow } from '../../lib/serverClock'
+import { addDays, dateInTz, fmtDue } from '../taskFormat'
 import { TaskOverviewCard } from '../TaskOverviewCard'
 
 /**
@@ -42,6 +43,13 @@ export function OverviewPage() {
   const students = studentsQ.data?.items ?? []
   const idx = idxQ.data
   const tz = overview?.timezone ?? 'Asia/Shanghai'
+
+  useEffect(() => {
+    const now = serverNow()
+    const tomorrow = addDays(dateInTz(now, tz), 1)
+    const timer = window.setTimeout(() => invalidate('tasks:'), Date.parse(tomorrow + 'T00:00:00+08:00') - now.getTime() + 1000)
+    return () => window.clearTimeout(timer)
+  }, [tz, overview])
 
   const { activeTasks, recentTasks } = useMemo(() => {
     const list = overview?.tasks ?? []
@@ -129,13 +137,12 @@ export function OverviewPage() {
         <div className="y-card">
           <EmptyState
             icon="assign"
-            title="还没有任务"
-            detail="布置一份单元任务或个性化听写后，这里会按截止时间列出进行中和刚到期的任务。"
+            title="暂无进行中或刚到期的任务"
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <ActionButton variant="primary" onClick={() => nav(`${base}/assign`)}>
                   <Icon name="plus" size={16} />
-                  布置第一个任务
+                  布置任务
                 </ActionButton>
                 <Link to={`${base}/history`} className="y-btn y-btn-secondary">
                   查看历史任务

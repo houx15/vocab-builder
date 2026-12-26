@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon'
 import { Button } from '../components/ui'
 import { ApiFailure } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
-import { useOutboxSummary } from '../lib/outbox'
+import { onOutboxDelivered, useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { effectiveMood, isSproutKind, stageFromLeaves, type SproutMood } from '../lib/sprout'
 import {
@@ -43,6 +43,7 @@ function Session({ id, student }: { id: string; student: string }) {
   const [version, setVersion] = useState(0)
   const [queuedLocal, setQueuedLocal] = useState(false)
   const outbox = useOutboxSummary(student)
+  const failedPaper = outbox.failedItems.find(e => 'dictationId' in e && e.dictationId === id)
   const garden = useSession((s) => s.garden)
   const [wateringInfo, setWateringInfo] = useState<{ play: boolean; prevMood: SproutMood; gained: number } | null>(null)
 
@@ -74,6 +75,16 @@ function Session({ id, student }: { id: string; student: string }) {
     }
   }
 
+  // Re-read this paper after reconnect. A delivery for another paper is not proof of receipt.
+  useEffect(() => {
+    if (!queuedLocal) return
+    return onOutboxDelivered((owner, kinds) => {
+      if (owner === student && (kinds.has('dictation_photos') || kinds.has('dictation_check'))) {
+        setVersion(n => n + 1)
+      }
+    })
+  }, [queuedLocal, student])
+
   useEffect(() => {
     let live = true
     void fetchActivity(id).then((task) => {
@@ -86,7 +97,12 @@ function Session({ id, student }: { id: string; student: string }) {
         setError('暂时没有可听写的单词，请找老师确认教材是否已开通。')
         return
       }
-      if (task.status === 'published' || task.status === 'submitted') writeProgress(student, task, null)
+      if (task.status === 'published' || task.status === 'submitted') {
+        writeProgress(student, task, null)
+        setQueuedLocal(false)
+        setWateringInfo(null)
+        setError('')
+      }
       setSt(readProgress(student, id, task))
       setD(task)
     }, (e) => {
@@ -149,9 +165,10 @@ function Session({ id, student }: { id: string; student: string }) {
               play={wateringInfo?.play ?? false}
               mode="complete"
             />
-            <h1 className="font-display text-2xl font-semibold">已保存在本机</h1>
-            <p className="text-base text-ink-soft">联网后会自动交上，不会丢，不用重复提交。</p>
+            <h1 className="font-display text-2xl font-semibold">{failedPaper ? '还没交上' : '已保存在本机'}</h1>
+            <p className="text-base text-ink-soft">{failedPaper ? failedPaper.error || '请回首页查看。' : '联网后会自动交上，不用重复提交。'}</p>
             <div className="dictation-start-actions">
+              {error && <Button tone="white" onClick={refresh} disabled={refreshing}>刷新结果</Button>}
               <Button tone="grass" onClick={close}>返回</Button>
             </div>
           </section>

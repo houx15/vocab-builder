@@ -1,3 +1,4 @@
+import { serverNow } from '../../lib/serverClock'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
@@ -7,7 +8,7 @@ import type { Pack } from '../../lib/content'
 import {
   bookName,
   invalidate,
-  useAllPacks,
+  useRecordingPacks,
   useContentIndex,
   useGroups,
   usePupilOverview,
@@ -53,7 +54,6 @@ export function StudentDetailPage() {
   const progressQ = useStudentProgress(studentId)
   const groupsQ = useGroups()
   const idx = useContentIndex().data
-  const packsQ = useAllPacks()
   const [showMore, setShowMore] = useState(false)
 
   const detail = progressQ.data
@@ -68,7 +68,7 @@ export function StudentDetailPage() {
   const errorStatus = overviewQ.errorStatus ?? progressQ.errorStatus
   const fatalErr = (!detail && progressQ.error) || (!overview && overviewQ.error)
 
-  if (!detail && !overview) {
+  if (!detail || !overview) {
     if (fatalErr) {
       return (
         <div>
@@ -89,23 +89,6 @@ export function StudentDetailPage() {
                 ? undefined
                 : () => invalidate(`progress:${studentId}`, `students:overview:${studentId}`)
             }
-          />
-        </div>
-      )
-    }
-    return <LoadingState rows={4} />
-  }
-
-  if (!detail) {
-    if (progressQ.error) {
-      return (
-        <div>
-          <Link to={back} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline">
-            <Icon name="arrow-left" size={15} />
-            学生
-          </Link>
-          <ErrorState
-            message={progressQ.errorStatus === 404 ? '找不到这个学生（可能已被删除）。' : progressQ.error}
           />
         </div>
       )
@@ -163,7 +146,6 @@ export function StudentDetailPage() {
       <StudentBody
         detail={detail}
         overview={overview}
-        packs={packsQ.data ?? []}
         idx={idx}
         base={base}
         showMore={showMore}
@@ -176,7 +158,6 @@ export function StudentDetailPage() {
 function StudentBody({
   detail,
   overview,
-  packs,
   idx,
   base,
   showMore,
@@ -184,13 +165,12 @@ function StudentBody({
 }: {
   detail: StudentProgressDetail
   overview: ReturnType<typeof usePupilOverview>['data']
-  packs: Pack[]
   idx: ReturnType<typeof useContentIndex>['data']
   base: string
   showMore: boolean
   setShowMore: (v: boolean) => void
 }) {
-  const [now] = useState(() => new Date())
+  const now = serverNow()
   const todayYmd = dateInTz(now)
   const [todayYear, todayMonth, todayDay] = todayYmd.split('-').map(Number)
 
@@ -262,8 +242,7 @@ function StudentBody({
     return m
   }, [recordingsQ.data])
 
-  const grantedUnits = useMemo(() => new Set(detail.units.map((u) => u.unitId)), [detail.units])
-  const bookPacks = useMemo(() => packs.filter((p) => grantedUnits.has(p.unit.id)), [packs, grantedUnits])
+  const packsQ = useRecordingPacks(showMore ? detail.units.map(u => u.unitId) : null)
   const bookIds = detail.books.map((b) => b.bookId)
   const currentBookId =
     detail.student.currentBookId && bookIds.includes(detail.student.currentBookId)
@@ -446,7 +425,9 @@ function StudentBody({
               tests={detail.bookTests}
               currentBookId={currentBookId}
             />
-            {bookPacks.map((p) => (
+            {packsQ.error && <ErrorState message={packsQ.error} onRetry={() => invalidate('packs:')} />}
+            {packsQ.loading && <LoadingState rows={2} label="正在加载单元…" />}
+            {packsQ.data?.map((p) => (
               <RecordingsPanel
                 key={p.unit.id}
                 studentId={detail.student.id}

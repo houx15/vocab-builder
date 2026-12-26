@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useSession } from '../lib/session'
@@ -60,4 +60,28 @@ it('rejects an assignment returned for another student without exposing the titl
   openTask()
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.queryByText(task.title)).toBeNull()
+})
+
+it('rechecks an offline submission for this pupil and replaces the local receipt without watering twice', async () => {
+  const outbox = await import('../lib/outbox')
+  const photos = await import('./PhotoStep')
+  const assigned = { ...task, status: 'assigned' as const, photoCount: 0 }
+  writeProgress(task.studentId, assigned, { stage: 'photos', pos: 1, pace: 'fast' })
+  const fetch = vi.spyOn(assignment, 'fetchActivity').mockResolvedValueOnce(assigned).mockResolvedValue(task)
+  vi.spyOn(photos, 'PhotoStep').mockImplementation(({ onQueuedOffline }) =>
+    <button onClick={onQueuedOffline}>离线交卷</button>)
+  let deliver!: Parameters<typeof outbox.onOutboxDelivered>[0]
+  vi.spyOn(outbox, 'onOutboxDelivered').mockImplementation(fn => {
+    deliver = fn
+    return () => {}
+  })
+  openTask()
+  fireEvent.click(await screen.findByText('离线交卷'))
+  expect(await screen.findByText('已保存在本机')).toBeTruthy()
+  deliver('other', new Set(['dictation_photos']))
+  expect(fetch).toHaveBeenCalledTimes(1)
+  act(() => deliver(task.studentId, new Set(['dictation_photos'])))
+  expect(await screen.findByText('已交给老师')).toBeTruthy()
+  expect(screen.queryByText('已保存在本机')).toBeNull()
+  expect(document.querySelector('[data-playing="true"]')).toBeNull()
 })

@@ -1,3 +1,4 @@
+import { DateField } from '../DateField'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ActionButton, EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
@@ -127,9 +128,12 @@ export function HistoryPage() {
         </Link>
       </header>
 
+      {(groupsQ.error || studentsQ.error) && (
+        <ErrorState message={groupsQ.error || studentsQ.error || '名单加载失败'} onRetry={() => invalidate('groups', 'students:all')} />
+      )}
       {/* Filters card */}
       <section className="y-card mb-4 p-4" aria-label="筛选历史任务">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
             <span>班级</span>
             <select
@@ -166,16 +170,14 @@ export function HistoryPage() {
 
           <div className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
             <span>布置日期</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="date"
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-1.5">
+              <DateField
                 aria-label="布置开始日期"
                 value={assignedFrom}
                 onChange={(e) => updateFilter({ assignedFrom: e.target.value || null })}
                 className="h-9 min-w-0 rounded-xl border border-[var(--line-strong)] bg-card px-2 text-xs text-ink"
               />
-              <input
-                type="date"
+              <DateField
                 aria-label="布置结束日期"
                 value={assignedTo}
                 onChange={(e) => updateFilter({ assignedTo: e.target.value || null })}
@@ -186,16 +188,14 @@ export function HistoryPage() {
 
           <div className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
             <span>截止日期</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="date"
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-1.5">
+              <DateField
                 aria-label="截止开始日期"
                 value={dueFrom}
                 onChange={(e) => updateFilter({ dueFrom: e.target.value || null })}
                 className="h-9 min-w-0 rounded-xl border border-[var(--line-strong)] bg-card px-2 text-xs text-ink"
               />
-              <input
-                type="date"
+              <DateField
                 aria-label="截止结束日期"
                 value={dueTo}
                 onChange={(e) => updateFilter({ dueTo: e.target.value || null })}

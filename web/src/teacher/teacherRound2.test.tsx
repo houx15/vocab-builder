@@ -22,7 +22,7 @@ vi.mock('./data', async (importOriginal) => {
     useCommonBooks: vi.fn(),
     useTaskReport: vi.fn(),
     useStudentProgress: vi.fn(),
-    useAllPacks: vi.fn(),
+    useRecordingPacks: vi.fn(),
     useRecordings: vi.fn(() => ({ loading: false, error: null, errorStatus: null, fresh: true, data: { items: [] } })),
     useGroups: vi.fn(),
     useStudents: vi.fn(),
@@ -149,6 +149,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     )
 
     expect(screen.getByText('46 词')).toBeTruthy()
+    expect(screen.queryByText(/本周新掌握/)).toBeNull()
     expect(screen.queryByText(/详情 →/)).toBeNull()
     expect(screen.getByText('整体薄弱词')).toBeTruthy()
     expect(screen.getByText('lantern')).toBeTruthy()
@@ -169,7 +170,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
         units: [{ unit: { id: 'u1', title: 'Unit 1', order: 1, sticker: '' }, book: { id: 'b1', name: '三年级上册' }, wordCount: 10, pack: '' }],
       }),
     )
-    vi.mocked(data.useAllPacks).mockReturnValue(ok([]))
+    vi.mocked(data.useRecordingPacks).mockReturnValue(ok([]))
     vi.mocked(data.usePupilOverview).mockReturnValue(
       ok({
         daysLearned: 3,
@@ -224,6 +225,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       </MemoryRouter>,
     )
 
+    expect(data.useRecordingPacks).toHaveBeenLastCalledWith(null)
     expect(screen.getByRole('heading', { name: '任务' })).toBeTruthy()
     expect(screen.queryByText('ta 的任务')).toBeNull()
     // Exactly 2 dark/completed calendar days -> 打卡 2 天
@@ -298,9 +300,9 @@ describe('Round-2 picture-notes & decisions invariants', () => {
   })
 
   it('AssignPage 个性化布置 has no 探索功能 badge and supports personal weak-word preview & publish', async () => {
-    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g1', name: '三(1)班', memberCount: 1, createdAt: '' }] }))
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g1', name: '三(1)班', memberCount: 2, createdAt: '' }] }))
     vi.mocked(data.useStudents).mockReturnValue(
-      ok({ items: [{ id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['g1'], books: [{ bookId: 'b1', grantedAt: '', source: 'teacher' }], currentBookId: 'b1', lastActiveAt: null, createdAt: '' }] }),
+      ok({ items: [{ id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['g1'], books: [{ bookId: 'b1', grantedAt: '', source: 'teacher' }], currentBookId: 'b1', lastActiveAt: null, createdAt: '' }, { id: 's2', studentNumber: '102', displayName: '小竹', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: 'b1', lastActiveAt: null, createdAt: '' }] }),
     )
     vi.mocked(data.useCommonBooks).mockReturnValue(ok({ bookIds: ['b1'], missing: [] }))
     vi.mocked(data.useTasks).mockReturnValue(ok({ rankThreshold: 3, timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }))
@@ -308,12 +310,12 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     vi.mocked(data.personalDictation)
       .mockResolvedValueOnce({
         previewToken: 'ptok-123',
-        items: [{ studentId: 's1', name: '林小禾', words: [{ unitId: 'u1', wordId: 'w1', text: 'lantern', zh: '灯笼', pos: 'n.' }] }],
+        items: [{ studentId: 's1', name: '林小禾', words: [{ unitId: 'u1', wordId: 'w1', text: 'lantern', zh: '灯笼', pos: 'n.' }] }, { studentId: 's2', name: '小竹', words: [] }],
       })
       .mockResolvedValueOnce({
         previewToken: 'ptok-123',
         taskId: 'personal-task-9',
-        items: [{ studentId: 's1', name: '林小禾', words: [{ unitId: 'u1', wordId: 'w1', text: 'lantern', zh: '灯笼', pos: 'n.' }] }],
+        items: [{ studentId: 's1', name: '林小禾', words: [{ unitId: 'u1', wordId: 'w1', text: 'lantern', zh: '灯笼', pos: 'n.' }] }, { studentId: 's2', name: '小竹', words: [] }],
       })
 
     render(
@@ -327,10 +329,14 @@ describe('Round-2 picture-notes & decisions invariants', () => {
 
     expect(screen.queryByText('探索功能')).toBeNull()
     expect(await screen.findByText('lantern')).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /三.*发布给 1 人/ })).toBeTruthy()
+    expect(screen.getByText('1 人')).toBeTruthy()
+    expect(screen.getByText(/跳过：小竹/)).toBeTruthy()
+    expect(screen.queryByText('0 词（跳过）')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '发布给 1 人' }))
     expect(await screen.findByText('personal-published')).toBeTruthy()
     expect(data.personalDictation).toHaveBeenLastCalledWith(
-      expect.objectContaining({ previewToken: 'ptok-123', count: 15 }),
+      expect.objectContaining({ previewToken: 'ptok-123', count: 15, studentIds: ['s1', 's2'] }),
     )
   })
 

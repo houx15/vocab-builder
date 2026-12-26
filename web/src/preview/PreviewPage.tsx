@@ -132,7 +132,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
     const numbers = Object.keys(book.pages).map(Number).filter(n => !assigned || entries.has(n)).sort((a, b) => a - b)
     return { entries, numbers, turns, sentenceIds: turns.flatMap(t => t.partIds) }
   }, [book, assigned])
-  const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds, readOnly ? null : task?.taskId)
+  const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds, readOnly ? null : task?.taskId, true, !readOnly && returnTo === '/home')
   const { done, ready, saved } = progress
   const student = useSession(s => (readOnly ? undefined : s.student?.id))
   const bookmark = !readOnly && task && student ? `vb.page.${student}.${task.id}.${task.taskId ?? 'self'}` : null

@@ -19,10 +19,10 @@ export interface TaskOverviewCardProps {
 const MAX_SHOWN_UNFINISHED = 6
 
 export function taskTitleAndParts(task: TaskCard, idx: ContentIndex | null | undefined): { title: string; parts: string } {
-  if (task.weakWordCount && task.units.length === 0) {
+  if (task.weakWordCount) {
     return {
-      title: `每人最弱 ${task.weakWordCount} 词 · 听写`,
-      parts: `听写 ${task.weakWordCount} 词`,
+      title: '个性化听写',
+      parts: `每人最多 ${task.weakWordCount} 词`,
     }
   }
   const { title } = taskHeading(idx, task.units)
@@ -49,6 +49,12 @@ export function TaskOverviewCard({
   const nav = useNavigate()
   const { title, parts } = taskTitleAndParts(task, idx)
   const due = fmtDue(task.dueAt, tz)
+  // A desk response is a snapshot. Never mix its period with a different local day.
+  if (task.period === 'active' && due.past) {
+    Object.assign(due, { text: '未截止', short: '未截止', past: false, urgent: false })
+  } else if ((task.period === 'recent' || task.period === 'past') && !due.past) {
+    Object.assign(due, { text: '已截止', short: '已截止', past: true })
+  }
   const own = pupilMode ? task.own : undefined
   const accuracy = own ? own.accuracy : task.accuracy
   const allDone = own ? !!own.completedAt : task.total > 0 && task.done >= task.total
@@ -153,9 +159,9 @@ export function TaskOverviewCard({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl bg-[#f8f5ec] px-3 py-2.5">
         <div className="min-w-0">
           <ProgressBar
-            done={own?.done ?? task.done}
-            inProgress={own ? 0 : task.inProgress}
-            total={own?.total ?? task.total}
+            done={singlePupil?.done ?? task.done}
+            inProgress={singlePupil ? 0 : task.inProgress}
+            total={singlePupil?.total ?? task.total}
             label={`${title} 打卡进度`}
           />
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
@@ -180,7 +186,7 @@ export function TaskOverviewCard({
 
         <div
           className={`whitespace-nowrap text-right font-display text-[15px] font-bold tabular-nums ${
-            (own?.done ?? task.done) > 0 ? 'text-[var(--brand)]' : 'text-[var(--ink-muted)]'
+            (singlePupil?.done ?? task.done) > 0 ? 'text-[var(--brand)]' : 'text-[var(--ink-muted)]'
           }`}
         >
           {rightStatusText}

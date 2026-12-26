@@ -1,3 +1,4 @@
+import { serverNow } from '../../lib/serverClock'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ActionButton, EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
@@ -94,7 +95,7 @@ export function TaskReportPage() {
     ? firstReport.data?.recipients.find(r => r.studentId === initial.studentId) ?? initial
     : initial
 
-  const [now] = useState(() => new Date())
+  const [now] = useState(serverNow)
   // An in-flight image for a previous selection must never be shown or downloaded.
   const [image, setImage] = useState<{ recipient: TaskRecipient; url: string } | null>(null)
   const pngUrl = image && image.recipient === recipient ? image.url : null
@@ -108,8 +109,8 @@ export function TaskReportPage() {
   }, [task])
 
   const units = unitIds.map((id) => unitLabel(idx, id))
-  const heading = task?.weakWordCount && unitIds.length === 0
-    ? `每人最弱 ${task.weakWordCount} 词 · 听写`
+  const heading = task?.weakWordCount
+    ? '个性化听写'
     : unitIds.length <= 1
       ? (units[0]?.title ?? '学习任务')
       : `${units[0].title} 等 ${unitIds.length} 单元`

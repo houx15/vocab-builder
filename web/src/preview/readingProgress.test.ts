@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { consumePendingHomeWatering } from '../lib/watering'
 import { api } from '../lib/api'
 import * as outbox from '../lib/outbox'
 import { useSession } from '../lib/session'
@@ -15,6 +16,7 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
   useSession.setState(initialSession)
 })
 
@@ -104,15 +106,38 @@ it('auto-saves a locally complete task reading when server task position is unde
   const saveSpy = vi.spyOn(outbox, 'savePosition').mockResolvedValue({ confirmed: true, volatile: false })
 
   function Probe() {
-    const p = useReadingProgress('u-task', ids, 't1', true)
+    const p = useReadingProgress('u-task', ids, 't1', true, true)
     return createElement('span', { 'data-testid': 'state' }, p.ready ? (p.saved ? 'saved' : 'saving') : 'loading')
   }
 
   const { getByTestId } = render(createElement(Probe))
   await waitFor(() => expect(getByTestId('state').textContent).toBe('saved'))
+  expect(consumePendingHomeWatering('stu1')).toBeNull()
   expect(saveSpy).toHaveBeenCalledWith(
     'stu1',
     'u-task',
     expect.objectContaining({ taskId: 't1', readingComplete: true }),
   )
+})
+
+it.each([true, false])('queues one watering on the final turn (confirmed=%s)', async confirmed => {
+  const ids = ['one', 'two']
+  useSession.setState({
+    student: { id: 'demo', displayName: '小芽', studentNumber: '101', userType: 'student' },
+    home: { units: [] } as never,
+  })
+  vi.spyOn(outbox, 'listOutbox').mockResolvedValue([])
+  vi.spyOn(outbox, 'savePosition').mockResolvedValue({ confirmed, volatile: false })
+  function Probe() {
+    const p = useReadingProgress('u-test', ids, null, true, true)
+    return createElement('button', { disabled: !p.ready, onClick: () => p.markDone(ids) }, '读完')
+  }
+  const { getByRole } = render(createElement(Probe))
+  await waitFor(() => expect((getByRole('button') as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(getByRole('button'))
+  await waitFor(() => expect(sessionStorage.getItem('vb.watering.home.demo')).toBeTruthy())
+  expect(consumePendingHomeWatering('demo')?.eventKey).toBe('read:u-test:self')
+  fireEvent.click(getByRole('button'))
+  await Promise.resolve()
+  expect(consumePendingHomeWatering('demo')).toBeNull()
 })

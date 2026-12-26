@@ -64,7 +64,8 @@ export function TaskDetailPage() {
     return f === 'unfinished' || f === 'attention' ? 'unfinished' : f === 'done' ? 'done' : 'all'
   })
   const [cancelConfirm, setCancelConfirm] = useState(false)
-  const [flash, setFlash] = useState<string | null>(() => (params.get('created') === '1' ? '任务已发布，学生首页已同步更新。' : null))
+  const [flash, setFlash] = useState<string | null>(() => (params.get('created') === '1' ? '任务已发布' : null))
+  const [adding, setAdding] = useState(false)
   const [rosterErr, setRosterErr] = useState<{ message: string; details: string[]; missingBook: boolean } | null>(null)
   const act = useAction()
 
@@ -92,7 +93,7 @@ export function TaskDetailPage() {
   const wordGridQ = useTaskWordGrid(taskId, activeWordUnitId)
 
   const lateJoiners = useMemo(() => {
-    if (!task || !task.groupId || task.cancelledAt) return []
+    if (!task || !task.groupId || task.cancelledAt || task.weakWordCount || !task.dueAt || fmtDue(task.dueAt).past) return []
     const existing = new Set(task.recipients.map((r) => r.studentId))
     return groupStudents.filter((s) => !existing.has(s.id))
   }, [task, groupStudents])
@@ -151,12 +152,12 @@ export function TaskDetailPage() {
   }
   if (!task) return <LoadingState rows={4} />
 
-  const isPersonalWeak = !!task.weakWordCount && unitIds.length === 0
+  const isPersonalWeak = !!task.weakWordCount
   const unitMetas = unitIds.map((id) => unitLabel(idx, id))
   const bookNames = [...new Set(unitMetas.map((u) => u.bookName).filter(Boolean))]
   const wordCount = unitMetas.reduce((n, u) => n + u.wordCount, 0)
   const heading = isPersonalWeak
-    ? `每人最弱 ${task.weakWordCount} 词 · 听写`
+    ? '个性化听写'
     : unitIds.length <= 1
       ? (unitMetas[0]?.title ?? '学习任务')
       : `${unitMetas[0].title} 等 ${unitIds.length} 单元`
@@ -171,7 +172,8 @@ export function TaskDetailPage() {
   }
 
   const onAddLate = async () => {
-    if (lateJoiners.length === 0) return
+    if (adding || lateJoiners.length === 0) return
+    setAdding(true)
     setRosterErr(null)
     const ids = lateJoiners.map((s) => s.id)
     try {
@@ -189,6 +191,8 @@ export function TaskDetailPage() {
       } else {
         act.setError(e instanceof Error ? e.message : String(e))
       }
+    } finally {
+      setAdding(false)
     }
   }
 
@@ -223,7 +227,7 @@ export function TaskDetailPage() {
               <span>指定 {task.total} 人</span>
             )}
             {bookNames.length > 0 && <span>{bookNames.join('、')}</span>}
-            {wordCount > 0 && <span>{wordCount} 词</span>}
+            {!isPersonalWeak && wordCount > 0 && <span>{wordCount} 词</span>}
             {isPersonalWeak && <span>每人最多 {task.weakWordCount} 词</span>}
           </div>
         </div>
@@ -341,7 +345,7 @@ export function TaskDetailPage() {
       <section className="y-card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            {unitIds.length > 0 && (
+            {!isPersonalWeak && unitIds.length > 0 && (
               <Segmented<ViewMode>
                 label="查看维度"
                 value={viewMode}
@@ -381,12 +385,12 @@ export function TaskDetailPage() {
           {viewMode === 'students' && lateJoiners.length > 0 && (
             <div className="flex max-w-full flex-wrap items-center gap-2 rounded-2xl bg-[var(--sun-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--sun-ink)]">
               <span className="min-w-0 break-words">
-                新入班 {lateJoiners.length} 人（{lateJoiners.slice(0, 2).map((s) => s.displayName).join('、')}
-                {lateJoiners.length > 2 ? '…' : ''}）未含此任务
+                另有 {lateJoiners.length} 人（{lateJoiners.slice(0, 2).map((s) => s.displayName).join('、')}
+                {lateJoiners.length > 2 ? '…' : ''}）未收到任务
               </span>
               <button
                 type="button"
-                disabled={act.busy}
+                disabled={adding || act.busy}
                 onClick={() => void onAddLate()}
                 className="shrink-0 rounded-full bg-[var(--brand)] px-2.5 py-0.5 text-[#fffdf8] hover:opacity-90"
               >
@@ -508,7 +512,7 @@ export function TaskDetailPage() {
           </>
         )}
 
-        {task.groupId && !task.cancelledAt && (
+        {task.groupId && !task.cancelledAt && modules.includes('learn') && (
           <div className="flex items-center justify-between border-t border-[var(--line)] bg-[#faf7ef] px-4 py-2.5 text-xs text-[var(--ink-soft)]">
             <span>{rankingLabel(task.rankThreshold)}</span>
             <button

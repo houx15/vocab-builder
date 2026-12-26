@@ -1,26 +1,27 @@
+import { serverNow } from '../lib/serverClock'
+import { dateInTz } from './taskFormat'
 import type { UnitProgressStatus, WordStatus } from './types'
+
+const shanghaiTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
 
 export function fmtDate(isoStr: string | null | undefined): string {
   if (!isoStr) return '—'
-  const d = new Date(isoStr)
-  return `${d.getMonth() + 1}月${d.getDate()}日`
+  const [, month, day] = fmtDateFull(isoStr).split('-')
+  return `${Number(month)}月${Number(day)}日`
 }
 
 export function fmtDateFull(isoStr: string | null | undefined): string {
-  if (!isoStr) return '—'
-  const d = new Date(isoStr)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return isoStr ? dateInTz(new Date(isoStr)) : '—'
 }
 
 export function fmtDateTime(isoStr: string | null | undefined): string {
-  if (!isoStr) return '—'
-  const d = new Date(isoStr)
-  return `${fmtDate(isoStr)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return isoStr ? `${fmtDate(isoStr)} ${fmtTime(isoStr)}` : '—'
 }
 
 export function fmtTime(isoStr: string): string {
-  const d = new Date(isoStr)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return shanghaiTime.format(new Date(isoStr))
 }
 
 export function fmtDuration(ms: number): string {
@@ -40,9 +41,9 @@ export function fmtSeconds(ms: number | null | undefined): string {
 
 export function fmtRelative(isoStr: string | null | undefined): string {
   if (!isoStr) return '从未'
-  const diff = Date.now() - Date.parse(isoStr)
+  const diff = serverNow().getTime() - Date.parse(isoStr)
   const day = 86_400_000
-  if (diff < 0) {
+  if (diff < -1000) {
     const days = Math.ceil(-diff / day)
     return days <= 1 ? '明天' : `${days} 天后`
   }
@@ -79,12 +80,10 @@ export const UNIT_STATUS: Record<UnitProgressStatus, { label: string; cls: strin
   completed: { label: '已完成', cls: 'bg-[var(--status-mastered)] text-white' },
 }
 
-export const isPast = (isoStr: string | null | undefined) => !!isoStr && Date.parse(isoStr) < Date.now()
+export const isPast = (isoStr: string | null | undefined) => !!isoStr && Date.parse(isoStr) < serverNow().getTime()
 
-/** Today's local date as YYYY-MM-DD (for <input type="date" min>). */
 export function todayInputValue(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return dateInTz(serverNow())
 }
 
 /** A one-character meaning like 一 reads as a dash in small type: quote it. */

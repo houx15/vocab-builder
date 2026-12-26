@@ -20,7 +20,7 @@ vi.mock('./data', async (importOriginal) => {
     useTaskReport: vi.fn(),
     useMarkingQueue: vi.fn(() => ({ loading: false, error: null, errorStatus: null, fresh: true, data: { items: [] } })),
     useStudentProgress: vi.fn(),
-    useAllPacks: vi.fn(),
+    useRecordingPacks: vi.fn(),
     useRecordings: vi.fn(() => ({ loading: false, error: null, errorStatus: null, fresh: true, data: { items: [] } })),
     createTask: vi.fn(),
     changeTask: vi.fn(),
@@ -627,7 +627,7 @@ describe('Gates 2 & 6: BooksPanel modal & single recordings fetch on StudentDeta
     const recSpy = vi.mocked(data.useRecordings)
     vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb1', name: '示例' }, units: [] }))
     vi.mocked(data.useGroups).mockReturnValue(ok({ items: [] }))
-    vi.mocked(data.useAllPacks).mockReturnValue(
+    vi.mocked(data.useRecordingPacks).mockReturnValue(
       ok([
         { unit: { id: 'u1', title: 'Unit 1', order: 1, sticker: '' }, words: [], texts: [] },
         { unit: { id: 'u2', title: 'Unit 2', order: 2, sticker: '' }, words: [], texts: [] },

@@ -403,9 +403,10 @@ export function usePack(unitId: string | null) {
   return useQuery<Pack>(unitId ? `pack:${unitId}` : null, () => loadPack(unitId!))
 }
 
-/** Packs of every unit in the textbook (student detail lists all of them). */
-export function useAllPacks() {
-  return useQuery<Pack[]>('packs', () => loadIndex().then((idx) => Promise.all(idx.units.map((u) => loadPack(u.unit.id)))))
+/** Only load the pupil's authorised units when the recording list is expanded. */
+export function useRecordingPacks(ids: string[] | null) {
+  return useQuery<Pack[]>(ids ? `packs:${JSON.stringify(ids)}` : null,
+    () => Promise.all((ids ?? []).map(id => loadPack(id))))
 }
 
 // ---------------------------------------------------------------- books (decisions.md #75)

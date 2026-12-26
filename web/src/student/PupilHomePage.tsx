@@ -382,7 +382,7 @@ export function PupilHomePage() {
     const items = task.recipients[0]?.items ?? []
     const unitIds = [...new Set(items.map((it) => it.unitId))]
     const firstMeta = unitIds[0] ? unitMetaOf(index, unitIds[0]) : { title: '学习任务', bookId: '', bookName: '', wordCount: 0 }
-    const title = unitIds.length > 1 ? `${firstMeta.title} 等 ${unitIds.length} 单元` : firstMeta.title
+    const title = task.weakWordCount ? '个性化听写' : unitIds.length > 1 ? `${firstMeta.title} 等 ${unitIds.length} 单元` : firstMeta.title
     const allDone = entry.done
     const anyStarted = items.some((it) => !!it.completedAt || it.done > 0 || (it.quizDone ?? 0) > 0)
     const due = !allDone ? formatDueBadge(task.dueAt, tz) : null

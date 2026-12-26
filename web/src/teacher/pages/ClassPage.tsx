@@ -286,9 +286,6 @@ export function ClassPage() {
                   className="flex flex-col justify-between gap-1 bg-card px-4 py-3 transition-colors hover:bg-[#faf7ef]"
                 >
                   <span className="truncate font-bold text-ink">{m.name}</span>
-                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                    本周新掌握 {m.newWords} 词
-                  </span>
                 </Link>
               ))}
             </div>
