@@ -1309,3 +1309,146 @@
     }
   }
 }
+
+
+/* ==========================================================================
+   P3: 自学 (SelfStudyPage & UnitHubPage)
+   ========================================================================== */
+@layer components {
+  .self-study-page {
+    width: min(100%, 1040px);
+    margin-inline: auto;
+    padding: 20px 24px 36px;
+  }
+
+  .self-study-sub-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 13px;
+    border-radius: 11px;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink-soft);
+  }
+
+  .self-study-sub-btn:hover {
+    color: var(--brand);
+    border-color: #b7ccb0;
+  }
+
+  .book-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+
+  .book-pill:hover {
+    border-color: #b7ccb0;
+    color: var(--ink);
+  }
+
+  .book-pill.active {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #fffdf8;
+  }
+
+  .self-study-book-bar {
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    padding: 14px 16px;
+  }
+
+  .self-study-unit-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  @media (max-width: 720px) {
+    .self-study-page {
+      padding: 14px 14px 28px;
+    }
+
+    .self-study-unit-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .self-study-unit-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .self-study-unit-card:hover {
+    border-color: #b5caa9;
+    box-shadow: 0 4px 14px rgba(45, 58, 42, 0.06);
+  }
+
+  .unit-hub-modules {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  @media (max-width: 820px) {
+    .unit-hub-modules {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .unit-hub-mod-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    cursor: pointer;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .unit-hub-mod-card:hover:not(:disabled) {
+    border-color: #b5caa9;
+    box-shadow: 0 4px 14px rgba(45, 58, 42, 0.06);
+  }
+
+  .unit-hub-mod-ico {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    background: #eef4e7;
+    color: var(--brand);
+    flex: none;
+  }
+
+  .unit-hub-mod-ico.done {
+    background: var(--brand);
+    color: #fffdf8;
+  }
+}

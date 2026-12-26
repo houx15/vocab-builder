@@ -4,7 +4,8 @@ import { useSession } from './lib/session'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { CollectionPage, LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
 import { PupilHomePage } from './student/PupilHomePage'
-import { BookWordsPage, MyBooksPage, StudentPrintPage } from './student/books'
+import { SelfStudyPage, UnitHubPage } from './student/SelfStudyPage'
+import { BookWordsPage, StudentPrintPage } from './student/books'
 import { OfflineNotice } from './components/OfflineNotice'
 // Heavy areas are code-split so teacher and pupil first pages stay fast.
 const UnitLearnPage = lazy(() => import('./learn/UnitLearnPage').then((m) => ({ default: m.UnitLearnPage })))
@@ -39,7 +40,8 @@ export function App() {
             <Route path="/dictation/sheet" element={<DictationSheetPage />} />
             <Route path="/dictation/:attemptId" element={<RequireStudent><DictationPage /></RequireStudent>} />
             <Route path="/collection" element={<RequireStudent><CollectionPage /></RequireStudent>} />
-            <Route path="/books" element={<RequireStudent><MyBooksPage /></RequireStudent>} />
+            <Route path="/books" element={<RequireStudent><SelfStudyPage /></RequireStudent>} />
+            <Route path="/books/:bookId/units/:unitId" element={<RequireStudent><UnitHubPage /></RequireStudent>} />
             <Route path="/preview" element={<RequireStudent><PreviewPage /></RequireStudent>} />
             <Route path="/books/:bookId/preview" element={<RequireStudent><PreviewPage /></RequireStudent>} />
             <Route path="/books/:bookId/words" element={<RequireStudent><BookWordsPage /></RequireStudent>} />

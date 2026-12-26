@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
@@ -10,6 +10,7 @@ import { AnswerList } from './AnswerList'
 import { fetchActivity, type Activity } from './assignment'
 import { DEMO_ID, PACE_GAP_MS, PACE_LABEL, readProgress, readingsFor, writeProgress, type Pace, type Progress } from './practice'
 import { PhotoStep } from './PhotoStep'
+import { SelfCheckStep } from './SelfCheckStep'
 import { DictationPlayer, type PlayerItem, type PlayerSnapshot } from './player'
 import { SheetGrid } from './SheetGrid'
 import { Waveform } from './Waveform'
@@ -24,9 +25,13 @@ export function DictationPage() {
 
 function Session({ id, student }: { id: string; student: string }) {
   const nav = useNavigate()
+  const loc = useLocation()
+  const returnTo = new URLSearchParams(loc.search).get('return') || '/home'
+  const safeReturn = /^\/(?![/\\])/.test(returnTo) ? returnTo : '/home'
   const [d, setD] = useState<Activity>()
   const [st, setSt] = useState<Progress>()
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [version, setVersion] = useState(0)
 
@@ -56,7 +61,12 @@ function Session({ id, student }: { id: string; student: string }) {
     setRefreshing(true)
     setVersion((n) => n + 1)
   }
-  const close = () => { stopAudio(); nav('/home') }
+  const close = () => {
+    stopAudio()
+    void useSession.getState().loadGarden()
+    void useSession.getState().loadHome()
+    nav(safeReturn)
+  }
   const update = (next: Progress) => {
     if (!d) return
     writeProgress(student, d, next)
@@ -80,6 +90,11 @@ function Session({ id, student }: { id: string; student: string }) {
         </div>
       </header>
       <main className="dictation-main">
+        {notice && (
+          <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2.5 text-sm font-semibold text-[#7d5712]" role="status">
+            {notice}
+          </p>
+        )}
         {error && <p className="entry-error" role="alert">{error}</p>}
         {!d && (error ? <Button tone="grass" onClick={refresh}>再试一次</Button> : <p role="status">正在准备听写…</p>)}
         {d?.status === 'submitted' && (
@@ -102,9 +117,25 @@ function Session({ id, student }: { id: string; student: string }) {
         {editable && st && (
           <>
             {(st.stage === 'start' || st.stage === 'listen') && <Reading d={d} st={st} update={update} />}
-            {st.stage === 'photos' && d.status === 'assigned' && (
+            {st.stage === 'photos' && d.status === 'assigned' && d.selfCheck && (
+              <SelfCheckStep
+                d={d}
+                onLater={close}
+                onChecked={(result) => {
+                  writeProgress(student, d, null)
+                  setD(result)
+                }}
+                onHandOffToTeacher={(msg) => {
+                  setNotice(msg)
+                  refresh()
+                }}
+              />
+            )}
+            {st.stage === 'photos' && d.status === 'assigned' && !d.selfCheck && (
               <PhotoStep d={d} onLater={close} onSubmitted={(result) => {
                 writeProgress(student, d, null)
+                void useSession.getState().loadGarden()
+                void useSession.getState().loadHome()
                 setD(result)
               }} />
             )}
@@ -173,7 +204,7 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
           <ol className="dictation-rules">
             <li><span>1</span><p>普通纸也可以。照着示例画格子，按顺序写上编号。</p></li>
             <li><span>2</span><p>一格写一个词，<strong>上面英文，下面中文和词性</strong>。没听清可以重听，没写完可以暂停。</p></li>
-            <li><span>3</span><p>{d.status === 'practice' ? '写完自己对答案，不用拍照，也不会交给老师。' : '写完给听写纸拍照，交给老师核对。'}</p></li>
+            <li><span>3</span><p>{d.status === 'practice' ? '写完自己对答案，不用拍照，也不会交给老师。' : d.selfCheck ? '写完自己对照答案勾选对错，答对也能给小芽攒叶子。' : '写完给听写纸拍照，交给老师核对。'}</p></li>
           </ol>
         </div>
         <SampleSheet />
