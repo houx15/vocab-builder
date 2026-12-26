@@ -14,8 +14,8 @@ export function BookProgressBar({ counts, onClick, label, size = 'md' }: { count
   const parts = [
     { key: 'mastered', value: counts.mastered, color: 'var(--status-mastered)', name: '已掌握' },
     { key: 'graduated', value: counts.graduated, color: 'var(--status-graduated)', name: '长期记住' },
-    { key: 'learning', value: counts.learning, color: 'var(--status-learning)', name: '学习中' },
-    { key: 'dormant', value: counts.dormant, color: 'var(--status-dormant)', name: '沉睡' },
+    { key: 'learning', value: counts.learning, color: 'var(--status-learning)', name: '巩固中' },
+    { key: 'dormant', value: counts.dormant, color: 'var(--status-dormant)', name: '需加强' },
   ]
   const text = `${masteredOf(counts)} / ${counts.total}`
   const aria = `${label ? label + '：' : ''}已掌握 ${masteredOf(counts)} 个词，共 ${counts.total} 个`

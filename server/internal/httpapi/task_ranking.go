@@ -10,7 +10,7 @@ import (
 
 // Only the three leading display names and the caller's own result leave this handler.
 // Recompute after late offline submissions, using event time and the fixed roster.
-const rankingSQL = `
+const rankingScores = `
 WITH candidates AS (
  SELECT t.id,r.student_id,m.unit_id,m.word_ids,r.assigned_at,
  s.display_name
@@ -34,7 +34,8 @@ WITH candidates AS (
  row_number() OVER(ORDER BY accuracy DESC,student_id) slot,count(*) OVER() n
  FROM scores WHERE id=$2 AND unit_id=$3
 )
-SELECT display_name,accuracy,place,student_id=$4,slot,n>=$5,
+`
+const rankingSQL = rankingScores + `SELECT display_name,accuracy,place,student_id=$4,slot,n>=$5,
  CASE WHEN student_id=$4 THEN accuracy-(SELECT prev.accuracy FROM scores prev
  WHERE prev.student_id=$4 AND prev.unit_id<>$3 AND prev.finished<ranked.finished ORDER BY prev.finished DESC,prev.id LIMIT 1) END
 FROM ranked WHERE (n>=$5 AND slot<=3) OR student_id=$4 ORDER BY slot`
@@ -96,7 +97,7 @@ const weeklySQL = `
 WITH chosen AS (
  SELECT t.group_id,t.rank_enabled FROM student_group_members me
  JOIN learning_tasks t ON t.group_id=me.group_id AND t.teacher_id=$2
- WHERE me.student_id=$1 AND NOT t.legacy AND t.cancelled_at IS NULL
+ WHERE me.student_id=$1 AND t.weak_word_count IS NULL AND NOT t.legacy AND t.cancelled_at IS NULL
  ORDER BY t.assigned_at DESC,t.id LIMIT 1
 ), scores AS (
  SELECT s.id,s.display_name,

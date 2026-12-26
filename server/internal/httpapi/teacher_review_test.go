@@ -74,7 +74,7 @@ func TestMigratedWithdrawalEitherEntry(t *testing.T) {
 	w := makeWorld(e)
 	second, _ := studentWithBooks(e, w.t1, "legacy002", bookA)
 	ctx := t.Context()
-	if err := migrate.DownTo(ctx, e.pool, 8); err != nil {
+	if err := fixtureDownTo(ctx, e.pool, 8); err != nil {
 		t.Fatal(err)
 	}
 
@@ -316,7 +316,7 @@ func TestClassErrorsAndTaskGrid(t *testing.T) {
 			t.Fatal("wrong roster or unit")
 		}
 		row := objAt(r.body, "rows", 0)
-		if id == firstID && (row["studentId"] != w.s1id || row["masteredCount"] != float64(0)) || id == secondID && (row["studentId"] != sid || row["masteredCount"] != float64(13)) {
+		if id == firstID && (row["studentId"] != w.s1id || row["masteredCount"] != float64(0)) || id == secondID && (row["studentId"] != sid || row["masteredCount"] != float64(12)) {
 			t.Fatal("wrong mastery")
 		}
 	}

@@ -27,3 +27,6 @@ RETURNING *;
 SELECT ws.* FROM word_states ws
 JOIN students s ON s.id = ws.student_id
 WHERE s.teacher_id = $1 AND s.deleted_at IS NULL AND ws.unit_id = $2;
+
+-- name: ListBankStates :many
+SELECT * FROM word_states WHERE student_id = ANY(@ids::uuid[]);

@@ -129,8 +129,8 @@ export function FilterChip({
       onClick={onClick}
       className={`y-filter-chip ${active ? 'active' : ''} ${className}`}
     >
-      <span>{children}</span>
-      {count != null && <span className="y-filter-count tabular-nums">{count}</span>}
+      <span className="min-w-0 truncate">{children}</span>
+      {count != null && <span className="y-filter-count shrink-0 tabular-nums">{count}</span>}
     </button>
   )
 }

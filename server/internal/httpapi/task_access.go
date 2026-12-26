@@ -47,6 +47,9 @@ func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessR
 	}
 	var effects []api.RevocationEffect
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := teacherLock(ctx, tx); err != nil {
+			return err
+		}
 		students, _, err := roster(ctx, tx, b.GroupId, b.StudentIds)
 		if err != nil {
 			return err
@@ -54,6 +57,9 @@ func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessR
 		q := db.New(tx)
 		if isRevoke {
 			effects, err = s.revocationEffects(ctx, tx, students, *b)
+			if err == nil {
+				err = s.checkWithdrawal(ctx, tx, effects)
+			}
 			if err != nil || preview {
 				return err
 			}

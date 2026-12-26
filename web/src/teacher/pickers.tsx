@@ -1,3 +1,4 @@
+import { GradeGroupedBookOptions, groupBooksByGrade } from '../components/BookPicker'
 import type { ContentIndex } from '../gen/content.zod'
 import { booksOf } from './data'
 import type { Group } from './types'
@@ -21,13 +22,9 @@ export function BookSelect({
 }) {
   const books = booksOf(idx)
   return (
-    <select id={id} className={`${inputCls} ${className}`} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select id={id} className={`${inputCls} max-w-full ${className}`} value={value} onChange={(e) => onChange(e.target.value)}>
       {allowDefault && <option value="">默认（{books[0]?.name ?? '第一册'}）</option>}
-      {books.map((b) => (
-        <option key={b.id} value={b.id}>
-          {b.name}
-        </option>
-      ))}
+      <GradeGroupedBookOptions books={books} />
     </select>
   )
 }
@@ -65,10 +62,12 @@ export function GroupChips({ groups, value, onChange, emptyHint }: { groups: Gro
             type="button"
             aria-pressed={on}
             onClick={() => onChange(on ? value.filter((x) => x !== g.id) : [...value, g.id])}
-            className={`min-h-11 rounded-xl border-2 px-3 font-display text-sm ${on ? 'border-ink bg-sun' : 'border-ink/20 bg-white text-ink-soft hover:border-ink/40'}`}
+            className={`min-h-11 max-w-full rounded-xl border-2 px-3 font-display text-sm ${on ? 'border-ink bg-sun' : 'border-ink/20 bg-white text-ink-soft hover:border-ink/40'}`}
           >
-            {on ? '✓ ' : ''}
-            {g.name}
+            <span className="block truncate">
+              {on ? '✓ ' : ''}
+              {g.name}
+            </span>
           </button>
         )
       })}
@@ -91,28 +90,47 @@ export function GroupTags({ groups, ids }: { groups: Group[]; ids: string[] }) {
   )
 }
 
-/** Toggle chips for choosing books (开通的册). */
+/** Toggle chips for choosing books (开通的册). Groups cleanly by grade when > 6 books exist. */
 export function BookChips({ idx, value, onChange, disabled = [] }: { idx: ContentIndex | null | undefined; value: string[]; onChange: (ids: string[]) => void; disabled?: string[] }) {
+  const books = booksOf(idx)
+  const { hasGrades, groups } = groupBooksByGrade(books)
+  const renderBtn = (b: { id: string; name: string }, label = b.name) => {
+    const on = value.includes(b.id) || disabled.includes(b.id)
+    const locked = disabled.includes(b.id)
+    return (
+      <button
+        key={b.id}
+        type="button"
+        aria-pressed={on}
+        disabled={locked}
+        onClick={() => onChange(value.includes(b.id) ? value.filter((x) => x !== b.id) : [...value, b.id])}
+        className={`min-h-9 max-w-full rounded-xl border-2 px-3 font-display text-sm ${on ? 'border-ink bg-sun' : 'border-ink/20 bg-white text-ink-soft hover:border-ink/40'} ${locked ? 'opacity-60' : ''}`}
+        title={locked ? '已开通' : b.name}
+      >
+        {on ? '✓ ' : ''}
+        {label}
+      </button>
+    )
+  }
+
+  if (books.length > 6 && hasGrades) {
+    return (
+      <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border border-[var(--line)] bg-[#faf7ef] p-2 sm:grid-cols-2" role="group" aria-label="选择册">
+        {groups.map((g) => (
+          <div key={g.key} className="flex items-center justify-between gap-2 rounded-lg bg-card px-2.5 py-1.5">
+            <span className="text-xs font-bold text-[var(--ink-soft)]">{g.label}</span>
+            <div className="flex gap-1.5">
+              {g.books.map((b) => renderBtn(b, b.termLabel))}
+            </div>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="选择册">
-      {booksOf(idx).map((b) => {
-        const on = value.includes(b.id) || disabled.includes(b.id)
-        const locked = disabled.includes(b.id)
-        return (
-          <button
-            key={b.id}
-            type="button"
-            aria-pressed={on}
-            disabled={locked}
-            onClick={() => onChange(value.includes(b.id) ? value.filter((x) => x !== b.id) : [...value, b.id])}
-            className={`min-h-11 rounded-xl border-2 px-3 font-display text-sm ${on ? 'border-ink bg-sun' : 'border-ink/20 bg-white text-ink-soft hover:border-ink/40'} ${locked ? 'opacity-60' : ''}`}
-            title={locked ? '已开通' : undefined}
-          >
-            {on ? '✓ ' : ''}
-            {b.name}
-          </button>
-        )
-      })}
+      {books.map((b) => renderBtn(b))}
     </div>
   )
 }

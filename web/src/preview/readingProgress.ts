@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, call } from '../lib/api'
 import { flushOutbox, listOutbox, savePosition } from '../lib/outbox'
+import { markPendingHomeWatering } from '../lib/watering'
+import { effectiveMood } from '../lib/sprout'
 import { useSession } from '../lib/session'
 import type { PreviewUnit } from './content'
 
@@ -49,7 +51,7 @@ export function readingState(student: string, unit: string, ids: string[], remot
   }
 }
 
-export function useReadingProgress(unit: string | null, ids: string[], taskId?: string | null, auto = true) {
+export function useReadingProgress(unit: string | null, ids: string[], taskId?: string | null, auto = true, waterOnReturn = false) {
   const student = useSession(s => s.student?.id) ?? ''
   const [done, setDone] = useState(new Set<string>())
   const [saved, setSaved] = useState(false)
@@ -135,7 +137,18 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
     if (withoutAudio) parts.forEach(id => silent.current.add(id))
     latest.current = next
     setDone(next)
-    if (auto && next.size === ids.length) completion.current = save(next, true)
+    if (auto && next.size === ids.length) {
+      completion.current = save(next, true)
+      // Only an actual last turn can trigger the home animation. Restore/replay never does.
+      if (waterOnReturn && unit && student) {
+        const garden = useSession.getState().garden
+        const prevMood = garden ? effectiveMood(garden) : 'well'
+        void completion.current.then(result => {
+          if (!result || result.error || (!result.confirmed && result.volatile)) return
+          markPendingHomeWatering(student, { eventKey: `read:${unit}:${taskId ?? 'self'}`, prevMood, gained: 0 })
+        })
+      }
+    }
     else void save(next, false)
   }
   return { done, markDone, ready, saved, error, silent: silent.current,

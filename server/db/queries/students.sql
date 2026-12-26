@@ -84,3 +84,6 @@ DELETE FROM sessions WHERE user_type = 'student' AND user_id = $1;
 
 -- name: HardDeleteStudent :execrows
 DELETE FROM students WHERE id = $1;
+
+-- name: EraseStudyIntervals :exec
+DELETE FROM study_intervals WHERE student_id=$1;

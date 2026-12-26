@@ -12,9 +12,11 @@ import './teacher.css'
 
 const AssignPage = lazy(() => import('./pages/AssignPage').then((m) => ({ default: m.AssignPage })))
 const BookTestPage = lazy(() => import('./pages/BookTests').then((m) => ({ default: m.BookTestPage })))
+const ClassPage = lazy(() => import('./pages/ClassPage').then((m) => ({ default: m.ClassPage })))
 const ContentPage = lazy(() => import('./pages/ContentPage').then((m) => ({ default: m.ContentPage })))
 const CredentialSheetPage = lazy(() => import('./pages/CredentialSheetPage').then((m) => ({ default: m.CredentialSheetPage })))
 const DictationReviewPage = lazy(() => import('./pages/DictationReviewPage').then((m) => ({ default: m.DictationReviewPage })))
+const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })))
 const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage').then((m) => ({ default: m.StudentDetailPage })))
 const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })))
 const TaskDetailPage = lazy(() => import('./pages/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })))
@@ -90,6 +92,8 @@ export function TeacherApp() {
                 <Route index element={<Navigate to={`${base}/data`} replace />} />
                 <Route path="today" element={<Navigate to={`${base}/data`} replace />} />
                 <Route path="data" element={<OverviewPage />} />
+                <Route path="history" element={<HistoryPage />} />
+                <Route path="groups/:groupId" element={<ClassPage />} />
                 <Route path="tasks/:taskId" element={<TaskDetailPage />} />
                 <Route path="reports/:taskId" element={<TaskReportPage />} />
                 <Route path="assign" element={<AssignPage />} />
@@ -188,7 +192,13 @@ const SECTIONS: ReadonlyArray<{ key: string; label: string; shortLabel: string; 
     label: '学情',
     shortLabel: '学情',
     icon: 'overview',
-    match: (p, b) => p === `${b}/data` || p.startsWith(`${b}/tasks/`) || p.startsWith(`${b}/reports/`) || p.startsWith(`${b}/dictation/`),
+    match: (p, b) =>
+      p === `${b}/data` ||
+      p === `${b}/history` ||
+      p.startsWith(`${b}/groups/`) ||
+      p.startsWith(`${b}/tasks/`) ||
+      p.startsWith(`${b}/reports/`) ||
+      p.startsWith(`${b}/dictation/`),
   },
   {
     key: 'assign',
@@ -216,7 +226,7 @@ const SECTIONS: ReadonlyArray<{ key: string; label: string; shortLabel: string; 
 function TeacherLayout() {
   const base = useTeacherBase()
   const { pathname } = useLocation()
-  const overview = useTasks({ scope: 'active' }).data
+  const overview = useTasks({ view: 'desk' }).data
   const students = useStudents().data?.items
   const groups = useGroups().data?.items
   const pendingCount = overview?.pendingMark ?? 0

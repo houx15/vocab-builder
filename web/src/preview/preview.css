@@ -19,6 +19,9 @@
   border-radius: 16px;
   border: 1px solid var(--line);
 }
+/* The shared reader can sit inside a narrow teacher panel on a wide screen. */
+.preview-embedded .preview-card { max-width: calc(100% - 12px); }
+.preview-embedded .preview-card[data-opposite] { max-width: calc(50% - 12px); }
 .preview-reader button { cursor: pointer; }
 .preview-reader button:disabled { opacity: .35; cursor: default; }
 .preview-bar {

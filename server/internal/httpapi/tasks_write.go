@@ -54,7 +54,7 @@ func roster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, explicit *[]uuid.U
 
 // Lock the previewed pupils and their current memberships. Never expand a
 // class ID to its latest roster at publish time.
-func previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.UUID) ([]db.Student, *string, error) {
+func (s *Server) previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.UUID) ([]db.Student, *string, error) {
 	students, _, err := roster(ctx, tx, nil, &ids)
 	if err != nil || group == nil {
 		return students, nil, err
@@ -90,6 +90,13 @@ func previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.
 	if len(missing) > 0 {
 		conflict.Message = strings.Join(missing, "、") + " 已不在" + name + "，请核对名单。"
 		return nil, nil, conflict
+	}
+	groups, err := s.classBooks(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c := bookSet(groups[*group]); len(c.BookIds) == 0 {
+		return nil, nil, s.classGap(c.Missing)
 	}
 	return students, &name, nil
 }
@@ -128,6 +135,9 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 	var existingConflictCode string
 	var existingConflictMsg string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := teacherLock(ctx, tx); err != nil {
+			return err
+		}
 		// The unique key serializes concurrent retries. Failed validations roll back
 		// the reservation, so the same form can still be corrected and sent.
 		tag, err := tx.Exec(ctx, `INSERT INTO task_publications(teacher_id,request_id,task_id,input_digest)
@@ -151,7 +161,7 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 		if !due.After(now) {
 			return errBadRequest("截止日期不能早于今天。")
 		}
-		students, name, err := previewRoster(ctx, tx, b.GroupId, b.StudentIds)
+		students, name, err := s.previewRoster(ctx, tx, b.GroupId, b.StudentIds)
 		if err != nil {
 			return err
 		}
@@ -200,7 +210,7 @@ LIMIT 1`, mustTeacher(ctx), due, now.Add(-24*time.Hour), wantStudents, wantMods)
 		seen := map[string]bool{}
 		ordinal := 0
 		for _, unit := range b.Units {
-			u, ok := s.content.Unit(unit.UnitId)
+			u, ok := s.content.PublishedUnit(unit.UnitId)
 			if !ok || seen[unit.UnitId] {
 				return errBadRequest("单元无效或重复。")
 			}
@@ -240,8 +250,17 @@ type assignedModule struct{ Unit, Module, Version string }
 func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, students []db.Student, now time.Time, due *time.Time) error {
 	var pace string
 	var shuffle bool
-	if err := tx.QueryRow(ctx, "SELECT pace,shuffle FROM learning_tasks WHERE id=$1", id).Scan(&pace, &shuffle); err != nil {
+	var count *int
+	if err := tx.QueryRow(ctx, "SELECT pace,shuffle,weak_word_count FROM learning_tasks WHERE id=$1", id).Scan(&pace, &shuffle, &count); err != nil {
 		return err
+	}
+	if count != nil {
+		b := api.PersonalInput{Count: *count, RequestId: id, Shuffle: shuffle, Pace: api.DictationPace(pace)}
+		papers, err := s.personalPapers(ctx, tx, students, b, now)
+		if err != nil {
+			return err
+		}
+		return savePersonal(ctx, tx, id, papers.Items, b.Pace, now, due)
 	}
 	rows, err := tx.Query(ctx, "SELECT unit_id,module,version FROM task_modules WHERE task_id=$1 ORDER BY ordinal", id)
 	if err != nil {
@@ -252,7 +271,25 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		return err
 	}
 	q := db.New(tx)
-	teacher := mustTeacher(ctx)
+	readers, err := s.readBooks(ctx, q, students)
+	if err != nil {
+		return err
+	}
+	var books []string
+	seen := map[string]bool{}
+	for _, m := range modules {
+		u, ok := s.content.PublishedUnit(m.Unit)
+		if !ok {
+			return errNotFound("单元")
+		}
+		if !seen[u.BookID] {
+			books = append(books, u.BookID)
+			seen[u.BookID] = true
+		}
+	}
+	if gaps := missingBooks(readers, books); len(gaps) > 0 {
+		return s.gapError(gaps)
+	}
 	for _, st := range students {
 		tag, err := tx.Exec(ctx, "INSERT INTO task_recipients(task_id,student_id,assigned_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", id, st.ID, now)
 		if err != nil {
@@ -261,17 +298,11 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		if tag.RowsAffected() == 0 {
 			continue
 		}
-		granted := map[string]bool{}
+
 		for _, m := range modules {
-			u, ok := s.content.Unit(m.Unit)
+			u, ok := s.content.PublishedUnit(m.Unit)
 			if !ok || u.TextbookID != st.TextbookID || u.PackVersion != m.Version {
 				return errConflict("edition_changed", "请核对学生的教材和单元版本。")
-			}
-			if !granted[u.BookID] {
-				if _, err = s.grantBooks(ctx, q, st.ID, teacher, []string{u.BookID}, "assignment", nil); err != nil {
-					return err
-				}
-				granted[u.BookID] = true
 			}
 			if m.Module != "dictate" {
 				continue
@@ -286,6 +317,9 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 
 func (s *Server) AddTaskRecipients(ctx context.Context, req api.AddTaskRecipientsRequestObject) (api.AddTaskRecipientsResponseObject, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := teacherLock(ctx, tx); err != nil {
+			return err
+		}
 		var due *time.Time
 		var group *uuid.UUID
 		var wasClass bool
@@ -294,7 +328,7 @@ func (s *Server) AddTaskRecipients(ctx context.Context, req api.AddTaskRecipient
 		if err != nil {
 			return notFoundIfNoRows(err, "有效任务")
 		}
-		students, _, err := previewRoster(ctx, tx, group, req.Body.StudentIds)
+		students, _, err := s.previewRoster(ctx, tx, group, req.Body.StudentIds)
 		if err != nil {
 			return err
 		}
@@ -331,7 +365,7 @@ func (s *Server) ChangeTask(ctx context.Context, req api.ChangeTaskRequestObject
 	if !cancel && b.RankEnabled == nil && b.Note == nil {
 		return nil, errBadRequest("请选择要修改的项目。")
 	}
-	tag, err := s.pool.Exec(ctx, `WITH changed AS (UPDATE learning_tasks SET rank_enabled=coalesce($3,rank_enabled),note=coalesce($6,note),
+	tag, err := s.pool.Exec(ctx, `WITH changed AS (UPDATE learning_tasks SET rank_enabled=weak_word_count IS NULL AND coalesce($3,rank_enabled),note=coalesce($6,note),
  cancelled_at=CASE WHEN $4 THEN coalesce(cancelled_at,$5) ELSE cancelled_at END
  WHERE id=$1 AND teacher_id=$2 RETURNING id,legacy),
  withdrawn AS (DELETE FROM student_assignments a USING changed c WHERE $4 AND c.legacy AND a.id=c.id)

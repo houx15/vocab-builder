@@ -18,6 +18,7 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/db"
 	"github.com/houx15/vocab-builder/server/internal/mastery"
+	"github.com/houx15/vocab-builder/server/internal/spelling"
 )
 
 // ---------------------------------------------------------------- state mapping
@@ -73,6 +74,11 @@ func pgDate(d mastery.Date) pgtype.Date {
 // studentUnit returns the unit if it belongs to the student's textbook and to a book granted
 // to the student (decisions.md #75).
 func (s *Server) studentUnit(st db.Student, g grantSet, unitID string) (*content.Unit, bool) {
+	u, ok := s.ownedUnit(st, g, unitID)
+	return u, ok && !u.Hidden
+}
+
+func (s *Server) ownedUnit(st db.Student, g grantSet, unitID string) (*content.Unit, bool) {
 	u, ok := s.content.Unit(unitID)
 	if !ok || u.TextbookID != st.TextbookID || !g.has(u.BookID) {
 		return nil, false
@@ -92,7 +98,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 	if err != nil {
 		return nil, err
 	}
-	grants, err := s.grantsOf(ctx, s.q, st.ID)
+	grants, err := allGrants(ctx, s.q, st.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +117,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 	var ok []valid
 	touched := map[string]string{} // word id -> unit id (for the response)
 	for _, a := range req.Body.Attempts {
-		u, inTextbook := s.studentUnit(st, grants, a.UnitId)
+		u, inTextbook := s.ownedUnit(st, grants, a.UnitId)
 		switch {
 		case !inTextbook:
 			reject(a.Id, "unit_not_accessible", "这个单元不在你开通的册里。")
@@ -266,15 +272,19 @@ func (s *Server) ensureDailyReview(ctx context.Context, studentID uuid.UUID, now
 	today := mastery.LocalDate(now, s.mp.Location)
 	rows, err := s.q.ListDailyReview(ctx, db.ListDailyReviewParams{StudentID: studentID, ReviewDate: pgDate(today)})
 	if err != nil || len(rows) > 0 {
+		rows = slices.DeleteFunc(rows, func(r db.DailyReview) bool { u, ok := s.content.Unit(r.UnitID); return ok && u.Hidden })
 		return rows, today, err
 	}
 	states, err := s.q.ListWordStatesForStudent(ctx, studentID)
 	if err != nil {
 		return nil, today, err
 	}
-	ms := make([]mastery.State, len(states))
-	for i, w := range states {
-		ms[i] = toMastery(w)
+	ms := make([]mastery.State, 0, len(states))
+	for _, w := range states {
+		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+			continue
+		}
+		ms = append(ms, toMastery(w))
 	}
 	items, total := mastery.BuildDailyReview(ms, now, s.mp)
 	if len(items) == 0 {
@@ -352,9 +362,12 @@ func (s *Server) GetRelearnList(ctx context.Context, _ api.GetRelearnListRequest
 	if err != nil {
 		return nil, err
 	}
-	ms := make([]mastery.State, len(states))
-	for i, w := range states {
-		ms[i] = toMastery(w)
+	ms := make([]mastery.State, 0, len(states))
+	for _, w := range states {
+		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+			continue
+		}
+		ms = append(ms, toMastery(w))
 	}
 	out := api.RelearnList{Items: []api.RelearnItem{}, Stages: s.relearnStages()}
 	for _, m := range mastery.RelearnList(ms) {
@@ -401,7 +414,11 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	if err != nil {
 		return nil, err
 	}
-	units, err := s.unitProgressList(st.TextbookID, grants, states, progress, now)
+	view, err := s.displayBank(ctx, st, grants, states, now)
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.unitProgressList(st.TextbookID, grants, states, progress, now, view)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +443,7 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	books := []api.StudentBook{}
 	for _, b := range s.grantedBooks(st.TextbookID, grants) {
 		bu, _, _ := s.bookUnits(st.TextbookID, b.ID)
-		books = append(books, api.StudentBook{BookId: b.ID, BookName: b.Name, GrantedAt: grants[b.ID].GrantedAt, WordCounts: s.wordCounts(bu, byWord, now)})
+		books = append(books, api.StudentBook{BookId: b.ID, BookName: b.Name, GrantedAt: grants[b.ID].GrantedAt, WordCounts: s.wordCounts(bu, byWord, now, view)})
 	}
 	tests, err := s.studentTestSummaries(ctx, st.ID)
 	if err != nil {
@@ -434,6 +451,9 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	}
 	relearn := 0
 	for _, w := range states {
+		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+			continue
+		}
 		if w.NeedsRelearn && w.GraduatedAt == nil {
 			relearn++
 		}
@@ -480,7 +500,7 @@ func (s *Server) studentAssignments(ctx context.Context, studentID uuid.UUID, un
 }
 
 // unitProgressList builds per-unit progress + word status counts for the granted books of a textbook.
-func (s *Server) unitProgressList(textbookID string, g grantSet, states []db.WordState, progress []db.UnitProgress, now time.Time) ([]api.UnitProgress, error) {
+func (s *Server) unitProgressList(textbookID string, g grantSet, states []db.WordState, progress []db.UnitProgress, now time.Time, view bankView) ([]api.UnitProgress, error) {
 	tb, ok := s.content.Textbook(textbookID)
 	if !ok {
 		return []api.UnitProgress{}, nil
@@ -510,7 +530,7 @@ func (s *Server) unitProgressList(textbookID string, g grantSet, states []db.Wor
 		}
 		counts := api.WordStatusCounts{Total: len(u.Words)}
 		for _, w := range u.Words {
-			switch s.wordStateDTO(byWord[w.ID], w.ID, u.ID, now).Status {
+			switch view.display(lexeme{spelling.Normalize(w.Text), w.Zh}, s.wordStateDTO(byWord[w.ID], w.ID, u.ID, now).Status) {
 			case api.WordStatusNotStarted:
 				counts.NotStarted++
 			case api.WordStatusLearning:
@@ -548,7 +568,7 @@ func (s *Server) errorStats(ctx context.Context, studentID uuid.UUID, textbookID
 		}
 	}
 	for _, r := range rows {
-		u, ok := s.content.Unit(r.UnitID)
+		u, ok := s.content.PublishedUnit(r.UnitID)
 		if !ok || r.WordID == nil {
 			continue
 		}
@@ -605,11 +625,11 @@ func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressR
 	if err != nil {
 		return nil, err
 	}
-	grants, err := s.grantsOf(ctx, s.q, st.ID)
+	grants, err := allGrants(ctx, s.q, st.ID)
 	if err != nil {
 		return nil, err
 	}
-	u, ok := s.studentUnit(st, grants, req.UnitId)
+	u, ok := s.ownedUnit(st, grants, req.UnitId)
 	if !ok {
 		return nil, errNotFound("单元")
 	}
@@ -728,11 +748,11 @@ func (s *Server) ListMyWordStates(ctx context.Context, req api.ListMyWordStatesR
 	if err != nil {
 		return nil, err
 	}
-	grants, err := s.grantsOf(ctx, s.q, st.ID)
+	grants, err := allGrants(ctx, s.q, st.ID)
 	if err != nil {
 		return nil, err
 	}
-	u, ok := s.studentUnit(st, grants, req.Params.UnitId)
+	u, ok := s.ownedUnit(st, grants, req.Params.UnitId)
 	if !ok {
 		return nil, errNotFound("单元")
 	}

@@ -1,3 +1,4 @@
+import { serverNow } from '../lib/serverClock'
 import type { ContentIndex } from '../gen/content.zod'
 import type { ModuleKey } from '../components/DesignPrimitives'
 import type { TaskUnitInput } from './types'
@@ -32,14 +33,15 @@ export function fmtDue(dueAt: string | null | undefined, tz = 'Asia/Shanghai'): 
   const endMs = Date.parse(dueAt)
   // Exclusive midnight -> 1 minute prior gives the actual local deadline day
   const inclusive = new Date(endMs - 60_000)
-  const todayYmd = dateInTz(new Date(), tz)
+  const now = serverNow()
+  const todayYmd = dateInTz(now, tz)
   const dueYmd = dateInTz(inclusive, tz)
   const [ty, tm, td] = todayYmd.split('-').map(Number)
   const [dy, dm, dd] = dueYmd.split('-').map(Number)
   const diffDays = Math.round((Date.UTC(dy, dm - 1, dd) - Date.UTC(ty, tm - 1, td)) / 86_400_000)
   const wd = WEEKDAYS[new Date(Date.UTC(dy, dm - 1, dd)).getUTCDay()]
   const md = `${dm}月${dd}日`
-  if (endMs <= Date.now()) return { text: `已截止（${md}）`, short: '已截止', urgent: true, past: true }
+  if (endMs <= now.getTime()) return { text: `已截止（${md}）`, short: '已截止', urgent: true, past: true }
   if (diffDays === 0) return { text: `今天截止（${md}）`, short: '今天截止', urgent: true, past: false }
   if (diffDays === 1) return { text: `明天截止（${md} ${wd}）`, short: '明天截止', urgent: true, past: false }
   return { text: `${md} ${wd}截止（剩 ${diffDays} 天）`, short: `剩 ${diffDays} 天`, urgent: false, past: false }

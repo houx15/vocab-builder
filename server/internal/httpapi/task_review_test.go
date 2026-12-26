@@ -174,7 +174,7 @@ func TestLegacyDuplicatePapers(t *testing.T) {
 		}
 		want(t, w.t1.post(v1+"tasks", in), 200, "assign")
 	}
-	if err := migrate.DownTo(t.Context(), e.pool, 9); err != nil {
+	if err := fixtureDownTo(t.Context(), e.pool, 9); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.pool.Exec(t.Context(), `WITH extra AS (INSERT INTO dictations(id,teacher_id,student_id,title,pace,words,created_at)

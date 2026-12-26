@@ -18,6 +18,14 @@ import { preload, sfx, stopAudio } from '../lib/audio'
 import { loadReviewLists } from '../lib/prefetch'
 import { flushAttempts } from '../lib/attempts'
 import { useSession } from '../lib/session'
+import { effectiveMood, isSproutKind, stageFromLeaves, type SproutMood } from '../lib/sprout'
+import {
+  claimWateringOnce,
+  computeGainedWords,
+  preloadWateringAssets,
+  syncGardenAfterEndWatering,
+} from '../lib/watering'
+import { WateringMoment } from './WateringMoment'
 import { Mascot } from '../components/Mascot'
 import { Button, StarBurst } from '../components/ui'
 import { JoinedWord } from '../components/Block'
@@ -282,6 +290,43 @@ function ReviewSession({
     }
   }
 
+  const garden = useSession((s) => s.garden)
+  const studentId = useSession((s) => s.student?.id)
+  const prevGardenRef = useRef<{ mood: SproutMood; leaves: number | undefined } | null>(null)
+  const reviewRunKeyRef = useRef(round?.sessionId ? `practice:${round.sessionId}` : `review:${Date.now()}`)
+  const [wateringInfo, setWateringInfo] = useState<{ play: boolean; prevMood: SproutMood; gained: number } | null>(null)
+
+  useEffect(() => {
+    const g = useSession.getState().garden
+    if (!prevGardenRef.current) {
+      prevGardenRef.current = { mood: effectiveMood(g), leaves: g?.leaves }
+    }
+    preloadWateringAssets(isSproutKind(g?.sproutKind) ? g.sproutKind : 'sprout2', g ? stageFromLeaves(g.leaves) : 0)
+  }, [])
+
+  useEffect(() => {
+    if (phase !== 'done' || !didReview || wateringInfo) return
+    const prev = prevGardenRef.current ?? { mood: effectiveMood(useSession.getState().garden), leaves: useSession.getState().garden?.leaves }
+    const shouldPlay = claimWateringOnce(studentId, reviewRunKeyRef.current)
+    const gainedNow = computeGainedWords(prev.leaves, useSession.getState().garden?.leaves)
+    setWateringInfo({ play: shouldPlay, prevMood: prev.mood, gained: gainedNow })
+    if (shouldPlay) {
+      useSession.getState().markGardenWell()
+      syncGardenAfterEndWatering(studentId, useSession.getState().garden, gainedNow)
+    }
+    void flushAttempts()
+      .then(() => useSession.getState().loadGarden())
+      .then((g) => {
+        if (!g) return
+        const exactGained = computeGainedWords(prev.leaves, g.leaves)
+        setWateringInfo((cur) => (cur ? { ...cur, gained: exactGained } : cur))
+        if (shouldPlay) {
+          useSession.getState().markGardenWell()
+          syncGardenAfterEndWatering(studentId, g, exactGained)
+        }
+      })
+  }, [phase, didReview, wateringInfo, studentId])
+
   return (
     <div className="paper min-h-full flex flex-col">
       <header className="lesson-top">
@@ -390,7 +435,20 @@ function ReviewSession({
         {phase === 'done' && (
           <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="welcome-card gap-4 mt-4 relative">
             <StarBurst show={didReview} count={16} />
-            <div className="welcome-art"><Mascot size={178} mood={didReview ? 'celebrate' : 'idle'} /></div>
+            <div className="welcome-art">
+              {didReview ? (
+                <WateringMoment
+                  kind={isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'}
+                  stage={stageFromLeaves(garden?.leaves ?? 0)}
+                  fromMood={wateringInfo?.prevMood ?? 'well'}
+                  gained={wateringInfo?.gained ?? 0}
+                  play={wateringInfo?.play ?? false}
+                  mode="complete"
+                />
+              ) : (
+                <Mascot size={178} mood="idle" />
+              )}
+            </div>
             <h2 className="font-display text-3xl">
               {didReview ? (isBankPractice ? '这组词练完啦！' : '今天的复习完成啦！') : '暂时没有要练的词'}
             </h2>

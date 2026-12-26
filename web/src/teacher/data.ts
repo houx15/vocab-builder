@@ -216,24 +216,26 @@ export function useAssignments() {
   return useQuery<AssignmentList>('assignments', () => call(api.GET('/assignments')))
 }
 
-export type TaskPeriodQuery = { groupId?: string; scope?: 'active' | 'all'; from?: string; to?: string }
+export type TaskPeriodQuery = NonNullable<import('../gen/api').paths['/tasks']['get']['parameters']['query']>
 
 export function useTasks(q: TaskPeriodQuery = {}) {
-  const key = `tasks:${q.groupId ?? ''}:${q.scope ?? 'active'}:${q.from ?? ''}:${q.to ?? ''}`
-  return useQuery<TaskOverview>(key, () =>
-    call(
-      api.GET('/tasks', {
-        params: {
-          query: {
-            ...(q.groupId ? { groupId: q.groupId } : {}),
-            ...(q.scope ? { scope: q.scope } : {}),
-            ...(q.from ? { from: q.from } : {}),
-            ...(q.to ? { to: q.to } : {}),
-          },
-        },
-      }),
-    ),
-  )
+  return useQuery<TaskOverview>(`tasks:${JSON.stringify(q)}`, () => call(api.GET('/tasks', { params: { query: q } })))
+}
+
+export function useClassOverview(id?: string) {
+  return useQuery(id ? `groups:overview:${id}` : null, () =>
+    call(api.GET('/groups/{id}/overview', { params: { path: { id: id! } } })))
+}
+
+export function usePupilOverview(id?: string) {
+  return useQuery(id ? `students:overview:${id}` : null, () =>
+    call(api.GET('/students/{id}/overview', { params: { path: { id: id! } } })))
+}
+
+export function useCommonBooks(ids: string[]) {
+  const studentIds = [...new Set(ids)].sort()
+  return useQuery(studentIds.length ? `students:common:${studentIds.join(',')}` : null, () =>
+    call(api.POST('/books/common', { body: { studentIds } })))
 }
 
 export function useTask(id: string | undefined) {
@@ -401,9 +403,10 @@ export function usePack(unitId: string | null) {
   return useQuery<Pack>(unitId ? `pack:${unitId}` : null, () => loadPack(unitId!))
 }
 
-/** Packs of every unit in the textbook (student detail lists all of them). */
-export function useAllPacks() {
-  return useQuery<Pack[]>('packs', () => loadIndex().then((idx) => Promise.all(idx.units.map((u) => loadPack(u.unit.id)))))
+/** Only load the pupil's authorised units when the recording list is expanded. */
+export function useRecordingPacks(ids: string[] | null) {
+  return useQuery<Pack[]>(ids ? `packs:${JSON.stringify(ids)}` : null,
+    () => Promise.all((ids ?? []).map(id => loadPack(id))))
 }
 
 // ---------------------------------------------------------------- books (decisions.md #75)
@@ -541,4 +544,14 @@ export function useAction() {
     }
   }, [])
   return { busy, error, setError, run }
+}
+
+export type PersonalInput = import('../lib/api').Schemas['PersonalInput']
+export type PersonalResult = import('../lib/api').Schemas['PersonalResult']
+
+/** Omit the token for a preview. Submit that exact form with its token to publish. */
+export async function personalDictation(body: PersonalInput): Promise<PersonalResult> {
+  const result = await call(api.POST('/personal-dictation', { body }))
+  if (result.taskId) invalidateAll()
+  return result
 }

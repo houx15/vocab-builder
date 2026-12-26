@@ -9,19 +9,19 @@ type BookWordStates = components['schemas']['BookWordStates']
 /** Status names and colours for the word list (graduated shows as mastered, spec 7.1). */
 export const LIST_STATUS: Record<WordStatus, { label: string; bg: string; fg: string }> = {
   not_started: { label: '未学', bg: 'var(--status-not-started)', fg: 'var(--ink-soft)' },
-  learning: { label: '学习中', bg: 'var(--status-learning)', fg: 'var(--ink)' },
+  learning: { label: '巩固中', bg: 'var(--status-learning)', fg: 'var(--ink)' },
   mastered: { label: '已掌握', bg: 'var(--status-mastered)', fg: '#fff' },
   graduated: { label: '已掌握', bg: 'var(--status-graduated)', fg: '#fff' },
-  dormant: { label: '沉睡', bg: 'var(--status-dormant)', fg: 'var(--ink)' },
+  dormant: { label: '需加强', bg: 'var(--status-dormant)', fg: 'var(--ink)' },
 }
 
 type Filter = 'all' | 'not_started' | 'learning' | 'mastered' | 'dormant'
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'all', label: '全部' },
   { id: 'not_started', label: '未学' },
-  { id: 'learning', label: '学习中' },
+  { id: 'learning', label: '巩固中' },
   { id: 'mastered', label: '已掌握' },
-  { id: 'dormant', label: '沉睡' },
+  { id: 'dormant', label: '需加强' },
 ]
 
 const matches = (f: Filter, s: WordStatus) => f === 'all' || f === s || (f === 'mastered' && s === 'graduated')

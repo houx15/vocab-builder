@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon'
 import { api, call, type Schemas } from '../../lib/api'
 import { errMessage, invalidateAll, useAction, useTeacherBase } from '../data'
 import { completeMark, graded, paceLabel, scoreText, type Dictation, type Mark, type Verdict } from '../dictation'
+import { fmtDue } from '../taskFormat'
 import { fmtDateTime } from '../format'
 import { Field, inputCls, LoadError, Modal, Notice, PageHeader, Panel, Spinner, TButton } from '../ui'
 
@@ -132,8 +133,8 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
   return (
     <>
       <PageHeader
-        title={`${displayName} · ${work.title}`}
-        subtitle={`学号 ${studentNumber} · ${words.length} 个词 · 速度${paceLabel[work.pace]} · ${fmtDateTime(work.createdAt)} 布置${work.dueAt ? ' · 截止 ' + fmtDateTime(work.dueAt) : ''}`}
+        title={<span className="text-balance">{displayName} · {work.title}</span>}
+        subtitle={`学号 ${studentNumber} · ${words.length} 个词 · 速度${paceLabel[work.pace]} · ${fmtDateTime(work.createdAt)} 布置${work.dueAt ? ' · ' + fmtDue(work.dueAt).text : ''}`}
         actions={published && !!missed.length && !redo && <TButton onClick={() => setConfirm('redo')}>错词再听写</TButton>}
       />
       {status === 'assigned' && <Notice className="mb-4">待交卷。学生提交照片后就可以复核。</Notice>}
@@ -177,7 +178,7 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
               {draft && <p role="status" className="font-semibold text-ink">AI 草稿 · 请对照原图核对识别内容，修改有误的判断。</p>}
               <p>只计拼写分。{!pending ? '请核对分数，在下方写评语并发布。'
                 : draft ? '请逐题核对待复核项。看清原图后，可以一次确认本题剩余项。'
-                : '先标出错题和空题，确认其余项目无误后，点「其余全对」。'}离开后草稿不会保存。</p>
+                : '先标出错题和空题，再确认其余全对。'}离开后草稿不会保存。</p>
               <div role="progressbar" aria-label="已填写题数" aria-valuenow={completed.length} aria-valuemax={words.length}
                 className="h-1.5 overflow-hidden rounded-full bg-ink/10">
                 <div className="h-full rounded-full bg-grass" style={{ width: `${completed.length / words.length * 100}%` }} />

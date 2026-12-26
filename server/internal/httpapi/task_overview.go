@@ -11,8 +11,11 @@ import (
 
 // The overview never loads handwriting, answer text, leaf history or detailed
 // reports. Keep event IDs only while de-duplicating overlapping assignments.
-var overviewSQL = selectedTasks + `
-SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,
+var overviewSQL = selectedTasks + overviewBody
+var pagedOverviewSQL = taskSelection("AND t.id=ANY($10::uuid[])") + overviewBody
+
+const overviewBody = `
+SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,
  b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.word_ids),
  CASE WHEN b.legacy AND (b.until IS NULL OR up.completed_at<b.until) THEN up.completed_at ELSE rr.at END,
  a.ids,a.words,a.correct,a.finished,p.total,p.submitted,p.finished,p.pending,p.answers
@@ -40,24 +43,42 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, overviewSQL, f.teacher, nil, nil, from, to, f.active, s.now(), false, f.group)
+	query := overviewSQL
+	args := []any{f.teacher, nil, f.student, from, to, f.active, s.now(), false, f.group}
+	if f.ids != nil {
+		query = pagedOverviewSQL
+		args = append(args, f.ids)
+	}
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	var card *api.TaskCard
 	var pupil api.TaskAttention
+	var progress api.DeskPupil
 	wrongWords := make(map[[2]string]struct{})
 	var complete, onTime bool
-	var attempts, errors int
+	var attempts, errors, pupilAttempts int
 	board := newTotals()
 
 	finishPupil := func() {
 		if pupil.StudentId == uuid.Nil {
 			return
 		}
+		if pupilAttempts > 0 {
+			v := 100 * float32(pupilAttempts-pupil.Errors) / float32(pupilAttempts)
+			progress.Accuracy = &v
+		}
+		pupilAttempts = 0
 		pupil.WrongWordCount = len(wrongWords)
 		clear(wrongWords)
+		if !complete {
+			progress.CompletedAt = nil
+		}
+		if card.Pupils != nil {
+			*card.Pupils = append(*card.Pupils, progress)
+		}
 		card.Total++
 		switch {
 		case complete:
@@ -105,7 +126,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		var words []string
 		var correct []bool
 		var papers [][]answerEvent
-		err = rows.Scan(&c.Id, &c.GroupId, &c.GroupName, &c.AssignedAt, &c.DueAt, &c.CancelledAt, &c.RankEnabled,
+		err = rows.Scan(&c.Id, &c.GroupId, &c.GroupName, &c.AssignedAt, &c.DueAt, &c.CancelledAt, &c.RankEnabled, &c.WeakWordCount,
 			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &prior, &ids, &words, &correct, &learned, &total, &submitted, &handed, &waiting, &papers)
 		if err != nil {
 			return out, err
@@ -114,6 +135,9 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 			finishPupil()
 			finishTask()
 			c.Attention = []api.TaskAttention{}
+			if f.ids != nil || f.student != nil {
+				c.Pupils = &[]api.DeskPupil{}
+			}
 			out.Tasks = append(out.Tasks, c)
 			card = &out.Tasks[len(out.Tasks)-1]
 			attempts, errors = 0, 0
@@ -122,6 +146,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		if pupil.StudentId != who.StudentId {
 			finishPupil()
 			pupil = who
+			progress = api.DeskPupil{StudentId: who.StudentId, Name: who.Nickname}
 			pupil.NotStarted = true
 			complete, onTime = true, true
 		}
@@ -141,6 +166,13 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		if module == "dictate" && total > 0 && submitted == total {
 			finished = handed
 		}
+		progress.Total++
+		if finished != nil {
+			progress.Done++
+			if progress.CompletedAt == nil || finished.After(*progress.CompletedAt) {
+				progress.CompletedAt = finished
+			}
+		}
 		if finished == nil {
 			complete = false
 		} else if card.DueAt != nil && !finished.Before(*card.DueAt) {
@@ -154,10 +186,15 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 
 		add := func(e answerEvent) {
 			attempts++
+			pupilAttempts++
 			if !e.Correct {
 				errors++
 				pupil.Errors++
-				wrongWords[[2]string{unit, e.Word}] = struct{}{}
+				source := unit
+				if e.Unit != "" {
+					source = e.Unit
+				}
+				wrongWords[[2]string{source, e.Word}] = struct{}{}
 			}
 			board.add(s, unit, pupil.StudentId, e)
 		}

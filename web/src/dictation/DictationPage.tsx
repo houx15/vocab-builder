@@ -2,12 +2,19 @@ import { ReturnLink, usePupilBack } from '../student/pupilBack'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
-import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
 import { ApiFailure } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
-import { useOutboxSummary } from '../lib/outbox'
+import { onOutboxDelivered, useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
+import { effectiveMood, isSproutKind, stageFromLeaves, type SproutMood } from '../lib/sprout'
+import {
+  claimWateringOnce,
+  computeGainedWords,
+  preloadWateringAssets,
+  syncGardenAfterEndWatering,
+} from '../lib/watering'
+import { WateringMoment } from '../student/WateringMoment'
 import { formatDueBadge } from '../student/PupilHomePage'
 import { AnswerList } from './AnswerList'
 import { fetchActivity, type Activity } from './assignment'
@@ -36,6 +43,47 @@ function Session({ id, student }: { id: string; student: string }) {
   const [version, setVersion] = useState(0)
   const [queuedLocal, setQueuedLocal] = useState(false)
   const outbox = useOutboxSummary(student)
+  const failedPaper = outbox.failedItems.find(e => 'dictationId' in e && e.dictationId === id)
+  const garden = useSession((s) => s.garden)
+  const [wateringInfo, setWateringInfo] = useState<{ play: boolean; prevMood: SproutMood; gained: number } | null>(null)
+
+  useEffect(() => {
+    const g = useSession.getState().garden
+    preloadWateringAssets(isSproutKind(g?.sproutKind) ? g.sproutKind : 'sprout2', g ? stageFromLeaves(g.leaves) : 0)
+  }, [])
+
+  const triggerFinishWatering = (dictationId: string, online: boolean) => {
+    const beforeGarden = useSession.getState().garden
+    const prevMood = effectiveMood(beforeGarden)
+    const prevLeaves = beforeGarden?.leaves
+    const shouldPlay = claimWateringOnce(student, `dictation:${dictationId}`)
+    setWateringInfo({ play: shouldPlay, prevMood, gained: 0 })
+    if (shouldPlay) {
+      useSession.getState().markGardenWell()
+      syncGardenAfterEndWatering(student, useSession.getState().garden, 0)
+    }
+    if (online) {
+      void useSession.getState().loadGarden().then((g) => {
+        if (!g) return
+        const gained = computeGainedWords(prevLeaves, g.leaves)
+        setWateringInfo((cur) => (cur ? { ...cur, gained } : cur))
+        if (shouldPlay) {
+          useSession.getState().markGardenWell()
+          syncGardenAfterEndWatering(student, g, gained)
+        }
+      })
+    }
+  }
+
+  // Re-read this paper after reconnect. A delivery for another paper is not proof of receipt.
+  useEffect(() => {
+    if (!queuedLocal) return
+    return onOutboxDelivered((owner, kinds) => {
+      if (owner === student && (kinds.has('dictation_photos') || kinds.has('dictation_check'))) {
+        setVersion(n => n + 1)
+      }
+    })
+  }, [queuedLocal, student])
 
   useEffect(() => {
     let live = true
@@ -49,7 +97,12 @@ function Session({ id, student }: { id: string; student: string }) {
         setError('暂时没有可听写的单词，请找老师确认教材是否已开通。')
         return
       }
-      if (task.status === 'published' || task.status === 'submitted') writeProgress(student, task, null)
+      if (task.status === 'published' || task.status === 'submitted') {
+        writeProgress(student, task, null)
+        setQueuedLocal(false)
+        setWateringInfo(null)
+        setError('')
+      }
       setSt(readProgress(student, id, task))
       setD(task)
     }, (e) => {
@@ -104,10 +157,18 @@ function Session({ id, student }: { id: string; student: string }) {
         )}
         {queuedLocal && (
           <section className="sticker dictation-card items-center text-center">
-            <Mascot size={128} mood="happy" />
-            <h1 className="font-display text-2xl font-semibold">已保存在本机</h1>
-            <p className="text-base text-ink-soft">联网后会自动交上，不会丢，不用重复提交。</p>
+            <WateringMoment
+              kind={isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'}
+              stage={stageFromLeaves(garden?.leaves ?? 0)}
+              fromMood={wateringInfo?.prevMood ?? 'well'}
+              gained={wateringInfo?.gained ?? 0}
+              play={wateringInfo?.play ?? false}
+              mode="complete"
+            />
+            <h1 className="font-display text-2xl font-semibold">{failedPaper ? '还没交上' : '已保存在本机'}</h1>
+            <p className="text-base text-ink-soft">{failedPaper ? failedPaper.error || '请回首页查看。' : '联网后会自动交上，不用重复提交。'}</p>
             <div className="dictation-start-actions">
+              {error && <Button tone="white" onClick={refresh} disabled={refreshing}>刷新结果</Button>}
               <Button tone="grass" onClick={close}>返回</Button>
             </div>
           </section>
@@ -116,7 +177,14 @@ function Session({ id, student }: { id: string; student: string }) {
         {!d && (error ? <Button tone="grass" onClick={refresh}>再试一次</Button> : <p role="status">正在准备听写…</p>)}
         {d?.status === 'submitted' && (
           <section className="sticker dictation-card items-center text-center">
-            <Mascot size={134} mood="happy" />
+            <WateringMoment
+              kind={isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'}
+              stage={stageFromLeaves(garden?.leaves ?? 0)}
+              fromMood={wateringInfo?.prevMood ?? 'well'}
+              gained={wateringInfo?.gained ?? 0}
+              play={wateringInfo?.play ?? false}
+              mode="complete"
+            />
             <h1 className="font-display text-3xl font-semibold">已交给老师</h1>
             {d.photoCount > 0 ? (
               <p className="text-lg">提交了 {d.photoCount} 张照片，等待老师核对。你可以先回首页，稍后再看结果。</p>
@@ -140,9 +208,11 @@ function Session({ id, student }: { id: string; student: string }) {
                 onLater={close}
                 onChecked={(result) => {
                   writeProgress(student, d, null)
+                  triggerFinishWatering(d.id, true)
                   setD(result)
                 }}
                 onQueuedOffline={() => {
+                  triggerFinishWatering(d.id, false)
                   setQueuedLocal(true)
                 }}
                 onHandOffToTeacher={(msg) => {
@@ -156,11 +226,12 @@ function Session({ id, student }: { id: string; student: string }) {
                 d={d}
                 onLater={close}
                 onQueuedOffline={() => {
+                  triggerFinishWatering(d.id, false)
                   setQueuedLocal(true)
                 }}
                 onSubmitted={(result) => {
                   writeProgress(student, d, null)
-                  void useSession.getState().loadGarden()
+                  triggerFinishWatering(d.id, true)
                   void useSession.getState().loadHome()
                   setD(result)
                 }}

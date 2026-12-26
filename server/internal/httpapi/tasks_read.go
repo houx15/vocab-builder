@@ -13,21 +13,34 @@ import (
 
 // Both dashboards use the same roster and cutoffs. First answers are ordered by
 // occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
-var selectedTasks = `
+var selectedTasks = taskSelection("")
+
+func taskSelection(filter string) string {
+	return `
 WITH selected AS (
- SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled AND (NOT $8 OR ` + eligibleRoster + `) AS rank_enabled,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
+ SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled AND (NOT $8 OR ` + eligibleRoster + `) AS rank_enabled,t.weak_word_count,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
  r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
  least(t.cancelled_at,$5::timestamptz) AS until
  FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id
  JOIN students s ON s.id=r.student_id AND s.teacher_id=t.teacher_id AND s.deleted_at IS NULL
- JOIN task_modules m ON m.task_id=t.id
- WHERE t.teacher_id=$1 AND ($2::uuid IS NULL OR t.id=$2) AND ($3::uuid IS NULL OR r.student_id=$3)
+ JOIN LATERAL (
+  SELECT unit_id,module,ordinal,word_ids,version FROM task_modules WHERE task_id=t.id
+  UNION ALL
+  -- Anchor the single paper once, even if it spans several units.
+  SELECT p.unit_id,'dictate',0,ARRAY(SELECT w->>'wordId' FROM jsonb_array_elements(d.words) w),'personal'
+  FROM task_papers p JOIN dictations d ON d.id=p.dictation_id
+  WHERE t.weak_word_count IS NOT NULL AND p.task_id=t.id AND p.student_id=r.student_id
+    AND p.unit_id=d.words->0->>'unitId'
+ ) m ON true
+ WHERE t.teacher_id=$1 ` + filter + ` AND ($2::uuid IS NULL OR t.id=$2) AND ($3::uuid IS NULL OR r.student_id=$3)
  AND ($4::timestamptz IS NULL OR coalesce(t.due_at,'infinity')>$4 AND coalesce(t.cancelled_at,'infinity')>$4)
  AND ($5::timestamptz IS NULL OR r.assigned_at<$5)
  AND (NOT $6 OR t.cancelled_at IS NULL AND (t.due_at IS NULL OR t.due_at>$7))
  AND (NOT $8 OR t.cancelled_at IS NULL) AND ($9::uuid IS NULL OR t.group_id=$9)
 )
 `
+
+}
 
 const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
   FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
@@ -46,18 +59,21 @@ const creditedPapers = ` FROM task_papers own
    CASE WHEN $5::timestamptz IS NULL OR paper.published_at<$5 THEN paper.published_at END published_at,
    CASE WHEN paper.published_at IS NOT NULL AND ($5::timestamptz IS NULL OR paper.published_at<$5)
     AND (b.until IS NULL OR paper.submitted_at<b.until)
-   THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(paper.verdicts) WITH ORDINALITY AS v(value,n)) END answers
+   THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'unit',paper.words->(n::int-1)->>'unitId','word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(paper.verdicts) WITH ORDINALITY AS v(value,n)) END answers
  ) d
  WHERE b.module='dictate' AND own.task_id=b.id AND own.student_id=b.student_id AND own.unit_id=b.unit_id
 `
 
-var boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
+var boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,b.pace,b.shuffle,b.note,b.pupil_note,
  b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
  b.word_ids,up.completed_at,rr.at,rp.position,
  a.spelled,a.answered,a.correct,a.finished,a.answers,a.spelled_words,a.quizzed_words,
  p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,p.next_paper,
  (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
- (b.module='learn' OR (b.module='dictate' AND NOT EXISTS (SELECT 1 FROM task_modules lm WHERE lm.task_id=b.id AND lm.unit_id=b.unit_id AND lm.module='learn'))) AND l.student_id=b.student_id AND l.unit_id=b.unit_id AND l.earned_at>=b.received AND ($5::timestamptz IS NULL OR l.earned_at<$5)
+ (b.module='learn' OR (b.module='dictate' AND NOT EXISTS (SELECT 1 FROM task_modules lm WHERE lm.task_id=b.id AND lm.unit_id=b.unit_id AND lm.module='learn'))) AND l.student_id=b.student_id AND (b.weak_word_count IS NULL AND l.unit_id=b.unit_id OR b.weak_word_count IS NOT NULL AND EXISTS(
+ SELECT FROM task_papers x JOIN dictations dx ON x.dictation_id=dx.id CROSS JOIN LATERAL jsonb_array_elements(dx.words) w
+ WHERE x.task_id=b.id AND x.student_id=b.student_id AND x.unit_id=l.unit_id AND w->>'zh'=l.meaning AND l.spelling=btrim(regexp_replace(lower(translate(btrim(regexp_replace(normalize(w->>'text', NFKC),
+       '[[:space:]]+', ' ', 'g')), '’‘´'||chr(96), repeat(chr(39),4))), '[.]$', '')))) AND l.earned_at>=b.received AND ($5::timestamptz IS NULL OR l.earned_at<$5)
  AND (b.cancelled_at IS NULL OR l.earned_at<b.cancelled_at OR EXISTS (
  SELECT 1 FROM task_papers tp JOIN dictations dp ON dp.id=tp.dictation_id
  WHERE tp.task_id=b.id AND tp.student_id=b.student_id AND tp.unit_id=b.unit_id
@@ -89,6 +105,7 @@ LEFT JOIN LATERAL (
 ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
 
 type taskFilter struct {
+	ids                  []uuid.UUID
 	teacher              uuid.UUID
 	task, student, group *uuid.UUID
 	from, to             *string
@@ -165,7 +182,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 		var leaves []string
 		var papers, pending []uuid.UUID
 		var nextPaper *uuid.UUID
-		err = rows.Scan(&task.Id, &task.GroupId, &task.GroupName, &task.AssignedAt, &task.DueAt, &task.CancelledAt, &task.RankEnabled, &task.Pace, &task.Shuffle, &task.Note, &who.Note,
+		err = rows.Scan(&task.Id, &task.GroupId, &task.GroupName, &task.AssignedAt, &task.DueAt, &task.CancelledAt, &task.RankEnabled, &task.WeakWordCount, &task.Pace, &task.Shuffle, &task.Note, &who.Note,
 			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &wordIDs, &prior, &read, &item.Position,
 			&spell, &answered, &correct, &learned, &answers, &spelledWords, &quizzedWords, &papers, &submitted, &marked, &handed, &pending, &paperAnswers, &nextPaper, &leaves)
 		size := len(wordIDs)
@@ -316,6 +333,10 @@ func (s *Server) ListTasks(ctx context.Context, req api.ListTasksRequestObject) 
 			return nil, err
 		}
 	}
+	if p.View != nil || p.Limit != nil || p.Cursor != nil || p.StudentId != nil || p.AssignedFrom != nil || p.AssignedTo != nil || p.DueFrom != nil || p.DueTo != nil || p.Incomplete != nil {
+		board, err := s.desk(ctx, p)
+		return api.ListTasks200JSONResponse(board), err
+	}
 	board, err := s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), group: p.GroupId, from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
 	if err == nil {
 		err = s.attendance(ctx, &board)
@@ -330,6 +351,9 @@ func (s *Server) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api
 
 func (s *Server) TaskReport(ctx context.Context, req api.TaskReportRequestObject) (api.TaskReportResponseObject, error) {
 	t, err := s.teacherTask(ctx, req.Id, req.Params.StudentId)
+	if err == nil && req.Params.StudentId != nil && len(t.Recipients) == 1 {
+		err = s.personalSummary(ctx, &t)
+	}
 	return api.TaskReport200JSONResponse(t), err
 }
 

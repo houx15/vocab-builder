@@ -12,6 +12,7 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/content"
 	"github.com/houx15/vocab-builder/server/internal/db"
 	"github.com/houx15/vocab-builder/server/internal/mastery"
+	"github.com/houx15/vocab-builder/server/internal/spelling"
 )
 
 func ratio(n, total int) float64 {
@@ -114,11 +115,15 @@ func (s *Server) GetStudentProgress(ctx context.Context, req api.GetStudentProgr
 	if err != nil {
 		return nil, err
 	}
-	units, err := s.unitProgressList(st.TextbookID, grants, states, progress, now)
+	view, err := s.displayBank(ctx, st, grants, states, now)
 	if err != nil {
 		return nil, err
 	}
-	books, err := s.studentBookDetails(ctx, st, grants, states, now)
+	units, err := s.unitProgressList(st.TextbookID, grants, states, progress, now, view)
+	if err != nil {
+		return nil, err
+	}
+	books, err := s.studentBookDetails(ctx, st, grants, states, now, view)
 	if err != nil {
 		return nil, err
 	}
@@ -213,29 +218,49 @@ func (s *Server) reviewCalendar(ctx context.Context, studentID uuid.UUID, states
 }
 
 func (s *Server) wordGrid(ctx context.Context, u *content.Unit, students []db.Student, now time.Time) (api.WordGrid, error) {
-	states, err := s.q.ListWordStatesForTeacherUnit(ctx, db.ListWordStatesForTeacherUnitParams{TeacherID: mustTeacher(ctx), UnitID: u.ID})
+	readers, err := s.readBooks(ctx, s.q, students)
 	if err != nil {
 		return api.WordGrid{}, err
 	}
-	type key struct {
-		student [16]byte
-		word    string
+	// Keep cross-book evidence for this unit without loading an entire
+	// class's lifetime of unrelated answers for each grid.
+	wanted := map[lexeme]bool{}
+	for _, w := range u.Words {
+		wanted[lexeme{spelling.Normalize(w.Text), w.Zh}] = true
 	}
-	byKey := map[key]*db.WordState{}
-	for i := range states {
-		byKey[key{states[i].StudentID, states[i].WordID}] = &states[i]
+	ids := []string{}
+	if tb, ok := s.content.Textbook(u.TextbookID); ok {
+		for _, edition := range tb.Units {
+			for _, w := range edition.Words {
+				if wanted[lexeme{spelling.Normalize(w.Text), w.Zh}] {
+					ids = append(ids, w.ID)
+				}
+			}
+		}
+	}
+	banks, err := s.readBanks(ctx, readers, now, bankScope{wordIDs: ids})
+	if err != nil {
+		return api.WordGrid{}, err
 	}
 	grid := api.WordGrid{UnitId: u.ID, Words: []api.WordGridColumn{}, Rows: []api.WordGridRow{}}
 	colMastered := make([]int, len(u.Words))
 	for _, st := range students {
 		row := api.WordGridRow{StudentId: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, Cells: []api.WordStatus{}}
+		current := make([]api.WordGridRowCurrent, 0, len(u.Words))
+		row.Current = &current
 		for j, w := range u.Words {
-			status := s.wordStateDTO(byKey[key{st.ID, w.ID}], w.ID, u.ID, now).Status
-			row.Cells = append(row.Cells, status)
-			if countsAsMastered(status) {
-				row.MasteredCount++
-				colMastered[j]++
+			status := api.WordGridRowCurrent("not_started")
+			k := lexeme{spelling.Normalize(w.Text), w.Zh}
+			legacy := banks[st.ID].display(k, api.WordStatusNotStarted)
+			if r := banks[st.ID][k]; r != nil {
+				status = api.WordGridRowCurrent(r.Status)
+				if r.Status == "mastered" {
+					row.MasteredCount++
+					colMastered[j]++
+				}
 			}
+			current = append(current, status)
+			row.Cells = append(row.Cells, legacy)
 		}
 		row.MasteryRatio = ratio(row.MasteredCount, len(u.Words))
 		grid.Rows = append(grid.Rows, row)

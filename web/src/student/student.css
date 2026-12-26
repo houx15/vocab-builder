@@ -55,6 +55,10 @@
 
 .welcome-card { display: flex; flex-direction: column; align-items: center; width: min(100%, 510px); padding: 28px; text-align: center; }
 .welcome-art { width: min(220px, 100%); height: 192px; display: grid; place-items: center; background: #ebf0e0; border-radius: 48%; margin-bottom: 14px; }
+.welcome-art:has(.watering-scene) { width: 100%; max-width: 340px; height: auto; min-height: 260px; padding: 6px 0 8px; border-radius: 36px; margin-bottom: 18px; }
+@media (max-width: 430px) {
+  .welcome-art:has(.watering-scene) { min-height: 236px; border-radius: 28px; margin-bottom: 14px; }
+}
 .welcome-card > .entry-link { margin-top: 8px; }
 
 @media (max-width: 620px) {

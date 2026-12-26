@@ -12,6 +12,14 @@ import { completeBookTest, getBookTest, loadPending, sendAnswer, type StudentBoo
 import { assetUrl, promptImage, loadPack, type Pack, type Word } from '../lib/content'
 import { uuid } from '../lib/rng'
 import { useSession } from '../lib/session'
+import { effectiveMood, isSproutKind, stageFromLeaves, type SproutMood } from '../lib/sprout'
+import {
+  claimWateringOnce,
+  computeGainedWords,
+  preloadWateringAssets,
+  syncGardenAfterEndWatering,
+} from '../lib/watering'
+import { WateringMoment } from './WateringMoment'
 import './student.css'
 
 /**
@@ -45,6 +53,13 @@ function BookTestSession({ testId }: { testId: string }) {
   const [typed, setTyped] = useState('')
   const [pending, setPending] = useState(false)
   const [retrySubmission, setRetrySubmission] = useState(0)
+  const [wateringInfo, setWateringInfo] = useState<{ play: boolean; prevMood: SproutMood; gained: number } | null>(null)
+  const studentId = useSession((s) => s.student?.id)
+
+  useEffect(() => {
+    const g = useSession.getState().garden
+    preloadWateringAssets(isSproutKind(g?.sproutKind) ? g.sproutKind : 'sprout2', g ? stageFromLeaves(g.leaves) : 0)
+  }, [])
   const shownAt = useRef(0)
 
   // load: send anything left from last time, then take the server's position
@@ -140,8 +155,19 @@ function BookTestSession({ testId }: { testId: string }) {
         return
       }
       try {
+        const beforeGarden = useSession.getState().garden
+        const prevMood = effectiveMood(beforeGarden)
+        const prevLeaves = beforeGarden?.leaves
         const result = await completeBookTest(testId)
         if (!live) return
+        const shouldPlay = claimWateringOnce(studentId, `booktest:${testId}`)
+        const afterGarden = await useSession.getState().loadGarden()
+        const gained = computeGainedWords(prevLeaves, afterGarden?.leaves)
+        setWateringInfo({ play: shouldPlay, prevMood, gained })
+        if (shouldPlay) {
+          useSession.getState().markGardenWell()
+          syncGardenAfterEndWatering(studentId, afterGarden ?? useSession.getState().garden, gained)
+        }
         setTest(result)
         void useSession.getState().loadHome()
       } catch {
@@ -150,7 +176,7 @@ function BookTestSession({ testId }: { testId: string }) {
     }
     void finish()
     return () => { live = false }
-  }, [allDone, testId, retrySubmission])
+  }, [allDone, testId, retrySubmission, studentId])
 
   const onKey = useCallback((ch: string) => setTyped((t) => (t.length < 40 ? t + ch : t)), [])
   const onBackspace = useCallback(() => setTyped((t) => t.slice(0, -1)), [])
@@ -168,7 +194,7 @@ function BookTestSession({ testId }: { testId: string }) {
       </main>
     )
   if (!test) return <div className="paper h-full flex items-center justify-center"><Mascot size={120} mood="think" /></div>
-  if (test.result) return <BookTestResult test={test} packs={packs} />
+  if (test.result) return <BookTestResult test={test} packs={packs} wateringInfo={wateringInfo} />
 
   const total = items.length
   const done = Math.min(total, answered.size)
@@ -234,14 +260,30 @@ function BookTestSession({ testId }: { testId: string }) {
   )
 }
 
-function BookTestResult({ test, packs }: { test: StudentBookTest; packs: Packs }) {
+function BookTestResult({
+  test,
+  packs,
+  wateringInfo,
+}: {
+  test: StudentBookTest
+  packs: Packs
+  wateringInfo: { play: boolean; prevMood: SproutMood; gained: number } | null
+}) {
   const r = test.result!
+  const garden = useSession((s) => s.garden)
   const unitOf = new Map(test.items.map((i) => [i.wordId, i.unitId]))
   return (
     <main className="book-test" aria-label="测试结果">
       <section className="welcome-card relative overflow-hidden">
         <StarBurst show={r.percent >= 90} count={16} />
-        <Mascot size={150} mood={r.percent >= 70 ? 'celebrate' : 'happy'} />
+        <WateringMoment
+          kind={isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'}
+          stage={stageFromLeaves(garden?.leaves ?? 0)}
+          fromMood={wateringInfo?.prevMood ?? 'well'}
+          gained={wateringInfo?.gained ?? 0}
+          play={wateringInfo?.play ?? false}
+          mode="complete"
+        />
         <p className="font-display text-lg">毕业测试 · {test.test.bookName}</p>
         <h1 className="font-display book-test-score" data-testid="test-percent">{r.percent}%</h1>
         <p className="text-lg">写对了 {r.correctCount} 个，共 {r.totalCount} 个词</p>

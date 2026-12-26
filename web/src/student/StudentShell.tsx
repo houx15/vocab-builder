@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '../components/Brand'
 import { Icon, type IconName } from '../components/Icon'
 import { useSession } from '../lib/session'
+import { isSproutKind, stageFromLeaves } from '../lib/sprout'
+import { preloadWateringAssets } from '../lib/watering'
 
 const NAV_ITEMS: readonly { to: string; icon: IconName; label: string; match: (p: string) => boolean }[] = [
   {
@@ -29,7 +31,13 @@ export function StudentShell({ children }: { children: ReactNode }) {
   const nav = useNavigate()
   const { pathname } = useLocation()
   const student = useSession((s) => s.student)
+  const garden = useSession((s) => s.garden)
   const logout = useSession((s) => s.logout)
+
+  useEffect(() => {
+    const kind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
+    preloadWateringAssets(kind, garden ? stageFromLeaves(garden.leaves) : 0)
+  }, [garden])
 
   return (
     <div className="student-shell-v2">

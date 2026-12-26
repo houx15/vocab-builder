@@ -257,16 +257,18 @@ func TestBookGrantsGateAndUndo(t *testing.T) {
 		}
 	}
 
-	// assigning a unit of an ungranted book grants it (source assignment, linked to the assignment)
+	// Even an older client must grant the book explicitly before publishing.
 	sid2, _ := studentWithBooks(e, t1, "3002", bookA)
-	r = t1.post("/api/v1/assignments", map[string]any{"unitId": unitB1, "studentIds": []string{sid, sid2}})
-	want(t, r, 200, "assign")
-	if r.body["created"].(float64) != 2 || r.body["granted"].(float64) != 1 {
-		t.Fatalf("assign: %s", r.raw)
+	body := map[string]any{"unitId": unitB1, "studentIds": []string{sid, sid2}}
+	want(t, t1.post(v1+"assignments", body), 409, "no implicit grant")
+	if e.count("SELECT count(*) FROM student_assignments WHERE student_id=$1", sid) != 0 {
+		t.Fatal("partial publication")
 	}
-	if e.count(`SELECT count(*) FROM book_grants g JOIN student_assignments a ON a.id = g.assignment_id
-		WHERE g.student_id=$1 AND g.book_id=$2 AND g.source='assignment' AND a.unit_id=$3`, sid2, bookB, unitB1) != 1 {
-		t.Fatal("assignment grant not recorded")
+	want(t, t1.post(v1+"students:grantBooks", map[string]any{"studentIds": []string{sid2}, "bookIds": []string{bookB}}), 200, "explicit grant")
+	r = t1.post(v1+"assignments", body)
+	want(t, r, 200, "assign")
+	if r.body["created"] != float64(2) || r.body["granted"] != float64(0) {
+		t.Fatal("wrong assignment counts")
 	}
 	// an assignment alone locks the grant too
 	if r := revokeViaAccess(t1, sid2, bookB, false); r.status != 409 {

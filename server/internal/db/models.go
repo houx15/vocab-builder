@@ -162,18 +162,20 @@ type LearningEvent struct {
 }
 
 type LearningTask struct {
-	ID          uuid.UUID
-	TeacherID   uuid.UUID
-	GroupID     *uuid.UUID
-	GroupName   *string
-	AssignedAt  time.Time
-	DueAt       *time.Time
-	CancelledAt *time.Time
-	RankEnabled bool
-	Pace        string
-	Shuffle     bool
-	Note        string
-	Legacy      bool
+	ID            uuid.UUID
+	TeacherID     uuid.UUID
+	GroupID       *uuid.UUID
+	GroupName     *string
+	AssignedAt    time.Time
+	DueAt         *time.Time
+	CancelledAt   *time.Time
+	RankEnabled   bool
+	Pace          string
+	Shuffle       bool
+	Note          string
+	Legacy        bool
+	Timed         bool
+	WeakWordCount *int32
 }
 
 type LoginThrottle struct {
@@ -276,6 +278,25 @@ type StudentGroupMember struct {
 type StudentSprout struct {
 	StudentID uuid.UUID
 	Kind      string
+}
+
+type StudyClock struct {
+	StudentID     uuid.UUID
+	AvailableFrom time.Time
+}
+
+type StudyInterval struct {
+	StudentID uuid.UUID
+	StartAt   time.Time
+	EndAt     time.Time
+	TaskID    *uuid.UUID
+	UnitID    *string
+	Part      string
+}
+
+type StudyReceipt struct {
+	StudentID uuid.UUID
+	ID        uuid.UUID
 }
 
 type TaskModule struct {

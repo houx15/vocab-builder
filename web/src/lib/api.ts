@@ -1,3 +1,4 @@
+import { syncServerClock } from './serverClock'
 import createClient, { type Middleware } from 'openapi-fetch'
 import type { components, paths } from '../gen/api'
 
@@ -132,6 +133,7 @@ const auth: Middleware = {
     return request
   },
   onResponse({ response, request }) {
+    if (response.ok) syncServerClock(response.headers?.get?.('Date'))
     if (!request.url.includes('/auth/') && requestAccount.get(request) !== generation &&
       (!expectedAccount || response.headers.get('X-Auth-User') !== expectedAccount)) {
       return new Response(JSON.stringify({ code: 'account_changed', message: '账号已切换。' }),

@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { serverNow } from '../../lib/serverClock'
+import { DateField } from '../DateField'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ActionButton,
@@ -13,41 +15,34 @@ import {
 } from '../../components/DesignPrimitives'
 import { Icon } from '../../components/Icon'
 import type { ContentIndex } from '../../gen/content.zod'
-import { api, ApiFailure, call, type Schemas } from '../../lib/api'
+import { ApiFailure } from '../../lib/api'
 import {
+  bookName,
   booksOf,
   createBookTest,
   createTask,
   invalidate,
-  invalidateAll,
+  personalDictation,
   useAction,
   useBookTests,
+  useCommonBooks,
   useContentIndex,
   useGroups,
   useStudents,
   useTasks,
   useTeacherBase,
+  type PersonalResult,
 } from '../data'
-import { paceLabel, type Dictation } from '../dictation'
-import { fmtDate, todayInputValue } from '../format'
 import { addDays, dateInTz, rankingLabel } from '../taskFormat'
 import type { DictationPace, Group, LearningTask, Student } from '../types'
-import { Notice } from '../ui'
 
-type Mode = 'unit' | 'dictation' | 'book-test'
+type TopTab = 'unit' | 'personal'
+type PersonalKind = 'weak-dictation' | 'book-test'
 type TargetMode = 'class' | 'students'
-type DuePreset = '7d' | '3d' | 'nextMon' | 'custom'
 
-const STORAGE_KEY = 'yaya_assign_prefs_v1'
 const ALL_MODULES: ModuleKey[] = ['read', 'learn', 'dictate']
 const PACE_LABEL: Record<DictationPace, string> = { slow: '慢速', normal: '标准', fast: '快速' }
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-
-interface AssignPrefs {
-  groupId?: string
-  bookId?: string
-  duePreset?: Exclude<DuePreset, 'custom'>
-}
+const WEAK_COUNTS = [10, 15, 20, 30] as const
 
 function makeUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -59,36 +54,10 @@ function makeUuid(): string {
   })
 }
 
-function loadPrefs(): AssignPrefs {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? (JSON.parse(raw) as AssignPrefs) : {}
-  } catch {
-    return {}
-  }
-}
-
-function savePrefs(p: AssignPrefs) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(p))
-  } catch {
-    // ignore private browsing quota errors
-  }
-}
-
-function nextMondayYmd(todayYmd: string): string {
-  const [y, m, d] = todayYmd.split('-').map(Number)
-  const dt = new Date(Date.UTC(y, m - 1, d))
-  const dow = dt.getUTCDay()
-  const delta = dow === 0 ? 1 : 8 - dow
-  return addDays(todayYmd, delta)
-}
-
-function fmtShortDate(ymd: string, withWeekday = false): string {
-  const [y, m, d] = ymd.split('-').map(Number)
-  if (!withWeekday) return `${m}月${d}日`
-  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-  return `${m}月${d}日 ${WEEKDAYS[dow]}`
+function fmtShortDate(ymd: string): string {
+  const parts = ymd.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return ymd
+  return `${parts[1]}月${parts[2]}日`
 }
 
 type PublishConflict = {
@@ -98,57 +67,261 @@ type PublishConflict = {
   existingTask?: LearningTask
 }
 
+function refreshRoster() {
+  invalidate('students:all', 'groups')
+}
+
+function RosterErrorBanner({ studentsError, groupsError }: { studentsError: string | null; groupsError: string | null }) {
+  if (!studentsError && !groupsError) return null
+  const source = studentsError ? '学生名单' : '班级列表'
+  return <ErrorState message={`${source}加载失败，${studentsError || groupsError}`} onRetry={refreshRoster} />
+}
+
+/**
+ * Shared `布置给谁` selector — identical in both 单元任务 and 个性化布置 (picture-notes.md #9).
+ */
+function RecipientPicker({
+  recipientCount,
+  stepNumber,
+  groups,
+  students,
+  membersByGroup,
+  targetMode,
+  setTargetMode,
+  activeGroupId,
+  setChosenGroupId,
+  chosenStudentIds,
+  setChosenStudentIds,
+  rosterMismatch,
+  fresh,
+  onEdit,
+}: {
+  recipientCount?: number
+  stepNumber?: number
+  groups: Group[]
+  students: Student[]
+  membersByGroup: Map<string, Student[]>
+  targetMode: TargetMode
+  setTargetMode: (m: TargetMode) => void
+  activeGroupId: string
+  setChosenGroupId: (id: string) => void
+  chosenStudentIds: Set<string>
+  setChosenStudentIds: (fn: (prev: Set<string>) => Set<string>) => void
+  rosterMismatch: boolean
+  fresh: boolean
+  onEdit?: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const effectiveMode: TargetMode = groups.length === 0 ? 'students' : targetMode
+
+  const filteredStudents = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return students
+    return students.filter((s) => s.displayName.toLowerCase().includes(q) || s.studentNumber.includes(q))
+  }, [students, query])
+
+  const toggleStudent = (sid: string) => {
+    onEdit?.()
+    setChosenStudentIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(sid)) next.delete(sid)
+      else next.add(sid)
+      return next
+    })
+  }
+
+  return (
+    <section className="y-card p-4" aria-labelledby="step-who">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          {stepNumber != null && (
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">
+              {stepNumber}
+            </span>
+          )}
+          <h2 id="step-who" className="text-[15.5px] font-bold text-ink">
+            布置给谁{effectiveMode === 'students' && recipientCount != null && ` · ${recipientCount} 人`}
+          </h2>
+        </div>
+        {groups.length > 0 && (
+          <Segmented<TargetMode>
+            label="布置对象方式"
+            value={effectiveMode}
+            onChange={(m) => {
+              onEdit?.()
+              setTargetMode(m)
+            }}
+            options={[
+              { value: 'class', label: '整班' },
+              { value: 'students', label: '指定学生' },
+            ]}
+          />
+        )}
+      </div>
+
+      {rosterMismatch && fresh && (
+        <div role="alert" className="y-error mb-3">
+          <span className="min-w-0 flex-1">班级人数与名单不一致，请刷新后核对发布对象。</span>
+          <ActionButton size="sm" onClick={refreshRoster}>
+            刷新名单
+          </ActionButton>
+        </div>
+      )}
+
+      {effectiveMode === 'class' ? (
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="选择班级">
+          {groups.map((g) => {
+            const active = g.id === activeGroupId
+            return (
+              <button
+                key={g.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  onEdit?.()
+                  setChosenGroupId(g.id)
+                }}
+                className={`inline-flex h-10 max-w-full items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
+                  active
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                    : 'border-[var(--line-strong)] bg-card text-ink hover:bg-[var(--bg-deep)]'
+                }`}
+              >
+                {active && <Icon name="check-circle" size={16} className="shrink-0" />}
+                <span className="min-w-0 truncate">{g.name}</span>
+                <span className="shrink-0 text-xs font-normal text-[var(--ink-soft)] tabular-nums">
+                  {recipientCount != null && active ? `发布给 ${recipientCount} 人` : `${membersByGroup.get(g.id)?.length ?? 0} 人`}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <div>
+          <div className="mb-2.5 flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索姓名或学号"
+              aria-label="搜索学生"
+              className="h-9 w-52 rounded-xl border border-[var(--line-strong)] bg-[#faf7ef] px-3 text-sm text-ink outline-none focus:border-[var(--brand)]"
+            />
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => {
+                  onEdit?.()
+                  const ids = (membersByGroup.get(g.id) ?? []).map((s) => s.id)
+                  setChosenStudentIds((prev) => new Set([...prev, ...ids]))
+                }}
+                className="y-btn y-btn-secondary y-btn-sm max-w-full"
+              >
+                <span className="truncate">+ {g.name}</span>
+              </button>
+            ))}
+            {chosenStudentIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onEdit?.()
+                  setChosenStudentIds(() => new Set())
+                }}
+                className="y-btn y-btn-quiet y-btn-sm"
+              >
+                清空 ({chosenStudentIds.size})
+              </button>
+            )}
+          </div>
+          <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto rounded-xl border border-[var(--line)] bg-[#faf7ef] p-2 sm:grid-cols-3">
+            {filteredStudents.map((s) => {
+              const on = chosenStudentIds.has(s.id)
+              return (
+                <label
+                  key={s.id}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition-colors ${
+                    on ? 'bg-[var(--brand-soft)] font-semibold text-[var(--brand)]' : 'hover:bg-card'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() => toggleStudent(s.id)}
+                    className="h-4 w-4 accent-[var(--brand)]"
+                  />
+                  <span className="truncate">{s.displayName}</span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function AssignPage() {
   const [params] = useSearchParams()
-  const initialMode: Mode =
-    params.get('mode') === 'book-test'
-      ? 'book-test'
-      : params.get('mode') === 'dictation'
-        ? 'dictation'
-        : 'unit'
-  const [mode, setMode] = useState<Mode>(initialMode)
-  // Cause C: keep requestId & allowDuplicate across mode switches and retries until server gives a definite answer.
+  const modeParam = params.get('mode')
+  const [tab, setTab] = useState<TopTab>(() =>
+    modeParam === 'personal' || modeParam === 'dictation' || modeParam === 'book-test' ? 'personal' : 'unit',
+  )
+  const [personalKind, setPersonalKind] = useState<PersonalKind>(() =>
+    modeParam === 'book-test' ? 'book-test' : 'weak-dictation',
+  )
+
+  // Keep requestId & allowDuplicate across tab switches and retries until server gives a definite answer
   const [unitRequestId, setUnitRequestId] = useState<string>(() => makeUuid())
   const [unitAllowDuplicate, setUnitAllowDuplicate] = useState(false)
   const [unitConflict, setUnitConflict] = useState<PublishConflict | null>(null)
+
+  const paramGroup = params.get('group') ?? ''
+  const paramStudents = useMemo(
+    () => (params.get('students') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    [params],
+  )
+  const [targetMode, setTargetMode] = useState<TargetMode>(() =>
+    paramStudents.length > 0 ? 'students' : 'class',
+  )
+  const [chosenGroupId, setChosenGroupId] = useState<string>(() => paramGroup)
+  const [chosenStudentIds, setChosenStudentIds] = useState<Set<string>>(() => new Set(paramStudents))
 
   return (
     <div className="mx-auto max-w-[1160px]">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">布置任务</h1>
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="任务类型">
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="布置方式">
           <button
             type="button"
             role="tab"
-            aria-selected={mode === 'unit'}
-            onClick={() => setMode('unit')}
-            className={`y-btn ${mode === 'unit' ? 'y-btn-primary' : 'y-btn-secondary'} rounded-full`}
+            aria-selected={tab === 'unit'}
+            onClick={() => setTab('unit')}
+            className={`y-btn ${tab === 'unit' ? 'y-btn-primary' : 'y-btn-secondary'} rounded-full`}
           >
             单元任务
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={mode === 'dictation'}
-            onClick={() => setMode('dictation')}
-            className={`y-btn ${mode === 'dictation' ? 'y-btn-primary' : 'y-btn-secondary'} rounded-full`}
+            aria-selected={tab === 'personal'}
+            onClick={() => setTab('personal')}
+            className={`y-btn ${tab === 'personal' ? 'y-btn-primary' : 'y-btn-secondary'} rounded-full`}
           >
-            按词听写
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'book-test'}
-            onClick={() => setMode('book-test')}
-            className={`y-btn ${mode === 'book-test' ? 'y-btn-primary' : 'y-btn-secondary'} rounded-full`}
-          >
-            整册毕业测试
+            个性化布置
           </button>
         </div>
       </header>
 
-      <div className={mode === 'unit' ? '' : 'hidden'}>
+      <div hidden={tab !== 'unit'}>
         <UnitTaskComposer
+          targetMode={targetMode}
+          setTargetMode={setTargetMode}
+          chosenGroupId={chosenGroupId}
+          setChosenGroupId={setChosenGroupId}
+          chosenStudentIds={chosenStudentIds}
+          setChosenStudentIds={setChosenStudentIds}
           requestId={unitRequestId}
           setRequestId={setUnitRequestId}
           allowDuplicate={unitAllowDuplicate}
@@ -157,13 +330,30 @@ export function AssignPage() {
           setPublishConflict={setUnitConflict}
         />
       </div>
-      {mode === 'dictation' && <WordDictationComposer />}
-      {mode === 'book-test' && <BookTestComposer />}
+
+      {tab === 'personal' && (
+        <PersonalAssignComposer
+          kind={personalKind}
+          setKind={setPersonalKind}
+          targetMode={targetMode}
+          setTargetMode={setTargetMode}
+          chosenGroupId={chosenGroupId}
+          setChosenGroupId={setChosenGroupId}
+          chosenStudentIds={chosenStudentIds}
+          setChosenStudentIds={setChosenStudentIds}
+        />
+      )}
     </div>
   )
 }
 
 function UnitTaskComposer({
+  targetMode,
+  setTargetMode,
+  chosenGroupId,
+  setChosenGroupId,
+  chosenStudentIds,
+  setChosenStudentIds,
   requestId,
   setRequestId,
   allowDuplicate,
@@ -171,6 +361,12 @@ function UnitTaskComposer({
   publishConflict,
   setPublishConflict,
 }: {
+  targetMode: TargetMode
+  setTargetMode: (m: TargetMode) => void
+  chosenGroupId: string
+  setChosenGroupId: (id: string) => void
+  chosenStudentIds: Set<string>
+  setChosenStudentIds: (fn: (prev: Set<string>) => Set<string>) => void
   requestId: string
   setRequestId: (id: string) => void
   allowDuplicate: boolean
@@ -181,13 +377,12 @@ function UnitTaskComposer({
   const base = useTeacherBase()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const [now] = useState(() => new Date())
-  const [prefs] = useState<AssignPrefs>(() => loadPrefs())
+  const now = serverNow()
 
   const groupsQ = useGroups()
   const studentsQ = useStudents()
   const idxQ = useContentIndex()
-  const activeTasksQ = useTasks({ scope: 'active' })
+  const activeTasksQ = useTasks({ view: 'desk' })
   const act = useAction()
 
   const tz = activeTasksQ.data?.timezone ?? 'Asia/Shanghai'
@@ -198,44 +393,7 @@ function UnitTaskComposer({
   const idx = idxQ.data
   const books = useMemo(() => booksOf(idx), [idx])
 
-  // Initial URL overrides (from 教材 or 学生 pages)
   const paramUnit = params.get('unit') ?? ''
-  const paramGroup = params.get('group') ?? ''
-  const paramStudents = useMemo(
-    () => (params.get('students') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-    [params],
-  )
-
-  const [targetMode, setTargetMode] = useState<TargetMode>(() =>
-    paramStudents.length > 0 ? 'students' : 'class',
-  )
-  const [chosenGroupId, setChosenGroupId] = useState<string>(() => paramGroup || prefs.groupId || '')
-  const [chosenStudentIds, setChosenStudentIds] = useState<Set<string>>(() => new Set(paramStudents))
-  const [studentQuery, setStudentQuery] = useState('')
-
-  // Finding 6: explicit bookTouched flag so ?unit= ALWAYS takes priority over remembered prefs.bookId!
-  const [bookTouched, setBookTouched] = useState(false)
-  const [chosenBookId, setChosenBookId] = useState<string>(() => (paramUnit ? '' : prefs.bookId || ''))
-  const [chosenUnits, setChosenUnits] = useState<Set<string>>(() =>
-    paramUnit ? new Set([paramUnit]) : new Set(),
-  )
-  const [unitsTouched, setUnitsTouched] = useState(() => !!paramUnit)
-
-  const [modules, setModules] = useState<Set<ModuleKey>>(() => new Set(ALL_MODULES))
-  const [pace, setPace] = useState<DictationPace>('normal')
-  const [shuffle, setShuffle] = useState(false)
-  const [showDictOpts, setShowDictOpts] = useState(false)
-
-  const [duePreset, setDuePreset] = useState<DuePreset>(() => prefs.duePreset ?? '7d')
-  const [customDue, setCustomDue] = useState<string>(() => addDays(todayYmd, 7))
-  const [rankEnabled, setRankEnabled] = useState(true)
-
-  // Cause C + Gate 3: editing the form after a conflict NEVER rotates requestId automatically!
-  const markEditedAfterConflict = () => {
-    if (publishConflict && publishConflict.code !== 'request_changed' && publishConflict.code !== 'duplicate_task') {
-      setPublishConflict(null)
-    }
-  }
 
   const effectiveTargetMode: TargetMode = groups.length === 0 ? 'students' : targetMode
   const activeGroupId = useMemo(() => {
@@ -243,26 +401,74 @@ function UnitTaskComposer({
     if (chosenGroupId && groups.some((g) => g.id === chosenGroupId)) return chosenGroupId
     return groups[0].id
   }, [groups, chosenGroupId])
+  const activeGroup = groups.find((g) => g.id === activeGroupId)
+
+  const membersByGroup = useMemo(() => {
+    const members = new Map<string, Student[]>()
+    for (const student of students) {
+      for (const id of student.groupIds) {
+        const list = members.get(id)
+        if (list) list.push(student)
+        else members.set(id, [student])
+      }
+    }
+    return members
+  }, [students])
+
+  const targetStudents = useMemo(() => {
+    if (effectiveTargetMode === 'class') return membersByGroup.get(activeGroupId) ?? []
+    return students.filter((s) => chosenStudentIds.has(s.id))
+  }, [effectiveTargetMode, activeGroupId, students, chosenStudentIds, membersByGroup])
+
+  const targetStudentIds = useMemo(() => targetStudents.map((s) => s.id), [targetStudents])
+  const commonQ = useCommonBooks(targetStudentIds)
+  const rosterMismatch =
+    effectiveTargetMode === 'class' && !!activeGroup && activeGroup.memberCount !== targetStudents.length
+
+  const sharedBookIds = useMemo(() => commonQ.data?.bookIds ?? [], [commonQ.data])
+  const sharedBooks = useMemo(
+    () => books.filter((b) => sharedBookIds.includes(b.id)),
+    [books, sharedBookIds],
+  )
 
   const unitBookId = useMemo(() => {
     if (!paramUnit || !idx) return ''
     return idx.units.find((u) => u.unit.id === paramUnit)?.book.id ?? ''
   }, [paramUnit, idx])
 
-  // Finding 6: URL ?unit= book wins over saved prefs unless teacher explicitly switched books
+  const [pickedBookId, setPickedBookId] = useState('')
+  const [chosenUnits, setChosenUnits] = useState<Set<string>>(() =>
+    paramUnit ? new Set([paramUnit]) : new Set(),
+  )
+  const [unitsTouched, setUnitsTouched] = useState(() => !!paramUnit)
+  const [modules, setModules] = useState<Set<ModuleKey>>(() => new Set(ALL_MODULES))
+  const [pace, setPace] = useState<DictationPace>('normal')
+  const [shuffle, setShuffle] = useState(false)
+  const [showDictOpts, setShowDictOpts] = useState(false)
+  const [dueYmd, setDueYmd] = useState<string>(() => addDays(todayYmd, 7))
+  const [rankEnabled, setRankEnabled] = useState(true)
+
+  const markEditedAfterConflict = () => {
+    if (publishConflict && publishConflict.code !== 'request_changed' && publishConflict.code !== 'duplicate_task') {
+      setPublishConflict(null)
+    }
+  }
+
   const activeBookId = useMemo(() => {
-    if (books.length === 0) return ''
-    if (!bookTouched && unitBookId && books.some((b) => b.id === unitBookId)) return unitBookId
-    if (chosenBookId && books.some((b) => b.id === chosenBookId)) return chosenBookId
-    return books[0].id
-  }, [books, bookTouched, unitBookId, chosenBookId])
+    if (sharedBooks.length === 0) return ''
+    if (pickedBookId && sharedBooks.some((b) => b.id === pickedBookId)) return pickedBookId
+    if (unitBookId && sharedBooks.some((b) => b.id === unitBookId)) return unitBookId
+    return sharedBooks[0].id
+  }, [sharedBooks, pickedBookId, unitBookId])
 
   const bookUnits = useMemo(
-    () => (idx?.units ?? []).filter((u) => u.book.id === activeBookId).sort((a, b) => a.unit.order - b.unit.order),
+    () =>
+      activeBookId
+        ? (idx?.units ?? []).filter((u) => u.book.id === activeBookId).sort((a, b) => a.unit.order - b.unit.order)
+        : [],
     [idx, activeBookId],
   )
 
-  // Finding 6: NEVER include units from another book that is not currently shown!
   const visibleUnitIdSet = useMemo(() => new Set(bookUnits.map((u) => u.unit.id)), [bookUnits])
   const selectedUnitIds = useMemo(() => {
     if (unitsTouched) {
@@ -274,35 +480,18 @@ function UnitTaskComposer({
   const activeUnitSet = useMemo(() => {
     const s = new Set<string>()
     for (const t of activeTasksQ.data?.tasks ?? []) {
+      if (t.period === 'recent') continue
       if (effectiveTargetMode === 'class' && t.groupId !== activeGroupId) continue
       for (const u of t.units) s.add(u.unitId)
     }
     return s
   }, [activeTasksQ.data, effectiveTargetMode, activeGroupId])
 
-  const dueYmd = useMemo(() => {
-    if (duePreset === '7d') return addDays(todayYmd, 7)
-    if (duePreset === '3d') return addDays(todayYmd, 3)
-    if (duePreset === 'nextMon') return nextMondayYmd(todayYmd)
-    return customDue || addDays(todayYmd, 7)
-  }, [duePreset, todayYmd, customDue])
-
-  const activeGroup = groups.find((g) => g.id === activeGroupId)
-  const targetStudents = useMemo(() => {
-    if (effectiveTargetMode === 'class') {
-      return activeGroupId ? students.filter((s) => s.groupIds.includes(activeGroupId)) : []
-    }
-    return students.filter((s) => chosenStudentIds.has(s.id))
-  }, [effectiveTargetMode, activeGroupId, students, chosenStudentIds])
-
-  const filteredStudents = useMemo(() => {
-    const q = studentQuery.trim().toLowerCase()
-    if (!q) return students
-    return students.filter((s) => s.displayName.toLowerCase().includes(q) || s.studentNumber.includes(q))
-  }, [students, studentQuery])
-
   const selectedUnitMetas = useMemo(
-    () => selectedUnitIds.map((id) => bookUnits.find((u) => u.unit.id === id)).filter((u): u is ContentIndex['units'][number] => !!u),
+    () =>
+      selectedUnitIds
+        .map((id) => bookUnits.find((u) => u.unit.id === id))
+        .filter((u): u is ContentIndex['units'][number] => !!u),
     [selectedUnitIds, bookUnits],
   )
   const totalWords = selectedUnitMetas.reduce((n, u) => n + u.wordCount, 0)
@@ -334,24 +523,21 @@ function UnitTaskComposer({
     })
   }
 
-  const toggleStudent = (sid: string) => {
-    markEditedAfterConflict()
-    setChosenStudentIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(sid)) next.delete(sid)
-      else next.add(sid)
-      return next
-    })
-  }
+  const noCommonBook = targetStudents.length > 0 && commonQ.data != null && sharedBooks.length === 0
 
   const canPublish =
+    studentsQ.fresh &&
+    commonQ.fresh &&
+    groupsQ.fresh &&
+    !rosterMismatch &&
     !act.busy &&
     targetStudents.length > 0 &&
+    !noCommonBook &&
     selectedUnitIds.length > 0 &&
     orderedModules.length > 0 &&
     dueYmd >= todayYmd
 
-  const submitWithRequestId = async (useRequestId: string, allowDuplicate = false) => {
+  const submitWithRequestId = async (useRequestId: string, dup = false) => {
     if (!canPublish) return
     setPublishConflict(null)
     act.setError(null)
@@ -364,7 +550,7 @@ function UnitTaskComposer({
       dueDate: dueYmd,
       rankEnabled: effectiveTargetMode === 'class' ? rankEnabled : false,
       ...(modules.has('dictate') ? { pace, shuffle } : {}),
-      ...(allowDuplicate ? { allowDuplicate: true } : {}),
+      ...(dup ? { allowDuplicate: true } : {}),
     }
     const created = await act.run(() =>
       createTask(body).catch((e: unknown) => {
@@ -388,17 +574,11 @@ function UnitTaskComposer({
     if (created) {
       setRequestId(makeUuid())
       setAllowDuplicate(false)
-      savePrefs({
-        groupId: effectiveTargetMode === 'class' ? activeGroupId : prefs.groupId,
-        bookId: activeBookId,
-        duePreset: duePreset === 'custom' ? (prefs.duePreset ?? '7d') : duePreset,
-      })
       navigate(`${base}/tasks/${created.id}?created=1`)
     }
   }
 
   const handlePublish = () => submitWithRequestId(requestId, allowDuplicate)
-
   const handlePublishAsSecondTask = () => {
     const freshId = makeUuid()
     setRequestId(freshId)
@@ -406,10 +586,13 @@ function UnitTaskComposer({
     void submitWithRequestId(freshId, true)
   }
 
+  if (studentsQ.error || groupsQ.error) {
+    return <RosterErrorBanner studentsError={studentsQ.error} groupsError={groupsQ.error} />
+  }
   if (idxQ.error && !idx) return <ErrorState message={idxQ.error} />
   if (!idx || !studentsQ.data || !groupsQ.data) return <LoadingState label="正在加载教材与班级…" />
 
-  if (students.length === 0) {
+  if (students.length === 0 && !rosterMismatch) {
     return (
       <div className="y-card p-6">
         <EmptyState
@@ -425,25 +608,17 @@ function UnitTaskComposer({
     )
   }
 
-  const previewStudent: Student | undefined = targetStudents[0]
-  const targetLabel =
+  // picture-notes.md #1: Publish button reads `发布给 N 人`, never a cut class name
+  const publishLabel = `发布给 ${targetStudents.length} 人`
+  const previewStudent = targetStudents[0]
+  const targetSummary =
     effectiveTargetMode === 'class' && activeGroup
       ? `${activeGroup.name} · ${targetStudents.length} 人`
-      : `指定学生 · ${targetStudents.length} 人`
-
-  const publishLabel =
-    effectiveTargetMode === 'class' && activeGroup
-      ? `发布给${activeGroup.name}（${targetStudents.length} 人）`
-      : `发布给已选 ${targetStudents.length} 人`
-
-  const duePresetLabel =
-    prefs.duePreset === '3d' ? '3 天后' : prefs.duePreset === 'nextMon' ? '下周一' : '一周后'
+      : `已选 ${targetStudents.length} 人`
 
   return (
     <div className="grid grid-cols-1 items-start gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_348px] lg:pb-0">
-      {/* Left: 4 smooth steps */}
-      <div className="flex flex-col gap-3.5">
-        {/* Finding 1 / Cause C conflict banner */}
+      <div className="flex min-w-0 flex-col gap-3.5">
         {publishConflict && (
           <div role="alert" className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-4 text-sm text-[var(--terra-ink)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -451,22 +626,18 @@ function UnitTaskComposer({
               {publishConflict.code === 'request_changed' || publishConflict.code === 'duplicate_task' ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {publishConflict.existingTask && (
-                    <Link
-                      to={`${base}/tasks/${publishConflict.existingTask.id}`}
-                      className="y-btn y-btn-secondary y-btn-sm"
-                    >
+                    <Link to={`${base}/tasks/${publishConflict.existingTask.id}`} className="y-btn y-btn-secondary y-btn-sm">
                       打开已发布任务
                     </Link>
                   )}
-                  <ActionButton
-                    size="sm"
-                    variant="primary"
-                    disabled={!canPublish}
-                    onClick={handlePublishAsSecondTask}
-                  >
+                  <ActionButton size="sm" variant="primary" disabled={!canPublish} onClick={handlePublishAsSecondTask}>
                     另发一份新任务
                   </ActionButton>
                 </div>
+              ) : publishConflict.code === 'no_common_book' ? (
+                <Link to={effectiveTargetMode === 'class' && activeGroupId ? `${base}/students?group=${activeGroupId}` : `${base}/students`} className="y-btn y-btn-secondary y-btn-sm">
+                  开通教材
+                </Link>
               ) : (
                 <ActionButton
                   size="sm"
@@ -487,11 +658,9 @@ function UnitTaskComposer({
                 {publishConflict.existingTask.groupName ? '）' : ''}。可直接打开原任务，或明确另发一份新任务。
               </p>
             )}
-            {publishConflict.details.filter((d) => !publishConflict.message.includes(d.replace(/。$/, ''))).length > 0 && (
+            {publishConflict.code !== 'no_common_book' && publishConflict.details.length > 0 && (
               <ul className="mt-2 list-disc pl-5 text-xs">
-                {publishConflict.details
-                  .filter((d) => !publishConflict.message.includes(d.replace(/。$/, '')))
-                  .map((d, i) => (
+                {publishConflict.details.map((d, i) => (
                   <li key={i}>{d}</li>
                 ))}
               </ul>
@@ -499,191 +668,154 @@ function UnitTaskComposer({
           </div>
         )}
 
-        {/* Step 1: Recipients */}
-        <section className="y-card p-4" aria-labelledby="step-who">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">1</span>
-              <h2 id="step-who" className="text-[15.5px] font-bold text-ink">
-                布置给谁
-              </h2>
-            </div>
-            {groups.length > 0 && (
-              <Segmented<TargetMode>
-                label="布置对象方式"
-                value={effectiveTargetMode}
-                onChange={(m) => {
-                  markEditedAfterConflict()
-                  setTargetMode(m)
-                }}
-                options={[
-                  { value: 'class', label: '整班' },
-                  { value: 'students', label: '指定学生' },
-                ]}
-              />
-            )}
-          </div>
+        {/* Step 1: 布置给谁 */}
+        <RecipientPicker
+          stepNumber={1}
+          groups={groups}
+          students={students}
+          membersByGroup={membersByGroup}
+          targetMode={targetMode}
+          setTargetMode={setTargetMode}
+          activeGroupId={activeGroupId}
+          setChosenGroupId={setChosenGroupId}
+          chosenStudentIds={chosenStudentIds}
+          setChosenStudentIds={setChosenStudentIds}
+          rosterMismatch={rosterMismatch}
+          fresh={studentsQ.fresh && groupsQ.fresh}
+          onEdit={markEditedAfterConflict}
+        />
 
-          {effectiveTargetMode === 'class' ? (
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="选择班级">
-              {groups.map((g: Group) => {
-                const active = g.id === activeGroupId
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => {
-                      markEditedAfterConflict()
-                      setChosenGroupId(g.id)
-                    }}
-                    className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
-                      active
-                        ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                        : 'border-[var(--line-strong)] bg-card text-ink hover:bg-[var(--bg-deep)]'
-                    }`}
-                  >
-                    {active && <Icon name="check-circle" size={16} />}
-                    <span>{g.name}</span>
-                    <span className="text-xs font-normal text-[var(--ink-soft)] tabular-nums">{g.memberCount} 人</span>
-                  </button>
-                )
-              })}
-            </div>
-          ) : (
-            <div>
-              <div className="mb-2.5 flex flex-wrap items-center gap-2">
-                <input
-                  type="search"
-                  value={studentQuery}
-                  onChange={(e) => setStudentQuery(e.target.value)}
-                  placeholder="搜索姓名或学号"
-                  aria-label="搜索学生"
-                  className="h-9 w-52 rounded-xl border border-[var(--line-strong)] bg-[#faf7ef] px-3 text-sm text-ink outline-none focus:border-[var(--brand)]"
-                />
-                {groups.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => {
-                      markEditedAfterConflict()
-                      const ids = students.filter((s) => s.groupIds.includes(g.id)).map((s) => s.id)
-                      setChosenStudentIds((prev) => new Set([...prev, ...ids]))
-                    }}
-                    className="y-btn y-btn-secondary y-btn-sm"
-                  >
-                    + {g.name}
-                  </button>
-                ))}
-                {chosenStudentIds.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markEditedAfterConflict()
-                      setChosenStudentIds(new Set())
-                    }}
-                    className="y-btn y-btn-ghost y-btn-sm"
-                  >
-                    清空 ({chosenStudentIds.size})
-                  </button>
-                )}
-              </div>
-              <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto rounded-xl border border-[var(--line)] bg-[#faf7ef] p-2 sm:grid-cols-3">
-                {filteredStudents.map((s) => {
-                  const on = chosenStudentIds.has(s.id)
-                  return (
-                    <label
-                      key={s.id}
-                      className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition-colors ${
-                        on ? 'bg-[var(--brand-soft)] font-semibold text-[var(--brand)]' : 'hover:bg-card'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        onChange={() => toggleStudent(s.id)}
-                        className="h-4 w-4 accent-[var(--brand)]"
-                      />
-                      <span className="truncate">{s.displayName}</span>
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Step 2: Units */}
+        {/* Step 2: 共同教材 + 单元 (ONLY books shared by all selected recipients) */}
         <section className="y-card p-4" aria-labelledby="step-units">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">2</span>
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">
+                2
+              </span>
               <h2 id="step-units" className="text-[15.5px] font-bold text-ink">
                 选择单元
               </h2>
             </div>
-            {books.length > 1 && (
-              <Segmented
-                label="切换教材"
-                value={activeBookId}
-                onChange={(bid) => {
-                  markEditedAfterConflict()
-                  setBookTouched(true)
-                  setChosenBookId(bid)
-                  setUnitsTouched(false)
-                  setChosenUnits(new Set())
-                }}
-                options={books.map((b) => ({ value: b.id, label: b.name }))}
-              />
+            {sharedBooks.length === 1 && (
+              <span className="text-xs font-semibold text-[var(--ink-soft)]">{sharedBooks[0].name}</span>
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
-            {bookUnits.map((u) => {
-              const checked = selectedUnitIds.includes(u.unit.id)
-              const alreadyActive = activeUnitSet.has(u.unit.id)
-              return (
-                <button
-                  key={u.unit.id}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={checked}
-                  onClick={() => toggleUnit(u.unit.id)}
-                  className={`flex items-center justify-between gap-3 rounded-[14px] border px-3.5 py-3 text-left transition-colors ${
-                    checked
-                      ? 'border-[var(--brand)] bg-[var(--brand-soft)]/70'
-                      : 'border-[var(--line-strong)] bg-card hover:bg-[#faf7ef]'
-                  }`}
+          {targetStudents.length === 0 ? (
+            <p className="rounded-xl bg-[#faf7ef] px-4 py-5 text-center text-xs text-[var(--ink-muted)]">
+              请先选择布置对象
+            </p>
+          ) : commonQ.error ? (
+            <ErrorState message={commonQ.error} onRetry={() => invalidate('students:common:')} />
+          ) : commonQ.loading && !commonQ.data ? (
+            <LoadingState rows={2} label="正在检查共同教材…" />
+          ) : noCommonBook ? (
+            <div className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-4">
+              <div className="text-sm font-bold text-[var(--terra-ink)]">所选学生没有共同教材</div>
+              <p className="mt-1 text-xs text-[var(--ink-soft)]">
+                单元任务只能布置所选学生共同开通的教材。请先在学生页为缺少教材的学生开通同一册。
+              </p>
+              {(commonQ.data?.missing.length ?? 0) > 0 && (
+                <ul className="mt-2.5 flex flex-col gap-1 text-xs text-ink">
+                  {commonQ.data!.missing.map((m) => (
+                    <li key={m.studentId} className="flex flex-wrap items-center gap-1.5">
+                      <b>{m.name}</b>
+                      <span className="text-[var(--ink-soft)]">
+                        {m.bookIds.length > 0 ? '未开通：' + m.bookIds.map((b) => bookName(idx, b)).join('、') : '未开通任何教材'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-3">
+                <Link
+                  to={effectiveTargetMode === 'class' && activeGroupId ? `${base}/students?group=${activeGroupId}` : `${base}/students`}
+                  className="y-btn y-btn-secondary y-btn-sm"
                 >
-                  <div className="min-w-0">
-                    <div className="font-word text-[15px] font-bold leading-snug text-ink">{u.unit.title}</div>
-                    <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
-                      {u.wordCount} 词{alreadyActive ? ' · 进行中' : ''}
-                    </div>
-                  </div>
-                  <span
-                    aria-hidden
-                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border ${
-                      checked ? 'border-[var(--brand)] bg-[var(--brand)] text-[#fffdf8]' : 'border-[var(--line-strong)] bg-card'
-                    }`}
-                  >
-                    {checked && (
-                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                        <path d="M2.5 6.2 5 8.7 9.5 3.8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    )}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+                  去学生页开通教材
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              {sharedBooks.length > 1 && (
+                <div className="mb-3 flex flex-wrap gap-1.5" role="tablist" aria-label="选择共同教材">
+                  {sharedBooks.map((b) => {
+                    const active = b.id === activeBookId
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          markEditedAfterConflict()
+                          setPickedBookId(b.id)
+                          setUnitsTouched(false)
+                          setChosenUnits(new Set())
+                        }}
+                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                          active
+                            ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                            : 'border-[var(--line-strong)] bg-card text-[var(--ink-soft)] hover:text-ink'
+                        }`}
+                      >
+                        {b.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
+                {bookUnits.map((u) => {
+                  const checked = selectedUnitIds.includes(u.unit.id)
+                  const alreadyActive = activeUnitSet.has(u.unit.id)
+                  return (
+                    <button
+                      key={u.unit.id}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={checked}
+                      onClick={() => toggleUnit(u.unit.id)}
+                      className={`flex items-center justify-between gap-3 rounded-[14px] border px-3.5 py-3 text-left transition-colors ${
+                        checked
+                          ? 'border-[var(--brand)] bg-[var(--brand-soft)]/70'
+                          : 'border-[var(--line-strong)] bg-card hover:bg-[#faf7ef]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-word text-[15px] font-bold leading-snug text-ink">{u.unit.title}</div>
+                        <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
+                          {u.wordCount} 词{alreadyActive ? ' · 进行中' : ''}
+                        </div>
+                      </div>
+                      <span
+                        aria-hidden
+                        className={`grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border ${
+                          checked ? 'border-[var(--brand)] bg-[var(--brand)] text-[#fffdf8]' : 'border-[var(--line-strong)] bg-card'
+                        }`}
+                      >
+                        {checked && (
+                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                            <path d="M2.5 6.2 5 8.7 9.5 3.8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        )}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
         </section>
 
-        {/* Step 3: Modules */}
+        {/* Step 3: 模块 */}
         <section className="y-card p-4" aria-labelledby="step-mods">
           <div className="mb-3 flex items-center gap-2.5">
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">3</span>
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">
+              3
+            </span>
             <h2 id="step-mods" className="text-[15.5px] font-bold text-ink">
               选择模块
             </h2>
@@ -720,7 +852,7 @@ function UnitTaskComposer({
             <div className="mt-3 rounded-xl bg-[#faf7ef] px-3.5 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-soft)]">
                 <div className="flex flex-wrap items-center gap-3 tabular-nums">
-                  <span>听写：{totalWords} 词</span>
+                  <span>听写：全部 {totalWords} 词</span>
                   <span>语速：{PACE_LABEL[pace]}</span>
                   <span>顺序：{shuffle ? '乱序' : '按序'}</span>
                 </div>
@@ -771,63 +903,27 @@ function UnitTaskComposer({
           )}
         </section>
 
-        {/* Step 4: Due date + Ranking */}
+        {/* Step 4: Single-line deadline (default 1 week) + ranking switch */}
         <section className="y-card p-4" aria-labelledby="step-due">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">4</span>
-              <h2 id="step-due" className="text-[15.5px] font-bold text-ink">
-                截止时间
-              </h2>
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--brand)] text-xs font-bold text-[#fffdf8]">
+                4
+              </span>
+              <label htmlFor="unit-due" id="step-due" className="text-[15.5px] font-bold text-ink">
+                截止日期
+              </label>
             </div>
-            {prefs.duePreset && (
-              <span className="text-xs text-[var(--ink-muted)]">沿用上次：{duePresetLabel}</span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { key: '7d', label: `一周后 · ${fmtShortDate(addDays(todayYmd, 7), true)}` },
-                { key: '3d', label: `3 天后 · ${fmtShortDate(addDays(todayYmd, 3))}` },
-                { key: 'nextMon', label: `下周一 · ${fmtShortDate(nextMondayYmd(todayYmd))}` },
-                { key: 'custom', label: '其他日期' },
-              ] as const
-            ).map((opt) => {
-              const active = duePreset === opt.key
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => {
-                    markEditedAfterConflict()
-                    setDuePreset(opt.key)
-                  }}
-                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-sm font-semibold transition-colors tabular-nums ${
-                    active
-                      ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                      : 'border-[var(--line-strong)] bg-card text-ink hover:bg-[#faf7ef]'
-                  }`}
-                >
-                  {opt.key === '7d' && <Icon name="calendar" size={15} />}
-                  {opt.label}
-                </button>
-              )
-            })}
-
-            {duePreset === 'custom' && (
-              <input
-                type="date"
-                min={todayYmd}
-                value={customDue}
-                onChange={(e) => {
-                  markEditedAfterConflict()
-                  setCustomDue(e.target.value)
-                }}
-                aria-label="选择截止日期"
-                className="h-10 rounded-xl border border-[var(--brand)] bg-card px-3 text-sm font-semibold text-ink outline-none"
-              />
-            )}
+            <DateField
+              id="unit-due"
+              min={todayYmd}
+              value={dueYmd}
+              onChange={(e) => {
+                markEditedAfterConflict()
+                setDueYmd(e.target.value)
+              }}
+              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink outline-none focus:border-[var(--brand)]"
+            />
           </div>
 
           {effectiveTargetMode === 'class' && (
@@ -851,25 +947,23 @@ function UnitTaskComposer({
         </section>
       </div>
 
-      {/* Right: Sticky Live Pupil Home Preview (shows ALL selected units cleanly — Finding 6!) + Publish CTA */}
-      <aside className="rounded-[24px] border border-[#d7e2cb] bg-[var(--meadow)] p-4 lg:sticky lg:top-6">
-        <div className="mb-3 flex items-center justify-between text-xs">
-          <span className="font-bold text-[var(--brand)]">学生首页预览</span>
-          <span className="text-[var(--ink-soft)] tabular-nums">{targetLabel}</span>
+      {/* Right: Sticky Live Pupil Home Preview + Publish CTA (`发布给 N 人`) */}
+      <aside className="min-w-0 rounded-[24px] border border-[#d7e2cb] bg-[var(--meadow)] p-4 lg:sticky lg:top-6">
+        <div className="mb-3 flex items-center justify-between gap-2 text-xs">
+          <span className="shrink-0 font-bold text-[var(--brand)]">学生首页预览</span>
+          <span className="truncate text-[var(--ink-soft)] tabular-nums">{targetSummary}</span>
         </div>
 
         <div className="rounded-[20px] border border-[#dce4d3] bg-[#fffdf8] p-4 shadow-sm">
           <div className="mb-3.5 flex items-center gap-3 border-b border-[var(--line)] pb-3.5">
             <div className="relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-[#f4f7ec]">
-              <img src="/art/sprouts/sprout1-100.webp" alt="" className="h-12 w-12 object-contain" />
+              <img src="/art/sprouts/sprout2-100.webp" alt="" className="h-12 w-12 object-contain" />
             </div>
             <div className="min-w-0">
-              <div className="truncate text-[14.5px] font-bold text-ink tabular-nums">
-                {previewStudent?.displayName ?? '小芽同学'} · {previewStudent?.leaves ?? 0} 片
+              <div className="truncate text-[14.5px] font-bold text-ink">
+                {previewStudent?.displayName ?? '小芽同学'}
               </div>
-              <div className="truncate text-xs text-[var(--ink-muted)]">
-                {activeGroup?.name ?? '芽芽成长园'}
-              </div>
+              <div className="truncate text-xs text-[var(--ink-muted)]">{activeGroup?.name ?? '芽芽成长园'}</div>
             </div>
           </div>
 
@@ -877,15 +971,12 @@ function UnitTaskComposer({
 
           {selectedUnitMetas.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--line-strong)] px-3 py-5 text-center text-xs text-[var(--ink-muted)]">
-              请至少选择一个单元
+              {noCommonBook ? '需先统一教材' : '请至少选择一个单元'}
             </div>
           ) : (
             <div className="flex max-h-[360px] flex-col gap-2 overflow-y-auto pr-0.5">
               {selectedUnitMetas.map((u) => (
-                <div
-                  key={u.unit.id}
-                  className="rounded-[14px] border border-[var(--line-strong)] bg-[#fffdf8] px-3.5 py-3"
-                >
+                <div key={u.unit.id} className="rounded-[14px] border border-[var(--line-strong)] bg-[#fffdf8] px-3.5 py-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 font-word text-[14.5px] font-bold leading-snug text-ink">{u.unit.title}</div>
                     <span className="shrink-0 rounded-full bg-[var(--brand-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand)] tabular-nums">
@@ -925,17 +1016,17 @@ function UnitTaskComposer({
         </ActionButton>
       </aside>
 
-      {/* Phone / narrow sticky lower-edge publish bar */}
+      {/* Phone / narrow sticky publish bar */}
       <div className="fixed inset-x-0 bottom-[62px] z-30 border-t border-[var(--line)] bg-[#fffdf8]/95 px-4 py-2.5 shadow-[0_-4px_14px_rgba(36,52,44,0.08)] backdrop-blur lg:hidden">
         <div className="mx-auto flex max-w-[680px] items-center justify-between gap-3">
           <div className="min-w-0 text-xs">
-            <div className="truncate font-bold text-ink tabular-nums">{targetLabel}</div>
+            <div className="truncate font-bold text-ink tabular-nums">{targetSummary}</div>
             <div className="truncate text-[var(--ink-soft)] tabular-nums">
-              {selectedUnitMetas.length} 个单元 · {orderedModules.map((m) => MODULE_META[m].label).join('/')} · {fmtShortDate(dueYmd)}截止
+              {selectedUnitMetas.length} 个单元 · {fmtShortDate(dueYmd)}截止
             </div>
           </div>
           <ActionButton variant="primary" size="sm" disabled={!canPublish} onClick={() => void handlePublish()} className="shrink-0 px-5">
-            {act.busy ? '发布中…' : '发布任务'}
+            {act.busy ? '发布中…' : publishLabel}
           </ActionButton>
         </div>
       </div>
@@ -943,394 +1034,597 @@ function UnitTaskComposer({
   )
 }
 
-/** Finding 4: Per-pupil learned-word dictation with word-list preview (POST /dictations preview & publish). */
-function WordDictationComposer() {
+/**
+ * 个性化布置: two options only (每人最弱词听写 | 整本书毕业测试), no `探索功能` badge,
+ * no redundant explanation lines, identical `布置给谁`, 1-week default deadline.
+ */
+function PersonalAssignComposer({
+  kind,
+  setKind,
+  targetMode,
+  setTargetMode,
+  chosenGroupId,
+  setChosenGroupId,
+  chosenStudentIds,
+  setChosenStudentIds,
+}: {
+  kind: PersonalKind
+  setKind: (k: PersonalKind) => void
+  targetMode: TargetMode
+  setTargetMode: (m: TargetMode) => void
+  chosenGroupId: string
+  setChosenGroupId: (id: string) => void
+  chosenStudentIds: Set<string>
+  setChosenStudentIds: (fn: (prev: Set<string>) => Set<string>) => void
+}) {
   const base = useTeacherBase()
-  const studentsQ = useStudents()
   const groupsQ = useGroups()
-  const students = useMemo(() => studentsQ.data?.items ?? [], [studentsQ.data])
+  const studentsQ = useStudents()
+  const idxQ = useContentIndex()
   const groups = useMemo(() => groupsQ.data?.items ?? [], [groupsQ.data])
+  const students = useMemo(() => studentsQ.data?.items ?? [], [studentsQ.data])
 
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [title, setTitle] = useState(() => `${fmtDate(new Date().toISOString())} 听写`)
-  const [count, setCount] = useState('15')
-  const [due, setDue] = useState('')
-  const [pace, setPace] = useState<DictationPace>('normal')
-  const [shuffle, setShuffle] = useState(true)
-  const [preview, setPreview] = useState<Dictation[] | null>(null)
-  const [flash, setFlash] = useState<string | null>(null)
-  const act = useAction()
+  const effectiveTargetMode: TargetMode = groups.length === 0 ? 'students' : targetMode
+  const activeGroupId = useMemo(() => {
+    if (groups.length === 0) return ''
+    if (chosenGroupId && groups.some((g) => g.id === chosenGroupId)) return chosenGroupId
+    return groups[0].id
+  }, [groups, chosenGroupId])
+  const activeGroup = groups.find((g) => g.id === activeGroupId)
 
-  const emptyList = preview?.filter((d) => !d.words.length) ?? []
-
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-
-  const runDictation = async (isPreview: boolean) => {
-    if (act.busy) return
-    if (!title.trim()) return act.setError('请填写听写标题。')
-    const n = Number(count)
-    if (!Number.isInteger(n) || n < 1 || n > 50) return act.setError('每人词数需在 1 到 50 之间。')
-    if (selected.size === 0) return act.setError('请至少选择一名学生。')
-    const deadline = due ? new Date(`${due}T23:59:00`) : null
-    if (deadline && !(deadline.getTime() > Date.now())) return act.setError('截止日期不能早于今天。')
-
-    const body: Schemas['DictationCreate'] = {
-      title: title.trim(),
-      count: n,
-      pace,
-      shuffle,
-      studentIds: [...selected],
-      dueAt: deadline?.toISOString(),
-      preview: isPreview,
+  const membersByGroup = useMemo(() => {
+    const members = new Map<string, Student[]>()
+    for (const student of students) {
+      for (const id of student.groupIds) {
+        const list = members.get(id)
+        if (list) list.push(student)
+        else members.set(id, [student])
+      }
     }
-    const list = await act.run(() => call(api.POST('/dictations', { body })))
-    if (!list) return
-    if (isPreview) {
-      setPreview(list.items)
-    } else {
-      invalidateAll()
-      setPreview(null)
-      setSelected(new Set())
-      setFlash(`已为 ${list.items.length} 名学生布置「${title.trim()}」，交卷后会进入学情听写批改队列。`)
-    }
+    return members
+  }, [students])
+
+  const targetStudents = useMemo(() => {
+    if (effectiveTargetMode === 'class') return membersByGroup.get(activeGroupId) ?? []
+    return students.filter((s) => chosenStudentIds.has(s.id))
+  }, [effectiveTargetMode, activeGroupId, students, chosenStudentIds, membersByGroup])
+
+  const rosterMismatch =
+    effectiveTargetMode === 'class' && !!activeGroup && activeGroup.memberCount !== targetStudents.length
+
+  if (studentsQ.error || groupsQ.error) {
+    return <RosterErrorBanner studentsError={studentsQ.error} groupsError={groupsQ.error} />
   }
-
-  if (!studentsQ.data) return <LoadingState label="正在加载学生名单…" />
+  if (!studentsQ.data || !groupsQ.data || !idxQ.data) {
+    return <LoadingState label="正在加载班级与学生…" />
+  }
   if (students.length === 0) {
     return (
       <div className="y-card p-6">
         <EmptyState
           icon="students"
           title="还没有学生"
-          action={<Link to={`${base}/students`} className="y-btn y-btn-primary">前往学生页添加</Link>}
+          action={
+            <Link to={`${base}/students`} className="y-btn y-btn-primary">
+              前往学生页添加
+            </Link>
+          }
         />
       </div>
     )
   }
 
   return (
-    <div className="y-card p-5">
-      {flash && (
-        <Notice tone="success" className="mb-4 flex items-center justify-between gap-2">
-          <span>{flash}</span>
-          <button type="button" onClick={() => setFlash(null)} className="text-xs font-bold underline">关闭</button>
-        </Notice>
-      )}
-      {act.error && <div className="mb-4"><ErrorState message={act.error} /></div>}
+    <div className="flex flex-col gap-4">
+      {/* Two clean choices, no `探索功能` label, no redundant explanation prose */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="个性化布置类型">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={kind === 'weak-dictation'}
+          onClick={() => setKind('weak-dictation')}
+          className={`flex items-center justify-between rounded-2xl border px-4 py-3.5 text-left text-[15px] font-bold transition-colors ${
+            kind === 'weak-dictation'
+              ? 'border-[var(--brand)] bg-[var(--brand-soft)]/70 text-[var(--brand)]'
+              : 'border-[var(--line-strong)] bg-card text-ink hover:bg-[#faf7ef]'
+          }`}
+        >
+          <span>每人最弱词听写</span>
+          {kind === 'weak-dictation' && <Icon name="check-circle" size={18} />}
+        </button>
 
-      {preview ? (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-bold text-ink">{title} · 预览每人词表</h2>
-              <div className="text-xs text-[var(--ink-soft)]">
-                语速：{paceLabel[pace]} · {shuffle ? '乱序' : '按序'}{due ? ` · 截止 ${due}` : ''}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <ActionButton variant="secondary" disabled={act.busy} onClick={() => setPreview(null)}>
-                返回修改
-              </ActionButton>
-              <ActionButton
-                variant="primary"
-                disabled={act.busy || emptyList.length > 0}
-                onClick={() => void runDictation(false)}
-              >
-                {act.busy ? '布置中…' : `确认布置给 ${preview.length} 人`}
-              </ActionButton>
-            </div>
-          </div>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={kind === 'book-test'}
+          onClick={() => setKind('book-test')}
+          className={`flex items-center justify-between rounded-2xl border px-4 py-3.5 text-left text-[15px] font-bold transition-colors ${
+            kind === 'book-test'
+              ? 'border-[var(--brand)] bg-[var(--brand-soft)]/70 text-[var(--brand)]'
+              : 'border-[var(--line-strong)] bg-card text-ink hover:bg-[#faf7ef]'
+          }`}
+        >
+          <span>整本书毕业测试</span>
+          {kind === 'book-test' && <Icon name="check-circle" size={18} />}
+        </button>
+      </section>
 
-          {emptyList.length > 0 && (
-            <Notice tone="warn">
-              有 {emptyList.length} 名学生暂无可抽选的已学词，请返回修改取消勾选后再布置。
-            </Notice>
-          )}
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {preview.map((d) => (
-              <div key={d.studentId} className="rounded-2xl border border-[var(--line)] bg-[#faf7ef] p-3.5">
-                <div className="mb-2 flex items-center justify-between text-sm">
-                  <span className="font-bold text-ink">{d.displayName}</span>
-                  <span className="text-xs text-[var(--ink-soft)] tabular-nums">{d.words.length} 词</span>
-                </div>
-                {d.words.length === 0 ? (
-                  <p className="text-xs text-[var(--terra-ink)]">暂无可听写的已学词</p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {d.words.map((w, i) => (
-                      <span key={i} className="rounded-lg bg-card px-2 py-0.5 text-xs">
-                        <b className="font-word text-ink">{w.text}</b>
-                        <span className="ml-1 text-[var(--ink-muted)]">{w.zh}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+      {kind === 'weak-dictation' ? (
+        <WeakDictationFlow
+          groups={groups}
+          students={students}
+          membersByGroup={membersByGroup}
+          targetMode={targetMode}
+          setTargetMode={setTargetMode}
+          effectiveTargetMode={effectiveTargetMode}
+          activeGroupId={activeGroupId}
+          setChosenGroupId={setChosenGroupId}
+          chosenStudentIds={chosenStudentIds}
+          setChosenStudentIds={setChosenStudentIds}
+          targetStudents={targetStudents}
+          rosterMismatch={rosterMismatch}
+          fresh={studentsQ.fresh && groupsQ.fresh}
+        />
       ) : (
-        <div className="flex flex-col gap-4">
-          <h2 className="text-[16px] font-bold text-ink">按每人已学词数抽词听写</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-              <span>听写标题</span>
-              <input value={title} maxLength={64} onChange={(e) => setTitle(e.target.value)} className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink" />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-              <span>每人词数（1–50）</span>
-              <input type="number" min={1} max={50} value={count} onChange={(e) => setCount(e.target.value)} className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink" />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-              <span>语速</span>
-              <select value={pace} onChange={(e) => setPace(e.target.value as DictationPace)} className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink">
-                <option value="slow">慢速</option>
-                <option value="normal">标准</option>
-                <option value="fast">快速</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-              <span>截止日期（可选）</span>
-              <input type="date" min={todayInputValue()} value={due} onChange={(e) => setDue(e.target.value)} className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink" />
-            </label>
-          </div>
-
-          <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--ink-soft)]">
-            <input type="checkbox" checked={shuffle} onChange={(e) => setShuffle(e.target.checked)} className="h-4 w-4 accent-[var(--brand)]" />
-            打乱每人词序
-          </label>
-
-          <div>
-            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-bold text-ink">选择学生（已选 {selected.size} 人）</span>
-              {groups.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => {
-                    const ids = students.filter((s) => s.groupIds.includes(g.id)).map((s) => s.id)
-                    setSelected((prev) => new Set([...prev, ...ids]))
-                  }}
-                  className="y-btn y-btn-secondary y-btn-sm"
-                >
-                  + {g.name}
-                </button>
-              ))}
-              {selected.size > 0 && (
-                <button type="button" onClick={() => setSelected(new Set())} className="y-btn y-btn-quiet y-btn-sm">
-                  清空
-                </button>
-              )}
-            </div>
-            <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto rounded-xl border border-[var(--line)] bg-[#faf7ef] p-2 sm:grid-cols-3 lg:grid-cols-4">
-              {students.map((s) => {
-                const on = selected.has(s.id)
-                return (
-                  <label
-                    key={s.id}
-                    className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm ${
-                      on ? 'bg-[var(--brand-soft)] font-semibold text-[var(--brand)]' : 'hover:bg-card'
-                    }`}
-                  >
-                    <input type="checkbox" checked={on} onChange={() => toggle(s.id)} className="h-4 w-4 accent-[var(--brand)]" />
-                    <span className="truncate">{s.displayName}</span>
-                  </label>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <ActionButton variant="primary" disabled={selected.size === 0 || act.busy} onClick={() => void runDictation(true)}>
-              {act.busy ? '生成预览…' : '预览每人词表'}
-            </ActionButton>
-          </div>
-        </div>
+        <BookTestFlow
+          groups={groups}
+          students={students}
+          membersByGroup={membersByGroup}
+          targetMode={targetMode}
+          setTargetMode={setTargetMode}
+          effectiveTargetMode={effectiveTargetMode}
+          activeGroupId={activeGroupId}
+          setChosenGroupId={setChosenGroupId}
+          chosenStudentIds={chosenStudentIds}
+          setChosenStudentIds={setChosenStudentIds}
+          targetStudents={targetStudents}
+          rosterMismatch={rosterMismatch}
+          fresh={studentsQ.fresh && groupsQ.fresh}
+        />
       )}
     </div>
   )
 }
 
-function BookTestComposer() {
+function WeakDictationFlow({
+  groups,
+  students,
+  membersByGroup,
+  targetMode,
+  setTargetMode,
+  effectiveTargetMode,
+  activeGroupId,
+  setChosenGroupId,
+  chosenStudentIds,
+  setChosenStudentIds,
+  targetStudents,
+  rosterMismatch,
+  fresh,
+}: {
+  groups: Group[]
+  students: Student[]
+  membersByGroup: Map<string, Student[]>
+  targetMode: TargetMode
+  setTargetMode: (m: TargetMode) => void
+  effectiveTargetMode: TargetMode
+  activeGroupId: string
+  setChosenGroupId: (id: string) => void
+  chosenStudentIds: Set<string>
+  setChosenStudentIds: (fn: (prev: Set<string>) => Set<string>) => void
+  targetStudents: Student[]
+  rosterMismatch: boolean
+  fresh: boolean
+}) {
   const base = useTeacherBase()
-  const idxQ = useContentIndex()
-  const studentsQ = useStudents()
-  const groupsQ = useGroups()
+  const navigate = useNavigate()
+  const now = serverNow()
+  const todayYmd = dateInTz(now)
+  const [count, setCount] = useState<number>(15)
+  const [pace, setPace] = useState<DictationPace>('normal')
+  const [shuffle, setShuffle] = useState(true)
+  const [dueYmd, setDueYmd] = useState<string>(() => addDays(todayYmd, 7))
+  const [requestId] = useState<string>(() => makeUuid())
+  const [preview, setPreview] = useState<PersonalResult | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewErr, setPreviewErr] = useState<string | null>(null)
+  const act = useAction()
+  const [retry, setRetry] = useState(0)
+  const reqSeq = useRef(0)
+
+  const studentIdsKey = useMemo(() => targetStudents.map((s) => s.id).join(','), [targetStudents])
+
+  // Auto-preview whenever recipients / count / pace / shuffle / dueDate change
+  useEffect(() => {
+    const seq = ++reqSeq.current
+    setPreview(null)
+    const ids = studentIdsKey ? studentIdsKey.split(',') : []
+    if (ids.length === 0 || !fresh || rosterMismatch) {
+      setPreviewLoading(false)
+      setPreviewErr(null)
+      return
+    }
+    setPreviewLoading(true)
+    setPreviewErr(null)
+    void personalDictation({
+      requestId,
+      studentIds: ids,
+      ...(effectiveTargetMode === 'class' && activeGroupId ? { groupId: activeGroupId } : {}),
+      count,
+      pace,
+      shuffle,
+      dueDate: dueYmd,
+    }).then(
+      (res) => {
+        if (reqSeq.current !== seq) return
+        setPreview(res)
+        setPreviewLoading(false)
+      },
+      (err: unknown) => {
+        if (reqSeq.current !== seq) return
+        setPreview(null)
+        setPreviewErr(err instanceof Error ? err.message : String(err))
+        setPreviewLoading(false)
+      },
+    )
+  }, [studentIdsKey, effectiveTargetMode, activeGroupId, count, pace, shuffle, dueYmd, fresh, rosterMismatch, requestId, retry])
+
+  const withWords = useMemo(() => (preview?.items ?? []).filter((it) => it.words.length > 0), [preview])
+  const withoutWords = useMemo(() => (preview?.items ?? []).filter((it) => it.words.length === 0), [preview])
+
+  const canPublish =
+    fresh &&
+    !rosterMismatch &&
+    !act.busy &&
+    !previewLoading &&
+    !!preview?.previewToken &&
+    withWords.length > 0 &&
+    dueYmd >= todayYmd
+
+  const handlePublish = async () => {
+    if (!canPublish || !preview) return
+    const res = await act.run(() =>
+      personalDictation({
+        requestId,
+        studentIds: targetStudents.map((s) => s.id),
+        ...(effectiveTargetMode === 'class' && activeGroupId ? { groupId: activeGroupId } : {}),
+        count,
+        pace,
+        shuffle,
+        dueDate: dueYmd,
+        previewToken: preview.previewToken,
+      }),
+    )
+    if (res?.taskId) {
+      navigate(`${base}/tasks/${res.taskId}?created=1`)
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="flex min-w-0 flex-col gap-3.5">
+        <RecipientPicker
+          recipientCount={preview ? withWords.length : undefined}
+          groups={groups}
+          students={students}
+          membersByGroup={membersByGroup}
+          targetMode={targetMode}
+          setTargetMode={setTargetMode}
+          activeGroupId={activeGroupId}
+          setChosenGroupId={setChosenGroupId}
+          chosenStudentIds={chosenStudentIds}
+          setChosenStudentIds={setChosenStudentIds}
+          rosterMismatch={rosterMismatch}
+          fresh={fresh}
+        />
+
+        <section className="y-card flex flex-col gap-4 p-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <div className="mb-2 text-xs font-bold text-ink">每人抽取词数</div>
+              <div className="flex flex-wrap gap-1.5 tabular-nums">
+                {WEAK_COUNTS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setCount(n)}
+                    className={`y-filter-chip ${count === n ? 'active' : ''}`}
+                  >
+                    {n} 词
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label htmlFor="personal-due" className="text-xs font-bold text-ink">
+                截止日期
+              </label>
+              <DateField
+                id="personal-due"
+                min={todayYmd}
+                value={dueYmd}
+                onChange={(e) => setDueYmd(e.target.value)}
+                className="h-10 w-fit rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink outline-none focus:border-[var(--brand)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 border-t border-[var(--line)] pt-3 text-xs text-[var(--ink-soft)]">
+            <div className="flex items-center gap-2">
+              <span>语速</span>
+              <Segmented<DictationPace>
+                label="听写语速"
+                value={pace}
+                onChange={setPace}
+                options={[
+                  { value: 'slow', label: '慢速' },
+                  { value: 'normal', label: '标准' },
+                  { value: 'fast', label: '快速' },
+                ]}
+              />
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-ink">
+              <input
+                type="checkbox"
+                checked={shuffle}
+                onChange={(e) => setShuffle(e.target.checked)}
+                className="h-4 w-4 accent-[var(--brand)]"
+              />
+              打乱词序
+            </label>
+          </div>
+        </section>
+      </div>
+
+      {/* Right: Per-pupil preview + publish */}
+      <aside className="y-card p-4 lg:sticky lg:top-6">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-[14.5px] font-bold text-ink">每人独立词表预览</h2>
+          {preview && <span className="text-xs text-[var(--ink-muted)] tabular-nums">{withWords.length} 人</span>}
+        </div>
+
+        {targetStudents.length === 0 ? (
+          <p className="py-6 text-center text-xs text-[var(--ink-muted)]">请先选择学生</p>
+        ) : previewErr ? (
+          <ErrorState message={previewErr} onRetry={() => setRetry(n => n + 1)} />
+        ) : previewLoading && !preview ? (
+          <LoadingState rows={2} label="正在生成每人词表…" />
+        ) : preview ? (
+          <div className="flex flex-col gap-2.5">
+            {withoutWords.length > 0 && (
+              <div className="rounded-xl border border-[#ebd7a4] bg-[var(--sun-soft)] px-3 py-2 text-xs text-[var(--sun-ink)]">
+                暂无可选词，跳过：{withoutWords.map((w) => w.name).join('、')}
+              </div>
+            )}
+
+            <div className="flex max-h-[340px] flex-col gap-2 overflow-y-auto pr-0.5">
+              {withWords.map((item) => (
+                <div key={item.studentId} className="rounded-xl border border-[var(--line)] bg-[#faf7ef] px-3 py-2.5">
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <b className="text-ink">{item.name}</b>
+                    <span className="text-[var(--ink-soft)] tabular-nums">
+                      {item.words.length < count
+                          ? `${item.words.length} 词（不足 ${count} 词）`
+                          : `${item.words.length} 词`}
+                    </span>
+                  </div>
+                  {item.words.length > 0 && (
+                    <div className="truncate font-word text-xs text-[var(--ink-soft)]">
+                      {item.words
+                        .slice(0, 6)
+                        .map((w) => w.text)
+                        .join(', ')}
+                      {item.words.length > 6 ? '…' : ''}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {act.error && (
+          <div role="alert" className="mt-3 rounded-xl bg-[var(--terra-soft)] px-3 py-2 text-xs font-medium text-[var(--terra-ink)]">
+            {act.error}
+          </div>
+        )}
+
+        <ActionButton
+          variant="primary"
+          disabled={!canPublish}
+          onClick={() => void handlePublish()}
+          className="mt-4 h-11 w-full text-[14.5px]"
+        >
+          {act.busy ? '发布中…' : preview ? `发布给 ${withWords.length} 人` : '发布任务'}
+        </ActionButton>
+      </aside>
+    </div>
+  )
+}
+
+function BookTestFlow({
+  groups,
+  students,
+  membersByGroup,
+  targetMode,
+  setTargetMode,
+  effectiveTargetMode,
+  activeGroupId,
+  setChosenGroupId,
+  chosenStudentIds,
+  setChosenStudentIds,
+  targetStudents,
+  rosterMismatch,
+  fresh,
+}: {
+  groups: Group[]
+  students: Student[]
+  membersByGroup: Map<string, Student[]>
+  targetMode: TargetMode
+  setTargetMode: (m: TargetMode) => void
+  effectiveTargetMode: TargetMode
+  activeGroupId: string
+  setChosenGroupId: (id: string) => void
+  chosenStudentIds: Set<string>
+  setChosenStudentIds: (fn: (prev: Set<string>) => Set<string>) => void
+  targetStudents: Student[]
+  rosterMismatch: boolean
+  fresh: boolean
+}) {
+  const base = useTeacherBase()
+  const idx = useContentIndex().data
   const testsQ = useBookTests()
   const act = useAction()
-  const [now] = useState(() => new Date())
+  const now = serverNow()
+  const todayYmd = dateInTz(now)
 
-  const idx = idxQ.data
   const books = useMemo(() => booksOf(idx), [idx])
-  const students = useMemo(() => studentsQ.data?.items ?? [], [studentsQ.data])
-  const groups = useMemo(() => groupsQ.data?.items ?? [], [groupsQ.data])
-  const tests = testsQ.data?.items ?? []
+  const targetStudentIds = useMemo(() => targetStudents.map((s) => s.id), [targetStudents])
+  const commonQ = useCommonBooks(targetStudentIds)
+  const sharedBookIds = useMemo(() => commonQ.data?.bookIds ?? [], [commonQ.data])
+  const sharedBooks = useMemo(() => books.filter((b) => sharedBookIds.includes(b.id)), [books, sharedBookIds])
 
   const [bookPick, setBookPick] = useState('')
-  const bookId = bookPick && books.some((b) => b.id === bookPick) ? bookPick : (books[0]?.id ?? '')
-  const book = books.find((b) => b.id === bookId)
+  const bookId =
+    bookPick && sharedBooks.some((b) => b.id === bookPick) ? bookPick : (sharedBooks[0]?.id ?? '')
+  const book = sharedBooks.find((b) => b.id === bookId)
   const bookWords = useMemo(
     () => (idx?.units ?? []).filter((u) => u.book.id === bookId).reduce((n, u) => n + u.wordCount, 0),
     [idx, bookId],
   )
   const [size, setSize] = useState(40)
-  const [due, setDue] = useState('')
-  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [dueYmd, setDueYmd] = useState(() => addDays(todayYmd, 7))
   const [flash, setFlash] = useState<string | null>(null)
-
-  const eligible = useMemo(
-    () => students.filter((s) => s.books.some((b) => b.bookId === bookId)),
-    [students, bookId],
-  )
-  const chosen = useMemo(() => [...sel].filter((id) => eligible.some((s) => s.id === id)), [sel, eligible])
-  const todayYmd = dateInTz(now)
-
-  const toggle = (id: string) =>
-    setSel((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-
-  const addGroup = (gid: string) => {
-    const ids = eligible.filter((s) => s.groupIds.includes(gid)).map((s) => s.id)
-    setSel((prev) => new Set([...prev, ...ids]))
-  }
+  const tests = testsQ.data?.items ?? []
 
   const onCreate = async () => {
-    if (!book || chosen.length === 0 || act.busy) return
-    const dueAt = due ? new Date(`${due}T23:59:00`).toISOString() : null
-    const created = await act.run(() => createBookTest({ bookId, studentIds: chosen, size, dueAt }))
+    if (!book || targetStudents.length === 0 || act.busy || !fresh || !commonQ.fresh || rosterMismatch || dueYmd < todayYmd) return
+    const dueAt = dueYmd ? new Date(`${dueYmd}T23:59:59+08:00`).toISOString() : null
+    const created = await act.run(() =>
+      createBookTest({ bookId, studentIds: targetStudents.map((s) => s.id), size, dueAt }),
+    )
     if (created) {
-      setSel(new Set())
-      setFlash(`已给 ${chosen.length} 人布置《${book.name}》毕业测试（${created.wordCount} 词）`)
+      setFlash(`已给 ${targetStudents.length} 人布置《${book.name}》毕业测试（${created.wordCount} 词）`)
     }
   }
 
-  if (!idx || !studentsQ.data || !testsQ.data) return <LoadingState label="正在加载毕业测试…" />
+  const noCommonBook = targetStudents.length > 0 && commonQ.data != null && sharedBooks.length === 0
 
   return (
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <section className="y-card p-5">
-        <h2 className="mb-4 text-[16px] font-bold text-ink">新建整册毕业测试</h2>
-        {flash && (
-          <div className="mb-4 rounded-xl bg-[var(--brand-soft)] px-3.5 py-2.5 text-sm font-medium text-[var(--brand)]">
-            {flash}
-          </div>
-        )}
+      <div className="flex min-w-0 flex-col gap-3.5">
+        <RecipientPicker
+          groups={groups}
+          students={students}
+          membersByGroup={membersByGroup}
+          targetMode={targetMode}
+          setTargetMode={setTargetMode}
+          activeGroupId={activeGroupId}
+          setChosenGroupId={setChosenGroupId}
+          chosenStudentIds={chosenStudentIds}
+          setChosenStudentIds={setChosenStudentIds}
+          rosterMismatch={rosterMismatch}
+          fresh={fresh}
+        />
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-            <span>选择教材</span>
-            <select
-              value={bookId}
-              onChange={(e) => {
-                setBookPick(e.target.value)
-                setSel(new Set())
-              }}
-              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
-            >
-              {books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-            <span>抽词数（本册共 {bookWords} 词）</span>
-            <select
-              value={size}
-              onChange={(e) => setSize(Number(e.target.value))}
-              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
-            >
-              {[30, 35, 40, 45, 50].map((n) => (
-                <option key={n} value={n}>
-                  {n} 词
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[var(--ink-soft)]">
-            <span>截止日期（可选）</span>
-            <input
-              type="date"
-              min={todayYmd}
-              value={due}
-              onChange={(e) => setDue(e.target.value)}
-              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
-            />
-          </label>
-        </div>
-
-        <div className="mt-4">
-          <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-semibold text-ink">已开通此册学生（{eligible.length} 人）</span>
-            {groups.map((g) => (
-              <button key={g.id} type="button" onClick={() => addGroup(g.id)} className="y-btn y-btn-secondary y-btn-sm">
-                + {g.name}
-              </button>
-            ))}
-            <button
-              type="button"
-              disabled={eligible.length === 0}
-              onClick={() => setSel(new Set(eligible.map((s) => s.id)))}
-              className="y-btn y-btn-secondary y-btn-sm"
-            >
-              全选
-            </button>
-          </div>
-          {eligible.length === 0 ? (
-            <p className="rounded-xl bg-[#faf7ef] p-4 text-center text-xs text-[var(--ink-muted)]">
-              暂无学生开通《{book?.name}》
-            </p>
-          ) : (
-            <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto rounded-xl border border-[var(--line)] bg-[#faf7ef] p-2 sm:grid-cols-3">
-              {eligible.map((s) => {
-                const on = sel.has(s.id)
-                return (
-                  <label
-                    key={s.id}
-                    className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm ${
-                      on ? 'bg-[var(--brand-soft)] font-semibold text-[var(--brand)]' : 'hover:bg-card'
-                    }`}
-                  >
-                    <input type="checkbox" checked={on} onChange={() => toggle(s.id)} className="h-4 w-4 accent-[var(--brand)]" />
-                    <span className="truncate">{s.displayName}</span>
-                  </label>
-                )
-              })}
+        <section className="y-card flex flex-col gap-4 p-4">
+          {flash && (
+            <div className="rounded-xl bg-[var(--brand-soft)] px-3.5 py-2.5 text-sm font-medium text-[var(--brand)]">
+              {flash}
             </div>
           )}
-        </div>
 
-        {act.error && (
-          <div role="alert" className="mt-3 rounded-xl bg-[var(--terra-soft)] px-3 py-2 text-xs text-[var(--terra-ink)]">
-            {act.error}
-          </div>
-        )}
+          {targetStudents.length === 0 ? (
+            <EmptyState title="请先选择学生" />
+          ) : commonQ.error ? (
+            <ErrorState message={commonQ.error} onRetry={() => invalidate('students:common:')} />
+          ) : !commonQ.fresh ? (
+            <LoadingState label="正在核对教材…" />
+          ) : noCommonBook ? (
+            <div className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-4 text-xs text-[var(--terra-ink)]">
+              <b className="text-sm">所选学生没有共同教材</b>
+              <div className="mt-2">
+                <Link
+                  to={effectiveTargetMode === 'class' && activeGroupId ? `${base}/students?group=${activeGroupId}` : `${base}/students`}
+                  className="y-btn y-btn-secondary y-btn-sm"
+                >
+                  去学生页开通教材
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="flex flex-col gap-1 text-xs font-bold text-ink">
+                  <span>教材</span>
+                  <select
+                    value={bookId}
+                    onChange={(e) => setBookPick(e.target.value)}
+                    disabled={sharedBooks.length === 0}
+                    className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
+                  >
+                    {sharedBooks.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-        <div className="mt-4 flex justify-end">
-          <ActionButton variant="primary" disabled={!book || chosen.length === 0 || act.busy} onClick={() => void onCreate()}>
-            {act.busy ? '布置中…' : chosen.length > 0 ? `发布给 ${chosen.length} 人` : '选择学生后发布'}
-          </ActionButton>
-        </div>
-      </section>
+                <label className="flex flex-col gap-1 text-xs font-bold text-ink">
+                  <span>抽词数（共 {bookWords} 词）</span>
+                  <select
+                    value={size}
+                    onChange={(e) => setSize(Number(e.target.value))}
+                    className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
+                  >
+                    {[30, 35, 40, 45, 50].map((n) => (
+                      <option key={n} value={n}>
+                        {n} 词
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs font-bold text-ink">
+                  <span>截止日期</span>
+                  <DateField
+                    min={todayYmd}
+                    value={dueYmd}
+                    onChange={(e) => setDueYmd(e.target.value)}
+                    className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
+                  />
+                </label>
+              </div>
+
+              {act.error && (
+                <div role="alert" className="rounded-xl bg-[var(--terra-soft)] px-3 py-2 text-xs text-[var(--terra-ink)]">
+                  {act.error}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <ActionButton
+                  variant="primary"
+                  disabled={!book || targetStudents.length === 0 || act.busy || rosterMismatch || !fresh || !commonQ.fresh || dueYmd < todayYmd}
+                  onClick={() => void onCreate()}
+                >
+                  {act.busy ? '发布中…' : `发布给 ${targetStudents.length} 人`}
+                </ActionButton>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
 
       <aside className="y-card p-4">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-[15px] font-bold text-ink">已布置的毕业测试</h2>
-          <span className="text-xs text-[var(--ink-muted)] tabular-nums">{tests.length} 份</span>
+          {testsQ.fresh && <span className="text-xs text-[var(--ink-muted)] tabular-nums">{tests.length} 份</span>}
         </div>
-        {tests.length === 0 ? (
+        {testsQ.error ? (
+          <ErrorState message={testsQ.error} onRetry={() => invalidate('bookTests')} />
+        ) : !testsQ.data ? <LoadingState /> : tests.length === 0 ? (
           <p className="py-8 text-center text-xs text-[var(--ink-muted)]">暂无毕业测试</p>
         ) : (
           <ul className="divide-y divide-[#f0eadc]">
@@ -1343,7 +1637,10 @@ function BookTestComposer() {
                   </div>
                 </div>
                 <Link to={`${base}/tests/${t.id}`} className="y-btn y-btn-secondary y-btn-sm shrink-0">
-                  <StatusChip tone={t.counts.completed === t.counts.total && t.counts.total > 0 ? 'done' : 'neutral'} className="border-0 bg-transparent px-0">
+                  <StatusChip
+                    tone={t.counts.completed === t.counts.total && t.counts.total > 0 ? 'done' : 'neutral'}
+                    className="border-0 bg-transparent px-0"
+                  >
                     查看
                   </StatusChip>
                 </Link>
