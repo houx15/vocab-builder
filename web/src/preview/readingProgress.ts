@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { api, call } from '../lib/api'
+import { recordReading } from '../lib/readings'
 import { useSession } from '../lib/session'
 import type { PreviewUnit } from './content'
 
@@ -78,7 +79,9 @@ export function useReadingProgress(unit: string | null, ids: string[]) {
         u.unitId === unit ? { ...u, ...result } : u) } } : {})
       if (latest.current === next) {
         setError('')
-        setSaved(next.size === ids.length)
+        const doneAll = next.size === ids.length
+        setSaved(doneAll)
+        if (doneAll) void recordReading(unit)
       }
     }).catch(() => {
       if (latest.current === next) setError('跟读进度还没同步。')

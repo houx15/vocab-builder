@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiFailure } from '../lib/api'
 import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
@@ -49,6 +49,9 @@ function resumeIndex(unitId: string, plan: Step[]): number {
 
 function UnitSession({ unitId }: { unitId: string }) {
   const nav = useNavigate()
+  const [params] = useSearchParams()
+  const returnParam = params.get('return') || '/home'
+  const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
   const cfg = useSession((s) => s.config)
   const [pack, setPack] = useState<Pack | null>(null)
   const [loadPct, setLoadPct] = useState(0)
@@ -158,7 +161,19 @@ function UnitSession({ unitId }: { unitId: string }) {
       {/* top bar */}
       <header className="lesson-top">
         <div className="lesson-toolbar">
-          <button type="button" className="btn bg-white text-2xl w-[56px] h-[56px] !p-0" onClick={() => nav('/home')} aria-label="回到首页">
+          <button
+            type="button"
+            className="btn bg-white text-2xl w-[56px] h-[56px] !p-0"
+            onClick={() => {
+              stopAudio()
+              void flushAttempts().finally(() => {
+                void useSession.getState().loadGarden()
+                void useSession.getState().loadHome()
+              })
+              nav(returnTo)
+            }}
+            aria-label="回到首页"
+          >
             <Icon name="home" size={28} />
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
@@ -266,7 +281,7 @@ function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: num
       }
       collectionStore.add('stickers', unitId)
       progressStore.clear(unitId)
-      await useSession.getState().loadHome()
+      await Promise.all([useSession.getState().loadHome(), useSession.getState().loadGarden()])
       if (active) nav(`/unit/${unitId}/complete`, { replace: true })
     }
     void save()

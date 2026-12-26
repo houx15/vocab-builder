@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { api, ApiFailure, broadcastAccountChange, call, setExpectedAccount, setUnauthorizedHandler, type Schemas } from './api'
 import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, setAttemptOwner, startAttemptSync } from './attempts'
 import { clearContentCache } from './content'
+import { flushPendingReadings } from './readings'
 import { uuid } from './rng'
 import type { Garden, SproutKind } from './sprout'
 import type { Attempt, ErrorStats, LearningConfig } from './types'
@@ -103,6 +104,7 @@ function enterStudent(student: CurrentUser, broadcast = false) {
   if (broadcast) broadcastAccountChange(`student:${student.id}`)
   useSession.setState({ ...emptyProgress, status: 'student', student })
   startAttemptSync()
+  void flushPendingReadings()
 }
 
 /** Expiry and a switch to a teacher session must invalidate the same state as logout. */

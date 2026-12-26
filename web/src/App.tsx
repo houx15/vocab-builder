@@ -15,6 +15,7 @@ const BookTestPage = lazy(() => import('./student/BookTestPage').then((m) => ({ 
 const DictationPage = lazy(() => import('./dictation/DictationPage').then((m) => ({ default: m.DictationPage })))
 const DictationSheetPage = lazy(() => import('./dictation/DictationPage').then((m) => ({ default: m.DictationSheetPage })))
 const PreviewPage = lazy(() => import('./preview/PreviewPage').then((m) => ({ default: m.PreviewPage })))
+const UnitReadPage = lazy(() => import('./student/UnitReadPage').then((m) => ({ default: m.UnitReadPage })))
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
 
 function StudentAccountGate() {
@@ -96,6 +97,7 @@ export function App() {
             <Route path="/books/:bookId/units/:unitId" element={<RequireStudent><UnitHubPage /></RequireStudent>} />
             <Route path="/preview" element={<RequireStudent><PreviewPage /></RequireStudent>} />
             <Route path="/books/:bookId/preview" element={<RequireStudent><PreviewPage /></RequireStudent>} />
+            <Route path="/read/:unitId" element={<RequireStudent><UnitReadPage /></RequireStudent>} />
             <Route path="/books/:bookId/words" element={<RequireStudent><BookWordsPage /></RequireStudent>} />
             <Route path="/print" element={<RequireStudent><StudentPrintPage /></RequireStudent>} />
             <Route path="/test/:testId" element={<RequireStudent><BookTestPage /></RequireStudent>} />
