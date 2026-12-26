@@ -28,8 +28,25 @@ func TestPublishPreviewAndReplay(t *testing.T) {
 		t.Fatal("duplicate publish")
 	}
 	id := pair[0].body["id"].(string)
+	origStudentIds := input["studentIds"]
 	input["studentIds"] = []string{late}
-	want(t, w.t1.post(v1+"tasks", input), 409, "reused key changed input")
+	changed := w.t1.post(v1+"tasks", input)
+	want(t, changed, 409, "reused key changed input")
+	if changed.body["code"] != "request_changed" {
+		t.Fatalf("expected request_changed, got %v", changed.body)
+	}
+	existing, ok := changed.body["existingTask"].(map[string]any)
+	if !ok || existing["id"] != id {
+		t.Fatalf("request_changed must return existingTask with id %s, got %v", id, changed.body["existingTask"])
+	}
+	// Changing back to the original payload with the same requestId returns the original task (no duplicate)
+	input["studentIds"] = origStudentIds
+	replayed := w.t1.post(v1+"tasks", input)
+	want(t, replayed, 200, "changed back replays existing task")
+	if replayed.body["id"] != id || e.count("SELECT count(*) FROM learning_tasks") != 1 {
+		t.Fatal("changed back created duplicate task")
+	}
+	input["studentIds"] = []string{late}
 	other := taskInput([]string{w.s2id}, "read")
 	other["requestId"] = input["requestId"]
 	foreign := w.t2.post(v1+"tasks", other)
@@ -138,6 +155,70 @@ func TestClassGrantPreviewAndSources(t *testing.T) {
 	want(t, w.t1.post(path, b), 200, "explicit override")
 	if e.count("SELECT count(*) FROM book_grants WHERE book_id=$1", bookB) != 0 {
 		t.Fatal("override failed")
+	}
+}
+
+func TestBulkStudentRevokePreservesOtherClassGrant(t *testing.T) {
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	classB := w.t1.post(v1+"groups", map[string]string{"name": "demo-class-b"}).body["id"].(string)
+	want(t, w.t1.post(v1+"groups/"+classB+"/members", map[string]any{"add": []string{w.s1id}}), 200, "join class B")
+	directOnly, _ := studentWithBooks(e, w.t1, "direct001", bookA, bookB)
+	path := v1 + "book-access"
+	// Grant bookB to s1 via class B only
+	want(t, w.t1.post(path, map[string]any{"action": "grant", "groupId": classB, "bookIds": []string{bookB}}), 200, "grant via class B")
+
+	// Direct revoke by studentIds without preview/confirm is rejected (no unguarded bypass)
+	want(t, w.t1.post(path, map[string]any{"action": "revoke", "studentIds": []string{w.s1id, directOnly}, "bookIds": []string{bookB}}), 409, "direct revoke blocked")
+
+	// Preview by studentIds shows s1 keeps bookB from class B while directOnly loses it
+	prev := w.t1.post(path, map[string]any{"action": "revoke", "studentIds": []string{w.s1id, directOnly}, "bookIds": []string{bookB}, "preview": true})
+	want(t, prev, 200, "studentIds preview")
+	effects := prev.body["effects"].([]any)
+	if len(effects) != 2 {
+		t.Fatalf("expected 2 effects, got %d", len(effects))
+	}
+	for _, raw := range effects {
+		ef := raw.(map[string]any)
+		if ef["studentId"] == w.s1id {
+			if ef["losesAccess"] != false || len(ef["otherGroupIds"].([]any)) != 1 || ef["otherGroupIds"].([]any)[0] != classB {
+				t.Fatalf("expected s1 to keep class B grant: %v", ef)
+			}
+		} else if ef["studentId"] == directOnly {
+			if ef["losesAccess"] != true {
+				t.Fatalf("expected directOnly to lose bookB: %v", ef)
+			}
+		}
+	}
+
+	// Confirm without includeShared: directOnly loses bookB, s1 KEEPS class B's grant
+	want(t, w.t1.post(path, map[string]any{
+		"action":     "revoke",
+		"studentIds": []string{w.s1id, directOnly},
+		"bookIds":    []string{bookB},
+		"preview":    false,
+		"confirm":    effects,
+	}), 200, "studentIds confirm default")
+	if e.count("SELECT count(*) FROM book_grants WHERE student_id=$1 AND book_id=$2", w.s1id, bookB) != 1 {
+		t.Fatal("class B grant was wrongly deleted")
+	}
+	if e.count("SELECT count(*) FROM book_grants WHERE student_id=$1 AND book_id=$2", directOnly, bookB) != 0 {
+		t.Fatal("direct-only grant should be revoked")
+	}
+
+	// Explicit includeShared preview + confirm removes s1's class B grant too
+	prevShared := w.t1.post(path, map[string]any{"action": "revoke", "studentIds": []string{w.s1id}, "bookIds": []string{bookB}, "preview": true, "includeShared": true})
+	want(t, prevShared, 200, "includeShared preview")
+	want(t, w.t1.post(path, map[string]any{
+		"action":        "revoke",
+		"studentIds":    []string{w.s1id},
+		"bookIds":       []string{bookB},
+		"preview":       false,
+		"includeShared": true,
+		"confirm":       prevShared.body["effects"],
+	}), 200, "includeShared confirm")
+	if e.count("SELECT count(*) FROM book_grants WHERE student_id=$1 AND book_id=$2", w.s1id, bookB) != 0 {
+		t.Fatal("includeShared confirm did not remove grant")
 	}
 }
 

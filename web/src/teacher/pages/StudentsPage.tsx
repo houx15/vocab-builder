@@ -117,11 +117,11 @@ export function StudentsPage() {
   const [deletingGroup, setDeletingGroup] = useState<Group | null>(null)
   const [bulkBookOpen, setBulkBookOpen] = useState(false)
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false)
-  const [revokingClassBook, setRevokingClassBook] = useState<{
-    group: Group
-    bookId: string
-    bookName: string
-  } | null>(null)
+  const [revokingBook, setRevokingBook] = useState<
+    | { groupId: string; groupName: string; bookId: string; bookName: string }
+    | { studentIds: string[]; scopeLabel: string; bookId: string; bookName: string }
+    | null
+  >(null)
   const [backfillBusyId, setBackfillBusyId] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const [errMsg, setErrMsg] = useState<string | null>(null)
@@ -194,17 +194,22 @@ export function StudentsPage() {
 
   const onToggleStudentBook = async (student: Student, bookId: string, currentlyHas: boolean) => {
     setErrMsg(null)
+    if (currentlyHas) {
+      setRevokingBook({
+        studentIds: [student.id],
+        scopeLabel: student.displayName,
+        bookId,
+        bookName: bookName(idx, bookId),
+      })
+      return
+    }
     try {
       await changeBookAccess({
         studentIds: [student.id],
         bookIds: [bookId],
-        action: currentlyHas ? 'revoke' : 'grant',
+        action: 'grant',
       })
-      setFlash(
-        currentlyHas
-          ? `已为 ${student.displayName} 收回《${bookName(idx, bookId)}》`
-          : `已为 ${student.displayName} 开通《${bookName(idx, bookId)}》`,
-      )
+      setFlash(`已为 ${student.displayName} 开通《${bookName(idx, bookId)}》`)
     } catch (e) {
       setErrMsg(errMessage(e))
     }
@@ -351,7 +356,7 @@ export function StudentsPage() {
                 <button
                   type="button"
                   aria-label={`为全班收回 ${b.name}`}
-                  onClick={() => setRevokingClassBook({ group: currentGroup, bookId: b.id, bookName: b.name })}
+                  onClick={() => setRevokingBook({ groupId: currentGroup.id, groupName: currentGroup.name, bookId: b.id, bookName: b.name })}
                   className="ml-0.5 text-[var(--ink-muted)] hover:text-[var(--terra-ink)]"
                 >
                   ×
@@ -695,16 +700,14 @@ export function StudentsPage() {
         </div>
       )}
 
-      {/* Revoke Class Book Preview Modal (Finding 3) */}
-      {revokingClassBook && (
+      {/* Unified Book Revocation Preview Modal (Cause B: class, bulk, and single student) */}
+      {revokingBook && (
         <RevokeClassBookModal
-          groupId={revokingClassBook.group.id}
-          groupName={revokingClassBook.group.name}
-          bookId={revokingClassBook.bookId}
-          bookName={revokingClassBook.bookName}
-          onClose={() => setRevokingClassBook(null)}
+          {...revokingBook}
+          groupNames={groupNameMap}
+          onClose={() => setRevokingBook(null)}
           onDone={(msg) => {
-            setRevokingClassBook(null)
+            setRevokingBook(null)
             setFlash(msg)
           }}
         />
@@ -718,16 +721,22 @@ export function StudentsPage() {
           onClose={() => setBulkBookOpen(false)}
           onApply={async (bookId, action) => {
             setBulkBookOpen(false)
+            if (action === 'revoke') {
+              setRevokingBook({
+                studentIds: selected,
+                scopeLabel: `已选 ${selected.length} 人`,
+                bookId,
+                bookName: bookName(idx, bookId),
+              })
+              return
+            }
             if (action === 'setCurrent') {
               await runFeedback(`已将 ${selected.length} 人的当前册设为《${bookName(idx, bookId)}》`, () =>
                 setStudentsBook(selected, bookId),
               )
             } else {
-              await runFeedback(
-                action === 'grant'
-                  ? `已为 ${selected.length} 人开通《${bookName(idx, bookId)}》`
-                  : `已为 ${selected.length} 人收回《${bookName(idx, bookId)}》`,
-                () => changeBookAccess({ studentIds: selected, bookIds: [bookId], action }),
+              await runFeedback(`已为 ${selected.length} 人开通《${bookName(idx, bookId)}》`, () =>
+                changeBookAccess({ studentIds: selected, bookIds: [bookId], action: 'grant' }),
               )
             }
           }}

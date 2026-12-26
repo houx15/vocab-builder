@@ -497,6 +497,14 @@ export function OverviewPage() {
             + 按词布置听写
           </Link>
         </div>
+        {queueQ.error && queueQ.data && (
+          <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e8c6ba] bg-[var(--terra-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--terra-ink)]">
+            <span>刷新失败（{queueQ.error}），以下为上次数据</span>
+            <ActionButton size="sm" variant="secondary" onClick={() => invalidate('markingQueue:')}>
+              重试
+            </ActionButton>
+          </div>
+        )}
         {queueQ.error && !queueQ.data ? (
           <ErrorState message={queueQ.error} onRetry={() => invalidate('markingQueue:')} />
         ) : !queueQ.data ? (

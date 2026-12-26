@@ -40,10 +40,10 @@ func (s *Server) GetBookAccess(ctx context.Context, _ api.GetBookAccessRequestOb
 
 func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessRequestObject) (api.ChangeBookAccessResponseObject, error) {
 	b := req.Body
-	classRevoke := b.GroupId != nil && b.Action == "revoke"
+	isRevoke := b.Action == "revoke"
 	preview := b.Preview != nil && *b.Preview
-	if !classRevoke && (preview || b.Confirm != nil || b.IncludeShared != nil) {
-		return nil, errBadRequest("仅整班收回时可预览。")
+	if !isRevoke && (preview || b.Confirm != nil || b.IncludeShared != nil) {
+		return nil, errBadRequest("仅收回教材时可预览。")
 	}
 	var effects []api.RevocationEffect
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -52,7 +52,7 @@ func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessR
 			return err
 		}
 		q := db.New(tx)
-		if classRevoke {
+		if isRevoke {
 			effects, err = s.revocationEffects(ctx, tx, students, *b)
 			if err != nil || preview {
 				return err
@@ -64,9 +64,17 @@ func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessR
 				if effect.Blocked != "" {
 					return errConflict(effect.Blocked, effect.DisplayName+" 的教材有学习记录、任务或是最后一册，无法收回。")
 				}
+			}
+			for _, effect := range effects {
 				if !effect.LosesAccess {
-					if _, err := tx.Exec(ctx, "DELETE FROM book_grant_sources WHERE student_id=$1 AND book_id=$2 AND group_id=$3", effect.StudentId, effect.BookId, b.GroupId); err != nil {
-						return err
+					if b.GroupId != nil {
+						if _, err := tx.Exec(ctx, "DELETE FROM book_grant_sources WHERE student_id=$1 AND book_id=$2 AND group_id=$3", effect.StudentId, effect.BookId, b.GroupId); err != nil {
+							return err
+						}
+					} else {
+						if _, err := tx.Exec(ctx, "DELETE FROM book_grant_sources WHERE student_id=$1 AND book_id=$2 AND group_id IS NULL", effect.StudentId, effect.BookId); err != nil {
+							return err
+						}
 					}
 					continue
 				}
@@ -85,27 +93,8 @@ func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessR
 			if err != nil {
 				return err
 			}
-			if b.Action == "grant" {
-				if _, err = s.grantFrom(ctx, q, st.ID, mustTeacher(ctx), books, "teacher", nil, b.GroupId); err != nil {
-					return err
-				}
-				continue
-			}
-			for _, book := range books {
-				granted, err := q.HasBookGrant(ctx, db.HasBookGrantParams{StudentID: st.ID, BookID: book})
-				if err != nil {
-					return err
-				}
-				if !granted {
-					continue
-				}
-				if err = s.revokeBook(ctx, q, mustTeacher(ctx), st, book); err != nil {
-					return err
-				}
-				st, err = q.GetActiveStudentByID(ctx, st.ID)
-				if err != nil {
-					return err
-				}
+			if _, err = s.grantFrom(ctx, q, st.ID, mustTeacher(ctx), books, "teacher", nil, b.GroupId); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -114,17 +103,19 @@ func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessR
 		return nil, err
 	}
 	out, err := s.accessMatrix(ctx)
-	if classRevoke {
+	if isRevoke {
 		out.Effects = &effects
 	}
 	return api.ChangeBookAccess200JSONResponse(out), err
 }
 
 // Re-evaluate the same preview with student rows locked before applying it.
-// A personal or other-class grant survives unless explicitly included.
+// Every revocation (by class or by selected pupils) flows through here:
+// grants from other classes or personal sources survive unless includeShared is explicitly set.
 func (s *Server) revocationEffects(ctx context.Context, tx pgx.Tx, students []db.Student, b api.AccessChange) ([]api.RevocationEffect, error) {
 	q := db.New(tx)
 	out := []api.RevocationEffect{}
+	includeShared := b.IncludeShared != nil && *b.IncludeShared
 	for _, st := range students {
 		books, err := s.validBooks(st.TextbookID, b.BookIds)
 		if err != nil {
@@ -144,15 +135,25 @@ func (s *Server) revocationEffects(ctx context.Context, tx pgx.Tx, students []db
 				continue
 			}
 			effect := api.RevocationEffect{StudentId: st.ID, DisplayName: st.DisplayName, BookId: book}
-			var fromClass bool
-			err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE group_id=$3)>0,
+			if b.GroupId != nil {
+				var fromClass bool
+				err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE group_id=$3)>0,
     count(*) FILTER(WHERE group_id IS NULL)>0 OR count(*)=0,
     coalesce(array_agg(group_id ORDER BY group_id) FILTER(WHERE group_id<>$3),'{}'::uuid[])
     FROM book_grant_sources WHERE student_id=$1 AND book_id=$2`, st.ID, book, b.GroupId).Scan(&fromClass, &effect.Direct, &effect.OtherGroupIds)
-			if err != nil {
-				return nil, err
+				if err != nil {
+					return nil, err
+				}
+				effect.LosesAccess = (fromClass && !effect.Direct && len(effect.OtherGroupIds) == 0) || includeShared
+			} else {
+				err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE group_id IS NULL)>0 OR count(*)=0,
+    coalesce(array_agg(group_id ORDER BY group_id) FILTER(WHERE group_id IS NOT NULL),'{}'::uuid[])
+    FROM book_grant_sources WHERE student_id=$1 AND book_id=$2`, st.ID, book).Scan(&effect.Direct, &effect.OtherGroupIds)
+				if err != nil {
+					return nil, err
+				}
+				effect.LosesAccess = (effect.Direct && len(effect.OtherGroupIds) == 0) || includeShared
 			}
-			effect.LosesAccess = (fromClass && !effect.Direct && len(effect.OtherGroupIds) == 0) || (b.IncludeShared != nil && *b.IncludeShared)
 			if effect.LosesAccess {
 				switch {
 				case used[book]:

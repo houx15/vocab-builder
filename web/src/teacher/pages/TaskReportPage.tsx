@@ -111,10 +111,28 @@ export function TaskReportPage() {
   const due = fmtDue(task.dueAt)
   const currentNote = noteDraft ?? recipient?.note ?? ''
 
-  // Finding 7: if nickname equals studentNumber, never expose studentNumber as the child's name
-  const studentNum = recipient ? studentNumById.get(recipient.studentId) : undefined
-  const nicknameIsNumber = !!recipient && !!studentNum && recipient.nickname.trim() === studentNum.trim()
-  const displayName = !recipient || anonymous || nicknameIsNumber ? '小芽同学' : recipient.nickname
+  // Cause A: Report with names (card, export, print, follow-up list) waits until BOTH report and roster arrived fresh.
+  const namesReady =
+    !reportQ.loading &&
+    !studentsQ.loading &&
+    reportQ.fresh !== false &&
+    studentsQ.fresh !== false &&
+    !reportQ.error &&
+    !studentsQ.error &&
+    !!studentsQ.data
+
+  const isNumberNickname = (studentId: string, nickname: string): boolean => {
+    const num = studentNumById.get(studentId)
+    return !!num && nickname.trim() === num.trim()
+  }
+
+  const safeStudentName = (studentId: string, nickname: string, hide = false): string => {
+    if (!namesReady || hide || isNumberNickname(studentId, nickname)) return '小芽同学'
+    return nickname
+  }
+
+  const nicknameIsNumber = !!recipient && isNumberNickname(recipient.studentId, recipient.nickname)
+  const displayName = recipient ? safeStudentName(recipient.studentId, recipient.nickname, anonymous) : '小芽同学'
 
   const saveNote = async () => {
     if (!recipient) return
@@ -135,9 +153,9 @@ export function TaskReportPage() {
     setBrandOpen(false)
   }
 
-  // Finding 7: exported filename NEVER contains the child's name
+  // Finding 7: exported filename NEVER contains the child's name; wait until report & roster are fresh
   const downloadParentPng = async () => {
-    if (!recipient) return
+    if (!recipient || !namesReady) return
     const url = await renderParentCardPng({ task, recipient, heading, displayName, note: currentNote, brand })
     const safeHeading = heading.replace(/[/\\:*?"<>|]/g, '-').slice(0, 32)
     const a = document.createElement('a')
@@ -160,12 +178,12 @@ export function TaskReportPage() {
       <header className="print-hide mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[24px] font-bold text-ink">分享学情报告</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <ActionButton onClick={() => window.print()}>
+          <ActionButton disabled={!namesReady} onClick={() => window.print()}>
             <Icon name="printer" size={16} />
             打印班级简报
           </ActionButton>
           {recipient && (
-            <ActionButton variant="primary" onClick={() => void downloadParentPng()}>
+            <ActionButton variant="primary" disabled={!namesReady} onClick={() => void downloadParentPng()}>
               <Icon name="share" size={16} />
               保存家长长图
             </ActionButton>
@@ -173,10 +191,14 @@ export function TaskReportPage() {
         </div>
       </header>
 
-      {reportQ.error && (
+      {(reportQ.error || studentsQ.error) && (
         <div role="alert" className="print-hide mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e8c6ba] bg-[var(--terra-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--terra-ink)]">
-          <span>刷新失败（{reportQ.error}），以下为上次数据</span>
-          <ActionButton size="sm" variant="secondary" onClick={() => invalidate(`taskReport:${task.id}`)}>
+          <span>
+            {studentsQ.error
+              ? `学生名册刷新失败（${studentsQ.error}），为保护学号隐私暂不可导出或打印`
+              : `刷新失败（${reportQ.error}），请重试后再导出`}
+          </span>
+          <ActionButton size="sm" variant="secondary" onClick={() => invalidate(`taskReport:${task.id}`, 'students:')}>
             重试
           </ActionButton>
         </div>
@@ -208,7 +230,7 @@ export function TaskReportPage() {
                 >
                   {task.recipients.map((r) => (
                     <option key={r.studentId} value={r.studentId}>
-                      {r.nickname}
+                      {safeStudentName(r.studentId, r.nickname)}
                     </option>
                   ))}
                 </select>
@@ -222,7 +244,11 @@ export function TaskReportPage() {
             </div>
           </div>
 
-          {missingRequestedStudent ? (
+          {!namesReady ? (
+            <div className="y-card p-6">
+              <LoadingState rows={2} label={studentsQ.error ? '等待学生名册加载完成…' : '正在核对最新报告与名册…'} />
+            </div>
+          ) : missingRequestedStudent ? (
             <div className="y-card p-6">
               <EmptyState
                 icon="students"
@@ -411,7 +437,9 @@ export function TaskReportPage() {
 
               <div>
                 <h3 className="mb-2 text-[13.5px] font-bold text-ink">需跟进学生</h3>
-                {followUps.length === 0 ? (
+                {!namesReady ? (
+                  <p className="text-xs text-[var(--ink-muted)]">正在核对最新名册…</p>
+                ) : followUps.length === 0 ? (
                   <p className="text-xs text-[var(--ink-muted)]">全员已完成且无需复核</p>
                 ) : (
                   <ul className="divide-y divide-[#f0eadc]">
@@ -420,7 +448,7 @@ export function TaskReportPage() {
                       const status = pending ? '听写待复核' : r.items.every((i) => i.done === 0 && !i.completedAt) ? '未开始' : '进行中'
                       return (
                         <li key={r.studentId} className="flex items-center justify-between py-2 text-[13px]">
-                          <span className="font-semibold text-ink">{r.nickname}</span>
+                          <span className="font-semibold text-ink">{safeStudentName(r.studentId, r.nickname)}</span>
                           <span className="text-xs text-[var(--ink-soft)]">{status}</span>
                         </li>
                       )

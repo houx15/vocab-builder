@@ -2206,6 +2206,8 @@ components:
           type: integer
           minimum: 0
           description: 限速或锁定时建议等待的秒数。
+        existingTask:
+          $ref: '#/components/schemas/LearningTask'
 
     FieldError:
       type: object

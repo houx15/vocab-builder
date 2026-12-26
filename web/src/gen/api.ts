@@ -1628,6 +1628,7 @@ export interface components {
             fieldErrors?: components["schemas"]["FieldError"][];
             /** @description 限速或锁定时建议等待的秒数。 */
             retryAfterSeconds?: number;
+            existingTask?: components["schemas"]["LearningTask"];
         };
         FieldError: {
             /** @description JSON 路径，如 `attempts[3].wordId`。 */

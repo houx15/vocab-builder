@@ -123,6 +123,7 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 	// Keep only a fingerprint, not a second permanent copy of the pupil list.
 	digest := sha256.Sum256(input)
 	id := uuid.New()
+	var changedExistingID uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The unique key serializes concurrent retries. Failed validations roll back
 		// the reservation, so the same form can still be corrected and sent.
@@ -137,7 +138,8 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 				return err
 			}
 			if !same {
-				return errConflict("request_changed", "这次发布已完成，内容已变更，请重新布置。")
+				changedExistingID = id
+				return errConflict("request_changed", "这份任务已经发布过，修改后的内容与已发布的任务不同。")
 			}
 			return nil
 		}
@@ -174,6 +176,16 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 		return s.enrollTask(ctx, tx, id, students, now, &due)
 	})
 	if err != nil {
+		if changedExistingID != uuid.Nil {
+			if existing, loadErr := s.teacherTask(ctx, changedExistingID, nil); loadErr == nil {
+				return nil, &HTTPError{
+					Status:       409,
+					Code:         "request_changed",
+					Message:      "这份任务已经发布过，修改后的内容与已发布的任务不同。",
+					ExistingTask: &existing,
+				}
+			}
+		}
 		return nil, err
 	}
 	result, err := s.teacherTask(ctx, id, nil)

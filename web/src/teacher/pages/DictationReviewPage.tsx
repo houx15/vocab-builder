@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../../components/Icon'
 import { api, call, type Schemas } from '../../lib/api'
-import { errMessage, invalidate, useAction, useTeacherBase } from '../data'
+import { errMessage, invalidateAll, useAction, useTeacherBase } from '../data'
 import { completeMark, graded, paceLabel, scoreText, type Dictation, type Mark, type Verdict } from '../dictation'
 import { fmtDateTime } from '../format'
 import { Field, inputCls, LoadError, Modal, Notice, PageHeader, Panel, Spinner, TButton } from '../ui'
@@ -117,12 +117,12 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
       const body = { verdicts: completed, comment: comment.trim() }
       const result = await run(() => call(api.POST('/dictations/{id}/publish', { params, body })))
       if (!result) return
-      invalidate(`progress:${work.studentId}`, `bookWords:${work.studentId}:`, 'bookProgress:', 'dashboard:', 'tasks:', 'task:', 'taskReport:', 'markingQueue:')
+      invalidateAll()
       onPublished(result)
     } else if (confirm === 'redo' && published && !redo) {
       const result = await run(() => call(api.POST('/dictations/{id}/redo', { params })))
       if (!result) return
-      invalidate('markingQueue:', 'tasks:')
+      invalidateAll()
       setRedo(result)
     }
     close()

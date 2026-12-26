@@ -4,7 +4,7 @@ import { Brand } from '../components/Brand'
 import { LoadingState } from '../components/DesignPrimitives'
 import { Icon, type IconName } from '../components/Icon'
 import { setUnauthorizedHandler } from '../lib/api'
-import { useTeacherAuth } from './auth'
+import { TEACHER_SESSION_KEY, useTeacherAuth } from './auth'
 import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useGroups, useStudents, useTasks, useTeacherBase } from './data'
 import { OverviewPage } from './pages/OverviewPage'
 import { Field, Spinner, TButton, TextInput } from './ui'
@@ -27,15 +27,27 @@ const TeacherPrintPage = lazy(() => import('./pages/TeacherPrintPage').then((m) 
 export function TeacherApp() {
   const splat = useParams()['*'] ?? ''
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const base = (splat && pathname.endsWith(splat) ? pathname.slice(0, -splat.length) : pathname).replace(/\/+$/, '')
 
   useEffect(() => {
     const off = setUnauthorizedHandler(() => useTeacherAuth.getState().expire())
     void useTeacherAuth.getState().restore()
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== TEACHER_SESSION_KEY) return
+      const res = useTeacherAuth.getState().syncFromStorage(e.key === null ? null : e.newValue)
+      if (res === 'logged_out') {
+        navigate(`${base}/login`, { replace: true })
+      } else if (res === 'switched') {
+        navigate(`${base}/data`, { replace: true })
+      }
+    }
+    window.addEventListener('storage', onStorage)
     return () => {
       off()
+      window.removeEventListener('storage', onStorage)
     }
-  }, [])
+  }, [base, navigate])
 
   return (
     <TeacherBaseContext.Provider value={base}>

@@ -19,6 +19,7 @@ import {
   createBookTest,
   createTask,
   invalidate,
+  invalidateAll,
   useAction,
   useBookTests,
   useContentIndex,
@@ -30,7 +31,7 @@ import {
 import { paceLabel, type Dictation } from '../dictation'
 import { fmtDate, todayInputValue } from '../format'
 import { addDays, dateInTz } from '../taskFormat'
-import type { DictationPace, Group, Student } from '../types'
+import type { DictationPace, Group, LearningTask, Student } from '../types'
 import { Notice } from '../ui'
 
 type Mode = 'unit' | 'dictation' | 'book-test'
@@ -90,6 +91,13 @@ function fmtShortDate(ymd: string, withWeekday = false): string {
   return `${m}月${d}日 ${WEEKDAYS[dow]}`
 }
 
+type PublishConflict = {
+  code: string
+  message: string
+  details: string[]
+  existingTask?: LearningTask
+}
+
 export function AssignPage() {
   const [params] = useSearchParams()
   const initialMode: Mode =
@@ -99,6 +107,9 @@ export function AssignPage() {
         ? 'dictation'
         : 'unit'
   const [mode, setMode] = useState<Mode>(initialMode)
+  // Cause C: keep requestId across mode switches (e.g. to 按词听写 and back) until server gives a definite answer or teacher explicitly chooses to publish a second task.
+  const [unitRequestId, setUnitRequestId] = useState<string>(() => makeUuid())
+  const [unitConflict, setUnitConflict] = useState<PublishConflict | null>(null)
 
   return (
     <div className="mx-auto max-w-[1160px]">
@@ -135,14 +146,31 @@ export function AssignPage() {
         </div>
       </header>
 
-      {mode === 'unit' && <UnitTaskComposer />}
+      <div className={mode === 'unit' ? '' : 'hidden'}>
+        <UnitTaskComposer
+          requestId={unitRequestId}
+          setRequestId={setUnitRequestId}
+          publishConflict={unitConflict}
+          setPublishConflict={setUnitConflict}
+        />
+      </div>
       {mode === 'dictation' && <WordDictationComposer />}
       {mode === 'book-test' && <BookTestComposer />}
     </div>
   )
 }
 
-function UnitTaskComposer() {
+function UnitTaskComposer({
+  requestId,
+  setRequestId,
+  publishConflict,
+  setPublishConflict,
+}: {
+  requestId: string
+  setRequestId: (id: string) => void
+  publishConflict: PublishConflict | null
+  setPublishConflict: (c: PublishConflict | null) => void
+}) {
   const base = useTeacherBase()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -171,10 +199,6 @@ function UnitTaskComposer() {
     [params],
   )
 
-  // Finding 5: idempotency requestId created when form opens; kept across network retries, renewed after success or payload edits after a conflict
-  const [requestId, setRequestId] = useState<string>(() => makeUuid())
-  const [publishConflict, setPublishConflict] = useState<{ code: string; message: string; details: string[] } | null>(null)
-
   const [targetMode, setTargetMode] = useState<TargetMode>(() =>
     paramStudents.length > 0 ? 'students' : 'class',
   )
@@ -199,10 +223,11 @@ function UnitTaskComposer() {
   const [customDue, setCustomDue] = useState<string>(() => addDays(todayYmd, 7))
   const [rankEnabled, setRankEnabled] = useState(true)
 
+  // Cause C: editing the form after a conflict NEVER rotates requestId automatically!
+  // Only a definite 200 answer or explicitly choosing "另发一份新任务" creates a new requestId.
   const markEditedAfterConflict = () => {
-    if (publishConflict) {
+    if (publishConflict && publishConflict.code !== 'request_changed') {
       setPublishConflict(null)
-      setRequestId(makeUuid())
     }
   }
 
@@ -320,13 +345,13 @@ function UnitTaskComposer() {
     orderedModules.length > 0 &&
     dueYmd >= todayYmd
 
-  const handlePublish = async () => {
+  const submitWithRequestId = async (useRequestId: string) => {
     if (!canPublish) return
     setPublishConflict(null)
     act.setError(null)
     const sentStudents = targetStudents
     const body = {
-      requestId,
+      requestId: useRequestId,
       studentIds: sentStudents.map((s) => s.id),
       ...(effectiveTargetMode === 'class' ? { groupId: activeGroupId } : {}),
       units: selectedUnitIds.map((unitId) => ({ unitId, modules: orderedModules })),
@@ -343,8 +368,12 @@ function UnitTaskComposer() {
             const who = match ? sentStudents[Number(match[1])]?.displayName : undefined
             return who ? `${who}：${fe.message}` : fe.message
           })
-          setPublishConflict({ code, message: e.message, details })
-          if (code === 'request_changed') setRequestId(makeUuid())
+          setPublishConflict({
+            code,
+            message: e.message,
+            details,
+            existingTask: e.body?.existingTask,
+          })
         }
         throw e
       }),
@@ -358,6 +387,14 @@ function UnitTaskComposer() {
       })
       navigate(`${base}/tasks/${created.id}?created=1`)
     }
+  }
+
+  const handlePublish = () => submitWithRequestId(requestId)
+
+  const handlePublishAsSecondTask = () => {
+    const freshId = makeUuid()
+    setRequestId(freshId)
+    void submitWithRequestId(freshId)
   }
 
   if (idxQ.error && !idx) return <ErrorState message={idxQ.error} />
@@ -397,23 +434,50 @@ function UnitTaskComposer() {
     <div className="grid grid-cols-1 items-start gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_348px] lg:pb-0">
       {/* Left: 4 smooth steps */}
       <div className="flex flex-col gap-3.5">
-        {/* Finding 1 / 5 conflict banner showing exact refused pupils by name */}
+        {/* Finding 1 / Cause C conflict banner */}
         {publishConflict && (
           <div role="alert" className="rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-4 text-sm text-[var(--terra-ink)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold">{publishConflict.message}</span>
-              <ActionButton
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setPublishConflict(null)
-                  setRequestId(makeUuid())
-                  invalidate('students:', 'groups', 'tasks:')
-                }}
-              >
-                刷新名单
-              </ActionButton>
+              {publishConflict.code === 'request_changed' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {publishConflict.existingTask && (
+                    <Link
+                      to={`${base}/tasks/${publishConflict.existingTask.id}`}
+                      className="y-btn y-btn-secondary y-btn-sm"
+                    >
+                      打开已发布任务
+                    </Link>
+                  )}
+                  <ActionButton
+                    size="sm"
+                    variant="primary"
+                    disabled={!canPublish}
+                    onClick={handlePublishAsSecondTask}
+                  >
+                    另发一份新任务
+                  </ActionButton>
+                </div>
+              ) : (
+                <ActionButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setPublishConflict(null)
+                    invalidate('students:', 'groups', 'tasks:')
+                  }}
+                >
+                  刷新名单
+                </ActionButton>
+              )}
             </div>
+            {publishConflict.code === 'request_changed' && publishConflict.existingTask && (
+              <p className="mt-1.5 text-xs text-[var(--ink-soft)]">
+                原任务已发给 {publishConflict.existingTask.groupName ? `${publishConflict.existingTask.groupName}（` : ''}
+                {publishConflict.existingTask.total} 人
+                {publishConflict.existingTask.groupName ? '）' : ''}。改回原内容再点发布会直接打开原任务，不会重复创建。
+              </p>
+            )}
             {publishConflict.details.filter((d) => !publishConflict.message.includes(d.replace(/。$/, ''))).length > 0 && (
               <ul className="mt-2 list-disc pl-5 text-xs">
                 {publishConflict.details
@@ -921,7 +985,7 @@ function WordDictationComposer() {
     if (isPreview) {
       setPreview(list.items)
     } else {
-      invalidate('markingQueue:', 'tasks:')
+      invalidateAll()
       setPreview(null)
       setSelected(new Set())
       setFlash(`已为 ${list.items.length} 名学生布置「${title.trim()}」，交卷后会进入学情听写批改队列。`)

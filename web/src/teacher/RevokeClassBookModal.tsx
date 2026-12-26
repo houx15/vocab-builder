@@ -10,21 +10,30 @@ const BLOCKED_REASON: Record<string, string> = {
   grant_locked: '已有学习或作业记录',
 }
 
-export function RevokeClassBookModal({
-  groupId,
-  groupName,
-  bookId,
-  bookName,
-  onClose,
-  onDone,
-}: {
-  groupId: string
-  groupName: string
-  bookId: string
-  bookName: string
-  onClose: () => void
-  onDone: (msg: string) => void
-}) {
+type RevokeTarget =
+  | { groupId: string; groupName: string; studentIds?: undefined; scopeLabel?: undefined }
+  | { studentIds: string[]; scopeLabel: string; groupId?: undefined; groupName?: undefined }
+
+/**
+ * Unified book revocation preview & confirmation modal for ALL revocation paths:
+ * class-level (`groupId`), bulk selection (`studentIds`), or single student (`studentIds: [id]`).
+ * Every removal goes through the server's source-aware preview + confirm flow.
+ */
+export function RevokeClassBookModal(
+  props: RevokeTarget & {
+    bookId: string
+    bookName: string
+    groupNames?: Map<string, string>
+    onClose: () => void
+    onDone: (msg: string) => void
+  },
+) {
+  const { bookId, bookName, groupNames, onClose, onDone } = props
+  const groupId = props.groupId
+  const studentIds = props.studentIds
+  const scopeTitle = props.groupName ? `「${props.groupName}」` : props.scopeLabel ?? '所选学生'
+  const studentKey = studentIds ? studentIds.join(',') : ''
+
   const [includeShared, setIncludeShared] = useState(false)
   const [effects, setEffects] = useState<RevocationEffect[] | null>(null)
   const [loading, setLoading] = useState(true)
@@ -34,18 +43,15 @@ export function RevokeClassBookModal({
 
   useEffect(() => {
     let live = true
-    setLoading(true)
-    setError(null)
-    changeBookAccess({
-      action: 'revoke',
-      groupId,
-      bookIds: [bookId],
-      preview: true,
-      includeShared,
-    }).then(
+    const reqBody = groupId
+      ? { action: 'revoke' as const, groupId, bookIds: [bookId], preview: true, includeShared }
+      : { action: 'revoke' as const, studentIds: studentIds ?? [], bookIds: [bookId], preview: true, includeShared }
+
+    changeBookAccess(reqBody).then(
       (res) => {
         if (!live) return
         setEffects(res.effects ?? [])
+        setError(null)
         setLoading(false)
       },
       (e: unknown) => {
@@ -57,11 +63,13 @@ export function RevokeClassBookModal({
     return () => {
       live = false
     }
-  }, [groupId, bookId, includeShared, reloadTick])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupId, studentKey, bookId, includeShared, reloadTick])
 
   const loses = (effects ?? []).filter((e) => e.losesAccess && !e.blocked)
   const keeps = (effects ?? []).filter((e) => !e.losesAccess && !e.blocked)
   const blocked = (effects ?? []).filter((e) => !!e.blocked)
+  const hasOtherSources = (effects ?? []).some((e) => e.direct || e.otherGroupIds.length > 0)
   const canConfirm = !loading && !busy && effects !== null && blocked.length === 0
 
   const onConfirm = async () => {
@@ -69,27 +77,41 @@ export function RevokeClassBookModal({
     setBusy(true)
     setError(null)
     try {
-      await changeBookAccess({
-        action: 'revoke',
-        groupId,
-        bookIds: [bookId],
-        preview: false,
-        includeShared,
-        confirm: effects,
-      })
+      const reqBody = groupId
+        ? { action: 'revoke' as const, groupId, bookIds: [bookId], preview: false, includeShared, confirm: effects }
+        : {
+            action: 'revoke' as const,
+            studentIds: studentIds ?? [],
+            bookIds: [bookId],
+            preview: false,
+            includeShared,
+            confirm: effects,
+          }
+      await changeBookAccess(reqBody)
       onDone(
         loses.length > 0
-          ? `已为「${groupName}」收回《${bookName}》（${loses.length} 人不再持有此册）`
-          : `已移除「${groupName}」的《${bookName}》班级授权`,
+          ? `已为${scopeTitle}收回《${bookName}》（${loses.length} 人不再持有此册）`
+          : `已移除${scopeTitle}对应的《${bookName}》授权来源`,
       )
     } catch (e) {
       setError(errMessage(e))
       if (e instanceof ApiFailure && (e.status === 409 || e.body?.code === 'preview_changed')) {
+        setLoading(true)
         setReloadTick((n) => n + 1)
       }
     } finally {
       setBusy(false)
     }
+  }
+
+  const formatKeepReason = (e: RevocationEffect): string => {
+    const parts: string[] = []
+    if (e.direct && groupId) parts.push('单独授权')
+    if (e.otherGroupIds.length > 0) {
+      const names = e.otherGroupIds.map((gid) => groupNames?.get(gid)).filter(Boolean)
+      parts.push(names.length > 0 ? names.join(' / ') : '其他班')
+    }
+    return parts.join(' + ') || '其他来源'
   }
 
   return (
@@ -99,7 +121,7 @@ export function RevokeClassBookModal({
       onClose={() => {
         if (!busy) onClose()
       }}
-      title={`收回「${groupName}」的《${bookName}》`}
+      title={`收回${scopeTitle}的《${bookName}》`}
       footer={
         <>
           <ActionButton variant="secondary" disabled={busy} onClick={onClose}>
@@ -113,14 +135,20 @@ export function RevokeClassBookModal({
     >
       {error && (
         <div className="mb-3">
-          <ErrorState message={error} onRetry={() => setReloadTick((n) => n + 1)} />
+          <ErrorState
+            message={error}
+            onRetry={() => {
+              setLoading(true)
+              setReloadTick((n) => n + 1)
+            }}
+          />
         </div>
       )}
 
       {loading ? (
         <LoadingState rows={2} label="正在核对每位学生的授权来源…" />
       ) : effects && effects.length === 0 ? (
-        <p className="py-4 text-sm text-[var(--ink-soft)]">该班目前没有通过本班持有《{bookName}》的学生。</p>
+        <p className="py-4 text-sm text-[var(--ink-soft)]">目前没有持有《{bookName}》的学生。</p>
       ) : effects ? (
         <div className="flex flex-col gap-3.5 text-sm">
           {blocked.length > 0 && (
@@ -158,33 +186,34 @@ export function RevokeClassBookModal({
               <div className="font-bold text-[var(--brand)]">
                 仍保留《{bookName}》（{keeps.length} 人，另有其他班或单独授权）
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
+              <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs text-ink">
                 {keeps.map((e) => (
-                  <span key={e.studentId} className="rounded-lg bg-card px-2 py-0.5 font-semibold text-ink">
+                  <span key={e.studentId} className="rounded-lg bg-white/85 px-2 py-0.5 font-medium">
                     {e.displayName}
-                    <span className="ml-1 font-normal text-[var(--ink-muted)]">
-                      {e.direct && e.otherGroupIds.length > 0
-                        ? '单独+其他班'
-                        : e.direct
-                          ? '单独授权'
-                          : '其他班'}
-                    </span>
+                    <span className="ml-1 text-[11px] text-[var(--ink-muted)]">{formatKeepReason(e)}</span>
                   </span>
                 ))}
               </div>
             </div>
           )}
 
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-2.5 text-xs font-semibold text-ink">
-            <input
-              type="checkbox"
-              checked={includeShared}
-              disabled={busy}
-              onChange={(e) => setIncludeShared(e.target.checked)}
-              className="h-4 w-4 accent-[var(--brand)]"
-            />
-            <span>同时收回这些学生来自其他班级或单独授予的《{bookName}》</span>
-          </label>
+          {(keeps.length > 0 || includeShared || (!groupId && hasOtherSources)) && (
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[var(--line)] bg-card px-3 py-2.5 text-xs text-ink">
+              <input
+                type="checkbox"
+                checked={includeShared}
+                disabled={busy}
+                onChange={(e) => {
+                  setLoading(true)
+                  setIncludeShared(e.target.checked)
+                }}
+                className="mt-0.5 h-4 w-4 accent-[var(--brand)]"
+              />
+              <span>
+                同时收回这些学生来自其他班级或单独授予的《{bookName}》
+              </span>
+            </label>
+          )}
         </div>
       ) : null}
     </Modal>

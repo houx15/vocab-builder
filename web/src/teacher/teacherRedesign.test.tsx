@@ -13,17 +13,22 @@ vi.mock('./data', async (importOriginal) => {
     useStudents: vi.fn(),
     useContentIndex: vi.fn(),
     useTaskReport: vi.fn(),
-    useMarkingQueue: vi.fn(() => ({ loading: false, error: null, errorStatus: null, data: { items: [] } })),
+    useMarkingQueue: vi.fn(() => ({ loading: false, error: null, errorStatus: null, fresh: true, data: { items: [] } })),
+    createTask: vi.fn(),
+    changeBookAccess: vi.fn(),
     useTeacherBase: () => '/teacher',
   }
 })
 
+import { ApiFailure } from '../lib/api'
 import * as data from './data'
+import { AssignPage } from './pages/AssignPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { TaskReportPage } from './pages/TaskReportPage'
+import { RevokeClassBookModal } from './RevokeClassBookModal'
 
 function ok<T>(v: T) {
-  return { loading: false, error: null, errorStatus: null, data: v }
+  return { loading: false, error: null, errorStatus: null, fresh: true, data: v }
 }
 
 afterEach(() => {
@@ -192,7 +197,7 @@ describe('OverviewPage behavior', () => {
     )
     vi.mocked(data.useGroups).mockReturnValue(ok({ items: [] }))
     vi.mocked(data.useStudents).mockReturnValue(ok({ items: [] }))
-    vi.mocked(data.useContentIndex).mockReturnValue({ loading: false, error: null, errorStatus: null, data: null })
+    vi.mocked(data.useContentIndex).mockReturnValue({ loading: false, error: null, errorStatus: null, fresh: true, data: null })
 
     render(
       <MemoryRouter initialEntries={['/teacher/data']}>
@@ -443,5 +448,310 @@ describe('TaskReportPage parent card default & safety', () => {
 
     expect(screen.getByText('小芽同学的学习单')).toBeTruthy()
     expect(screen.queryByText('20260101的学习单')).toBeNull()
+  })
+
+  it('withholds names and disables export when roster arrives late or fails, and masks number-nicknames in class brief follow-up list', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    vi.mocked(data.useTaskReport).mockReturnValue(
+      ok({
+        id: 't1',
+        groupId: 'g1',
+        groupName: '三(1)班',
+        assignedAt: `${today}T08:00:00+08:00`,
+        dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
+        cancelledAt: null,
+        rankEnabled: true,
+        pace: 'normal',
+        shuffle: false,
+        note: '',
+        total: 1,
+        done: 0,
+        behind: ['s1'],
+        pendingMark: [],
+        mistakes: [],
+        stats: emptyStats,
+        recipients: [
+          {
+            studentId: 's1',
+            nickname: '20260101',
+            assignedAt: `${today}T08:00:00+08:00`,
+            note: '',
+            stats: emptyStats,
+            items: [{ unitId: 'u1', module: 'read', done: 0, total: 1, completedAt: null, dictationIds: [], pendingMark: [], marked: false, stats: emptyStats }],
+          },
+        ],
+      }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [{ unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' }],
+      }),
+    )
+    // Roster failed to load
+    vi.mocked(data.useStudents).mockReturnValue({
+      loading: false,
+      error: '网络断开',
+      errorStatus: 0,
+      fresh: false,
+      data: null,
+    })
+
+    const view = render(
+      <MemoryRouter initialEntries={['/teacher/reports/t1']}>
+        <Routes>
+          <Route path="/teacher/reports/:taskId" element={<TaskReportPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // Export and print disabled, unverified studentNumber NEVER painted
+    expect((screen.getByRole('button', { name: /保存家长长图/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /打印班级简报/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText(/20260101/)).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('学生名册刷新失败')
+
+    // Now fresh roster arrives: buttons enable, and studentNumber nickname is masked in BOTH parent card and class brief follow-up list
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({
+        items: [
+          { id: 's1', studentNumber: '20260101', displayName: '20260101', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' },
+        ],
+      }),
+    )
+    view.rerender(
+      <MemoryRouter initialEntries={['/teacher/reports/t1']}>
+        <Routes>
+          <Route path="/teacher/reports/:taskId" element={<TaskReportPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect((screen.getByRole('button', { name: /保存家长长图/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText(/20260101/)).toBeNull()
+    expect(screen.getByText('小芽同学的学习单')).toBeTruthy()
+    expect(screen.getByText('小芽同学')).toBeTruthy()
+  })
+})
+
+describe('OverviewPage marking queue stale error (Cause A)', () => {
+  it('shows stale-data alert banner inside marking queue drawer when refresh fails', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    vi.mocked(data.useTasks).mockReturnValue(
+      ok({ timezone: 'Asia/Shanghai', pendingMark: 1, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
+    )
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g1', name: '三(1)班', memberCount: 1, createdAt: '' }] }))
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({ items: [{ id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' }] }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb1', name: '示例' }, units: [] }))
+    vi.mocked(data.useMarkingQueue).mockReturnValue({
+      loading: false,
+      error: '服务暂时不可用',
+      errorStatus: 503,
+      fresh: false,
+      data: {
+        items: [
+          { id: 'd1', studentId: 's1', displayName: '林小禾', title: 'Unit 1 听写', submittedAt: `${today}T08:00:00+08:00`, publishedAt: null, redoOf: null, taskIds: [] },
+        ],
+      },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/data']}>
+        <OverviewPage />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /听写待复核/ }))
+    expect(screen.getByRole('alert').textContent).toContain('刷新失败（服务暂时不可用），以下为上次数据')
+    expect(screen.getByText('林小禾')).toBeTruthy()
+  })
+})
+
+describe('RevokeClassBookModal unified studentIds flow (Cause B)', () => {
+  it('previews studentIds bulk removal preserving other class grants by default', async () => {
+    vi.mocked(data.changeBookAccess).mockResolvedValue({
+      students: [],
+      effects: [
+        { studentId: 's1', displayName: '林小禾', bookId: 'b2', direct: false, otherGroupIds: ['gB'], losesAccess: false, blocked: '' },
+        { studentId: 's2', displayName: '周小禾', bookId: 'b2', direct: true, otherGroupIds: [], losesAccess: true, blocked: '' },
+      ],
+    })
+
+    render(
+      <RevokeClassBookModal
+        studentIds={['s1', 's2']}
+        scopeLabel="已选 2 人"
+        bookId="b2"
+        bookName="三年级下册"
+        groupNames={new Map([['gB', '三(2) 晴空班']])}
+        onClose={() => {}}
+        onDone={() => {}}
+      />,
+    )
+
+    expect(await screen.findByText(/仍保留《三年级下册》（1 人/)).toBeTruthy()
+    expect(screen.getByText('三(2) 晴空班')).toBeTruthy()
+    expect(vi.mocked(data.changeBookAccess)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'revoke', studentIds: ['s1', 's2'], preview: true, includeShared: false }),
+    )
+  })
+})
+
+describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', () => {
+  const setupAssignMocks = () => {
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g1', name: '三(1)班', memberCount: 1, createdAt: '' }] }))
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({ items: [{ id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' }] }),
+    )
+    vi.mocked(data.useTasks).mockReturnValue(
+      ok({ timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [
+          { unit: { id: 'u-b1-1', title: 'Unit 1 BookA', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 10, pack: '' },
+          { unit: { id: 'u-b2-1', title: 'Unit 1 BookB', order: 1, sticker: '' }, book: { id: 'b2', name: '三下' }, wordCount: 12, pack: '' },
+        ],
+      }),
+    )
+  }
+
+  it('Finding 6: ?unit= from 教材 overrides remembered book preference and submits only that exact unit', async () => {
+    localStorage.setItem('yaya_assign_prefs_v1', JSON.stringify({ bookId: 'b2', groupId: 'g1' }))
+    setupAssignMocks()
+    const createMock = vi.mocked(data.createTask).mockResolvedValue({ id: 'task-ok' } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/assign?unit=u-b1-1']}>
+        <Routes>
+          <Route path="/teacher/assign" element={<AssignPage />} />
+          <Route path="/teacher/tasks/:id" element={<div>task-done</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
+    await screen.findByText('task-done')
+    expect(createMock).toHaveBeenCalledTimes(1)
+    const payload = createMock.mock.calls[0][0]
+    expect(payload.units.map((u) => u.unitId)).toEqual(['u-b1-1'])
+    localStorage.clear()
+  })
+
+  it('Cause C: keeps same requestId across lost answer, mode switch, and request_changed; only 另发一份新任务 creates a new id', async () => {
+    setupAssignMocks()
+    const createMock = vi.mocked(data.createTask)
+    // 1. First publish: network answer lost
+    createMock.mockRejectedValueOnce(new Error('网络超时'))
+    // 2. Date changed, publish again -> 409 request_changed with existingTask
+    const conflictErr = new ApiFailure(409, {
+      code: 'request_changed',
+      message: '这份任务已经发布过，修改后的内容与已发布的任务不同。',
+      existingTask: {
+        id: 'existing-task-1',
+        groupId: 'g1',
+        groupName: '三(1)班',
+        assignedAt: '',
+        dueAt: null,
+        cancelledAt: null,
+        rankEnabled: true,
+        pace: 'normal',
+        shuffle: false,
+        note: '',
+        total: 1,
+        done: 0,
+        behind: [],
+        pendingMark: [],
+        mistakes: [],
+        stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+        recipients: [],
+      },
+    })
+    createMock.mockRejectedValueOnce(conflictErr)
+    // 3. Change date back and publish -> replays same requestId -> 200 existing-task-1
+    createMock.mockResolvedValueOnce({ id: 'existing-task-1' } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/assign']}>
+        <Routes>
+          <Route path="/teacher/assign" element={<AssignPage />} />
+          <Route path="/teacher/tasks/:id" element={<div>opened-existing</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // Publish 1 (lost answer)
+    fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
+    await screen.findByText(/网络超时/)
+    const firstKey = createMock.mock.calls[0][0].requestId
+
+    // Switch to 按词听写 and back to 单元任务 — requestId must NOT reset!
+    fireEvent.click(screen.getByRole('tab', { name: '按词听写' }))
+    fireEvent.click(screen.getByRole('tab', { name: '单元任务' }))
+
+    // Change due date to 3 天后 and publish -> gets 409 request_changed with two explicit choices
+    fireEvent.click(screen.getByRole('button', { name: /3 天后/ }))
+    fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
+    await screen.findByRole('link', { name: '打开已发布任务' })
+    expect(screen.getByRole('button', { name: '另发一份新任务' })).toBeTruthy()
+    expect(createMock.mock.calls[1][0].requestId).toBe(firstKey)
+
+    // Change due date back to 一周后 and click publish -> STILL sends firstKey (no duplicate!)
+    fireEvent.click(screen.getByRole('button', { name: /一周后/ }))
+    fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
+    await screen.findByText('opened-existing')
+    expect(createMock.mock.calls[2][0].requestId).toBe(firstKey)
+  })
+
+  it('Cause C: clicking 另发一份新任务 on request_changed creates a brand-new requestId', async () => {
+    setupAssignMocks()
+    const createMock = vi.mocked(data.createTask)
+    createMock.mockRejectedValueOnce(
+      new ApiFailure(409, {
+        code: 'request_changed',
+        message: '这份任务已经发布过，修改后的内容与已发布的任务不同。',
+        existingTask: {
+          id: 'existing-task-1',
+          groupId: 'g1',
+          groupName: '三(1)班',
+          assignedAt: '',
+          dueAt: null,
+          cancelledAt: null,
+          rankEnabled: true,
+          pace: 'normal',
+          shuffle: false,
+          note: '',
+          total: 1,
+          done: 0,
+          behind: [],
+          pendingMark: [],
+          mistakes: [],
+          stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+          recipients: [],
+        },
+      }),
+    )
+    createMock.mockResolvedValueOnce({ id: 'second-task-2' } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/assign']}>
+        <Routes>
+          <Route path="/teacher/assign" element={<AssignPage />} />
+          <Route path="/teacher/tasks/:id" element={<div>opened-second</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
+    const secondBtn = await screen.findByRole('button', { name: '另发一份新任务' })
+    const firstKey = createMock.mock.calls[0][0].requestId
+    fireEvent.click(secondBtn)
+    await screen.findByText('opened-second')
+    expect(createMock.mock.calls[1][0].requestId).not.toBe(firstKey)
   })
 })

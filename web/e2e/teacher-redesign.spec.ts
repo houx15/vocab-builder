@@ -86,6 +86,12 @@ test.describe('Teacher 4-tab redesign walks', () => {
     await expect(switchBtn).toBeVisible()
     const before = await switchBtn.getAttribute('aria-checked')
     await switchBtn.click()
+    if (before === 'true') {
+      // Turning a book OFF always goes through the unified source-aware preview modal
+      const dialog = page.getByRole('dialog', { name: /收回/ })
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: '确认收回' }).click()
+    }
     await expect(switchBtn).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true')
   })
 
@@ -121,5 +127,32 @@ test.describe('Teacher 4-tab redesign walks', () => {
     const loadMs = Date.now() - t0
     expect(loadMs).toBeLessThan(1000)
     await expect(page.getByRole('heading', { name: '学情' })).toBeVisible()
+  })
+
+  test('Two tabs with two accounts: switching account in Tab 2 clears Tab 1 and never shows Account A data', async ({ context }) => {
+    const tab1 = await context.newPage()
+    const tab2 = await context.newPage()
+    await loginTeacher(tab1, 'verify-demo')
+    await expect(tab1.getByText('林老师').filter({ visible: true }).first()).toBeVisible()
+    await tab1.getByRole('link', { name: '学生' }).first().click()
+    await tab1.waitForURL(/\/teacher\/students/)
+    await expect(tab1.getByText('三(1) 芽芽班').first()).toBeVisible()
+
+    // In Tab 2, sign out verify-demo (林老师) and sign in empty-demo (新老师)
+    await tab2.goto(`${BASE}/teacher/data`, { waitUntil: 'networkidle' })
+    await tab2.getByRole('button', { name: '退出' }).filter({ visible: true }).first().click()
+    await tab2.waitForURL(/\/teacher\/login/)
+    // Tab 1 must immediately leave Students page and redirect to /teacher/login
+    await tab1.waitForURL(/\/teacher\/login/, { timeout: 5_000 })
+
+    // Now sign in empty-demo (新老师) in Tab 2
+    await loginTeacher(tab2, 'empty-demo')
+    await expect(tab2.getByText('新老师').filter({ visible: true }).first()).toBeVisible()
+    await tab1.waitForURL(/\/teacher\/data/, { timeout: 5_000 })
+    await expect(tab1.getByText('新老师').filter({ visible: true }).first()).toBeVisible()
+    await expect(tab1.getByText('先添加你的第一批学生')).toBeVisible()
+    expect(await tab1.getByText('三(1) 芽芽班').count()).toBe(0)
+    await tab1.close()
+    await tab2.close()
   })
 })
