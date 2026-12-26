@@ -6,6 +6,7 @@
 
 export const MAX_EDGE = 1600
 export const MAX_PHOTOS = 6
+export const MAX_STORED_BYTES = 500 * 1024 // keep offline IndexedDB photo drafts compact on tablets
 export const MAX_BYTES = 2 * 1024 * 1024
 
 export interface PreparedPhoto {
@@ -33,11 +34,19 @@ export async function preparePhoto(file: File): Promise<PreparedPhoto> {
     bitmap.close()
   }
   const problem = checkQuality(g, width, height)
-  for (const quality of [0.85, 0.7, 0.55]) {
+  // Prefer <= 500 KB for reliable offline IndexedDB storage; fall back to <= 2 MB if dense handwriting.
+  let best: Blob | null = null
+  for (const quality of [0.82, 0.68, 0.54, 0.42]) {
     const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('encode'))), 'image/jpeg', quality))
-    if (blob.size <= MAX_BYTES && blob.type === 'image/jpeg') {
-      return { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), width, height, problem }
+    if (blob.type === 'image/jpeg' && blob.size <= MAX_BYTES) {
+      best = blob
+      if (blob.size <= MAX_STORED_BYTES) {
+        return { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), width, height, problem }
+      }
     }
+  }
+  if (best) {
+    return { id: crypto.randomUUID(), blob: best, url: URL.createObjectURL(best), width, height, problem }
   }
   throw new Error('照片太大，请重新拍照。')
 }

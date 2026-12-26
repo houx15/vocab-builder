@@ -5,6 +5,7 @@ import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
 import { ApiFailure } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
+import { clearDictationDrafts, useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { AnswerList } from './AnswerList'
 import { fetchActivity, type Activity } from './assignment'
@@ -34,6 +35,8 @@ function Session({ id, student }: { id: string; student: string }) {
   const [notice, setNotice] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [version, setVersion] = useState(0)
+  const [queuedLocal, setQueuedLocal] = useState(false)
+  const outbox = useOutboxSummary(student)
 
   useEffect(() => {
     let live = true
@@ -90,10 +93,25 @@ function Session({ id, student }: { id: string; student: string }) {
         </div>
       </header>
       <main className="dictation-main">
+        {outbox.pendingCount > 0 && (
+          <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2 text-xs font-semibold text-[#7d5712]" role="status">
+            还有 {outbox.pendingCount} 份没交上，联网后会自动交。
+          </p>
+        )}
         {notice && (
           <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2.5 text-sm font-semibold text-[#7d5712]" role="status">
             {notice}
           </p>
+        )}
+        {queuedLocal && (
+          <section className="sticker dictation-card items-center text-center">
+            <Mascot size={128} mood="happy" />
+            <h1 className="font-display text-2xl font-semibold">已保存在本机</h1>
+            <p className="text-base text-ink-soft">联网后会自动交上，不会丢，不用重复提交。</p>
+            <div className="dictation-start-actions">
+              <Button tone="grass" onClick={close}>回到任务</Button>
+            </div>
+          </section>
         )}
         {error && <p className="entry-error" role="alert">{error}</p>}
         {!d && (error ? <Button tone="grass" onClick={refresh}>再试一次</Button> : <p role="status">正在准备听写…</p>)}
@@ -114,7 +132,7 @@ function Session({ id, student }: { id: string; student: string }) {
           </section>
         )}
         {d?.status === 'published' && <AnswerList d={d} />}
-        {editable && st && (
+        {!queuedLocal && editable && st && (
           <>
             {(st.stage === 'start' || st.stage === 'listen') && <Reading d={d} st={st} update={update} />}
             {st.stage === 'photos' && d.status === 'assigned' && d.selfCheck && (
@@ -125,6 +143,10 @@ function Session({ id, student }: { id: string; student: string }) {
                   writeProgress(student, d, null)
                   setD(result)
                 }}
+                onQueuedOffline={() => {
+                  writeProgress(student, d, null)
+                  setQueuedLocal(true)
+                }}
                 onHandOffToTeacher={(msg) => {
                   setNotice(msg)
                   refresh()
@@ -132,19 +154,28 @@ function Session({ id, student }: { id: string; student: string }) {
               />
             )}
             {st.stage === 'photos' && d.status === 'assigned' && !d.selfCheck && (
-              <PhotoStep d={d} onLater={close} onSubmitted={(result) => {
-                writeProgress(student, d, null)
-                void useSession.getState().loadGarden()
-                void useSession.getState().loadHome()
-                setD(result)
-              }} />
+              <PhotoStep
+                d={d}
+                onLater={close}
+                onQueuedOffline={() => {
+                  writeProgress(student, d, null)
+                  setQueuedLocal(true)
+                }}
+                onSubmitted={(result) => {
+                  writeProgress(student, d, null)
+                  void useSession.getState().loadGarden()
+                  void useSession.getState().loadHome()
+                  setD(result)
+                }}
+              />
             )}
             {st.stage === 'result' && d.status === 'practice' && <AnswerList d={d} />}
             {st.stage !== 'start' && (
               <button type="button" className="dictation-reset" onClick={() => {
-                const prompt = st.stage === 'photos' ? '要从第 1 个词重新开始吗？没提交的照片会清空。' : '要清空这次的进度，从第 1 个词重新开始吗？'
+                const prompt = st.stage === 'photos' ? '要从第 1 个词重新开始吗？暂存的照片或批改记录会清空。' : '要清空这次的进度，从第 1 个词重新开始吗？'
                 if (!window.confirm(prompt)) return
                 stopAudio()
+                void clearDictationDrafts(student, d.id)
                 update({ stage: 'start', pos: 0, pace: d.pace })
               }}>重新听写</button>
             )}

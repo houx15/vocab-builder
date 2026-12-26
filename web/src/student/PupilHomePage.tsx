@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { clearIndexCache, loadIndex } from '../lib/content'
+import { useOutboxSummary } from '../lib/outbox'
 import { prefetchReview } from '../lib/prefetch'
 import { collectionStore, useSession, type StudentHome } from '../lib/session'
 import {
@@ -119,6 +120,7 @@ export function PupilHomePage() {
   const location = useLocation()
 
   const { tasksState, dictState, allReady, anyLoading, anyError, refresh: refreshHomeData } = usePupilHomeData(student.id)
+  const outbox = useOutboxSummary(student.id)
   const board = tasksState.data
   const dictations = dictState.data
 
@@ -427,6 +429,24 @@ export function PupilHomePage() {
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">{openEntries.length} 项待完成</span>
                 )}
               </div>
+
+              {outbox.pendingCount > 0 && (
+                <div role="status" className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-3.5 py-2 text-xs font-semibold text-[#7d5712]">
+                  <span>还有 {outbox.pendingCount} 份没交上，联网后会自动交</span>
+                  <button type="button" onClick={outbox.retryNow} className="underline">
+                    现在交
+                  </button>
+                </div>
+              )}
+
+              {outbox.failedItems.map((item) => (
+                <div key={item.id} role="alert" className="mb-2.5 flex items-center justify-between gap-2 rounded-xl bg-[var(--terra-soft)] px-3.5 py-2 text-xs font-medium text-[var(--terra-ink)]">
+                  <span>{item.error ?? '有一份作业没能交上，请重新打开查看。'}</span>
+                  <button type="button" onClick={() => outbox.dismissFailed(item.id)} className="shrink-0 font-bold underline">
+                    知道了
+                  </button>
+                </div>
+              ))}
 
               {actionErr && (
                 <p role="alert" className="mb-2.5 rounded-xl bg-[var(--terra-soft)] px-3.5 py-2 text-xs font-medium text-[var(--terra-ink)]">

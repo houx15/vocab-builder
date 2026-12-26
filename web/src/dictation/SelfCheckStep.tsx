@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Button } from '../components/ui'
 import { ApiFailure, type Schemas } from '../lib/api'
 import { play } from '../lib/audio'
 import { assetUrl, loadPack } from '../lib/content'
+import { clearCheckDraft, enqueueDictationCheck, loadCheckDraft, saveCheckDraft } from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { submitSelfCheck } from './assignment'
 import type { Assignment } from './practice'
@@ -16,34 +17,49 @@ function makeDefaultVerdicts(n: number): Verdict[] {
 
 /**
  * Child-friendly self-check step for self-study dictation (`d.selfCheck === true`).
- * Defaults each item to correct so an 8-year-old only taps what they missed on paper,
- * then submits POST /me/dictations/{id}/check. If the teacher assigned a dictation task
- * for this unit mid-way, 409 `teacher_marks` hands off seamlessly to PhotoStep.
+ * Persists every toggle to IndexedDB draft immediately so leaving or going offline never loses marks,
+ * and queues submissions in the unified outbox when offline/5xx/401.
  */
 export function SelfCheckStep({
   d,
   onChecked,
   onHandOffToTeacher,
   onLater,
+  onQueuedOffline,
 }: {
   d: Assignment
   onChecked: (result: Assignment) => void
   onHandOffToTeacher: (msg: string) => void
   onLater: () => void
+  onQueuedOffline?: () => void
 }) {
   const [verdicts, setVerdicts] = useState<Verdict[]>(() => makeDefaultVerdicts(d.words.length))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [playingIdx, setPlayingIdx] = useState<number | null>(null)
 
+  useEffect(() => {
+    let alive = true
+    void loadCheckDraft(d.studentId, d.id).then((saved) => {
+      if (alive && saved && saved.length === d.words.length) {
+        setVerdicts(saved)
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [d.studentId, d.id, d.words.length])
+
   const toggle = (idx: number, field: keyof Verdict) => {
-    setVerdicts((prev) =>
-      prev.map((v, i) => {
+    setVerdicts((prev) => {
+      const next = prev.map((v, i) => {
         if (i !== idx) return v
         const nextVal = v[field] === 'correct' ? 'wrong' : 'correct'
         return { ...v, [field]: nextVal }
-      }),
-    )
+      })
+      void saveCheckDraft(d.studentId, d.id, next)
+      return next
+    })
   }
 
   const playWord = async (idx: number) => {
@@ -71,15 +87,25 @@ export function SelfCheckStep({
     setError(null)
     try {
       const res = await submitSelfCheck(d.id, verdicts)
+      await clearCheckDraft(d.studentId, d.id)
       void useSession.getState().loadGarden()
       void useSession.getState().loadHome()
       onChecked(res)
     } catch (e) {
       if (e instanceof ApiFailure && e.status === 409 && e.body?.code === 'teacher_marks') {
+        await clearCheckDraft(d.studentId, d.id)
         onHandOffToTeacher('老师刚刚布置了这单元的听写任务，请拍下听写纸交给老师核对。')
         return
       }
-      setError(e instanceof ApiFailure ? e.message : '提交没有成功，请检查网络后再试。')
+      // Offline / 5xx / 401 -> persist in unified outbox so self-marks wait safely until server confirms!
+      if (!(e instanceof ApiFailure) || e.status === 0 || e.status === 401 || e.status >= 500) {
+        await enqueueDictationCheck(d.id, verdicts)
+        await clearCheckDraft(d.studentId, d.id)
+        if (onQueuedOffline) onQueuedOffline()
+        else setError('已保存在本机，联网后会自动交上并收叶子。')
+        return
+      }
+      setError(e.message)
     } finally {
       setBusy(false)
     }
@@ -93,7 +119,7 @@ export function SelfCheckStep({
             对照答案自己批改
           </h1>
           <p className="mt-0.5 text-sm text-[var(--ink-soft)]">
-            默认全对，写错或没写出来的项目点一下标红，提交后计入今天的学习。
+            默认全对，写错或没写出来的项目点一下标红，勾好的记录会自动保存在本机。
           </p>
         </div>
         <span className="rounded-full bg-[#e7f2e2] px-3 py-1 text-sm font-bold text-[var(--brand)] tabular-nums">
