@@ -1,24 +1,16 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { api, call, type Schemas } from '../lib/api'
+import { useChinaToday } from '../lib/chinaDay'
 import { useSession } from '../lib/session'
 import { effectiveMood, isSproutKind, lessonPoseUrl, sproutImageUrl, stageFromLeaves } from '../lib/sprout'
-import { dateInTz } from '../teacher/taskFormat'
 
 type StudyLog = Schemas['StudyLog']
 type StudyDay = Schemas['StudyDay']
 type StudyEvent = Schemas['StudyEvent']
-
-function currentChinaMonth(): string {
-  return dateInTz(new Date(), 'Asia/Shanghai').slice(0, 7)
-}
-
-function todayChinaYmd(): string {
-  return dateInTz(new Date(), 'Asia/Shanghai')
-}
 
 function shiftMonth(ym: string, delta: number): string {
   const [y, m] = ym.split('-').map(Number)
@@ -46,10 +38,17 @@ function formatDayHeading(ymd: string, todayYmd: string): string {
 
 export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
   const garden = useSession((s) => s.garden)
-  const todayYmd = todayChinaYmd()
-  const maxMonth = currentChinaMonth()
+  const todayYmd = useChinaToday()
+  const maxMonth = todayYmd.slice(0, 7)
 
   const [month, setMonth] = useState(maxMonth)
+  const prevMaxMonth = useRef(maxMonth)
+  useEffect(() => {
+    if (prevMaxMonth.current !== maxMonth) {
+      if (month === prevMaxMonth.current) setMonth(maxMonth)
+      prevMaxMonth.current = maxMonth
+    }
+  }, [maxMonth, month])
   const [dir, setDir] = useState(0)
   const [log, setLog] = useState<StudyLog | null>(null)
   const [loading, setLoading] = useState(true)
@@ -124,29 +123,33 @@ export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
     setMonth(next)
   }
 
+  const hasMonthActivity = Boolean(log && log.days.length > 0)
+
   return (
     <div className="growth-record-grid" data-testid="study-record-tab">
       {/* Left / Top: Leaf Calendar one loves to fill */}
       <section className="growth-cal-card" aria-label="学习月历">
-        <div className="growth-cal-banner">
-          <img
-            src={sproutImageUrl(kind, stage, mood)}
-            alt=""
-            width={52}
-            height={52}
-            className="h-[52px] w-[52px] shrink-0 object-contain"
-            draggable={false}
-          />
-          <div className="min-w-0">
-            <div className="text-[15px] font-bold text-[var(--brand)] tabular-nums">
-              {meta.month} 月点亮 <span className="font-display text-[18px]">{log?.days.length ?? 0}</span> 天
-            </div>
-            <div className="mt-0.5 text-xs text-[#486653] tabular-nums">
-              {garden && garden.streak > 0 ? `连续 ${garden.streak} 天 · ` : ''}
-              累计 {log?.totalDays ?? garden?.days ?? 0} 天
+        {hasMonthActivity && (
+          <div className="growth-cal-banner">
+            <img
+              src={sproutImageUrl(kind, stage, mood)}
+              alt=""
+              width={52}
+              height={52}
+              className="h-[52px] w-[52px] shrink-0 object-contain"
+              draggable={false}
+            />
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold text-[var(--brand)] tabular-nums">
+                {meta.month} 月点亮 <span className="font-display text-[18px]">{log?.days.length ?? 0}</span> 天
+              </div>
+              <div className="mt-0.5 text-xs text-[#486653] tabular-nums">
+                {garden && garden.streak > 0 ? `连续 ${garden.streak} 天 · ` : ''}
+                累计 {log?.totalDays ?? garden?.days ?? 0} 天
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         <div className="mb-2.5 flex items-center justify-between">
           <span className="text-[14.5px] font-bold text-ink tabular-nums">
@@ -277,10 +280,14 @@ export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
               draggable={false}
             />
             <div className="text-[15px] font-bold text-ink">{meta.month} 月还没有学习记录</div>
-            {month === maxMonth && (
+            {month === maxMonth ? (
               <Link to="/books" className="pupil-note-btn primary mt-3">
                 去自学
               </Link>
+            ) : (
+              <button type="button" onClick={() => setMonth(maxMonth)} className="pupil-note-btn secondary mt-3">
+                回到本月
+              </button>
             )}
           </div>
         ) : (
@@ -353,16 +360,13 @@ function StudyEventRow({
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px] font-bold text-ink">单词 · {unitTitle}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-soft)] tabular-nums">
-            {typeof ev.wordsLearned === 'number' && ev.wordsLearned > 0 && <span>练过 {ev.wordsLearned} 词</span>}
-            {hasQuiz && (
-              <span>
-                测验 {ev.quizCorrect}/{ev.quizTotal}
-              </span>
-            )}
-          </div>
+          {typeof ev.wordsLearned === 'number' && ev.wordsLearned > 0 && (
+            <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">练过 {ev.wordsLearned} 词</div>
+          )}
         </div>
-        {pct != null && <span className="font-display text-[15px] font-bold text-[var(--brand)] tabular-nums">{pct}%</span>}
+        {pct != null && (
+          <span className="font-display text-[15px] font-bold text-[var(--brand)] tabular-nums">测验 {pct}%</span>
+        )}
       </div>
     )
   }
@@ -377,15 +381,10 @@ function StudyEventRow({
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-bold text-ink">复习</div>
-          {total > 0 && (
-            <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
-              答对 {correct}/{total} 题
-            </div>
-          )}
         </div>
         {total > 0 && (
           <span className="font-display text-[14.5px] font-bold text-[var(--brand)] tabular-nums">
-            {correct}/{total}
+            答对 {correct}/{total}
           </span>
         )}
       </div>
@@ -443,11 +442,6 @@ function StudyEventRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] font-bold text-ink">《{bookName || ev.bookId}》毕业测试</div>
-        {total > 0 && (
-          <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
-            答对 {correct}/{total} 词
-          </div>
-        )}
       </div>
       <div className="flex items-center gap-2">
         {pct != null && <span className="font-display text-[15px] font-bold text-[var(--brand)] tabular-nums">{pct}%</span>}

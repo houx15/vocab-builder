@@ -1103,18 +1103,6 @@
     background: var(--meadow-green);
   }
 
-  .rank-foot-pill {
-    margin-top: 8px;
-    padding: 7px 10px;
-    border-radius: 11px;
-    background: #f8f4e7;
-    font-size: 11.5px;
-    color: #7c5f21;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
   .ranking-list {
     display: flex;
     flex-direction: column;

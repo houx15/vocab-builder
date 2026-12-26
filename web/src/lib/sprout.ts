@@ -103,9 +103,8 @@ export function nextStageInfo(leaves: number): {
   if (nextThreshold === null) {
     return { stage, threshold, nextThreshold: null, remaining: 0, progress: 1 }
   }
-  const span = Math.max(1, nextThreshold - threshold)
   const remaining = Math.max(0, nextThreshold - n)
-  const progress = Math.max(0, Math.min(1, (n - threshold) / span))
+  const progress = Math.max(0, Math.min(1, n / nextThreshold))
   return { stage, threshold, nextThreshold, remaining, progress }
 }
 
@@ -126,7 +125,7 @@ export function moodSubtitle(kind: SproutKind, stage: number, mood: SproutMood, 
   }
   return {
     title: `${stageName} · 精神满满`,
-    sub: next.nextThreshold !== null ? `距 ${next.nextThreshold} 词新形态还差 ${next.remaining} 片` : '已长成最灿烂的模样',
+    sub: next.nextThreshold !== null ? `还差 ${next.remaining} 片长出新样子` : '已长成最灿烂的模样',
   }
 }
 

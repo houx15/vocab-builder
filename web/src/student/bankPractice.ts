@@ -34,7 +34,7 @@ export function loadBankPracticeQueue(): BankPracticeQueue | null {
         (w): w is { unitId: string; wordId: string } =>
           typeof w?.unitId === 'string' && typeof w?.wordId === 'string',
       ),
-      title: typeof parsed.title === 'string' ? parsed.title : '常错词练习',
+      title: typeof parsed.title === 'string' ? parsed.title : '错词练习',
       repeat: typeof parsed.repeat === 'number' && parsed.repeat >= 1 ? Math.min(2, Math.floor(parsed.repeat)) : 1,
     }
   } catch {

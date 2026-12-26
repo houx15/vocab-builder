@@ -15,6 +15,7 @@ import {
   writeGardenSnapshot,
 } from '../lib/sprout'
 import { hasTextbookPreview } from '../preview/available'
+import { useChinaToday } from '../lib/chinaDay'
 import { dateInTz } from '../teacher/taskFormat'
 import {
   startOrResumeUnitDictation,
@@ -145,6 +146,8 @@ export function PupilHomePage() {
   const [startingId, setStartingId] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
   const [moment, setMoment] = useState<HabitatMoment>(null)
+  // Subscribe to China midnight rollover so 今天截止/明天截止/已过 update while the page stays open.
+  useChinaToday()
 
   // Note: usePupilHomeData loads home + garden + tasks + dictations + ranking in ONE request (/me/pupil-home).
 
@@ -303,7 +306,6 @@ export function PupilHomePage() {
   }, [home])
 
   const reviewCount = Math.max(board?.reviewCount ?? 0, (home?.review.remainingCount ?? 0) + relearnCount)
-  const reviewMinutes = Math.max(1, home?.review.estimatedMinutes ?? Math.ceil(reviewCount / 4))
 
   const hasBooks = (home?.books.length ?? 0) > 0
   const totalTaskNotes = openEntries.length + doneEntries.length
@@ -593,7 +595,6 @@ export function PupilHomePage() {
                 <div className="pupil-review-line mt-2.5">
                   <div className="min-w-0">
                     <div className="text-[14px] font-bold text-ink">芽芽的今日复习 · {reviewCount} 词</div>
-                    <div className="text-xs text-[var(--ink-soft)]">约 {reviewMinutes} 分钟</div>
                   </div>
                   <Link state={{ from: '/home' }} to="/review" className="pupil-note-btn soft shrink-0">
                     去浇水

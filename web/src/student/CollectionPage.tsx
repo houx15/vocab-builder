@@ -19,17 +19,56 @@ import {
 } from '../lib/sprout'
 import { StudentShell } from './StudentShell'
 
+function pickStickerWordImage(pack: Pack): string | null {
+  // Prefer a real illustrated raster image over a flat colour-swatch SVG (e.g. orange.svg -> bear.webp)
+  const raster = pack.words.find((x) => x.image && !x.image.toLowerCase().endsWith('.svg'))
+  if (raster?.image) return raster.image
+  return pack.words.find((x) => x.image)?.image ?? null
+}
+
+function FallbackUnitEmblem({ title }: { title: string }) {
+  const lower = title.toLowerCase()
+  if (lower.includes('home') || lower.includes('house') || lower.includes('room')) {
+    return (
+      <svg viewBox="0 0 64 64" className="h-full w-full" aria-hidden="true">
+        <path d="M12 31 32 14l20 17v21a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3V31Z" fill="#f5e6c8" />
+        <path d="M8 32 32 11l24 21-3.5 4L32 18.5 11.5 36 8 32Z" fill="#d97b5d" />
+        <rect x="42" y="13" width="6" height="10" rx="1.5" fill="#c96b4d" />
+        <circle cx="46" cy="9" r="2.5" fill="#dce8d3" />
+        <rect x="26" y="37" width="12" height="18" rx="3" fill="#9c6b49" />
+        <circle cx="35" cy="46" r="1.4" fill="#f8de8b" />
+        <rect x="16" y="34" width="7" height="7" rx="2" fill="#9ec5d6" />
+        <path d="M46 47c2.5-3.5 6.5-3 7.5 0-3 2.5-6.5 2-7.5 0Z" fill="#6ea565" />
+        <path d="M46 47c-1.5-3.5-5-4-6.5-1.5 2 2.5 5 3 6.5 1.5Z" fill="#88bd78" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 64 64" className="h-full w-full" aria-hidden="true">
+      <rect x="12" y="16" width="40" height="34" rx="6" fill="#e7f2df" />
+      <path d="M32 18v30" stroke="#7aa66e" strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M17 24h10M17 31h10M17 38h8M37 24h10M37 31h10M37 38h8" stroke="#9ab88f" strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M32 17c1-6 6-9 10-8-1 5-5 8-10 8Z" fill="#5d9b54" />
+      <path d="M32 17c-1-5-5-8-9-7 1 4 4 7 9 7Z" fill="#85ba74" />
+    </svg>
+  )
+}
+
 function StickerArt({ pack, size }: { pack: Pack; size: number }) {
   if (pack.unit.sticker) {
     return <img src={assetUrl(pack.unit.sticker)} alt="" width={size} height={size} className="inline-block" draggable={false} />
   }
-  const w = pack.words.find((x) => x.image)
+  const img = pickStickerWordImage(pack)
   return (
     <div
-      className="inline-flex rounded-full border-[3px] border-[var(--line)] bg-white p-2 shadow-[var(--shadow-pop)]"
+      className="inline-flex items-center justify-center rounded-full border-[3px] border-[var(--line)] bg-white p-2 shadow-[var(--shadow-pop)]"
       style={{ width: size, height: size }}
     >
-      {w?.image && <img src={assetUrl(w.image)} alt="" className="h-full w-full" draggable={false} />}
+      {img ? (
+        <img src={assetUrl(img)} alt="" className="h-full w-full object-contain" draggable={false} />
+      ) : (
+        <FallbackUnitEmblem title={pack.unit.title} />
+      )}
     </div>
   )
 }
@@ -88,7 +127,11 @@ export function SproutAlbumSection({ standalone = false }: { standalone?: boolea
               .then((pack) => {
                 if (active) {
                   setPacks((ps) =>
-                    ps.some((x) => x.unit.id === unit.id) ? ps : [...ps, pack].sort((x, y) => x.unit.order - y.unit.order),
+                    ps.some((x) => x.unit.id === unit.id)
+                      ? ps
+                      : [...ps, pack].sort(
+                          (x, y) => x.book.id.localeCompare(y.book.id) || x.unit.order - y.unit.order,
+                        ),
                   )
                 }
               })
@@ -263,7 +306,7 @@ export function SproutAlbumSection({ standalone = false }: { standalone?: boolea
                   </div>
                   <div className="mt-1.5 text-[13px] font-bold text-ink">{info.stageNames[stageIdx]}</div>
                   <div className="mt-0.5 text-[11px] text-[var(--ink-soft)] tabular-nums">
-                    {isCurrent ? '当前形态' : unlocked ? `${threshold} 词已达成` : `还差 ${remaining} 片`}
+                    {isCurrent ? '当前形态' : unlocked ? (threshold === 0 ? '已达成' : `${threshold} 片已达成`) : `还差 ${remaining} 片`}
                   </div>
                 </div>
               )

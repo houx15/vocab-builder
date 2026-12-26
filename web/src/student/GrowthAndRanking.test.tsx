@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useSession } from '../lib/session'
+import { moodSubtitle, nextStageInfo } from '../lib/sprout'
 import { BANK_PRACTICE_CONTEXT } from './bankPractice'
 import { ClassRankingCard } from './ClassRankingCard'
+import { SproutAlbumSection } from './CollectionPage'
 import { GrowthPage } from './GrowthPage'
 import { PupilHomePage } from './PupilHomePage'
+import { StudyRecordTab } from './StudyRecordTab'
 
 vi.mock('../lib/audio', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/audio')>()),
@@ -174,12 +177,15 @@ describe('ClassRankingCard (Version B & all states)', () => {
     expect(screen.getByText('你（林知夏）')).toBeTruthy()
     expect(screen.getByText('+8%')).toBeTruthy()
 
-    // Switch leaf to 本周新词
+    // Switch leaf to 本周新词 (no duplicate foot line or repeated 本周 chip)
     fireEvent.click(screen.getByRole('tab', { name: '本周新词' }))
     expect(screen.getByText('云朵')).toBeTruthy()
     expect(screen.getAllByText('14 词')).toHaveLength(2)
     expect(screen.getByText('8 词')).toBeTruthy()
-    expect(screen.getByText('比上周 +2')).toBeTruthy()
+    expect(screen.getByText('+2')).toBeTruthy()
+    expect(screen.queryByText(/比上周多学/)).toBeNull()
+    expect(screen.queryByText('周一至周日')).toBeNull()
+    expect(screen.queryByText('本周')).toBeNull()
   })
 
   it('PupilHomePage loads both lists via ONE GET /me/pupil-home request without extra ranking fetches', async () => {
@@ -266,7 +272,7 @@ describe('ClassRankingCard (Version B & all states)', () => {
 })
 
 describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
-  it('filters calendar days, shows inviting empty month, opens word history, reveals 常错 rule only on request, and starts practice', async () => {
+  it('filters calendar days, avoids duplicate counts, shows inviting single-sprout empty month, opens word history, reveals 错词 rule only on request, and starts practice', async () => {
     vi.spyOn(api, 'GET').mockImplementation((path: string, opts?: { params?: { query?: { month?: string } } }) => {
       if (path === '/me/study-log') {
         const m = opts?.params?.query?.month ?? '2026-12'
@@ -283,6 +289,7 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
             ],
             events: [
               { date: `${m}-25`, type: 'learn', unitId: 'u1', wordsLearned: 8, quizCorrect: 11, quizTotal: 13 },
+              { date: `${m}-25`, type: 'review', correctCount: 10, totalCount: 11 },
               { date: `${m}-24`, type: 'read', unitId: 'u2' },
             ],
           },
@@ -365,8 +372,11 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
       </MemoryRouter>,
     )
 
-    // 1. Study Record: both days visible, clicking day 24 filters strictly to day 24
+    // 1. Study Record: no repeated scores (85% without 11/13, 答对 10/11 once), clicking day 24 filters cleanly
     expect(await screen.findByText(/单词 · Unit 1 On the Farm/)).toBeTruthy()
+    expect(screen.getByText('测验 85%')).toBeTruthy()
+    expect(screen.queryByText('测验 11/13')).toBeNull()
+    expect(screen.getAllByText(/10\/11/)).toHaveLength(1)
     expect(screen.getByText(/点读 · Unit 2 In the Garden/)).toBeTruthy()
 
     const day24 = document.querySelector('[data-cal-date$="-24"]') as HTMLButtonElement
@@ -374,26 +384,102 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
     expect(screen.queryByText(/单词 · Unit 1 On the Farm/)).toBeNull()
     expect(screen.getByText(/点读 · Unit 2 In the Garden/)).toBeTruthy()
 
-    // Turning to empty previous month shows warm inviting empty state
+    // Turning to empty previous month shows ONE sprout (calendar banner hidden), ONE sentence, ONE button
     fireEvent.click(screen.getByRole('button', { name: '上个月' }))
     expect(await screen.findByTestId('study-record-empty')).toBeTruthy()
+    expect(document.querySelector('.growth-cal-banner')).toBeNull()
+    expect(screen.getByRole('button', { name: '回到本月' })).toBeTruthy()
 
-    // 2. Switch to Word Bank: tricky word (blossom) sorted FIRST, rule hidden until asked
+    // 2. Switch to Word Bank: 错词 sorted FIRST, no duplicate counts in banner, rule hidden until asked
     fireEvent.click(screen.getByRole('tab', { name: /单词银行/ }))
     const cards = await screen.findAllByRole('button', { name: /blossom|sunny/ })
     expect(cards[0].textContent).toContain('blossom')
+    expect(screen.getAllByText(/很熟 1/)).toHaveLength(1)
+    expect(screen.queryByText(/常错/)).toBeNull()
 
     expect(screen.queryByText(/连续答对 2 次/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '常错词规则' }))
+    fireEvent.click(screen.getByRole('button', { name: '错词规则' }))
     expect(screen.getByText(/连续答对 2 次/)).toBeTruthy()
 
-    // Open blossom detail -> loads personal history with typedAnswer
+    // Open blossom detail -> single heading (no duplicate word), no 对/错 repeat, shows typedAnswer
     fireEvent.click(document.querySelector('[data-bank-word="w-blossom"]')!)
     expect(await screen.findByText('blosom')).toBeTruthy()
+    const drawer = screen.getByTestId('word-history-drawer')
+    expect(drawer.querySelectorAll('h2')).toHaveLength(1)
+    expect(drawer.textContent).not.toContain('对 3 错 2')
+    expect(drawer.textContent).toContain('练过 5 次')
 
-    // Click 立刻练一遍 -> routes to /review with tricky words & repeat=2 using dedicated practice context
+    // Click 练错词 -> routes to /review with tricky words & repeat=2 using dedicated practice context
     expect(BANK_PRACTICE_CONTEXT).toBe('practice')
     fireEvent.click(screen.getByTestId('practice-tricky-btn'))
     await waitFor(() => expect(screen.getByTestId('review-probe').textContent).toBe('w-blossom|repeat=2'))
+  })
+
+  it('updates 今天/昨天 automatically across China midnight while StudyRecordTab stays open', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-26T23:59:50+08:00'))
+      vi.spyOn(api, 'GET').mockResolvedValue({
+        data: {
+          month: '2026-12',
+          totalDays: 2,
+          days: [
+            { date: '2026-12-26', level: 'normal', leavesEarned: 3 },
+            { date: '2026-12-25', level: 'normal', leavesEarned: 2 },
+          ],
+          events: [
+            { date: '2026-12-26', type: 'read', unitId: 'u1' },
+            { date: '2026-12-25', type: 'read', unitId: 'u2' },
+          ],
+        },
+        response: new Response(),
+      } as never)
+
+      render(
+        <MemoryRouter>
+          <StudyRecordTab index={null} />
+        </MemoryRouter>,
+      )
+
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(screen.getByText('今天 · 12月26日')).toBeTruthy()
+      expect(screen.getByText('昨天 · 12月25日')).toBeTruthy()
+
+      // Cross midnight in Asia/Shanghai (23:59:50 -> 00:00:05 next day)
+      await act(async () => {
+        vi.advanceTimersByTime(15_000)
+        await Promise.resolve()
+      })
+      expect(screen.queryByText('今天 · 12月26日')).toBeNull()
+      expect(screen.getByText('昨天 · 12月26日')).toBeTruthy()
+      expect(screen.getByText('12月25日')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('fills sprout progress bar from 0 to nextThreshold and uses one unit in subtitle', () => {
+    expect(nextStageInfo(0).progress).toBe(0)
+    expect(nextStageInfo(108).progress).toBeCloseTo(108 / 300, 5)
+    expect(nextStageInfo(108).remaining).toBe(192)
+    expect(moodSubtitle('sprout1', 1, 'well', 108).sub).toBe('还差 192 片长出新样子')
+  })
+
+  it('album says 已达成 for stage 0 and renders an illustrated emblem when a unit has no word images', async () => {
+    vi.spyOn(api, 'GET').mockResolvedValue({ data: { items: [] }, response: new Response() } as never)
+    render(
+      <MemoryRouter>
+        <SproutAlbumSection />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('已达成')).toBeTruthy()
+    expect(screen.queryByText('0 词已达成')).toBeNull()
+    await waitFor(() => {
+      const svgs = document.querySelectorAll('[aria-labelledby="stickers-heading"] svg')
+      expect(svgs.length).toBeGreaterThanOrEqual(2)
+    })
   })
 })

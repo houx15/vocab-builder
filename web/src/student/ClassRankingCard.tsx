@@ -72,8 +72,6 @@ export function ClassRankingCard({
           </span>
           {activeTab === 'unit' && shortUnit ? (
             <span className="rank-head-sub">{shortUnit}</span>
-          ) : activeTab === 'weekly' ? (
-            <span className="rank-head-sub">本周</span>
           ) : null}
         </div>
 
@@ -336,15 +334,8 @@ function WeeklyBoardBody({
             <span className="ranking-medal place-2">-</span>
           )}
           <span className="min-w-0 flex-1 truncate font-bold text-[var(--brand)]">你（{displayName}）</span>
-          {delta > 0 && <span className="rank-delta-pill">比上周 +{delta}</span>}
+          {delta > 0 && <span className="rank-delta-pill">+{delta}</span>}
           <span className="font-display font-bold text-[var(--brand)] tabular-nums">{ranking.myWords} 词</span>
-        </div>
-      )}
-
-      {delta > 0 && inTop && (
-        <div className="rank-foot-pill">
-          <span>比上周多学 {delta} 个新词</span>
-          <span className="font-semibold">周一至周日</span>
         </div>
       )}
     </div>

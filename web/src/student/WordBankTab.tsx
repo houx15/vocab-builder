@@ -261,47 +261,31 @@ export function WordBankTab({
   return (
     <div className={`bank-layout ${selectedWord ? 'has-drawer' : ''}`} data-testid="word-bank-tab">
       <div className="min-w-0">
-        {/* Growing Savings Banner — zero coloured left-edge bars! */}
+        {/* Growing Savings Banner — zero coloured left-edge bars, no duplicate status breakdown */}
         <section className="bank-savings-banner">
           <div className="flex items-center gap-3">
-            <img src="/art/sprouts/leaf-sprout2.webp" alt="" width={44} height={44} className="h-11 w-11 shrink-0 object-contain" draggable={false} />
-            <div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="font-display text-[28px] font-bold leading-none text-[var(--brand)] tabular-nums" data-testid="bank-total">
-                  {summary.total}
-                </span>
-                <span className="text-[14px] font-bold text-[var(--brand)]">个词存进银行</span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-semibold text-[#3f5d4b] tabular-nums">
-                <span>
-                  <i className="mr-1 inline-block h-2 w-2 rounded-full bg-[var(--meadow-green)]" />
-                  很熟 {summary.mastered}
-                </span>
-                <span>
-                  <i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#e6bb4f]" />
-                  巩固中 {summary.consolidating}
-                </span>
-                <span className="text-[var(--terra-ink)]" data-testid="bank-tricky-count">
-                  <i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#c2654c]" />
-                  常错 {summary.tricky}
-                </span>
-              </div>
+            <img src="/art/sprouts/leaf-sprout2.webp" alt="" width={40} height={40} className="h-10 w-10 shrink-0 object-contain" draggable={false} />
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-display text-[28px] font-bold leading-none text-[var(--brand)] tabular-nums" data-testid="bank-total">
+                {summary.total}
+              </span>
+              <span className="text-[14px] font-bold text-[var(--brand)]">个词存进银行</span>
             </div>
           </div>
 
           {summary.tricky > 0 && (
             <div className="bank-weak-callout">
               <span className="text-[13.5px] font-bold text-[var(--terra-ink)] tabular-nums">
-                {summary.tricky} 个常错词
+                {summary.tricky} 个错词
               </span>
               <button
                 type="button"
-                onClick={() => startPractice(trickyWords, '常错词练习', 2)}
+                onClick={() => startPractice(trickyWords, '错词练习', 2)}
                 className="bank-terra-btn"
                 data-testid="practice-tricky-btn"
               >
                 <Icon name="bolt" size={14} />
-                立刻练一遍
+                练错词
               </button>
             </div>
           )}
@@ -316,7 +300,7 @@ export function WordBankTab({
               role="status"
               className="mb-3 flex items-center justify-between rounded-2xl bg-[#e7f2e2] px-4 py-2.5 text-sm font-bold text-[var(--brand)]"
             >
-              <span>移出了 {clearedNotice} 个常错词</span>
+              <span>移出了 {clearedNotice} 个错词</span>
               <button type="button" onClick={() => setClearedNotice(0)} aria-label="关闭提示" className="text-xs opacity-70 hover:opacity-100">
                 <Icon name="close" size={15} />
               </button>
@@ -324,7 +308,7 @@ export function WordBankTab({
           )}
         </AnimatePresence>
 
-        {/* Search + Status filter pills (including on-demand 常错 rule popover) */}
+        {/* Search + Status filter pills (including on-demand 错词 rule popover) */}
         <div className="bank-toolbar">
           <label className="bank-search-box">
             <Icon name="search" size={15} className="text-[var(--ink-muted)]" />
@@ -342,7 +326,7 @@ export function WordBankTab({
             {(
               [
                 ['all', `全部 ${summary.total}`],
-                ['tricky', `常错 ${summary.tricky}`],
+                ['tricky', `错词 ${summary.tricky}`],
                 ['consolidating', `巩固中 ${summary.consolidating}`],
                 ['mastered', `很熟 ${summary.mastered}`],
               ] as const
@@ -350,6 +334,7 @@ export function WordBankTab({
               <button
                 key={key}
                 type="button"
+                data-testid={key === 'tricky' ? 'bank-tricky-count' : undefined}
                 aria-pressed={statusFilter === key}
                 onClick={() => setStatusFilter(key)}
                 className={`bank-fpill ${statusFilter === key ? 'active' : ''} ${key === 'tricky' && statusFilter !== 'tricky' && summary.tricky > 0 ? 'warn' : ''}`}
@@ -362,8 +347,8 @@ export function WordBankTab({
               type="button"
               onClick={() => setShowRule((v) => !v)}
               aria-expanded={showRule}
-              aria-label="常错词规则"
-              title="常错词规则"
+              aria-label="错词规则"
+              title="错词规则"
               className="grid h-8 w-8 place-items-center rounded-full border border-[var(--line)] bg-[var(--card)] text-[var(--ink-soft)] hover:text-[var(--brand)]"
             >
               <Icon name="help" size={15} />
@@ -371,10 +356,10 @@ export function WordBankTab({
           </div>
         </div>
 
-        {/* Rule for 常错 — shown ONLY when asked! */}
+        {/* Rule for 错词 — shown ONLY when asked! */}
         {showRule && (
           <p role="note" className="mb-3 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3.5 py-2 text-xs text-[var(--ink-soft)]">
-            最近 30 天答错过的词，连续答对 2 次就会移出常错。
+            最近 30 天答错过的词，连续答对 2 次就会移出错词。
           </p>
         )}
 
@@ -436,8 +421,7 @@ export function WordBankTab({
               const shortUnit = (unitTitleMap.get(w.unitId) ?? w.unitId).split(/\s+/).slice(0, 2).join(' ')
               const dots = w.status === 'mastered' ? 3 : w.status === 'consolidating' ? 2 : 1
               return (
-                <motion.div
-                  layout="position"
+                <div
                   key={w.wordId}
                   data-bank-word={w.wordId}
                   data-bank-status={w.status}
@@ -486,7 +470,7 @@ export function WordBankTab({
                     )}
                     <span className="truncate text-[11px] text-[var(--ink-muted)]">{shortUnit}</span>
                   </div>
-                </motion.div>
+                </div>
               )
             })}
           </div>
@@ -505,8 +489,12 @@ export function WordBankTab({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2.5">
-                <h2 className="font-word text-[26px] font-bold leading-none text-ink" lang="en">
-                  {selectedWord.text}
+                <h2 className="leading-none" lang="en">
+                  {packWord ? (
+                    <JoinedWord word={packWord.word} size="sm" />
+                  ) : (
+                    <span className="font-word text-3xl font-bold text-ink">{selectedWord.text}</span>
+                  )}
                 </h2>
                 <button
                   type="button"
@@ -517,12 +505,9 @@ export function WordBankTab({
                   <Icon name="speaker" size={17} />
                 </button>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {packWord && <JoinedWord word={packWord.word} size="sm" />}
-                <span className="text-[13.5px] text-[var(--ink-soft)]">
-                  {selectedWord.pos && <b className="mr-1 font-word">{selectedWord.pos}</b>}
-                  {selectedWord.zh}
-                </span>
+              <div className="mt-1.5 text-[13.5px] text-[var(--ink-soft)]">
+                {selectedWord.pos && <b className="mr-1 font-word">{selectedWord.pos}</b>}
+                {selectedWord.zh}
               </div>
             </div>
             <button
@@ -553,9 +538,7 @@ export function WordBankTab({
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {selectedWord.status === 'tricky' ? (
-                  <span className="rounded-full bg-[#f8e4dc] px-2.5 py-0.5 font-bold text-[var(--terra-ink)]">
-                    常错 · 错 {selectedWord.wrongCount} 次
-                  </span>
+                  <span className="rounded-full bg-[#f8e4dc] px-2.5 py-0.5 font-bold text-[var(--terra-ink)]">错词</span>
                 ) : selectedWord.status === 'mastered' ? (
                   <span className="rounded-full bg-[#e8f3e3] px-2.5 py-0.5 font-bold text-[#2f6c2a]">很熟</span>
                 ) : (
@@ -597,9 +580,7 @@ export function WordBankTab({
             <div className="mb-2 flex items-center justify-between text-xs font-bold text-[var(--ink-soft)]">
               <span>它和我的记录</span>
               {history && (
-                <span className="text-[var(--brand)] tabular-nums">
-                  练过 {history.totalAttempts} 次 · 对 {history.correctCount} 错 {history.wrongCount}
-                </span>
+                <span className="text-[var(--brand)] tabular-nums">练过 {history.totalAttempts} 次</span>
               )}
             </div>
 

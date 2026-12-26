@@ -49,18 +49,18 @@ export function ReviewPage() {
         await flushAttempts() // so earlier answers are reflected in the list
         if (!alive) return
 
-        // Custom Word Bank practice (e.g. 常错词立刻练一遍 or single word practice)
+        // Custom Word Bank practice (e.g. 练错词 or single word practice)
         if (isBankMode) {
           const queue: BankPracticeQueue | null = statePractice?.practiceWords?.length
             ? {
                 words: statePractice.practiceWords,
-                title: statePractice.title ?? '常错词练习',
+                title: statePractice.title ?? '错词练习',
                 repeat: statePractice.repeat ?? 2,
               }
             : loadBankPracticeQueue()
 
           if (!queue || queue.words.length === 0) {
-            if (alive) setData({ items: [], carried: [], title: '常错词练习', isBankPractice: true })
+            if (alive) setData({ items: [], carried: [], title: '错词练习', isBankPractice: true })
             return
           }
 

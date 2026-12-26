@@ -198,15 +198,15 @@ test.describe('Growth pages, two-list Home ranking & child end-to-end journey', 
       await page.getByRole('button', { name: '上个月' }).click()
       await expect(page.getByTestId('study-record-empty')).toBeVisible()
 
-      // Switch to 单词银行 -> tricky word w1 sorted FIRST, rule hidden until asked
+      // Switch to 单词银行 -> 错词 w1 sorted FIRST, rule hidden until asked
       await page.getByRole('tab', { name: /单词银行/ }).click()
       await expect(page.getByTestId('word-bank-tab')).toBeVisible()
-      await expect(page.getByTestId('bank-tricky-count')).toContainText('常错 1')
+      await expect(page.getByTestId('bank-tricky-count')).toContainText('错词 1')
       const firstCard = page.locator('[data-bank-word]').first()
       await expect(firstCard).toHaveAttribute('data-bank-word', w1.id)
 
       await expect(page.getByText(/连续答对 2 次/)).toHaveCount(0)
-      await page.getByRole('button', { name: '常错词规则' }).click()
+      await page.getByRole('button', { name: '错词规则' }).click()
       await expect(page.getByText(/连续答对 2 次/)).toBeVisible()
 
       // Open w1 detail drawer -> shows typedAnswer 'wrng'
@@ -214,7 +214,7 @@ test.describe('Growth pages, two-list Home ranking & child end-to-end journey', 
       await expect(page.getByTestId('word-history-drawer')).toBeVisible()
       await expect(page.getByTestId('word-history-drawer')).toContainText('wrng')
 
-      // Observe the actual request without modifying the submitted answers.
+      // Observe the actual request without modifying the submitted answers (real server context='practice'!).
       const seenPracticeContexts: string[] = []
       page.on('request', (req) => {
         if (req.method() !== 'POST' || !req.url().endsWith('/me/attempts:batch')) return
@@ -222,10 +222,10 @@ test.describe('Growth pages, two-list Home ranking & child end-to-end journey', 
         for (const a of body.attempts) seenPracticeContexts.push(a.context)
       })
 
-      // Click 立刻练一遍 -> opens ReviewPage in 2-pass bank-practice mode!
+      // Click 练错词 -> opens ReviewPage in 2-pass bank-practice mode!
       await page.getByTestId('practice-tricky-btn').click()
       await page.waitForURL(/\/review\?practice=bank/)
-      await expect(page.getByRole('heading', { name: '常错词练习' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '错词练习' })).toBeVisible()
 
       // Answer both passes for w1 correctly!
       for (let step = 0; step < 2; step++) {
@@ -259,8 +259,8 @@ test.describe('Growth pages, two-list Home ranking & child end-to-end journey', 
       await page.waitForURL(/\/growth\?tab=bank/)
       expect(seenPracticeContexts.length).toBeGreaterThanOrEqual(2)
       expect(seenPracticeContexts.every((c) => c === 'practice')).toBe(true)
-      await expect(page.getByTestId('bank-tricky-count')).toContainText('常错 0', { timeout: 10_000 })
-      await expect(page.getByText('移出了 1 个常错词')).toBeVisible()
+      await expect(page.getByTestId('bank-tricky-count')).toContainText('错词 0', { timeout: 10_000 })
+      await expect(page.getByText('移出了 1 个错词')).toBeVisible()
 
       await pCtx.close()
     } finally {
