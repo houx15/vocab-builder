@@ -1,0 +1,128 @@
+/* Shared WateringMoment layout & zero-layout-shift layers (matches watering/result.md) */
+
+.watering-scene {
+  position: relative;
+  width: 316px;
+  height: 248px;
+  max-width: 100%;
+  margin: 0 auto;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  contain: layout style;
+}
+
+.watering-scene.mode-home {
+  z-index: 2;
+}
+
+.watering-sprout-box {
+  position: relative;
+  width: 248px;
+  height: 248px;
+  margin: 0 auto;
+  pointer-events: none;
+}
+
+@media (max-width: 430px) {
+  .watering-scene {
+    width: 292px;
+    height: 224px;
+  }
+  .watering-sprout-box {
+    width: 224px;
+    height: 224px;
+  }
+}
+
+.watering-scene img {
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.watering-sprout-wrap {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 87%;
+  will-change: transform;
+}
+
+.watering-sprout-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.watering-wet-soil {
+  position: absolute;
+  height: auto;
+  transform-origin: 50% 60%;
+  z-index: 3;
+  will-change: transform, opacity;
+}
+
+.watering-splash {
+  position: absolute;
+  width: 17%;
+  height: auto;
+  transform-origin: 50% 80%;
+  z-index: 4;
+  will-change: transform, opacity;
+}
+
+.watering-leaf-runoff {
+  position: absolute;
+  width: 24%;
+  height: auto;
+  z-index: 4;
+  will-change: transform, opacity;
+}
+
+.watering-drops-wrap {
+  position: absolute;
+  width: 30%;
+  height: 36.5%;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.watering-drops-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  will-change: transform, opacity;
+}
+
+.watering-can-img {
+  position: absolute;
+  width: 40%;
+  height: 32.7%;
+  object-fit: contain;
+  transform-origin: 10.8% 34.2%;
+  z-index: 5;
+  will-change: transform, opacity;
+}
+
+.watering-sparkle-img {
+  position: absolute;
+  width: 22%;
+  height: 22%;
+  object-fit: contain;
+  z-index: 6;
+  will-change: transform, opacity;
+}
+
+.watering-word-leaf {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  object-fit: contain;
+  z-index: 6;
+  will-change: transform, opacity;
+}

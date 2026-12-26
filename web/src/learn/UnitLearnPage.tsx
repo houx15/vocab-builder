@@ -8,6 +8,8 @@ import { preload, stopAudio } from '../lib/audio'
 import { assetTiers, enforceCacheLimit, protectedUnitDirs, touchUnit, warm } from '../lib/prefetch'
 import { flushAttempts } from '../lib/attempts'
 import { collectionStore, progressStore, useSession } from '../lib/session'
+import { effectiveMood, isSproutKind, stageFromLeaves } from '../lib/sprout'
+import { computeGainedWords, preloadWateringAssets, type WateringRoutePayload } from '../lib/watering'
 import { Mascot } from '../components/Mascot'
 import { TextStep } from '../text/TextStep'
 import { buildPlan, groupsOf, partOf, PART_LABEL, type Step } from './plan'
@@ -319,8 +321,16 @@ function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: num
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
+    const g = useSession.getState().garden
+    preloadWateringAssets(isSproutKind(g?.sproutKind) ? g.sproutKind : 'sprout2', g ? stageFromLeaves(g.leaves) : 0)
+  }, [])
+
+  useEffect(() => {
     let active = true
     const save = async () => {
+      const beforeGarden = useSession.getState().garden
+      const prevMood = effectiveMood(beforeGarden)
+      const prevLeaves = beforeGarden?.leaves
       // The server verifies that all spellings have arrived before awarding the sticker.
       await flushAttempts()
       if (!active) return
@@ -333,7 +343,17 @@ function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: num
       collectionStore.add('stickers', unitId)
       progressStore.clear(unitId, taskId)
       await Promise.all([useSession.getState().loadHome(), useSession.getState().loadGarden()])
-      if (active) nav(`/unit/${unitId}/complete${search}`, { replace: true, state })
+      const afterGarden = useSession.getState().garden
+      const gained = computeGainedWords(prevLeaves, afterGarden?.leaves)
+      useSession.getState().markGardenWell()
+      const watering: WateringRoutePayload = {
+        eventKey: `unit:${unitId}:${taskId ?? 'self'}:${Date.now()}`,
+        prevMood,
+        gained,
+      }
+      const nextState =
+        state && typeof state === 'object' ? { ...(state as Record<string, unknown>), watering } : { watering }
+      if (active) nav(`/unit/${unitId}/complete${search}`, { replace: true, state: nextState })
     }
     void save()
     return () => { active = false }

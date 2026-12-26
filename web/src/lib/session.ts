@@ -19,6 +19,7 @@ import { clearContentCache } from './content'
 import { flushPendingReadings } from './readings'
 import { uuid } from './rng'
 import type { Garden, SproutKind } from './sprout'
+import { isRecoveredToday, markRecoveredToday } from './watering'
 import type { Attempt, ErrorStats, LearningConfig } from './types'
 
 /**
@@ -92,6 +93,7 @@ interface SessionState {
   loadGarden: () => Promise<Garden | null>
   applyBundle: (home: StudentHome, garden: Garden) => void
   chooseSprout: (kind: SproutKind, replace?: boolean) => Promise<Garden | null>
+  markGardenWell: () => void
   record: (a: Omit<Attempt, 'id' | 'clientTs'>) => void
 }
 
@@ -212,8 +214,11 @@ export const useSession = create<SessionState>((set, get) => ({
     const current = () => request === gardenRequest && student === get().student
     const key = mineKey('vb.garden')
     try {
-      const garden = await call(api.GET('/me/garden'))
+      const rawGarden = await call(api.GET('/me/garden'))
       if (!current()) return null
+      const garden: Garden = isRecoveredToday(student.id)
+        ? { ...rawGarden, mood: 'well', drooping: false }
+        : rawGarden
       writeJSON(key, garden)
       set({ garden, gardenLoaded: true, gardenError: false })
       return garden
@@ -221,17 +226,23 @@ export const useSession = create<SessionState>((set, get) => ({
       if (!current()) return null
       const cached = readJSON<Garden | null>(key, null)
       if (e instanceof ApiFailure && e.status === 0 && cached) {
-        set({ garden: cached, gardenLoaded: true, gardenError: false })
-        return cached
+        const garden: Garden = isRecoveredToday(student.id)
+          ? { ...cached, mood: 'well', drooping: false }
+          : cached
+        set({ garden, gardenLoaded: true, gardenError: false })
+        return garden
       }
       set({ gardenLoaded: true, gardenError: true })
       return null
     }
   },
 
-  applyBundle: (home, garden) => {
+  applyBundle: (home, rawGarden) => {
     const student = get().student
     if (!student) return
+    const garden: Garden = isRecoveredToday(student.id)
+      ? { ...rawGarden, mood: 'well', drooping: false }
+      : rawGarden
     writeJSON(mineKey('vb.home'), home)
     writeJSON(mineKey('vb.garden'), garden)
     applyHome(home)
@@ -249,6 +260,17 @@ export const useSession = create<SessionState>((set, get) => ({
       set({ garden: next, gardenLoaded: true, gardenError: false })
     }
     return (await get().loadGarden()) ?? get().garden
+  },
+
+  markGardenWell: () => {
+    const student = get().student
+    markRecoveredToday(student?.id)
+    const prev = get().garden
+    if (!prev) return
+    if (prev.mood === 'well' && !prev.drooping) return
+    const next: Garden = { ...prev, mood: 'well', drooping: false }
+    writeJSON(mineKey('vb.garden'), next)
+    set({ garden: next })
   },
 
   record: (a) => {

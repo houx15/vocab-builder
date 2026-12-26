@@ -2,12 +2,20 @@ import { usePupilBack } from './pupilBack'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
-import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
 import { play, sfx, stopAudio } from '../lib/audio'
 import { assetUrl, loadPack, type Pack } from '../lib/content'
+import { useSession } from '../lib/session'
+import { effectiveMood, isSproutKind, stageFromLeaves, type SproutMood } from '../lib/sprout'
+import {
+  claimWateringOnce,
+  computeGainedWords,
+  preloadWateringAssets,
+  syncGardenAfterEndWatering,
+} from '../lib/watering'
 import { useReadingProgress } from '../preview/readingProgress'
 import { StudentShell } from './StudentShell'
+import { WateringMoment } from './WateringMoment'
 
 interface ReadItem {
   id: string
@@ -39,9 +47,18 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
   const [syncWarn, setSyncWarn] = useState(false)
   const [earlyPrompt, setEarlyPrompt] = useState<string | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
+  const [wateringInfo, setWateringInfo] = useState<{ play: boolean; prevMood: SproutMood; gained: number } | null>(null)
   const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const garden = useSession((s) => s.garden)
+  const studentId = useSession((s) => s.student?.id)
 
-  useEffect(() => () => stopAudio(), [pack.unit.id])
+  useEffect(() => {
+    if (!isTeacher) {
+      const g = useSession.getState().garden
+      preloadWateringAssets(isSproutKind(g?.sproutKind) ? g.sproutKind : 'sprout2', g ? stageFromLeaves(g.leaves) : 0)
+    }
+    return () => stopAudio()
+  }, [pack.unit.id, isTeacher])
 
   const items: ReadItem[] = useMemo(() => {
     const fromTexts: ReadItem[] = []
@@ -105,7 +122,17 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
     stopAudio()
     setFinishing(true)
     setEarlyPrompt(null)
+    const beforeGarden = useSession.getState().garden
+    const prevMood = effectiveMood(beforeGarden)
+    const prevLeaves = beforeGarden?.leaves
+    const eventKey = `read:${pack.unit.id}:${taskId ?? 'self'}`
     if (!taskId && progress.saved) {
+      const shouldPlay = claimWateringOnce(studentId, eventKey)
+      setWateringInfo({ play: shouldPlay, prevMood, gained: 0 })
+      if (shouldPlay) {
+        useSession.getState().markGardenWell()
+        syncGardenAfterEndWatering(studentId, useSession.getState().garden, 0)
+      }
       setCompleted(true)
       setFinishing(false)
       setSyncWarn(false)
@@ -117,6 +144,23 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
     if (!result || result.error || (!result.confirmed && result.volatile)) {
       setEarlyPrompt(result?.error?.message ?? null)
       return
+    }
+    const shouldPlay = claimWateringOnce(studentId, eventKey)
+    setWateringInfo({ play: shouldPlay, prevMood, gained: 0 })
+    if (shouldPlay) {
+      useSession.getState().markGardenWell()
+      syncGardenAfterEndWatering(studentId, useSession.getState().garden, 0)
+    }
+    if (result.confirmed) {
+      void useSession.getState().loadGarden().then((g) => {
+        if (!g) return
+        const gained = computeGainedWords(prevLeaves, g.leaves)
+        setWateringInfo((cur) => (cur ? { ...cur, gained } : cur))
+        if (shouldPlay) {
+          useSession.getState().markGardenWell()
+          syncGardenAfterEndWatering(studentId, g, gained)
+        }
+      })
     }
     setCompleted(true)
     setSyncWarn(!result.confirmed)
@@ -135,7 +179,14 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
     return (
       <section className="mx-auto max-w-md rounded-3xl border border-[var(--line)] bg-card p-7 text-center shadow-sm">
         <div className="mb-3 flex justify-center">
-          <Mascot size={136} mood="happy" />
+          <WateringMoment
+            kind={isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'}
+            stage={stageFromLeaves(garden?.leaves ?? 0)}
+            fromMood={wateringInfo?.prevMood ?? 'well'}
+            gained={wateringInfo?.gained ?? 0}
+            play={wateringInfo?.play ?? false}
+            mode="complete"
+          />
         </div>
         <h1 id="unit-read-title" className="font-display text-2xl font-bold text-ink">
           点读完成！

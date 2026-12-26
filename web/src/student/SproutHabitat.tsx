@@ -4,7 +4,6 @@ import { Icon } from '../components/Icon'
 import {
   effectiveMood,
   isSproutKind,
-  leafImageUrl,
   moodSubtitle,
   nextStageInfo,
   sproutImageUrl,
@@ -13,6 +12,7 @@ import {
   type Garden,
   type SproutKind,
 } from '../lib/sprout'
+import { WateringMoment } from './WateringMoment'
 
 export type HabitatMoment =
   | { type: 'planting' }
@@ -181,110 +181,42 @@ export function SproutHabitat({
           />
         )}
 
-        {/* Small rain cloud drifting in for recovery after days away */}
-        {isRecover && (
-          <motion.div
-            aria-hidden="true"
-            initial={{ x: -72, opacity: 0 }}
-            animate={{ x: [-72, 0, 0, 56], opacity: [0, 1, 1, 0] }}
-            transition={{ duration: 1.6, times: [0, 0.22, 0.72, 1] }}
-            className="habitat-rain-cloud"
-          >
-            <img src="/art/sprouts/rain-cloud.webp" alt="" width={116} height={82} draggable={false} />
-            <div className="habitat-raindrops">
-              <span />
-              <span />
-              <span />
+        {isPlanting || isLeaf || isRecover || isEvolve ? (
+          <WateringMoment
+            kind={kind}
+            stage={stage}
+            fromMood={isRecover ? 'wilting' : 'well'}
+            gained={isLeaf ? moment.gained : 0}
+            play
+            mode="home"
+          />
+        ) : (
+          <>
+            {/* Hero solo sprout standing firmly on the meadow */}
+            <img
+              key={`${kind}-${stage}-${mood}`}
+              src={sproutImageUrl(kind, stage, mood)}
+              alt={`${info.name} · ${info.stageNames[stage]}`}
+              width={260}
+              height={260}
+              fetchPriority="high"
+              className={`habitat-sprout-img ${stage === 0 ? 'stage-seed' : ''}`}
+              draggable={false}
+            />
+
+            {/* Resting watering can standing grounded on the meadow */}
+            <div aria-hidden="true" className="habitat-can-wrap">
+              <img
+                src="/art/sprouts/watering-can.webp"
+                alt=""
+                width={64}
+                height={54}
+                className="habitat-can-img"
+                draggable={false}
+              />
             </div>
-          </motion.div>
+          </>
         )}
-
-        {/* Leaf flying smoothly along an arc into the sprout */}
-        {isLeaf && (
-          <motion.img
-            src={leafImageUrl(kind)}
-            alt=""
-            aria-hidden="true"
-            width={34}
-            height={34}
-            initial={{ x: 96, y: -64, scale: 0.75, opacity: 0, rotate: -24 }}
-            animate={{
-              x: [96, 42, 0],
-              y: [-64, -76, -12],
-              scale: [0.75, 1.05, 0.55],
-              opacity: [0, 1, 0],
-              rotate: [-24, 6, 22],
-            }}
-            transition={{ duration: 0.9, ease: 'easeInOut' }}
-            className="habitat-flying-leaf"
-            draggable={false}
-          />
-        )}
-
-        {/* Hero solo sprout standing firmly on the meadow */}
-        <motion.img
-          key={`${kind}-${stage}-${mood}`}
-          src={sproutImageUrl(kind, stage, mood)}
-          alt={`${info.name} · ${info.stageNames[stage]}`}
-          width={260}
-          height={260}
-          fetchPriority="high"
-          initial={
-            isPlanting
-              ? { y: -18, scaleY: 0.9, opacity: 0.85 }
-              : isEvolve
-                ? { scaleY: 0.88, scaleX: 1.08 }
-                : false
-          }
-          animate={
-            isPlanting
-              ? { y: [null, 2, 0], scaleY: [0.9, 0.92, 1], opacity: 1 }
-              : isLeaf
-                ? { scaleY: [1, 0.93, 1.04, 1], scaleX: [1, 1.05, 0.98, 1] }
-                : isEvolve
-                  ? { scaleY: [0.88, 1.07, 1], scaleX: [1.08, 0.96, 1] }
-                  : isRecover
-                    ? { scaleY: [0.94, 1.03, 1] }
-                    : { y: 0, scale: 1 }
-          }
-          transition={{ duration: isEvolve ? 0.85 : 0.65, ease: 'easeOut' }}
-          className={`habitat-sprout-img ${stage === 0 ? 'stage-seed' : ''}`}
-          draggable={false}
-        />
-
-        {/* Walk #8: Grounded watering can slides in, tips once (-28deg), and drops fall onto the seed! */}
-        <motion.div
-          aria-hidden="true"
-          initial={isPlanting ? { x: 42, rotate: 0 } : false}
-          animate={
-            isPlanting
-              ? { x: [42, -26, -26, 0], rotate: [0, -28, -28, 0] }
-              : { x: 0, rotate: 0 }
-          }
-          transition={{ duration: 0.95, times: [0, 0.28, 0.68, 1], ease: 'easeInOut' }}
-          className="habitat-can-wrap"
-        >
-          {isPlanting && (
-            <motion.div
-              className="habitat-pour-drops"
-              initial={{ opacity: 0, y: 0 }}
-              animate={{ opacity: [0, 0, 1, 1, 0], y: [0, 2, 14, 28, 34] }}
-              transition={{ duration: 0.95, times: [0, 0.22, 0.36, 0.7, 0.85] }}
-            >
-              <span />
-              <span />
-              <span />
-            </motion.div>
-          )}
-          <img
-            src="/art/sprouts/watering-can.webp"
-            alt=""
-            width={64}
-            height={54}
-            className="habitat-can-img"
-            draggable={false}
-          />
-        </motion.div>
       </div>
 
       {/* Caption & progress bar resting directly on the continuous meadow */}

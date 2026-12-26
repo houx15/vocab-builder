@@ -14,6 +14,7 @@ import {
   stageFromLeaves,
   writeGardenSnapshot,
 } from '../lib/sprout'
+import { claimWateringOnce, consumePendingHomeWatering, WATERING_DURATION_MS } from '../lib/watering'
 import { hasTextbookPreview } from '../preview/available'
 import { useChinaToday } from '../lib/chinaDay'
 import { dateInTz } from '../teacher/taskFormat'
@@ -190,16 +191,22 @@ export function PupilHomePage() {
     const kind = isSproutKind(garden.sproutKind) ? garden.sproutKind : null
     const prev = readGardenSnapshot(student.id)
     const justPlanted = consumeJustPlanted(student.id)
+    const pendingHome = consumePendingHomeWatering(student.id)
 
     let nextMoment: HabitatMoment = null
-    if (justPlanted) {
+    if (justPlanted && claimWateringOnce(student.id, `home:planted:${garden.sproutKind ?? 's2'}`)) {
       nextMoment = { type: 'planting' }
+    } else if (pendingHome && claimWateringOnce(student.id, pendingHome.eventKey)) {
+      nextMoment =
+        pendingHome.prevMood === 'wilting'
+          ? { type: 'recover' }
+          : { type: 'leaf', gained: pendingHome.gained }
     } else if (prev) {
-      if (prev.mood === 'wilting' && currentMood === 'well') {
+      if (prev.mood === 'wilting' && currentMood === 'well' && claimWateringOnce(student.id, `home:recover:${garden.lastDay ?? garden.days}:${garden.leaves}`)) {
         nextMoment = { type: 'recover' }
-      } else if (currentStage > prev.stage) {
+      } else if (currentStage > prev.stage && claimWateringOnce(student.id, `home:evolve:${currentStage}`)) {
         nextMoment = { type: 'evolve', fromStage: prev.stage, toStage: currentStage }
-      } else if (garden.leaves > prev.leaves) {
+      } else if (garden.leaves > prev.leaves && claimWateringOnce(student.id, `home:leaf:${garden.leaves}`)) {
         nextMoment = { type: 'leaf', gained: garden.leaves - prev.leaves }
       }
     }
@@ -213,7 +220,7 @@ export function PupilHomePage() {
 
     if (nextMoment) {
       setMoment(nextMoment)
-      const timer = window.setTimeout(() => setMoment(null), 2400)
+      const timer = window.setTimeout(() => setMoment(null), WATERING_DURATION_MS + 150)
       return () => window.clearTimeout(timer)
     }
   }, [garden, student?.id])

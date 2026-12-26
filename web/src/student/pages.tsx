@@ -10,7 +10,9 @@ import { ApiFailure } from '../lib/api'
 import { sfx } from '../lib/audio'
 import { assetUrl, loadPack, type Pack } from '../lib/content'
 import { collectionStore, useSession } from '../lib/session'
-import { isSproutKind } from '../lib/sprout'
+import { isSproutKind, stageFromLeaves } from '../lib/sprout'
+import { claimWateringOnce, syncGardenAfterEndWatering, type WateringRoutePayload } from '../lib/watering'
+import { WateringMoment } from './WateringMoment'
 import { SeedPickerScreen } from './SeedPicker'
 import { StudentShell } from './StudentShell'
 import './student.css'
@@ -195,9 +197,17 @@ export function UnitCompletePage() {
   const taskId = new URLSearchParams(location.search).get('task')
   const { back, to } = usePupilBack(!taskId && pack ? `/books/${pack.book.id}/units/${unitId}` : '/home')
   const home = useSession((s) => s.home)
+  const garden = useSession((s) => s.garden)
+  const studentId = useSession((s) => s.student?.id)
   const completed =
     home?.units.some((u) => u.unitId === unitId && u.status === 'completed') ||
     collectionStore.load().stickers.includes(unitId)
+
+  const wateringState = (location.state as { watering?: WateringRoutePayload } | null)?.watering
+  const [playWatering] = useState<boolean>(() =>
+    wateringState ? claimWateringOnce(studentId, wateringState.eventKey) : false,
+  )
+
   useEffect(() => {
     if (!completed) return
     let active = true
@@ -206,19 +216,39 @@ export function UnitCompletePage() {
         if (active) setPack(p)
       })
       .catch(() => undefined)
-    void useSession.getState().loadGarden()
+    void useSession.getState().loadGarden().then((g) => {
+      if (playWatering) {
+        useSession.getState().markGardenWell()
+        syncGardenAfterEndWatering(studentId, g ?? useSession.getState().garden, wateringState?.gained ?? 0)
+      }
+    })
+    if (playWatering) {
+      useSession.getState().markGardenWell()
+      syncGardenAfterEndWatering(studentId, useSession.getState().garden, wateringState?.gained ?? 0)
+    }
     sfx('win')
     return () => {
       active = false
     }
-  }, [unitId, completed])
+  }, [unitId, completed, playWatering, studentId, wateringState?.gained])
+
   if (!completed) return home ? <Navigate to={to} replace /> : <p role="status">正在加载学习进度…</p>
+  const sproutKind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
+  const sproutStage = stageFromLeaves(garden?.leaves ?? 0)
+
   return (
     <main className="entry-screen">
       <section className="welcome-card relative overflow-hidden">
         <StarBurst show count={18} />
         <div className="welcome-art">
-          <Mascot size={186} mood="celebrate" />
+          <WateringMoment
+            kind={sproutKind}
+            stage={sproutStage}
+            fromMood={wateringState?.prevMood ?? 'well'}
+            gained={wateringState?.gained ?? 0}
+            play={playWatering}
+            mode="complete"
+          />
         </div>
         <h1 className="font-display">单元完成！</h1>
         <p className="text-lg">{pack?.unit.title}</p>
