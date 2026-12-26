@@ -1,3 +1,4 @@
+import { ReturnLink } from './pupilBack'
 import { useOutboxSummary } from '../lib/outbox'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -92,7 +93,7 @@ export function SelfStudyPage() {
           </h1>
           {activeBook && (
             <div className="flex flex-wrap items-center gap-2">
-              <Link to="/dictation/demo?return=%2Fbooks" className="self-study-sub-btn">
+              <Link state={{ from: '/books' }} to="/dictation/demo?return=%2Fbooks" className="self-study-sub-btn">
                 <Icon name="headphones" size={15} />
                 自由练听写
               </Link>
@@ -104,7 +105,7 @@ export function SelfStudyPage() {
                 <Icon name="book" size={15} />
                 本册词表
               </Link>
-              <Link to={`/print?book=${activeBook.bookId}`} className="self-study-sub-btn">
+              <Link state={{ from: '/books' }} to={`/print?book=${activeBook.bookId}`} className="self-study-sub-btn">
                 <Icon name="printer" size={15} />
                 打印词表
               </Link>
@@ -192,7 +193,7 @@ export function SelfStudyPage() {
           <div className="self-study-unit-grid">
             {units.map((u) => {
               const state = home.units.find((x) => x.unitId === u.unit.id)
-              const readDone = !!state?.position?.readCompleted || hasFinishedReading(state?.position?.reading) || entries.some(e => e.kind === 'progress' && e.unitId === u.unit.id && e.body.readingComplete)
+              const readDone = !!state?.position?.readCompleted || hasFinishedReading(state?.position?.reading) || entries.some(e => e.kind === 'progress' && !e.taskId && e.unitId === u.unit.id && e.body.readingComplete)
               const mastered = (state?.wordCounts?.mastered ?? 0) + (state?.wordCounts?.graduated ?? 0)
               const total = state?.wordCounts?.total ?? u.wordCount
               const completed = state?.status === 'completed'
@@ -202,7 +203,7 @@ export function SelfStudyPage() {
                 <Link
                   key={u.unit.id}
                   to={`/books/${u.book.id}/units/${u.unit.id}`}
-                  data-unit-id={u.unit.id}
+                  state={{ from: '/books' }} data-unit-id={u.unit.id}
                   className="self-study-unit-card"
                 >
                   <div className="min-w-0 flex-1">
@@ -277,7 +278,7 @@ export function UnitHubPage() {
 
   const unitState = home?.units.find((u) => u.unitId === unitId)
   const book = home?.books.find((b) => b.bookId === bookId)
-  const readDone = !!unitState?.position?.readCompleted || hasFinishedReading(unitState?.position?.reading) || entries.some(e => e.kind === 'progress' && e.unitId === unitId && e.body.readingComplete)
+  const readDone = !!unitState?.position?.readCompleted || hasFinishedReading(unitState?.position?.reading) || entries.some(e => e.kind === 'progress' && !e.taskId && e.unitId === unitId && e.body.readingComplete)
   const mastered = (unitState?.wordCounts?.mastered ?? 0) + (unitState?.wordCounts?.graduated ?? 0)
   const total = unitState?.wordCounts?.total ?? pack?.words.length ?? 0
   const learnDone = unitState?.status === 'completed' || (total > 0 && mastered >= total)
@@ -285,14 +286,14 @@ export function UnitHubPage() {
 
   const openRead = () => {
     if (hasTextbookPreview(bookId)) {
-      navigate(`/books/${bookId}/preview?unit=${encodeURIComponent(unitId)}&return=${encodeURIComponent(returnPath)}`)
+      navigate(`/books/${bookId}/preview?unit=${encodeURIComponent(unitId)}&return=${encodeURIComponent(returnPath)}`, { state: { from: returnPath } })
     } else {
-      navigate(`/read/${encodeURIComponent(unitId)}?return=${encodeURIComponent(returnPath)}`)
+      navigate(`/read/${encodeURIComponent(unitId)}?return=${encodeURIComponent(returnPath)}`, { state: { from: returnPath } })
     }
   }
 
   const openLearn = () => {
-    navigate(`/unit/${encodeURIComponent(unitId)}?return=${encodeURIComponent(returnPath)}`)
+    navigate(`/unit/${encodeURIComponent(unitId)}?return=${encodeURIComponent(returnPath)}`, { state: { from: returnPath } })
   }
 
   const openDictation = async () => {
@@ -302,7 +303,7 @@ export function UnitHubPage() {
     try {
       const paper = await startOrResumeUnitDictation(unitId)
       if (paper) {
-        navigate(`/dictation/${paper.id}?return=${encodeURIComponent(returnPath)}`)
+        navigate(`/dictation/${paper.id}?return=${encodeURIComponent(returnPath)}`, { state: { from: returnPath } })
       } else {
         setDictErr('这个单元暂时还没有可听写的单词。')
       }
@@ -328,10 +329,10 @@ export function UnitHubPage() {
   return (
     <StudentShell>
       <main className="self-study-page" aria-labelledby="unit-hub-title">
-        <Link to="/books" className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline">
+        <ReturnLink fallback="/books" className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline">
           <Icon name="arrow-left" size={16} />
           返回自学
-        </Link>
+        </ReturnLink>
 
         <header className="mb-5 flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -360,7 +361,7 @@ export function UnitHubPage() {
             <div className="min-w-0 flex-1 text-left">
               <div className="text-[16px] font-bold text-ink">点读</div>
               <div className="mt-0.5 text-xs text-[var(--ink-soft)]">
-                {readDone ? '已完成跟读' : '听读课文和例句'}
+                {readDone ? '已完成点读' : '听读课文和例句'}
               </div>
             </div>
             <span className="pupil-note-btn secondary">{readDone ? '再听一遍' : '开始'}</span>
@@ -402,7 +403,7 @@ export function UnitHubPage() {
               本单元词表
             </h2>
             {bookId && (
-              <Link to={`/print?book=${bookId}`} className="text-xs font-semibold text-[var(--brand)] hover:underline">
+              <Link state={{ from: returnPath }} to={`/print?book=${bookId}`} className="text-xs font-semibold text-[var(--brand)] hover:underline">
                 打印词表
               </Link>
             )}

@@ -1,5 +1,5 @@
+import { ReturnLink } from '../student/pupilBack'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { play, stopAudio } from '../lib/audio'
@@ -87,7 +87,7 @@ export function AnswerList({ d }: { d: Activity }) {
           )
         })}
       </ol>
-      <Link to="/home" className="btn bg-white self-center inline-flex items-center px-6">回到首页</Link>
+      <ReturnLink className="btn bg-white self-center inline-flex items-center px-6">返回</ReturnLink>
     </section>
   )
 }

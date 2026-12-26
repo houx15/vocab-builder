@@ -56,6 +56,7 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const latest = useRef(done)
+  const completion = useRef<ReturnType<typeof save> | null>(null)
   const silent = useRef(new Set<string>())
   const started = useRef(Date.now())
   const key = readingKey(ids)
@@ -82,6 +83,7 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
         pending ||= !!e.body.readingComplete
       }
       if (!alive) return
+      completion.current = null
       latest.current = state.done
       silent.current = state.silent
       setDone(state.done)
@@ -124,10 +126,15 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
     if (withoutAudio) parts.forEach(id => silent.current.add(id))
     latest.current = next
     setDone(next)
-    void save(next, auto && next.size === ids.length)
+    if (auto && next.size === ids.length) completion.current = save(next, true)
+    else void save(next, false)
   }
   return { done, markDone, ready, saved, error, silent: silent.current,
-    restart: () => { latest.current = new Set(); silent.current = new Set(); setDone(latest.current); setSaved(false) },
-    finish: () => save(latest.current, true),
+    restart: () => { completion.current = null; latest.current = new Set(); silent.current = new Set(); setDone(latest.current); setSaved(false) },
+    finish: async () => {
+      const result = await completion.current
+      if (result && !result.error && (result.confirmed || !result.volatile)) return result
+      return save(latest.current, true)
+    },
     retry: () => void flushOutbox(student).then(ok => { if (ok) reload(n => n + 1) }) }
 }

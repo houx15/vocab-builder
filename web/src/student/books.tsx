@@ -1,5 +1,6 @@
+import { ReturnLink, usePupilBack } from './pupilBack'
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { BookProgressBar } from '../components/BookProgress'
 import { BookWordList } from '../components/BookWordList'
 import { WordListPrintPage } from '../components/WordListPrint'
@@ -13,8 +14,7 @@ import './student.css'
 /** The whole book's words with each word's status. */
 export function BookWordsPage() {
   const { bookId = '' } = useParams()
-  const nav = useNavigate()
-  const loc = useLocation()
+  const { back } = usePupilBack('/books')
   const [data, setData] = useState<Schemas['BookWordStates'] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const home = useSession((s) => s.home)
@@ -33,16 +33,15 @@ export function BookWordsPage() {
       live = false
     }
   }, [bookId])
-  const back = (loc.state as { from?: string } | null)?.from ?? '/books'
   return (
     <StudentShell>
       <main className="dashboard">
         <header className="page-top book-words-top">
-          <button type="button" className="btn bg-white font-display" onClick={() => nav(back)}>
+          <button type="button" className="btn bg-white font-display" onClick={back}>
             ← 返回
           </button>
           <h1>{data?.bookName ?? '单词表'}</h1>
-          <Link className="btn bg-white font-display" to={`/print?book=${bookId}`}>
+          <Link className="btn bg-white font-display" state={{ from: `/books/${bookId}/words` }} to={`/print?book=${bookId}`}>
             打印词表
           </Link>
         </header>
@@ -81,9 +80,9 @@ export function StudentPrintPage() {
     void loadIndex().then(setIndex, () => setError(true))
   }, [])
   const backLink = (
-    <Link to="/books" className="font-display text-ink-soft hover:text-ink">
-      ← 返回自学
-    </Link>
+    <ReturnLink fallback="/books" className="font-display text-ink-soft hover:text-ink">
+      ← 返回
+    </ReturnLink>
   )
   if (error)
     return (

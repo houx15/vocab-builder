@@ -128,7 +128,7 @@ export function SproutHabitat({
               精神回来啦
             </motion.span>
           )}
-          <Link to="/collection" className="habitat-album-link">
+          <Link state={{ from: '/home' }} to="/collection" className="habitat-album-link">
             收集册{stickerCount > 0 ? ` · ${stickerCount} 枚` : ''} →
           </Link>
         </div>
