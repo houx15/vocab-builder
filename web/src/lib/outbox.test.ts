@@ -132,7 +132,7 @@ describe('Unified pupil outbox & drafts (Piece B: Codex 2 & 4)', () => {
     expect(await savePhotoDraft('s-a', 'd3', [{ id: 'big', blob: huge, width: 100, height: 100, problem: null }])).toBe(false)
 
     // Offline photo enqueue stays pending until network returns
-    vi.spyOn(api, 'POST').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: {}, response: new Response(null, { status: 200 }) } as never)
+    vi.spyOn(api, 'POST').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: { id: 'd4', studentId: 's-a', status: 'submitted' }, response: new Response(null, { status: 200 }) } as never)
     expect(await enqueueDictationPhotos('d4', ['abc'])).toBe(false)
     expect((await listOutbox('s-a')).filter((e) => e.state === 'pending')).toHaveLength(1)
     expect(await flushOutbox('s-a')).toBe(true)

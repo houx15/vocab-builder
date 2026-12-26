@@ -1,3 +1,5 @@
+import { onWordStates } from './wordUpdates'
+import { savePosition } from './outbox'
 import { create } from 'zustand'
 import {
   api,
@@ -12,7 +14,7 @@ import {
   setUnauthorizedHandler,
   type Schemas,
 } from './api'
-import { configureAttempts, enqueueAttempt, flushAttempts, onWordStates, setAttemptOwner, startAttemptSync } from './attempts'
+import { configureAttempts, enqueueAttempt, setAttemptOwner, startAttemptSync } from './attempts'
 import { clearContentCache } from './content'
 import { flushPendingReadings } from './readings'
 import { uuid } from './rng'
@@ -166,8 +168,6 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   login: async (studentNumber, password) => {
-    // Ensure any previous offline logout is settled before signing in the next child
-    if (hasPendingLogout()) await flushPendingLogout()
     const s = await call(api.POST('/auth/student/login', { body: { studentNumber, password } }))
     clearPendingLogout()
     enterStudent(s.user, true)
@@ -175,11 +175,10 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   logout: async () => {
-    await flushAttempts()
     // Codex 1: mark device logged out BEFORE network request so offline logout stays ended on reload!
     markPendingLogout()
     forgetStudent(true)
-    await flushPendingLogout()
+    void flushPendingLogout()
   },
 
   loadHome: async () => {
@@ -301,34 +300,34 @@ const lastSave = new Map<string, number>()
  * newer of the two wins, so switching devices resumes too.
  */
 export const progressStore = {
-  load: (unitId: string): SavedProgress | null => {
-    const local = readJSON<SavedProgress | null>(mineKey(`vb.progress.${unitId}`), null)
+  load: (unitId: string, taskId?: string | null, taskPosition?: unknown): SavedProgress | null => {
+    const local = readJSON<SavedProgress | null>(mineKey(`vb.progress.${unitId}${taskId ? "." + taskId : ""}`), null)
     const srv = useSession.getState().home?.units.find((u) => u.unitId === unitId)
-    const pos = srv?.position as { stepIndex?: number; updatedAt?: string } | null | undefined
+    const pos = (taskId ? taskPosition : srv?.position) as { stepIndex?: number; updatedAt?: string } | null | undefined
     const remote = pos && typeof pos.stepIndex === 'number' ? { stepIndex: pos.stepIndex, updatedAt: pos.updatedAt ?? '' } : null
     if (local && remote) return local.updatedAt >= remote.updatedAt ? local : remote
     return local ?? remote
   },
-  save: (unitId: string, stepIndex: number, opts: { completed?: boolean } = {}) => {
+  save: (unitId: string, stepIndex: number, opts: { completed?: boolean; taskId?: string | null } = {}) => {
+    const { taskId } = opts
+    const sid = useSession.getState().student?.id
+    if (!sid) return Promise.resolve(undefined)
     const updatedAt = new Date().toISOString()
-    writeJSON(mineKey(`vb.progress.${unitId}`), { stepIndex, updatedAt })
+    writeJSON(mineKey(`vb.progress.${unitId}${taskId ? "." + taskId : ""}`), { stepIndex, updatedAt })
     const now = Date.now()
-    const key = mineKey(unitId)
+    const key = mineKey(unitId + (taskId ?? ""))
     const prev = lastSave.get(key) ?? now
     lastSave.set(key, now)
     // time actually spent on this screen; long idle gaps (tab left open) count at most 5 min
     const delta = Math.max(0, Math.min(now - prev, 5 * 60_000))
-    const reading = useSession.getState().home?.units.find(u => u.unitId === unitId)?.position?.reading
-    return call(
-      api.PUT('/me/units/{unitId}/progress', {
-        params: { path: { unitId } },
-        body: { clientTs: updatedAt, position: { stepIndex, updatedAt, ...(reading ? { reading } : {}) }, timeSpentDeltaMs: delta, completed: !!opts.completed },
-      }),
-    ).catch(() => undefined) // offline: the local copy is enough to resume
+    return savePosition(sid, unitId, {
+      clientTs: updatedAt, taskId: taskId ?? undefined, position: { stepIndex, updatedAt },
+      timeSpentDeltaMs: delta, completed: !!opts.completed,
+    }).then(result => result.progress)
   },
-  clear: (unitId: string) => {
+  clear: (unitId: string, taskId?: string | null) => {
     try {
-      localStorage.removeItem(mineKey(`vb.progress.${unitId}`))
+      localStorage.removeItem(mineKey(`vb.progress.${unitId}${taskId ? "." + taskId : ""}`))
     } catch {
       /* ignore */
     }

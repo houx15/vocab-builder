@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Button } from '../components/ui'
-import { ApiFailure, type Schemas } from '../lib/api'
+import { type Schemas } from '../lib/api'
 import { play } from '../lib/audio'
 import { assetUrl, loadPack } from '../lib/content'
-import { clearCheckDraft, enqueueDictationCheck, loadCheckDraft, saveCheckDraft } from '../lib/outbox'
+import { queuePaper, loadCheckDraft, saveCheckDraft } from '../lib/outbox'
 import { useSession } from '../lib/session'
-import { submitSelfCheck } from './assignment'
 import type { Assignment } from './practice'
 
 type Verdict = Schemas['DictationVerdict']
@@ -51,15 +50,10 @@ export function SelfCheckStep({
   }, [d.studentId, d.id, d.words.length])
 
   const toggle = (idx: number, field: keyof Verdict) => {
-    setVerdicts((prev) => {
-      const next = prev.map((v, i) => {
-        if (i !== idx) return v
-        const nextVal = v[field] === 'correct' ? 'wrong' : 'correct'
-        return { ...v, [field]: nextVal }
-      })
-      void saveCheckDraft(d.studentId, d.id, next)
-      return next
-    })
+    const next = verdicts.map((v, i) => i === idx
+      ? { ...v, [field]: v[field] === 'correct' ? 'wrong' : 'correct' } : v)
+    void saveCheckDraft(d.studentId, d.id, next)
+    setVerdicts(next)
   }
 
   const playWord = async (idx: number) => {
@@ -86,26 +80,12 @@ export function SelfCheckStep({
     setBusy(true)
     setError(null)
     try {
-      const res = await submitSelfCheck(d.id, verdicts)
-      await clearCheckDraft(d.studentId, d.id)
-      void useSession.getState().loadGarden()
-      void useSession.getState().loadHome()
-      onChecked(res)
-    } catch (e) {
-      if (e instanceof ApiFailure && e.status === 409 && e.body?.code === 'teacher_marks') {
-        await clearCheckDraft(d.studentId, d.id)
-        onHandOffToTeacher('老师刚刚布置了这单元的听写任务，请拍下听写纸交给老师核对。')
-        return
-      }
-      // Offline / 5xx / 401 -> persist in unified outbox so self-marks wait safely until server confirms!
-      if (!(e instanceof ApiFailure) || e.status === 0 || e.status === 401 || e.status >= 500) {
-        await enqueueDictationCheck(d.id, verdicts)
-        await clearCheckDraft(d.studentId, d.id)
-        if (onQueuedOffline) onQueuedOffline()
-        else setError('已保存在本机，联网后会自动交上并收叶子。')
-        return
-      }
-      setError(e.message)
+      const res = await queuePaper(d.studentId, d.id, { kind: 'dictation_check', verdicts })
+      if (useSession.getState().student?.id !== d.studentId) return
+      if (res.confirmed && res.paper) onChecked(res.paper)
+      else if (res.error?.code === 'teacher_marks') onHandOffToTeacher('老师刚刚布置了这单元的听写任务，请拍下听写纸交给老师核对。')
+      else if (res.error) setError(res.error.message)
+      else if (!res.volatile) onQueuedOffline?.()
     } finally {
       setBusy(false)
     }
@@ -119,7 +99,7 @@ export function SelfCheckStep({
             对照答案自己批改
           </h1>
           <p className="mt-0.5 text-sm text-[var(--ink-soft)]">
-            默认全对，写错或没写出来的项目点一下标红，勾好的记录会自动保存在本机。
+            默认全对，写错或没写出来的项目标红。
           </p>
         </div>
         <span className="rounded-full bg-[#e7f2e2] px-3 py-1 text-sm font-bold text-[var(--brand)] tabular-nums">

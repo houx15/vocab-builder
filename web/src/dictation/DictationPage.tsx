@@ -5,7 +5,7 @@ import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
 import { ApiFailure } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
-import { clearDictationDrafts, useOutboxSummary } from '../lib/outbox'
+import { useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { formatDueBadge } from '../student/PupilHomePage'
 import { AnswerList } from './AnswerList'
@@ -94,7 +94,7 @@ function Session({ id, student }: { id: string; student: string }) {
         </div>
       </header>
       <main className="dictation-main">
-        {outbox.pendingCount > 0 && (
+        {!queuedLocal && outbox.pendingCount > 0 && (
           <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2 text-xs font-semibold text-[#7d5712]" role="status">
             还有 {outbox.pendingCount} 份没交上，联网后会自动交。
           </p>
@@ -145,7 +145,6 @@ function Session({ id, student }: { id: string; student: string }) {
                   setD(result)
                 }}
                 onQueuedOffline={() => {
-                  writeProgress(student, d, null)
                   setQueuedLocal(true)
                 }}
                 onHandOffToTeacher={(msg) => {
@@ -159,7 +158,6 @@ function Session({ id, student }: { id: string; student: string }) {
                 d={d}
                 onLater={close}
                 onQueuedOffline={() => {
-                  writeProgress(student, d, null)
                   setQueuedLocal(true)
                 }}
                 onSubmitted={(result) => {
@@ -173,10 +171,9 @@ function Session({ id, student }: { id: string; student: string }) {
             {st.stage === 'result' && d.status === 'practice' && <AnswerList d={d} />}
             {st.stage !== 'start' && (
               <button type="button" className="dictation-reset" onClick={() => {
-                const prompt = st.stage === 'photos' ? '要从第 1 个词重新开始吗？暂存的照片或批改记录会清空。' : '要清空这次的进度，从第 1 个词重新开始吗？'
+                const prompt = st.stage === 'photos' ? '要从第 1 个词重新开始吗？' : '要清空这次的进度，从第 1 个词重新开始吗？'
                 if (!window.confirm(prompt)) return
                 stopAudio()
-                void clearDictationDrafts(student, d.id)
                 update({ stage: 'start', pos: 0, pace: d.pace })
               }}>重新听写</button>
             )}

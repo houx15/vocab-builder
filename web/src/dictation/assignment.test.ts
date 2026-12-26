@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import * as content from '../lib/content'
-import { submitPhotos } from './assignment'
+import { queuePaper, resetOutboxForTests } from '../lib/outbox'
+import { useSession } from '../lib/session'
 import { DEMO_ID, readProgress, readingsFor, writeProgress, type Sheet } from './practice'
 import { MAX_BYTES, photoBase64 } from './photo'
 
@@ -74,19 +75,20 @@ describe('photo hand-in', () => {
     await expect(photoBase64(new Blob(['abc'], { type: 'image/png' }))).rejects.toThrow()
   })
 
-  it('recovers the server receipt after the previous submission succeeded but its response was lost', async () => {
-    const post = vi.spyOn(api, 'POST').mockResolvedValue({ error: {}, response: new Response(null, { status: 409 }) })
-    const get = vi.spyOn(api, 'GET').mockResolvedValueOnce({ data: { ...sheet, status: 'submitted' }, response: new Response() })
-    await expect(submitPhotos(sheet.id, ['abc'])).resolves.toMatchObject({ status: 'submitted' })
-    expect(post).toHaveBeenCalledTimes(1)
-    expect(post).toHaveBeenCalledWith('/me/dictations/{id}/submit', { params: { path: { id: sheet.id } }, body: { photos: ['abc'] } })
-    get.mockResolvedValueOnce({ data: { ...sheet, status: 'assigned' }, response: new Response() })
-    await expect(submitPhotos(sheet.id, ['abc'])).rejects.toMatchObject({ status: 409 })
-  })
 
-  it('does not report success or resend automatically on a failed upload', async () => {
-    const post = vi.spyOn(api, 'POST').mockRejectedValue(new Error('offline'))
-    await expect(submitPhotos(sheet.id, ['abc'])).rejects.toMatchObject({ status: 0 })
-    expect(post).toHaveBeenCalledTimes(1)
+  it('keeps a different published upload distinct from a retry and retains transient failures', async () => {
+    const original = useSession.getState()
+    useSession.setState({ student: { id: 'test' } as NonNullable<typeof original.student>, loadGarden: async () => null, loadHome: async () => null })
+    try {
+      const post = vi.spyOn(api, 'POST').mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ error: { code: 'already_published' }, response: new Response(null, { status: 409 }) })
+      const submit = () => queuePaper('test', sheet.id, { kind: 'dictation_photos', photos: ['abc'] })
+      expect((await submit()).confirmed).toBeFalsy()
+      expect(post).toHaveBeenCalledTimes(1)
+      expect((await submit()).error?.code).toBe('already_published')
+    } finally {
+      await resetOutboxForTests()
+      useSession.setState(original)
+    }
   })
 })

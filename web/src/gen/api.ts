@@ -1250,6 +1250,7 @@ export interface components {
             studentIds: string[];
         };
         ModuleResult: {
+            position?: components["schemas"]["UnitPosition"];
             unitId: string;
             module: string;
             /** Format: date-time */
@@ -1844,6 +1845,11 @@ export interface components {
             [key: string]: unknown;
         };
         UnitProgressUpdate: {
+            /** Format: uuid */
+            taskId?: string;
+            /** Format: uuid */
+            eventId?: string;
+            readingComplete?: boolean;
             position: components["schemas"]["UnitPosition"];
             /**
              * Format: int64

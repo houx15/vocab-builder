@@ -75,7 +75,7 @@ export function stopAudio(): void {
 const LOAD_WAIT_MS = 8000
 
 /** Play a URL; resolves when playback ends (or is stopped / fails / never loads). */
-export function play(url: string, opts: { rate?: number } = {}): Promise<void> {
+export function play(url: string, opts: { rate?: number; onStart?: () => void; onFailure?: () => void } = {}): Promise<void> {
   stopAudio()
   const h = get(url)
   return new Promise((resolve) => {
@@ -85,12 +85,23 @@ export function play(url: string, opts: { rate?: number } = {}): Promise<void> {
     useAudioActivity.setState({ playing: true })
     if (opts.rate) h.rate(opts.rate, id)
     let watchdog: ReturnType<typeof setTimeout> | undefined
+    let started = false
+    const begin = () => {
+      if (current !== playback) return
+      started = true
+      opts.onStart?.()
+    }
+    const fail = () => {
+      if (current === playback && !started) opts.onFailure?.()
+      finish()
+    }
     const finish = () => {
       clearTimeout(watchdog)
+      h.off('play', begin, id)
       h.off('end', finish, id)
       h.off('stop', finish, id)
-      h.off('playerror', finish, id)
-      h.off('loaderror', finish)
+      h.off('playerror', fail, id)
+      h.off('loaderror', fail)
       h.off('load', arm)
       if (current === playback) {
         current = null
@@ -102,16 +113,17 @@ export function play(url: string, opts: { rate?: number } = {}): Promise<void> {
     // a safety net in case 'end' never comes: the sound's length plus a margin once loaded
     const arm = () => {
       clearTimeout(watchdog)
-      watchdog = setTimeout(finish, (h.duration() * 1000) / (opts.rate || 1) + 2000)
+      watchdog = setTimeout(fail, (h.duration() * 1000) / (opts.rate || 1) + 2000)
     }
+    h.once('play', begin, id)
     h.once('end', finish, id)
     h.once('stop', finish, id)
-    h.once('playerror', finish, id)
-    h.once('loaderror', finish)
+    h.once('playerror', fail, id)
+    h.once('loaderror', fail)
     if (h.state() === 'loaded') arm()
     else {
       h.once('load', arm)
-      watchdog = setTimeout(finish, LOAD_WAIT_MS)
+      watchdog = setTimeout(fail, LOAD_WAIT_MS)
     }
   })
 }

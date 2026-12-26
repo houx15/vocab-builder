@@ -75,3 +75,9 @@ FROM word_states w
 LEFT JOIN attempts a ON a.student_id=w.student_id AND a.word_id=w.word_id
 WHERE w.student_id=ANY(@student_ids::uuid[])
 GROUP BY w.student_id, w.word_id;
+
+-- name: SavePhotoReceipt :exec
+INSERT INTO photo_receipts(dictation_id,digest) VALUES ($1,$2);
+
+-- name: SamePhotos :one
+SELECT EXISTS(SELECT 1 FROM photo_receipts WHERE dictation_id=$1 AND digest=$2);

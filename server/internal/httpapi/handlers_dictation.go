@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -144,13 +145,24 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 	if out.SelfCheck != nil && *out.SelfCheck {
 		return nil, errConflict("self_check", "请自行核对这份听写。")
 	}
-	if out.Status != api.Assigned {
-		// The first FOR UPDATE can itself wait for a simultaneous submission.
-		// PostgreSQL rechecks the locked row but the photo subquery still uses
-		// the statement's earlier snapshot. Re-read after the writer committed.
-		if out.PhotoCount == 0 {
-			out, err = s.dictation(ctx, s.q, req.Id)
+	h := sha256.New()
+	for _, photo := range req.Body.Photos {
+		fmt.Fprintf(h, "%d:%s", len(photo), photo)
+	}
+	digest := h.Sum(nil)
+	replay := func(q *db.Queries) error {
+		same, err := q.SamePhotos(ctx, db.SamePhotosParams{DictationID: req.Id, Digest: digest})
+		if err != nil {
+			return err
 		}
+		if !same {
+			return errConflict("already_published", "这份已经交过了，用的是先交的那份")
+		}
+		out, err = s.dictation(ctx, q, req.Id)
+		return err
+	}
+	if out.Status != api.Assigned {
+		err = replay(s.q)
 		return api.SubmitDictation200JSONResponse(out), err
 	}
 	// Validate the entire batch before the first write. Every upload uses fresh
@@ -187,8 +199,7 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 		if d.Status != api.Assigned {
 			// Another submit completed during JPEG validation or while waiting
 			// for the row lock. Take a fresh snapshot for its photo count.
-			out, err = s.dictation(ctx, q, req.Id)
-			return err
+			return replay(q)
 		}
 		for i, key := range keys {
 			if err := s.photos.Put(ctx, key, bytes.NewReader(pages[i]), int64(len(pages[i])), "image/jpeg"); err != nil {
@@ -199,6 +210,9 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 			}); err != nil {
 				return err
 			}
+		}
+		if err := q.SavePhotoReceipt(ctx, db.SavePhotoReceiptParams{DictationID: req.Id, Digest: digest}); err != nil {
+			return err
 		}
 		out.Status = api.Submitted
 		out.PhotoCount = len(keys)

@@ -123,6 +123,7 @@ func TestDictation(t *testing.T) {
 			t.Fatal("submission should be idempotent and omit photos")
 		}
 	}
+	want(t, sc.post(student+"/submit", map[string]any{"photos": []string{photo}}), 409, "conflicting photos")
 	want(t, w.t2.get(teacher), 404, "another teacher's photo")
 	for _, res := range []resp{w.t1.get(dicts), sc.get(myDicts), sc.get(student)} {
 		if bytes.Contains(res.raw, []byte(`"photos"`)) {

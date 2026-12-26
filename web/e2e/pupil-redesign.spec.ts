@@ -100,9 +100,21 @@ async function completeUnitReadAllItems(page: Page) {
   const count = await items.count()
   for (let i = 0; i < count; i++) {
     await items.nth(i).click()
+    await expect(items.nth(i)).toHaveAttribute("data-heard", "1")
   }
   await page.getByRole('button', { name: '完成本单元点读' }).click()
   await page.getByRole('button', { name: /回到任务|返回单元/ }).click()
+}
+
+async function finishPaper(page: Page, n = 13) {
+  await page.getByRole('button', { name: /开始听写/ }).click()
+  for (let i = 0; i < n; i++) await page.getByRole('button', { name: /下一个|写好了/ }).click()
+}
+
+async function addPhoto(page: Page) {
+  const photo = Buffer.from(await makeTestJpegB64(page), 'base64')
+  await page.locator('input[type=file]').last().setInputFiles({ name: 'paper.jpg', mimeType: 'image/jpeg', buffer: photo })
+  await expect(page.getByRole('button', { name: /提交给老师/ })).toBeEnabled()
 }
 
 test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
@@ -203,27 +215,37 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       const unitPack = (await (await phonePage.request.get(`${BASE}/content/tb1/tb1-g3a-u1/pack.126133e960.json`)).json()) as {
         words: { id: string; text: string }[]
       }
-      const nowIso = new Date().toISOString()
-      const attempts = unitPack.words.flatMap((w) => [
-        { id: crypto.randomUUID(), wordId: w.id, unitId: 'tb1-g3a-u1', context: 'learn', activity: 'S5_spell', correct: true, hintsUsed: 0, answer: w.text, responseMs: 1200, clientTs: nowIso },
-        { id: crypto.randomUUID(), wordId: w.id, unitId: 'tb1-g3a-u1', context: 'unit_quiz', activity: 'MC_word_meaning', correct: true, hintsUsed: 0, answer: w.text, responseMs: 900, clientTs: nowIso },
-      ])
-      const sCsrf = await csrfOf(phonePage.request)
-      const attRes = await phonePage.request.post(`${BASE}/api/v1/me/attempts:batch`, { headers: sCsrf, data: { attempts } })
-      expect(attRes.ok()).toBeTruthy()
-
-      // 4. Hand in 听写 photo
-      const dictList = (await (await phonePage.request.get(`${BASE}/api/v1/me/dictations`)).json()) as {
-        items: { id: string; status: string }[]
+      await phonePage.evaluate(() => localStorage.setItem('vb.dev', '1'))
+      await phonePage.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '单词' }).click()
+      const jump = async (label: RegExp, i = 0) => {
+        await phonePage.getByRole('button', { name: '原型：跳转' }).click()
+        await phonePage.locator('ol li button').filter({ hasText: label }).nth(i).click()
+        await expect(phonePage.getByRole('heading', { name: '原型：跳到任意环节' })).toHaveCount(0)
       }
-      const paper = dictList.items[0]
-      expect(paper).toBeTruthy()
-      const jpegB64 = await makeTestJpegB64(phonePage)
-      const subRes = await phonePage.request.post(`${BASE}/api/v1/me/dictations/${paper.id}/submit`, {
-        headers: sCsrf,
-        data: { photos: [jpegB64] },
-      })
-      expect(subRes.ok(), `submit failed: ${subRes.status()} ${await subRes.text()}`).toBeTruthy()
+      for (let i = 0; i < unitPack.words.length; i++) {
+        await jump(/拼写 ·/, i)
+        const spelling = phonePage.locator('[data-stage="S5"] [data-qa-type]')
+        await expect(spelling).toBeVisible()
+        await phonePage.keyboard.type((await spelling.getAttribute('data-qa-type'))!)
+        await phonePage.keyboard.press('Enter')
+        await expect(phonePage.locator('[data-stage="S5"] [data-qa-next]')).toBeVisible()
+      }
+      await jump(/单元小测/)
+      for (const _ of unitPack.words) {
+        const answer = await phonePage.locator('[data-stage="UQ"] [data-qa-next]').first().elementHandle()
+        await answer!.click()
+        await answer!.waitForElementState('hidden')
+      }
+      await expect(phonePage.locator('[data-stage="UQ"]')).toHaveCount(0)
+      await phonePage.goto(`${BASE}/home`, { waitUntil: 'networkidle' })
+      await expect(phonePage.locator('.pupil-mod-chip.done', { hasText: '单词' })).toBeVisible()
+
+      // 4. Hand in a generated photo from the real paper page.
+      await phonePage.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '听写' }).click()
+      await finishPaper(phonePage, unitPack.words.length)
+      await addPhoto(phonePage)
+      await phonePage.getByRole('button', { name: /提交给老师/ }).click()
+      await expect(phonePage.getByRole('heading', { name: '已交给老师' })).toBeVisible()
 
       // 5. Reload /home: completed task sits inside folded "已完成 1 项"; expanding shows all 3 chips green!
       await phonePage.goto(`${BASE}/home`, { waitUntil: 'networkidle' })
@@ -290,13 +312,25 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       const firstSpellBtn = page.locator('[aria-label="第 1 题自查"] button', { hasText: '拼写对' })
       await firstSpellBtn.click()
       await expect(page.locator('[aria-label="第 1 题自查"] button', { hasText: '拼写错' })).toBeVisible()
-      await page.waitForTimeout(200)
       await page.reload({ waitUntil: 'networkidle' })
       // Marked wrong item MUST survive reload via IndexedDB draft!
       await expect(page.locator('[aria-label="第 1 题自查"] button', { hasText: '拼写错' })).toBeVisible()
 
       // Submit selfCheck via UI -> wait for published result, then check home leaves & teacher queue
       const paperId = dictUrl.split('/dictation/')[1].split('?')[0]
+      await page.route('**/check', async route => {
+        const count = await page.evaluate(async () => {
+          const db = indexedDB.open('vb-pupil-outbox-v1')
+          return new Promise<number>(resolve => {
+            db.onsuccess = () => {
+              const read = db.result.transaction('outbox').objectStore('outbox').count()
+              read.onsuccess = () => resolve(read.result)
+            }
+          })
+        })
+        expect(count).toBeGreaterThan(0)
+        await route.continue()
+      })
       await page.getByRole('button', { name: /完成自查并收叶子/ }).click()
       await expect(page.getByRole('heading', { name: '听写结果' })).toBeVisible({ timeout: 8000 })
       await expect(page.getByText(/拼写\s*12\s*\/\s*13/)).toBeVisible()
@@ -461,7 +495,7 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
     const brotherB = await createTempStudent(request, '接手弟弟', ['tb1-g3a'])
     try {
       const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } })
-      const page = await ctx.newPage()
+      let page = await ctx.newPage()
 
       // Brother A logs in & picks sprout1
       await loginStudentUI(page, brotherA.studentNumber, brotherA.password)
@@ -473,13 +507,13 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       // Cut the network, then Brother A logs out!
       await ctx.setOffline(true)
       await page.getByRole('button', { name: '退出登录' }).click()
-      await page.waitForURL(/\/login/, { timeout: 10_000 })
-
-      // Reconnect network -> Brother B opens bookmarked /home directly on the SAME tablet
+      await page.close()
+      page = await ctx.newPage()
+      // Only the document can load. Logout remains blocked through the sibling login.
+      await ctx.route('**/auth/logout', route => route.abort())
       await ctx.setOffline(false)
-      await page.goto(`${BASE}/home`, { waitUntil: 'networkidle' })
-      // MUST redirect to /login and NEVER paint Brother A!
-      await page.waitForURL(/\/login/, { timeout: 10_000 })
+      await page.goto(`${BASE}/home`)
+      await page.waitForURL(/\/login/)
       await expect(page.getByText('离线哥哥')).toHaveCount(0)
 
       // Brother B signs in cleanly and sees only his own account
@@ -522,15 +556,21 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await page.getByRole('button', { name: /种下草地小芽/ }).click()
       await page.waitForURL(/\/home/)
 
-      // Open 点读, hear all items, THEN go offline before tapping 完成本单元点读!
+      // Go offline before the final sentence. Two failed plays unlock silent reading.
       await page.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '点读' }).click()
       await page.waitForURL(/\/read\/tb1-g3a-u1/)
       const items = page.locator('button[data-read-item]')
       await expect(items.first()).toBeVisible()
       const count = await items.count()
-      for (let i = 0; i < count; i++) await items.nth(i).click()
-
+      for (let i = 0; i < count - 1; i++) {
+        await items.nth(i).click()
+        await expect(items.nth(i)).toHaveAttribute('data-heard', '1')
+      }
       await ctx.setOffline(true)
+      await items.last().click()
+      await expect(items.last()).toHaveAttribute('data-heard', '0')
+      await page.getByRole('button', { name: '重试' }).click()
+      await page.getByRole('button', { name: '无声读完' }).click()
       await page.getByRole('button', { name: '完成本单元点读' }).click()
       await expect(page.getByText(/已保存在本机，联网后会自动交上/)).toBeVisible()
       await page.getByRole('button', { name: '回到任务' }).click()
@@ -557,4 +597,379 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await cleanupStudent(request, pupil.id, createdTask.id)
     }
   })
+})
+
+type Pupil = Awaited<ReturnType<typeof createTempStudent>>
+async function plant(page: Page, pupil: Pupil) {
+  await loginStudentUI(page, pupil.studentNumber, pupil.password)
+  await page.locator('[data-sprout-option="sprout3"]').click()
+  await page.getByRole('button', { name: /种下叶荚小芽/ }).click()
+  await page.waitForURL(/\/home/)
+}
+async function selfPaper(page: Page) {
+  await page.goto(`${BASE}/books/tb1-g3a/units/tb1-g3a-u2`)
+  await page.locator('.unit-hub-mod-card', { hasText: '听写' }).click()
+  await finishPaper(page)
+  await expect(page.getByRole('heading', { name: '对照答案自己批改' })).toBeVisible()
+}
+async function stored(page: Page, sid: string, store = 'outbox') {
+  return page.evaluate(({ sid, store }) => new Promise<string[]>((resolve, reject) => {
+    const open = indexedDB.open('vb-pupil-outbox-v1')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const read = open.result.transaction(store).objectStore(store).getAll()
+      read.onsuccess = () => resolve(read.result.filter(e => e.studentId === sid).map(e => e.kind))
+      open.result.close()
+    }
+  }), { sid, store })
+}
+async function assign(request: APIRequestContext, p: Pupil, modules: string[]) {
+  const res = await request.post(`${BASE}/api/v1/tasks`, { headers: await apiLoginTeacher(request), data: {
+    requestId: crypto.randomUUID(), studentIds: [p.id], units: [{ unitId: 'tb1-g3a-u1', modules }],
+  } })
+  expect(res.ok()).toBeTruthy()
+  return (await res.json()).id as string
+}
+
+for (const photo of [false, true]) {
+  test(`Expiry at ${photo ? 'photo' : 'self-mark'} hand-in, close immediately, sibling, original pupil`, async ({ browser, request }) => {
+    const a = await createTempStudent(request, '云朵甲')
+    const b = await createTempStudent(request, '云朵乙')
+    const task = photo ? await assign(request, a, ['dictate']) : undefined
+    const ctx = await browser.newContext()
+    try {
+      const first = await ctx.newPage()
+      await plant(first, a)
+      if (photo) {
+        await first.locator(`[data-task-id="${task}"] button`, { hasText: '听写' }).click()
+        await finishPaper(first)
+        await addPhoto(first)
+      } else {
+        await selfPaper(first)
+        await first.locator('[aria-label="第 1 题自查"] button').first().click()
+      }
+      const url = first.url()
+      execFileSync('psql', [PG_URL, '-v', 'ON_ERROR_STOP=1', '-c',
+        `UPDATE sessions SET expires_at=now() WHERE user_type='student' AND user_id='${a.id}'`])
+      const endpoint = photo ? '**/submit' : '**/check'
+      const expired = first.waitForResponse(endpoint)
+      await first.getByRole('button', { name: photo ? /提交给老师/ : /完成自查并收叶子/ }).click()
+      expect((await expired).status()).toBe(401)
+      await first.close()
+      const next = await ctx.newPage()
+      await plant(next, b)
+      expect(await stored(next, a.id)).toContain(photo ? 'dictation_photos' : 'dictation_check')
+      expect(await stored(next, a.id, 'drafts')).toContain(photo ? 'photos' : 'check')
+      await expect(next.getByText(/份没交上/)).toHaveCount(0)
+      await next.getByRole('button', { name: '退出登录' }).click()
+      const accepted = next.waitForResponse(endpoint)
+      await loginStudentUI(next, a.studentNumber, a.password, true)
+      expect((await accepted).status()).toBe(200)
+      await expect.poll(() => stored(next, a.id)).toEqual([])
+      expect(await stored(next, a.id, 'drafts')).toEqual([])
+      await next.goto(url)
+      await expect(next.getByRole('heading', { name: photo ? '已交给老师' : '听写结果' })).toBeVisible()
+      if (!photo) await expect(next.getByText(/拼写\s*12\s*\/\s*13/)).toBeVisible()
+    } finally {
+      await ctx.close()
+      await cleanupStudent(request, a.id, task)
+      await cleanupStudent(request, b.id)
+    }
+  })
+}
+
+test('Concurrent self-marks retain first paper and tell the offline pupil', async ({ browser, request }) => {
+  const a = await createTempStudent(request, '纸船甲')
+  const tablet = await browser.newContext()
+  const phone = await browser.newContext()
+  try {
+    const first = await tablet.newPage()
+    await plant(first, a)
+    await selfPaper(first)
+    const second = await phone.newPage()
+    await loginStudentUI(second, a.studentNumber, a.password, true)
+    await selfPaper(second)
+    await tablet.setOffline(true)
+    await first.locator('[aria-label="第 1 题自查"] button').first().click()
+    await first.getByRole('button', { name: /完成自查并收叶子/ }).click()
+    await expect(first.getByRole('heading', { name: '已保存在本机' })).toBeVisible()
+    await first.close()
+    await second.getByRole('button', { name: /完成自查并收叶子/ }).click()
+    await expect(second.getByRole('heading', { name: '听写结果' })).toBeVisible()
+    await tablet.setOffline(false)
+    const reopened = await tablet.newPage()
+    await reopened.goto(BASE + '/home')
+    await expect(reopened.getByText('这份已经交过了，用的是先交的那份')).toBeVisible()
+    expect(await stored(reopened, a.id)).toEqual(['notice'])
+    await expect(reopened.getByTestId('habitat-leaves')).toContainText('13 片')
+  } finally {
+    await tablet.close()
+    await phone.close()
+    await cleanupStudent(request, a.id)
+  }
+})
+
+test('Storage commit abort and offline self-check warn, then deliver from memory', async ({ page, request }) => {
+  const a = await createTempStudent(request, '纸船乙')
+  try {
+    await plant(page, a)
+    await selfPaper(page)
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (...args) {
+        const result = put.apply(this, args)
+        this.transaction.abort()
+        return result
+      }
+      Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') }
+    })
+    await page.context().setOffline(true)
+    await page.locator('[aria-label="第 1 题自查"] button').first().click()
+    await expect(page.getByText('这台设备存不下，联网交上后再离开')).toBeVisible()
+    await page.getByRole('button', { name: /完成自查并收叶子/ }).click()
+    await expect(page.getByRole('heading', { name: '已保存在本机' })).toHaveCount(0)
+    const accepted = page.waitForResponse('**/check')
+    await page.context().setOffline(false)
+    expect((await accepted).status()).toBe(200)
+    await page.reload()
+    await expect(page.getByText(/拼写\s*12\s*\/\s*13/)).toBeVisible()
+  } finally { await cleanupStudent(request, a.id) }
+})
+
+test('Same tablet, delayed sign-out response cannot sign out the next pupil', async ({ page, request }) => {
+  const a = await createTempStudent(request, '晴天甲')
+  const b = await createTempStudent(request, '晴天乙')
+  try {
+    await plant(page, a)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/auth/logout', async route => {
+      const response = await route.fetch()
+      await held
+      await route.fulfill({ response })
+    })
+    const late = page.waitForResponse('**/auth/logout')
+    await page.getByRole('button', { name: '退出登录' }).click()
+    await page.waitForURL(/\/login/)
+    await page.locator('input[autocomplete="username"]').fill(b.studentNumber)
+    await page.locator('input[type="password"]').fill(b.password)
+    await page.getByRole('button', { name: '登录' }).click()
+    await page.waitForURL(/\/start/)
+    release()
+    await late
+    await page.reload()
+    await expect(page.locator('[data-sprout-option="sprout3"]')).toBeVisible()
+  } finally {
+    await cleanupStudent(request, a.id)
+    await cleanupStudent(request, b.id)
+  }
+})
+
+test('Separate rounds resume on another device and offline answers stay with the first pupil', async ({ browser, request }) => {
+  const a = await createTempStudent(request, '微风甲')
+  const b = await createTempStudent(request, '微风乙')
+  const first = await browser.newContext()
+  const second = await browser.newContext()
+  let task: string | undefined
+  try {
+    const one = await first.newPage()
+    await plant(one, a)
+    await one.evaluate(() => localStorage.setItem('vb.dev', '1'))
+    await one.goto(BASE + '/unit/tb1-g3a-u1')
+    await one.getByRole('button', { name: '原型：跳转' }).click()
+    const saved = one.waitForResponse(r => r.url().endsWith('/progress') && r.request().postDataJSON()?.position?.stepIndex > 1)
+    await one.locator('ol li button').filter({ hasText: '单元小测' }).first().click()
+    expect((await saved).ok()).toBe(true)
+    await expect(one.locator('[data-stage="UQ"]')).toBeVisible()
+    task = await assign(request, a, ['read', 'learn'])
+    const two = await second.newPage()
+    await loginStudentUI(two, a.studentNumber, a.password, true)
+    await two.evaluate(() => localStorage.setItem('vb.dev', '1'))
+    await two.locator(`[data-task-id="${task}"] button`, { hasText: '点读' }).click()
+    const heard = two.waitForResponse('**/progress')
+    await two.locator('[data-read-item]').first().click()
+    expect((await heard).ok()).toBe(true)
+    await two.goto(BASE + '/home')
+    await two.locator(`[data-task-id="${task}"] button`, { hasText: '单词' }).click()
+    await two.getByRole('button', { name: '原型：跳转' }).click()
+    const answer = two.locator('[data-stage="S5"] [data-qa-type]')
+    await two.locator('ol li button').filter({ hasText: /拼写 ·/ }).first().click()
+    await expect(answer).toBeVisible()
+    await one.reload()
+    await expect(one.locator('[data-stage="UQ"]')).toBeVisible()
+    await one.goto(BASE + '/read/tb1-g3a-u1?task=' + task)
+    await expect(one.locator('[data-read-item]').first()).toHaveAttribute('data-heard', '1')
+    await one.goto(BASE + '/read/tb1-g3a-u1')
+    await expect(one.locator('[data-read-item]').first()).toHaveAttribute('data-heard', '0')
+    await second.setOffline(true)
+    await two.keyboard.type((await answer.getAttribute('data-qa-type'))!)
+    await two.keyboard.press('Enter')
+    await expect(two.locator('[data-stage="S5"] [data-qa-next]')).toBeVisible()
+    await two.close()
+    await second.setOffline(false)
+    const back = await second.newPage()
+    await second.route('**/attempts:batch', route => route.abort())
+    await back.goto(BASE + '/home')
+    await back.getByRole('button', { name: '退出登录' }).click()
+    await plant(back, b)
+    expect(await stored(back, a.id)).toContain('attempt')
+    expect(await stored(back, b.id)).toEqual([])
+    await second.unroute('**/attempts:batch')
+    await back.getByRole('button', { name: '退出登录' }).click()
+    const delivered = back.waitForResponse('**/attempts:batch')
+    await loginStudentUI(back, a.studentNumber, a.password, true)
+    expect((await delivered).ok()).toBe(true)
+    await expect.poll(() => stored(back, a.id)).toEqual([])
+  } finally {
+    await first.close()
+    await second.close()
+    await cleanupStudent(request, a.id, task)
+    await cleanupStudent(request, b.id)
+  }
+})
+
+test('Upgrade from 7dd7b57 keeps waiting receipts and migrates each only once', async ({ browser, request }) => {
+  const pupil = await createTempStudent(request, '小河甲')
+  const ctx = await browser.newContext({ serviceWorkers: 'block' })
+  const key = 'vb.readings.pending.' + pupil.id
+  try {
+    const page = await ctx.newPage()
+    const old = process.env.E2E_OLD_BUNDLE
+    if (old) {
+      await page.route('**/*', async route => {
+        const req = route.request()
+        const path = new URL(req.url()).pathname
+        if (!req.isNavigationRequest() && !path.startsWith('/assets/')) return route.continue()
+        const response = await request.get(old + (req.isNavigationRequest() ? '/index.html' : path))
+        await route.fulfill({ response })
+      })
+    }
+    await plant(page, pupil)
+    if (old) {
+      await page.goto(BASE + '/read/tb1-g3a-u1')
+      await page.getByRole('button', { name: '进入花园' }).click()
+      const submit = page.getByRole('button', { name: '完成本单元点读' })
+      await expect(submit).toBeVisible()
+      await ctx.setOffline(true)
+      await submit.click()
+    } else {
+      await page.evaluate(k => localStorage.setItem(k, JSON.stringify([
+        { id: crypto.randomUUID(), unitId: 'tb1-g3a-u1', clientTs: new Date().toISOString() },
+      ])), key)
+    }
+    await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBeTruthy()
+    const id = await page.evaluate(k => JSON.parse(localStorage.getItem(k)!)[0].id, key)
+    await page.close()
+    await ctx.setOffline(false)
+    const upgraded = await ctx.newPage()
+    const seen: string[] = []
+    upgraded.on('request', r => { if (r.url().endsWith('/me/readings')) seen.push(r.postDataJSON().id) })
+    await upgraded.goto(BASE + '/home', { waitUntil: 'networkidle' })
+    await expect.poll(() => stored(upgraded, pupil.id)).toEqual([])
+    expect(await upgraded.evaluate(k => localStorage.getItem(k), key)).toBeNull()
+    await upgraded.reload({ waitUntil: 'networkidle' })
+    expect(seen).toEqual([id])
+  } finally {
+    await ctx.close()
+    await cleanupStudent(request, pupil.id)
+  }
+})
+
+test('Scanned reader: final offline sentence, close, sibling and return', async ({ browser, request }) => {
+  const a = await createTempStudent(request, '纸页甲')
+  const b = await createTempStudent(request, '纸页乙')
+  const task = await assign(request, a, ['read'])
+  const ctx = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    const page = await ctx.newPage()
+    await plant(page, a)
+    // The local demo has no scans. Alias just the book id to open the scan renderer
+    // on a blank synthetic page. All progress still goes through the real server.
+    const alias = 'pep-test-g3a'
+    await ctx.route('**/api/v1/me/home', async route => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replaceAll('tb1-g3a', alias) })
+    })
+    await ctx.route('**/api/v1/me/units/pep-test-g3a-u1/progress', route =>
+      route.continue({ url: route.request().url().replace(alias, 'tb1-g3a') }))
+    const home = await (await page.request.get(BASE + '/api/v1/me/home')).json()
+    const title = home.units.find((u: { unitId: string }) => u.unitId === 'tb1-g3a-u1').unitTitle
+    await ctx.route('**/preview/pep-test-g3a/**', async route => {
+      const url = route.request().url()
+      if (url.endsWith('.mp3')) return route.abort()
+      if (url.endsWith('.svg')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="240"/>' })
+      if (url.endsWith('/index.json')) return route.fulfill({ json: { schemaVersion: 1, manifest: 'reader.000000000000.json' } })
+      await route.fulfill({ json: {
+        schemaVersion: 1, coordinateSystem: 'normalized-top-left-xywh', book: { title: '试读' },
+        pages: { 1: { image: 'assets/blank.svg', width: 200, height: 240, printedPage: 1 } },
+        units: [{ id: 'u1', title, words: [], sections: [{ id: 's', title: '练习', sentences: [{
+          id: 'line', text: 'Rain drums on my kettle.', zh: '雨落在水壶上。', pdfPage: 1,
+          audio: 'assets/failed.mp3', boxes: [[0.1, 0.2, 0.8, 0.2]], targets: [], semanticChunks: [],
+        }] }] }],
+      } })
+    })
+    await page.goto(BASE + '/books/' + alias + '/preview?unit=' + alias + '-u1&task=' + task)
+    const line = page.locator('[data-sentence-id="line"]')
+    await expect(line).toBeVisible()
+    await ctx.setOffline(true)
+    await line.click()
+    await page.getByRole('button', { name: '重试' }).first().click()
+    await page.getByRole('button', { name: '无声读完' }).click()
+    await page.close()
+    await ctx.setOffline(false)
+    await ctx.unroute('**/api/v1/me/home')
+    const sibling = await ctx.newPage()
+    await ctx.route('**/auth/me', route => route.fulfill({ status: 401, json: { code: 'unauthorized' } }))
+    await plant(sibling, b)
+    await ctx.unroute('**/auth/me')
+    await expect(sibling.getByText(/份没交上/)).toHaveCount(0)
+    await sibling.getByRole('button', { name: '退出登录' }).click()
+    const sent = sibling.waitForResponse('**/progress')
+    await loginStudentUI(sibling, a.studentNumber, a.password, true)
+    expect((await sent).ok()).toBe(true)
+    const detail = await (await request.get(BASE + '/api/v1/tasks/' + task)).json()
+    expect(detail.recipients[0].items[0].done).toBe(1)
+  } finally {
+    await ctx.close()
+    await cleanupStudent(request, a.id, task)
+    await cleanupStudent(request, b.id)
+  }
+})
+
+test('A late success cannot delete a newer waiting paper or its draft', async ({ browser, request }) => {
+  const pupil = await createTempStudent(request, '纸船丙')
+  const ctx = await browser.newContext({ serviceWorkers: 'block' })
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  try {
+    const older = await ctx.newPage()
+    await plant(older, pupil)
+    await selfPaper(older)
+    const newer = await ctx.newPage()
+    await newer.goto(older.url())
+    const first = newer.locator('[aria-label="第 1 题自查"] button').first()
+    await expect(first).toBeVisible()
+    let committed!: () => void
+    const onServer = new Promise<void>(resolve => { committed = resolve })
+    await older.route('**/check', async route => {
+      const response = await route.fetch()
+      committed()
+      await held
+      await route.fulfill({ response })
+    })
+    await older.getByRole('button', { name: /完成自查并收叶子/ }).click()
+    await onServer
+    await newer.route('**/check', r => r.abort())
+    await first.click()
+    await newer.getByRole('button', { name: /完成自查并收叶子/ }).click()
+    await expect(newer.getByRole('heading', { name: '已保存在本机' })).toBeVisible()
+    release()
+    await expect(older.getByRole('heading', { name: '听写结果' })).toBeVisible()
+    expect(await stored(newer, pupil.id)).toEqual(['dictation_check'])
+    expect(await stored(newer, pupil.id, 'drafts')).toEqual(['check'])
+  } finally {
+    release()
+    await ctx.close()
+    await cleanupStudent(request, pupil.id)
+  }
 })

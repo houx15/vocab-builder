@@ -51,7 +51,7 @@ const creditedPapers = ` FROM task_papers own
 
 const boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
  b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
- b.word_ids,up.completed_at,rr.at,
+ b.word_ids,up.completed_at,rr.at,rp.position,
  a.spelled,a.answered,a.correct,a.finished,a.answers,a.spelled_words,a.quizzed_words,
  p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,p.next_paper,
  (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
@@ -61,6 +61,7 @@ const boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned
  WHERE tp.task_id=b.id AND tp.student_id=b.student_id AND tp.unit_id=b.unit_id
  AND dp.submitted_at<b.cancelled_at AND dp.published_at=l.earned_at)))
 FROM selected b
+LEFT JOIN task_positions rp ON $8 AND rp.task_id=b.id AND rp.student_id=b.student_id AND rp.unit_id=b.unit_id
 LEFT JOIN unit_progress up ON b.legacy AND up.student_id=b.student_id AND up.unit_id=b.unit_id
 LEFT JOIN LATERAL (
  SELECT min(occurred_at) AS at FROM reading_receipts
@@ -157,7 +158,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 		var papers, pending []uuid.UUID
 		var nextPaper *uuid.UUID
 		err = rows.Scan(&task.Id, &task.GroupId, &task.GroupName, &task.AssignedAt, &task.DueAt, &task.CancelledAt, &task.RankEnabled, &task.Pace, &task.Shuffle, &task.Note, &who.Note,
-			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &wordIDs, &prior, &read,
+			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &wordIDs, &prior, &read, &item.Position,
 			&spell, &answered, &correct, &learned, &answers, &spelledWords, &quizzedWords, &papers, &submitted, &marked, &handed, &pending, &paperAnswers, &nextPaper, &leaves)
 		size := len(wordIDs)
 		if err != nil {

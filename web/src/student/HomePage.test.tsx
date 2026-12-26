@@ -673,10 +673,18 @@ describe('PupilHomePage (P2)', () => {
     // Tap all 13 items, then finish -> posts reading receipt AND updates unit progress!
     const items = screen.getAllByRole('button').filter((b) => b.hasAttribute('data-read-item'))
     expect(items.length).toBe(13)
-    for (const btn of items) fireEvent.click(btn)
+    for (const btn of items) {
+      fireEvent.click(btn)
+      expect(btn.getAttribute('data-heard')).toBe('0')
+      fireEvent.click(screen.getByRole('button', { name: '重试' }))
+      fireEvent.click(screen.getByRole('button', { name: '无声读完' }))
+    }
     fireEvent.click(screen.getByRole('button', { name: '完成本单元点读' }))
     expect(await screen.findByText('点读完成！')).toBeTruthy()
-    expect(postSpy).toHaveBeenCalledWith('/me/readings', expect.anything())
+    expect(postSpy).not.toHaveBeenCalledWith('/me/readings', expect.anything())
+    expect(putSpy).toHaveBeenCalledWith('/me/units/{unitId}/progress', expect.objectContaining({
+      body: expect.objectContaining({ taskId: 't1', readingComplete: true, eventId: expect.any(String) }),
+    }))
     expect(putSpy).toHaveBeenCalledWith('/me/units/{unitId}/progress', expect.anything())
   })
 })
@@ -761,14 +769,14 @@ describe('Piece C: Offline logout and garden 5xx protection (Codex 1 & 7)', () =
 
     await useSession.getState().logout()
     expect(useSession.getState().student).toBeNull()
-    expect(localStorage.getItem('vb.logout.pending')).toBe('1')
+    expect(localStorage.getItem('vb.logout.pending')).toBeTruthy()
 
     // Device comes back online and brother 2 opens /home bookmark -> restore MUST NOT accept brother 1's cookie!
     await useSession.getState().restore()
     expect(useSession.getState().student).toBeNull()
     expect(useSession.getState().status).toBe('anon')
     expect(getSpy).not.toHaveBeenCalledWith('/auth/me')
-    expect(postSpy).toHaveBeenCalledWith('/auth/logout')
+    expect(postSpy).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ headers: expect.any(Object) }))
   })
 
   it('garden 5xx error never redirects an existing pupil to SeedPicker and never displays fake 0 leaves', async () => {

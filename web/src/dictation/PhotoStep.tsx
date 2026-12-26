@@ -2,12 +2,10 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
-import { ApiFailure } from '../lib/api'
 import { sfx } from '../lib/audio'
-import { clearPhotoDraft, enqueueDictationPhotos, loadPhotoDraft, savePhotoDraft } from '../lib/outbox'
-import { submitPhotos } from './assignment'
+import { queuePaper, loadPhotoDraft, savePhotoDraft } from '../lib/outbox'
 import type { Assignment } from './practice'
-import { MAX_PHOTOS, photoBase64, preparePhoto, type PreparedPhoto } from './photo'
+import { MAX_PHOTOS, preparePhoto, type PreparedPhoto } from './photo'
 
 export function PhotoStep({
   d,
@@ -103,7 +101,7 @@ export function PhotoStep({
     setPhotos(next)
     if (ready.length) {
       sfx('pop')
-      void persistDraft(next)
+      await persistDraft(next)
     }
     setBusy(null)
   }
@@ -123,40 +121,16 @@ export function PhotoStep({
     setBusy('sending')
     setWarning('')
     setError('')
-    try {
-      const encoded = await Promise.all(photos.map((p) => photoBase64(p.blob)))
-      if (!active.current) return
-      try {
-        const result = await submitPhotos(d.id, encoded)
-        if (result.id !== d.id || result.studentId !== d.studentId || result.status === 'assigned') throw new Error()
-        await clearPhotoDraft(d.studentId, d.id)
-        if (!active.current) return
-        sfx('good')
-        onSubmitted(result)
-      } catch (err) {
-        // Offline / transient 5xx / 401: hand off to persistent outbox so photos are never lost!
-        if (
-          !(err instanceof ApiFailure) ||
-          err.status === 0 ||
-          err.status === 401 ||
-          err.status >= 500
-        ) {
-          await enqueueDictationPhotos(d.id, encoded)
-          await clearPhotoDraft(d.studentId, d.id)
-          if (!active.current) return
-          sfx('pop')
-          if (onQueuedOffline) onQueuedOffline()
-          else setError('已保存在本机，联网后会自动交给老师。')
-          setBusy(null)
-          return
-        }
-        throw err
-      }
-    } catch (err) {
-      if (!active.current) return
-      setError(err instanceof ApiFailure ? err.message : '提交没有成功，请检查网络后再试。')
-      setBusy(null)
-    }
+    const res = await queuePaper(d.studentId, d.id, {
+      kind: 'dictation_photos', photos: photos.map(p => p.blob), photoIds: photos.map(p => p.id),
+    })
+    if (!active.current) return
+    setBusy(null)
+    if (res.confirmed && res.paper) {
+      sfx('good')
+      onSubmitted(res.paper)
+    } else if (res.error) setError(res.error.message)
+    else if (!res.volatile) onQueuedOffline?.()
   }
 
   return (
@@ -230,7 +204,7 @@ export function PhotoStep({
       </dialog>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e)} />
       <input ref={album} type="file" accept="image/*" multiple hidden onChange={(e) => void add(e)} />
-      <p className="text-ink-soft">已拍照片会自动暂存在本机，离开也不会丢；提交后老师会核对听写结果，照片保存 90 天。</p>
+      <p className="text-ink-soft">提交后老师会核对听写结果，照片保存 90 天。</p>
       {warning && (
         <p role="alert" className="entry-error">
           {warning}
@@ -238,7 +212,7 @@ export function PhotoStep({
       )}
       {error && (
         <p role="alert" className="entry-error">
-          {error} 照片还在这里，可以重新提交。
+          {error}
         </p>
       )}
       <div className="dictation-start-actions" aria-live="polite">

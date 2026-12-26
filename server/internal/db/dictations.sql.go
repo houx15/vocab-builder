@@ -392,6 +392,36 @@ func (q *Queries) ReserveDictationPhotoKeys(ctx context.Context, arg ReserveDict
 	return err
 }
 
+const samePhotos = `-- name: SamePhotos :one
+SELECT EXISTS(SELECT 1 FROM photo_receipts WHERE dictation_id=$1 AND digest=$2)
+`
+
+type SamePhotosParams struct {
+	DictationID uuid.UUID
+	Digest      []byte
+}
+
+func (q *Queries) SamePhotos(ctx context.Context, arg SamePhotosParams) (bool, error) {
+	row := q.db.QueryRow(ctx, samePhotos, arg.DictationID, arg.Digest)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const savePhotoReceipt = `-- name: SavePhotoReceipt :exec
+INSERT INTO photo_receipts(dictation_id,digest) VALUES ($1,$2)
+`
+
+type SavePhotoReceiptParams struct {
+	DictationID uuid.UUID
+	Digest      []byte
+}
+
+func (q *Queries) SavePhotoReceipt(ctx context.Context, arg SavePhotoReceiptParams) error {
+	_, err := q.db.Exec(ctx, savePhotoReceipt, arg.DictationID, arg.Digest)
+	return err
+}
+
 const submitDictation = `-- name: SubmitDictation :exec
 UPDATE dictations SET submitted_at = $1 WHERE id = $2
 `

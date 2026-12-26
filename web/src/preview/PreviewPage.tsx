@@ -131,8 +131,9 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
   const [contents, setContents] = useState(false)
   const [large, setLarge] = useState(false)
   const [error, setError] = useState('')
+  const [failures, setFailures] = useState<Record<string, number>>({})
   const [heard, setHeard] = useState('')
-  const pending = useRef<{ turn?: string } | null>(null)
+  const pending = useRef<{ turn?: string; timer?: number } | null>(null)
   const [playing, setPlaying] = useState('')
   const [recording, setRecording] = useState(false)
   const audio = useRef<HTMLAudioElement>(null)
@@ -171,6 +172,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     setCard(undefined)
     setContents(false)
     setError('')
+    window.clearTimeout(pending.current?.timer)
     pending.current = null
     setPlaying('')
     setHeard('')
@@ -184,16 +186,24 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     scan.current?.scrollTo(0, 0)
   }
   function stopClip() {
+    window.clearTimeout(pending.current?.timer)
     pending.current = null
     setPlaying('')
     audio.current?.pause()
+  }
+  function failClip() {
+    const turn = pending.current?.turn
+    if (turn) setFailures(f => ({ ...f, [turn]: (f[turn] ?? 0) + 1 }))
+    stopClip()
+    setError('音频暂时无法播放，请重试。')
   }
   function play(file: string, turn?: string) {
     const player = audio.current
     if (!player) return
     stopAudio()
     setError('')
-    const request = { turn }
+    window.clearTimeout(pending.current?.timer)
+    const request = { turn, timer: window.setTimeout(() => { if (pending.current === request) failClip() }, 8000) }
     pending.current = request
     // A word or phrase is a separate replay. It cannot unlock, reset or finish a turn.
     if (turn) setHeard('')
@@ -201,8 +211,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
     player.src = base + file
     void player.play().catch(() => {
       if (pending.current !== request) return
-      stopClip()
-      setError('音频暂时无法播放，请重试。')
+      failClip()
     })
   }
   function read(passage: Passage, y: number) {
@@ -219,7 +228,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
   }
   useEffect(() => {
     const player = audio.current
-    return () => player?.pause()
+    return () => { window.clearTimeout(pending.current?.timer); player?.pause() }
   }, [awaitingProgress])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -287,10 +296,13 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
         if ((card || contents) && !(e.target as Element).closest('.preview-card, .preview-contents, button, a')) close()
       }}>
       <audio ref={audio} preload="none"
+        onPlaying={() => {
+          window.clearTimeout(pending.current?.timer)
+          if (pending.current?.turn) setHeard(pending.current.turn)
+        }}
         onError={e => {
           if (!pending.current || !e.currentTarget.error) return
-          stopClip()
-          setError('音频暂时无法播放，请重试。')
+          failClip()
         }}
         onEnded={e => {
           if (!e.currentTarget.ended || e.currentTarget.error) return
@@ -370,6 +382,13 @@ function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home
       {card && (
         <div className="preview-card" ref={note} data-opposite={double ? (card.sentence.pdfPage === numbers[left] ? "right" : "left") : undefined} key={card.sentence.id} data-above={card.above} data-large={large}>
           <button className="preview-close" aria-label="关闭卡片" onClick={close}>×</button>
+          {!readOnly && !heardTurn && failures[card.sentence.id] > 0 && <>
+            <button className="btn" onClick={() => play(card.sentence.audio, card.sentence.id)}>重试</button>
+            {failures[card.sentence.id] >= 2 && <button className="btn" onClick={() => {
+              progress.markDone(card.sentence.partIds, true)
+              close()
+            }}>无声读完</button>}
+          </>}
           {!readOnly && heardTurn && (turnDone(card.sentence, done)
             ? <p className="preview-done"><Icon name="check" size={18} />已跟读</p>
             : <ReadAlong key={heard} onBeforeRecord={stopClip} onRecording={setRecording} onDone={() => {

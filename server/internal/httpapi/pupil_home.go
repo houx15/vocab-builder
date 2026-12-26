@@ -107,9 +107,7 @@ func pickRankingTarget(tasks []api.LearningTask) (uuid.UUID, string, bool) {
 				return c.task.Id, it.UnitId, true
 			}
 		}
-		if len(items) > 0 {
-			return c.task.Id, items[0].UnitId, true
-		}
+
 	}
 	_ = time.Second
 	return uuid.Nil, "", false

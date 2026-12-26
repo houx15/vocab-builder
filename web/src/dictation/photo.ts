@@ -1,3 +1,4 @@
+import { uuid } from '../lib/rng'
 /**
  * Photo preparation on the device (design §4.3): shrink to ≤ 1600 px on the long side, re-encode as
  * JPEG (which also drops EXIF / location), and a quick brightness + sharpness check so a child is
@@ -41,12 +42,12 @@ export async function preparePhoto(file: File): Promise<PreparedPhoto> {
     if (blob.type === 'image/jpeg' && blob.size <= MAX_BYTES) {
       best = blob
       if (blob.size <= MAX_STORED_BYTES) {
-        return { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), width, height, problem }
+        return { id: uuid(), blob, url: URL.createObjectURL(blob), width, height, problem }
       }
     }
   }
   if (best) {
-    return { id: crypto.randomUUID(), blob: best, url: URL.createObjectURL(best), width, height, problem }
+    return { id: uuid(), blob: best, url: URL.createObjectURL(best), width, height, problem }
   }
   throw new Error('照片太大，请重新拍照。')
 }

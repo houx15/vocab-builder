@@ -93,7 +93,14 @@ func (s *Server) startSession(ctx context.Context, userType string, userID uuid.
 		return "", time.Time{}, err
 	}
 	exp := s.now().Add(ttl)
-	if err := s.q.CreateSession(ctx, db.CreateSessionParams{IDHash: hash, UserType: userType, UserID: userID, ExpiresAt: exp}); err != nil {
+	if err := s.tx(ctx, func(q *db.Queries) error {
+		if old, ok := ctx.Value(previousSessionKey).([]byte); ok {
+			if err := q.DeleteSession(ctx, old); err != nil {
+				return err
+			}
+		}
+		return q.CreateSession(ctx, db.CreateSessionParams{IDHash: hash, UserType: userType, UserID: userID, ExpiresAt: exp})
+	}); err != nil {
 		return "", time.Time{}, err
 	}
 	if userType == "student" {
@@ -169,9 +176,7 @@ func (s *Server) Logout(ctx context.Context, _ api.LogoutRequestObject) (api.Log
 	if err := s.q.DeleteSession(ctx, p.SessionHash); err != nil {
 		return nil, err
 	}
-	for _, c := range s.clearCookies() {
-		addCookie(ctx, c)
-	}
+	// A delayed response must never expire a subsequent login cookie.
 	return api.Logout204Response{}, nil
 }
 

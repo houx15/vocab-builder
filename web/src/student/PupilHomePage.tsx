@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
@@ -123,6 +123,11 @@ export function PupilHomePage() {
   const { tasksState, dictState, bundleRanking, pollTick, allReady, anyLoading, anyError, refresh: refreshHomeData } =
     usePupilHomeData(student.id)
   const outbox = useOutboxSummary(student.id)
+  const previousPending = useRef(outbox.pendingCount)
+  useEffect(() => {
+    if (previousPending.current && !outbox.pendingCount) void refreshHomeData()
+    previousPending.current = outbox.pendingCount
+  }, [outbox.pendingCount, refreshHomeData])
   const board = tasksState.data
   const dictations = dictState.data
 
@@ -265,7 +270,7 @@ export function PupilHomePage() {
     })
     for (const t of ordered) {
       if (!t.rankEnabled) continue
-      const firstUnit = t.recipients[0]?.items.find((it) => it.module === 'learn')?.unitId ?? t.recipients[0]?.items[0]?.unitId
+      const firstUnit = t.recipients[0]?.items.find((it) => it.module === 'learn')?.unitId
       if (firstUnit) return { taskId: t.id, unitId: firstUnit }
     }
     return null
@@ -316,13 +321,13 @@ export function PupilHomePage() {
         fallbackUnsubmitted ??
         target.dictationIds?.[target.dictationIds.length - 1]
       if (paperId) {
-        navigate(`/dictation/${paperId}?return=%2Fhome`)
+        navigate(`/dictation/${paperId}?task=${task.id}&return=%2Fhome`)
         return
       }
       setStartingId(task.id)
       try {
         const paper = await startOrResumeUnitDictation(target.unitId)
-        if (paper) navigate(`/dictation/${paper.id}?return=%2Fhome`)
+        if (paper) navigate(`/dictation/${paper.id}?task=${task.id}&return=%2Fhome`)
         else setActionErr('这份听写暂时打不开，请再试一次。')
       } catch (e) {
         setActionErr(e instanceof Error ? e.message : '这份听写暂时打不开，请再试一次。')
@@ -375,6 +380,10 @@ export function PupilHomePage() {
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {items.map((it) => {
               const chip = moduleChipState(it)
+              const queued = outbox.entries.some(e => e.state === 'pending' && (
+                (e.kind === 'progress' && e.body.readingComplete && it.module === 'read' && e.unitId === it.unitId && e.body.clientTs >= task.assignedAt) ||
+                ('dictationId' in e && it.dictationIds?.includes(e.dictationId))
+              ))
               return (
                 <button
                   key={`${it.unitId}-${it.module}`}
@@ -383,7 +392,7 @@ export function PupilHomePage() {
                   className={`pupil-mod-chip ${chip.state}`}
                 >
                   <Icon name={chip.icon} size={13} />
-                  <span>{chip.label}</span>
+                  <span>{queued ? chip.label + ' · 待交' : chip.label}</span>
                 </button>
               )
             })}

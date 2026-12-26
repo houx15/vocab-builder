@@ -145,7 +145,7 @@ func (s *Server) CheckUnitDictation(ctx context.Context, req api.CheckUnitDictat
 		}
 		if d.Status == api.Published {
 			if !slices.Equal(d.Verdicts, req.Body.Verdicts) {
-				return errConflict("already_published", "这份听写已核对。")
+				return errConflict("already_published", "这份已经交过了，用的是先交的那份")
 			}
 			out = d
 			return nil

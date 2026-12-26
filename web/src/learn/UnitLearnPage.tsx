@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, ApiFailure, call } from '../lib/api'
+import { api, ApiFailure, call, type Schemas } from '../lib/api'
 import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
 import { assetTiers, enforceCacheLimit, protectedUnitDirs, touchUnit, warm } from '../lib/prefetch'
@@ -35,7 +35,7 @@ function stepLabel(s: Step, pack: Pack): string {
 
 export function UnitLearnPage() {
   const { unitId = '' } = useParams()
-  return <UnitSession key={unitId} unitId={unitId} />
+  return <UnitSession key={unitId + location.search} unitId={unitId} />
 }
 
 function resumeIndex(unitId: string, plan: Step[]): number {
@@ -114,35 +114,30 @@ function UnitSession({ unitId }: { unitId: string }) {
     if (!pack || !home || plan.length === 0) return
     let alive = true
     void (async () => {
-      let start = resumeIndex(unitId, plan)
-      // When opened from a teacher task (?task=<id>), ask server what is missing for THIS task round!
+      let start = taskId ? progressStore.load(unitId, taskId)?.stepIndex ?? 0 : resumeIndex(unitId, plan)
       if (taskId) {
+        let board: Schemas['TaskBoard'] | undefined
         try {
-          const board = await call(api.GET('/me/tasks'))
-          const task = board.tasks.find((t) => t.id === taskId)
-          const item = task?.recipients[0]?.items.find((it) => it.unitId === unitId && it.module === 'learn')
-          if (item && !item.completedAt) {
-            const roundStart = taskRoundStartIndex(plan, item.missingSpellWords, item.missingQuizWords)
-            if (roundStart !== null) start = roundStart
-          } else if (item?.completedAt) {
-            start = 0
-          }
+          board = await call(api.GET('/me/tasks'))
         } catch {
-          // Offline fallback: read cached task board for this student if present
+          const sid = useSession.getState().student?.id
           try {
-            const sid = useSession.getState().student?.id
-            const raw = sid ? localStorage.getItem(`vb.tasks.${sid}`) : null
-            const cached = raw ? (JSON.parse(raw) as { tasks?: Array<{ id: string; recipients: Array<{ items: Array<{ unitId: string; module: string; completedAt?: string | null; missingSpellWords?: string[]; missingQuizWords?: string[] }> }> }> }) : null
-            const item = cached?.tasks?.find((t) => t.id === taskId)?.recipients[0]?.items.find((it) => it.unitId === unitId && it.module === 'learn')
-            if (item && !item.completedAt) {
-              const roundStart = taskRoundStartIndex(plan, item.missingSpellWords, item.missingQuizWords)
-              if (roundStart !== null) start = roundStart
-            }
-          } catch {
-            /* keep default resumeIndex */
-          }
+            if (sid) board = JSON.parse(localStorage.getItem(`vb.tasks.${sid}`) ?? 'null')
+          } catch { /* local cursor remains available */ }
         }
+        const task = board?.tasks.find(t => t.id === taskId)
+        const item = task?.recipients[0]?.items.find(it => it.unitId === unitId && it.module === 'learn')
+        if (item && !item.completedAt) {
+          const missing = taskRoundStartIndex(plan, item.missingSpellWords, item.missingQuizWords)
+          const cursor = progressStore.load(unitId, taskId, item.position)?.stepIndex
+          start = cursor ?? missing ?? 0
+          // A later cursor cannot skip a missing spelling or an unfinished quiz.
+          const first = item.missingSpellWords?.[0]
+          const limit = plan.findIndex(step => first ? step.k === 'S5' && step.w === first : step.k === 'UQ')
+          if (limit >= 0 && start > limit && missing !== null) start = missing
+        } else if (item?.completedAt) start = 0
       }
+      if (!Number.isInteger(start) || !plan[start]) start = 0
       if (!alive) return
       const [first, rest] = assetTiers(pack, groups, plan[start])
       await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
@@ -162,8 +157,8 @@ function UnitSession({ unitId }: { unitId: string }) {
   const step = idx === null ? undefined : plan[Math.min(idx, plan.length - 1)]
 
   useEffect(() => {
-    if (step && step.k !== 'DONE' && idx !== null) void progressStore.save(unitId, idx)
-  }, [idx, step, unitId])
+    if (step && step.k !== 'DONE' && idx !== null) void progressStore.save(unitId, idx, { taskId })
+  }, [idx, step, unitId, taskId])
 
   // A step that is animating out still has its buttons on screen; a late tap there must not
   // advance a second time (that skipped the whole next step, e.g. the unit quiz after S6).
@@ -317,6 +312,7 @@ function UnitSession({ unitId }: { unitId: string }) {
 }
 
 function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: number; onRestart: () => void }) {
+  const taskId = useSearchParams()[0].get('task')
   const nav = useNavigate()
   const [retry, setRetry] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -327,20 +323,20 @@ function CompleteUnit({ unitId, index, onRestart }: { unitId: string; index: num
       // The server verifies that all spellings have arrived before awarding the sticker.
       await flushAttempts()
       if (!active) return
-      const saved = await progressStore.save(unitId, index, { completed: true })
+      const saved = await progressStore.save(unitId, index, { completed: true, taskId })
       if (!active) return
       if (saved?.status !== 'completed') {
         setFailed(true)
         return
       }
       collectionStore.add('stickers', unitId)
-      progressStore.clear(unitId)
+      progressStore.clear(unitId, taskId)
       await Promise.all([useSession.getState().loadHome(), useSession.getState().loadGarden()])
       if (active) nav(`/unit/${unitId}/complete`, { replace: true })
     }
     void save()
     return () => { active = false }
-  }, [index, unitId, nav, retry])
+  }, [index, unitId, taskId, nav, retry])
 
   return (
     <main className="paper min-h-full flex flex-col items-center justify-center gap-5 p-6 text-center">

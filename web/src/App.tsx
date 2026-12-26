@@ -1,3 +1,4 @@
+import { useStorageWarning } from './lib/outbox'
 import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -75,6 +76,11 @@ function StudentAccountGate() {
   return null
 }
 
+function StorageNotice() {
+  const warning = useStorageWarning(useSession(s => s.student?.id))
+  return warning ? <p role="alert" className="fixed top-0 z-[999] w-full bg-card p-3 text-center">{warning}</p> : null
+}
+
 export function App() {
   // Resume remembered student session only outside /teacher/* (TeacherApp restores teacher auth itself)
   useEffect(() => {
@@ -100,6 +106,7 @@ export function App() {
     // reducedMotion="user": honours prefers-reduced-motion (spec 9.4)
     <MotionConfig reducedMotion="user">
       <OfflineNotice />
+      <StorageNotice />
       <BrowserRouter>
         <StudentAccountGate />
         <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-[var(--ink-soft)]">正在加载…</p>}>

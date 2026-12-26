@@ -17,55 +17,37 @@ export type ApiError = Schemas['Error']
 export const ACCOUNT_EVENT_KEY = 'vb.account.event'
 export const PENDING_LOGOUT_KEY = 'vb.logout.pending'
 
-export function markPendingLogout(): void {
-  try {
-    localStorage.setItem(PENDING_LOGOUT_KEY, '1')
-  } catch {
-    /* ignore */
-  }
+// A cookie survives a full localStorage quota. Bind retries to the session
+// that was signed out, even if another tab has already signed in.
+function logoutMarker() {
+  const cookie = document.cookie.match(/(?:^|;\s*)vb_signed_out=([^;]+)/)?.[1]
+  if (cookie) return cookie
+  try { return localStorage.getItem(PENDING_LOGOUT_KEY) } catch { return null }
 }
 
-export function clearPendingLogout(): void {
-  try {
-    localStorage.removeItem(PENDING_LOGOUT_KEY)
-  } catch {
-    /* ignore */
-  }
+export function markPendingLogout() {
+  const marker = Date.now().toString(36) + Math.random().toString(36).slice(2)
+  document.cookie = 'vb_signed_out=' + marker + '; Path=/; SameSite=Lax; Max-Age=31536000'
+  try { localStorage.setItem(PENDING_LOGOUT_KEY, marker) } catch { /* cookie fallback */ }
 }
 
-export function hasPendingLogout(): boolean {
-  try {
-    return localStorage.getItem(PENDING_LOGOUT_KEY) === '1'
-  } catch {
-    return false
-  }
+export function clearPendingLogout() {
+  document.cookie = 'vb_signed_out=; Path=/; Max-Age=0'
+  try { localStorage.removeItem(PENDING_LOGOUT_KEY) } catch { /* unavailable */ }
 }
 
-let flushingLogout: Promise<boolean> | null = null
+export function hasPendingLogout() { return !!logoutMarker() }
 
-/**
- * Flush an offline logout to the server before accepting any cookie or new sign-in (Codex 1).
- * Clears `PENDING_LOGOUT_KEY` ONLY once the server confirms logout (2xx or 401).
- */
 export async function flushPendingLogout(): Promise<boolean> {
-  if (!hasPendingLogout()) return true
-  if (flushingLogout) return flushingLogout
-  flushingLogout = (async () => {
-    try {
-      await call(api.POST('/auth/logout'))
-      clearPendingLogout()
-      return true
-    } catch (e) {
-      if (e instanceof ApiFailure && (e.status === 401 || e.status === 403)) {
-        clearPendingLogout()
-        return true
-      }
-      return false
-    } finally {
-      flushingLogout = null
-    }
-  })()
-  return flushingLogout
+  const marker = logoutMarker()
+  if (!marker) return true
+  try {
+    await call(api.POST('/auth/logout', { headers: { 'X-CSRF-Token': csrfFromCookie() ?? '' } }))
+  } catch (e) {
+    if (!(e instanceof ApiFailure && e.status === 401)) return false
+  }
+  if (logoutMarker() === marker) clearPendingLogout()
+  return true
 }
 
 if (typeof window !== 'undefined') {
@@ -83,6 +65,7 @@ let expectedAccount: string | null = null
 
 /** Set the account ("teacher:<id>" | "student:<id>" | null) that this tab is currently showing. */
 export function setExpectedAccount(account: string | null): void {
+  if (expectedAccount !== account) generation++
   expectedAccount = account
 }
 
@@ -126,7 +109,8 @@ export function setAccountMismatchHandler(fn: (actual: string) => void): () => v
 }
 
 /** Remember which expectedAccount each outgoing request was started under so late 401s from a prior account are ignored. */
-const requestAccount = new WeakMap<Request, string | null>()
+let generation = 0
+const requestAccount = new WeakMap<Request, number>()
 
 function checkResponseAccount(response: Response, url: string): boolean {
   if (url.includes('/auth/')) return true
@@ -140,21 +124,26 @@ function checkResponseAccount(response: Response, url: string): boolean {
 
 const auth: Middleware = {
   onRequest({ request }) {
-    requestAccount.set(request, expectedAccount)
+    requestAccount.set(request, generation)
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       const t = csrfFromCookie()
-      if (t) request.headers.set('X-CSRF-Token', t)
+      if (t && !request.headers.has('X-CSRF-Token')) request.headers.set('X-CSRF-Token', t)
     }
     return request
   },
   onResponse({ response, request }) {
+    if (!request.url.includes('/auth/') && requestAccount.get(request) !== generation &&
+      (!expectedAccount || response.headers.get('X-Auth-User') !== expectedAccount)) {
+      return new Response(JSON.stringify({ code: 'account_changed', message: '账号已切换。' }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } })
+    }
     if (response.status === 401 && !request.url.includes('/auth/')) {
       const startedUnder = requestAccount.get(request)
       // Ignore late 401s belonging to an earlier account after switching accounts.
-      if (startedUnder === expectedAccount) {
+      if (startedUnder === generation) {
         unauthorizedHandlers.forEach((fn) => fn())
       }
-    } else {
+    } else if (requestAccount.get(request) === generation) {
       checkResponseAccount(response, request.url)
     }
     return response

@@ -3,12 +3,9 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { Button } from '../components/ui'
-import { api, call } from '../lib/api'
 import { play, sfx, stopAudio } from '../lib/audio'
 import { assetUrl, loadPack, type Pack } from '../lib/content'
-import { recordReading } from '../lib/readings'
-import { useSession } from '../lib/session'
-import { readingKey } from '../preview/readingProgress'
+import { useReadingProgress } from '../preview/readingProgress'
 import { StudentShell } from './StudentShell'
 
 interface ReadItem {
@@ -25,8 +22,7 @@ interface ReadItem {
  * - Reading finishes ONLY once every sentence/item has been heard (never allows reporting 0).
  * - Single finish button sits naturally at the bottom of the list; tapping early kindly asks
  *   the child to hear the remaining sentences and highlights the first unheard one.
- * - Completing records BOTH POST /me/readings (credits active tasks) AND PUT /me/units/{id}/progress
- *   (`position.reading`), so 自学 immediately reflects 点读 completed.
+ * - Completion and cursor share one durable event.
  */
 export function UnitReadPage() {
   const { unitId = '' } = useParams()
@@ -35,11 +31,10 @@ export function UnitReadPage() {
   const taskId = params.get('task')
   const returnParam = params.get('return') || '/home'
   const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
-  const studentId = useSession((s) => s.student?.id)
 
   const [pack, setPack] = useState<Pack | null>(null)
   const [loadErr, setLoadErr] = useState(false)
-  const [listened, setListened] = useState<Set<string>>(() => new Set())
+  const [failures, setFailures] = useState<Record<string, number>>({})
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(false)
   const [completed, setCompleted] = useState(false)
@@ -90,28 +85,8 @@ export function UnitReadPage() {
     }))
   }, [pack])
 
-  // Restore round-local listened state when reopening mid-reading (scoped per student + unit + taskId)
-  const storageKey = studentId
-    ? taskId
-      ? `vb.read.round.${studentId}.${taskId}.${unitId}`
-      : `vb.read.round.${studentId}.self.${unitId}`
-    : null
-
-  useEffect(() => {
-    if (!storageKey || items.length === 0) return
-    try {
-      const raw = localStorage.getItem(storageKey)
-      if (!raw) return
-      const saved = JSON.parse(raw) as string[]
-      if (Array.isArray(saved)) {
-        const validIds = new Set(items.map((x) => x.id))
-        setListened(new Set(saved.filter((id) => validIds.has(id))))
-      }
-    } catch {
-      /* ignore */
-    }
-  }, [storageKey, items])
-
+  const progress = useReadingProgress(unitId, items.map(it => it.id), taskId, false)
+  const listened = progress.done
   const allHeard = items.length > 0 && listened.size >= items.length
   const remaining = Math.max(0, items.length - listened.size)
 
@@ -120,24 +95,11 @@ export function UnitReadPage() {
     setPlayingId(item.id)
     setEarlyPrompt(null)
     setHighlightId(null)
-    setListened((prev) => {
-      const next = new Set(prev)
-      next.add(item.id)
-      if (storageKey) {
-        try {
-          localStorage.setItem(storageKey, JSON.stringify([...next]))
-        } catch {
-          /* ignore */
-        }
-      }
-      return next
-    })
-    if (item.audio) {
-      try {
-        await play(assetUrl(item.audio))
-      } catch {
-        /* still allow progress if audio cannot decode in headless/offline browser */
-      }
+    const onFailure = () => setFailures(f => ({ ...f, [item.id]: (f[item.id] ?? 0) + 1 }))
+    if (!item.audio) onFailure()
+    else {
+      try { await play(assetUrl(item.audio), { onStart: () => progress.markDone([item.id]), onFailure }) }
+      catch { onFailure() }
     }
     setPlayingId((cur) => (cur === item.id ? null : cur))
   }
@@ -146,7 +108,7 @@ export function UnitReadPage() {
     if (finishing) return
     if (!allHeard) {
       const firstUnheard = items.find((it) => !listened.has(it.id))
-      setEarlyPrompt(`还有 ${remaining} 句没听完，点一点上面还没打勾的句子，听完就能完成啦。`)
+      setEarlyPrompt(`还有 ${remaining} 句没听完。`)
       if (firstUnheard) {
         setHighlightId(firstUnheard.id)
         itemRefs.current[firstUnheard.id]?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
@@ -157,53 +119,14 @@ export function UnitReadPage() {
     stopAudio()
     setFinishing(true)
     setEarlyPrompt(null)
-    const synced = await recordReading(unitId)
-
-    // Persist self-study reading completion in unit progress so 自学 shows 点读 completed immediately
-    const ids = items.map((it) => it.id)
-    const reading = { key: readingKey(ids), total: ids.length, read: ids.map((_, i) => i) }
-    const state = useSession.getState()
-    const prevPos = state.home?.units.find((u) => u.unitId === unitId)?.position
-    try {
-      const updated = await call(
-        api.PUT('/me/units/{unitId}/progress', {
-          params: { path: { unitId } },
-          body: {
-            clientTs: new Date().toISOString(),
-            position: { ...prevPos, reading },
-            timeSpentDeltaMs: 1000,
-            completed: false,
-          },
-        }),
-      )
-      useSession.setState((s) =>
-        s.home
-          ? {
-              home: {
-                ...s.home,
-                units: s.home.units.some((u) => u.unitId === unitId)
-                  ? s.home.units.map((u) => (u.unitId === unitId ? { ...u, ...updated } : u))
-                  : [...s.home.units, updated],
-              },
-            }
-          : {},
-      )
-    } catch {
-      /* offline: outbox reading receipt still syncs on reconnect */
-    }
-
-    if (storageKey) {
-      try {
-        localStorage.removeItem(storageKey)
-      } catch {
-        /* ignore */
-      }
-    }
-    void useSession.getState().loadGarden()
-    void useSession.getState().loadHome()
+    const result = await progress.finish()
     setFinishing(false)
+    if (!result || result.error || (!result.confirmed && result.volatile)) {
+      setEarlyPrompt(result?.error?.message ?? null)
+      return
+    }
     setCompleted(true)
-    setSyncWarn(!synced)
+    setSyncWarn(!result.confirmed)
     sfx('win')
   }
 
@@ -226,7 +149,7 @@ export function UnitReadPage() {
           <p role="alert" className="rounded-2xl bg-[var(--terra-soft)] p-5 text-sm font-semibold text-[var(--terra-ink)]">
             点读内容加载失败，请检查网络后重试。
           </p>
-        ) : !pack ? (
+        ) : !pack || !progress.ready ? (
           <p role="status" className="py-8 text-sm text-[var(--ink-soft)]">
             正在打开点读…
           </p>
@@ -238,7 +161,7 @@ export function UnitReadPage() {
             <h1 id="unit-read-title" className="font-display text-2xl font-bold text-ink">
               点读完成！
             </h1>
-            <p className="mt-1.5 text-sm text-[var(--ink-soft)]">{pack.unit.title} 已经全部听读完一遍啦。</p>
+            <p className="mt-1.5 text-sm text-[var(--ink-soft)]">{pack.unit.title} 已经全部读完一遍啦。</p>
             {syncWarn && (
               <p role="status" className="mt-2 rounded-xl bg-[#fbf1d8] px-3 py-2 text-xs font-semibold text-[#8a6116]">
                 已保存在本机，联网后会自动交上。
@@ -248,7 +171,7 @@ export function UnitReadPage() {
               <Button
                 tone="white"
                 onClick={() => {
-                  setListened(new Set())
+                  progress.restart()
                   setCompleted(false)
                 }}
               >
@@ -266,7 +189,7 @@ export function UnitReadPage() {
                 {pack.unit.title} · 点读
               </h1>
               <div className="text-xs font-semibold text-[var(--ink-soft)] tabular-nums">
-                已听 {listened.size} / {items.length}
+                {progress.silent.size ? '已读' : '已听'} {listened.size} / {items.length}
               </div>
             </header>
 
@@ -315,6 +238,12 @@ export function UnitReadPage() {
                         <div className="mt-0.5 pl-5 text-xs text-[var(--ink-soft)]">{item.zh}</div>
                       </div>
                     </button>
+                    {!heard && failures[item.id] > 0 && <div role="alert">
+                      音频暂时无法播放。
+                      <button onClick={() => void hear(item)}>重试</button>
+                      {failures[item.id] >= 2 && <button onClick={() => progress.markDone([item.id], true)}>无声读完</button>}
+                    </div>}
+                    {progress.silent.has(item.id) && <small>无声读完</small>}
                   </li>
                 )
               })}

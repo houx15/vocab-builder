@@ -189,6 +189,16 @@ type PaperAccess struct {
 	Assigned    bool
 }
 
+type PhotoReceipt struct {
+	DictationID uuid.UUID
+	Digest      []byte
+}
+
+type ProgressEvent struct {
+	StudentID uuid.UUID
+	EventID   uuid.UUID
+}
+
 type ReadingReceipt struct {
 	ID         uuid.UUID
 	StudentID  uuid.UUID
@@ -281,6 +291,14 @@ type TaskPaper struct {
 	UnitID      string
 	Part        int32
 	DictationID uuid.UUID
+}
+
+type TaskPosition struct {
+	TaskID    uuid.UUID
+	StudentID uuid.UUID
+	UnitID    string
+	Position  json.RawMessage
+	ClientTs  time.Time
 }
 
 type TaskPublication struct {

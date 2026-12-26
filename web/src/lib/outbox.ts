@@ -1,57 +1,15 @@
+import { wordListeners } from './wordUpdates'
+import { openDB, type IDBPDatabase } from 'idb'
 import { useEffect, useState } from 'react'
+import { photoBase64 } from '../dictation/photo'
 import { api, ApiFailure, call, type Schemas } from './api'
 import { uuid } from './rng'
 import { useSession } from './session'
+import type { Attempt } from './types'
 
-/**
- * Unified IndexedDB Outbox + Draft Store for pupil work (Codex 2 & 4):
- * - Outbox entries (readings, dictation photos, self-check verdicts) are keyed individually by `id`
- *   and scoped by `studentId`. Adding B while A is flushing NEVER overwrites B.
- * - Removed ONLY on 2xx success (or idempotent already_published).
- * - 401 keeps entries pending for this studentId until they sign in again.
- * - Network/5xx keeps entries pending and retries automatically on reconnect/focus/login.
- * - Final 4xx refusal marks entry `failed` with server's message so the child sees why.
- * - Drafts persist in-progress dictation photos (with strict byte cap) and self-check verdicts
- *   across page leaves, reloads, offline periods, and tablet background eviction.
- */
-
+export const STORAGE_WARNING = '这台设备存不下，联网交上后再离开'
+export const MAX_PHOTO_DRAFT_TOTAL_BYTES = 4 * 1024 * 1024
 export type DictationVerdict = Schemas['DictationVerdict']
-
-export type OutboxEntry =
-  | {
-      id: string
-      studentId: string
-      kind: 'reading'
-      unitId: string
-      clientTs: string
-      createdAt: number
-      state: 'pending' | 'failed'
-      error?: string
-      code?: string
-    }
-  | {
-      id: string
-      studentId: string
-      kind: 'dictation_photos'
-      dictationId: string
-      photos: string[]
-      createdAt: number
-      state: 'pending' | 'failed'
-      error?: string
-      code?: string
-    }
-  | {
-      id: string
-      studentId: string
-      kind: 'dictation_check'
-      dictationId: string
-      verdicts: DictationVerdict[]
-      createdAt: number
-      state: 'pending' | 'failed'
-      error?: string
-      code?: string
-    }
-
 export interface StoredPhotoDraft {
   id: string
   blob: Blob
@@ -59,395 +17,360 @@ export interface StoredPhotoDraft {
   height: number
   problem: 'dark' | 'blurry' | null
 }
-
-type DraftRecord =
-  | { key: string; studentId: string; kind: 'photos'; dictationId: string; items: StoredPhotoDraft[]; updatedAt: number }
-  | { key: string; studentId: string; kind: 'check'; dictationId: string; verdicts: DictationVerdict[]; updatedAt: number }
-
-const DB_NAME = 'vb-pupil-outbox-v1'
-const DB_VERSION = 1
-const OUTBOX_STORE = 'outbox'
-const DRAFT_STORE = 'drafts'
-
-export const MAX_PHOTO_DRAFT_TOTAL_BYTES = 4 * 1024 * 1024 // 4 MiB total cap across <= 6 photos
-
-// In-memory fallback for environments without IndexedDB (e.g. jsdom unit tests)
-const memOutbox = new Map<string, OutboxEntry>()
-const memDrafts = new Map<string, DraftRecord>()
-
-let dbPromise: Promise<IDBDatabase | null> | null = null
-
-function openDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
-  if (!dbPromise) {
-    dbPromise = new Promise((resolve) => {
-      try {
-        const req = indexedDB.open(DB_NAME, DB_VERSION)
-        req.onupgradeneeded = () => {
-          const db = req.result
-          if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
-            db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' })
-          }
-          if (!db.objectStoreNames.contains(DRAFT_STORE)) {
-            db.createObjectStore(DRAFT_STORE, { keyPath: 'key' })
-          }
-        }
-        req.onsuccess = () => resolve(req.result)
-        req.onerror = () => resolve(null)
-      } catch {
-        resolve(null)
-      }
-    })
-  }
-  return dbPromise
+type Paper = { kind: 'dictation_photos'; photos: (Blob | string)[]; photoIds?: string[] }
+  | { kind: 'dictation_check'; verdicts: DictationVerdict[] }
+type Payload = (Paper & { dictationId: string })
+  | { kind: 'reading'; unitId: string; clientTs: string }
+  | { kind: 'progress'; unitId: string; body: Schemas['UnitProgressUpdate'] }
+  | { kind: 'attempt'; attempt: Attempt }
+  | { kind: 'notice' }
+export type OutboxEntry = Payload & {
+  id: string; studentId: string; taskId?: string; version: string; createdAt: number
+  state: 'pending' | 'failed'; error?: string; code?: string
 }
-
-async function idbPut<T>(storeName: string, value: T): Promise<void> {
-  const db = await openDb()
-  if (!db) {
-    if (storeName === OUTBOX_STORE) {
-      const e = value as unknown as OutboxEntry
-      memOutbox.set(e.id, e)
-    } else {
-      const d = value as unknown as DraftRecord
-      memDrafts.set(d.key, d)
-    }
-    return
-  }
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite')
-    tx.objectStore(storeName).put(value)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-}
-
-async function idbDelete(storeName: string, key: string): Promise<void> {
-  const db = await openDb()
-  if (!db) {
-    if (storeName === OUTBOX_STORE) memOutbox.delete(key)
-    else memDrafts.delete(key)
-    return
-  }
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite')
-    tx.objectStore(storeName).delete(key)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-}
-
-async function idbGet<T>(storeName: string, key: string): Promise<T | null> {
-  const db = await openDb()
-  if (!db) {
-    return ((storeName === OUTBOX_STORE ? memOutbox.get(key) : memDrafts.get(key)) as unknown as T) ?? null
-  }
-  return new Promise<T | null>((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readonly')
-    const req = tx.objectStore(storeName).get(key)
-    req.onsuccess = () => resolve((req.result as T | undefined) ?? null)
-    req.onerror = () => reject(req.error)
-  })
-}
-
-async function idbGetAll<T>(storeName: string): Promise<T[]> {
-  const db = await openDb()
-  if (!db) {
-    const vals = storeName === OUTBOX_STORE ? [...memOutbox.values()] : [...memDrafts.values()]
-    return vals as unknown as T[]
-  }
-  return new Promise<T[]>((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readonly')
-    const req = tx.objectStore(storeName).getAll()
-    req.onsuccess = () => resolve((req.result as T[] | undefined) ?? [])
-    req.onerror = () => reject(req.error)
-  })
-}
-
-// ---------------------------------------------------------------- listeners & online wiring
-
+type Draft = { key: string; studentId: string; updatedAt: number } & (
+  { kind: 'check'; verdicts: DictationVerdict[] } | { kind: 'photos'; items: StoredPhotoDraft[] })
+type Result = { paper?: Schemas['Dictation']; progress?: Schemas['UnitProgress']; error?: ApiFailure; confirmed?: boolean; volatile?: boolean }
+const waiting = new Map<string, Result>()
+const memory = new Map<string, OutboxEntry>()
+const drafts = new Map<string, Draft>()
 const listeners = new Set<() => void>()
-function notify() {
-  listeners.forEach((fn) => fn())
+const notify = () => listeners.forEach(fn => fn())
+const owner = () => useSession.getState().student?.id
+const round = () => new URLSearchParams(location.search).get('task') ?? undefined
+let connection: Promise<IDBPDatabase | null> | undefined
+function db() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
+  return connection ??= openDB('vb-pupil-outbox-v1', 1, {
+    upgrade(d) {
+      d.createObjectStore('outbox', { keyPath: 'id' })
+      d.createObjectStore('drafts', { keyPath: 'key' })
+    },
+  }).catch(() => null)
 }
 
-let listenersWired = false
-function ensureNetworkListeners() {
-  if (listenersWired || typeof window === 'undefined') return
-  listenersWired = true
-  const tryFlush = () => {
-    if (!navigator.onLine) return
-    void flushOutbox()
-  }
-  window.addEventListener('online', tryFlush)
-  window.addEventListener('focus', tryFlush)
+export function hasVolatileWork(studentId: string) {
+  return [...memory.values(), ...drafts.values()].some(e => e.studentId === studentId)
+}
+export function useStorageWarning(studentId?: string) {
+  const [, rerender] = useState(0)
+  useEffect(() => {
+    const update = () => rerender(n => n + 1)
+    listeners.add(update)
+    return () => { listeners.delete(update) }
+  }, [])
+  return studentId && hasVolatileWork(studentId) ? STORAGE_WARNING : ''
 }
 
-// ---------------------------------------------------------------- outbox operations
-
-export async function listOutbox(studentId: string): Promise<OutboxEntry[]> {
-  const all = await idbGetAll<OutboxEntry>(OUTBOX_STORE)
-  return all.filter((e) => e.studentId === studentId).sort((a, b) => a.createdAt - b.createdAt)
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', e => {
+    if (hasVolatileWork(owner() ?? '')) { e.preventDefault(); e.returnValue = true }
+  })
+  for (const name of ['online', 'focus']) window.addEventListener(name, () => void flushOutbox())
 }
 
-export async function dismissOutboxEntry(id: string): Promise<void> {
-  await idbDelete(OUTBOX_STORE, id)
-  notify()
-}
-
-export async function resetOutboxForTests(): Promise<void> {
-  memOutbox.clear()
-  memDrafts.clear()
-  activeFlush = null
-  rerunRequested = false
-  notify()
-}
-
-async function sendEntry(entry: OutboxEntry): Promise<'ok' | 'keep' | { failed: string; code: string }> {
+// IDB transactions resolve only on commit. The in-memory overlay wins over an
+// older stored revision when quota is exceeded, including abort at commit.
+// A close in the same event turn can abort even an already started IDB write.
+// Bridge that short window synchronously. Photos already have a committed draft,
+// so journal only their ordered ids, never serialize Blob contents as JSON.
+const journalPrefix = (sid: string) => 'vb.writing.' + sid + '.'
+function journal(e: OutboxEntry) {
+  const key = journalPrefix(e.studentId) + e.id
   try {
-    if (entry.kind === 'reading') {
-      await call(
-        api.POST('/me/readings', {
-          body: { id: entry.id, unitId: entry.unitId, clientTs: entry.clientTs },
-        }),
-      )
-      return 'ok'
+    const raw = JSON.stringify(e.kind === 'dictation_photos' && e.photoIds ? { ...e, photos: [] } : e)
+    localStorage.setItem(key, raw)
+    return () => {
+      try { if (localStorage.getItem(key) === raw) localStorage.removeItem(key) } catch { /* replay is safe */ }
     }
-    if (entry.kind === 'dictation_photos') {
-      await call(
-        api.POST('/me/dictations/{id}/submit', {
-          params: { path: { id: entry.dictationId } },
-          body: { photos: entry.photos },
-        }),
-      )
-      return 'ok'
-    }
-    await call(
-      api.POST('/me/dictations/{id}/check', {
-        params: { path: { id: entry.dictationId } },
-        body: { verdicts: entry.verdicts },
-      }),
-    )
-    return 'ok'
-  } catch (err) {
-    if (err instanceof ApiFailure) {
-      // 401 -> KEEP pending for this student until they sign in again (Codex 2)
-      if (err.status === 401) return 'keep'
-      // Network or 5xx -> KEEP pending and retry on next online/focus
-      if (err.status === 0 || err.status >= 500) return 'keep'
-      // Account switched mid-flight -> KEEP pending for the original studentId
-      if (err.code === 'account_changed') return 'keep'
-      // Idempotent already_published on dictation_check -> server already recorded it
-      if (entry.kind === 'dictation_check' && err.status === 409 && err.code === 'already_published') {
-        return 'ok'
+  } catch { return undefined }
+}
+
+export async function recoverWrites(sid: string) {
+  const prefix = journalPrefix(sid)
+  try {
+    for (const key of Object.keys(localStorage).filter(k => k.startsWith(prefix))) {
+      const raw = localStorage.getItem(key)
+      if (!raw) continue
+      const e: OutboxEntry = JSON.parse(raw)
+      if (e.studentId !== sid || key !== prefix + e.id) continue
+      if (e.kind === 'dictation_photos' && !e.photos.length) {
+        const items = await loadPhotoDraft(sid, e.dictationId)
+        if (!items.length || JSON.stringify(items.map(p => p.id)) !== JSON.stringify(e.photoIds)) continue
+        e.photos = items.map(p => p.blob)
       }
-      // Final 4xx refusal: surface cleanly to the pupil rather than dropping silently
-      return { failed: err.message, code: err.code }
+      if (localStorage.getItem(key) === raw) await persist(e)
     }
-    return 'keep'
+  } catch { /* unavailable storage, keep the source */ }
+}
+
+async function persist(e: OutboxEntry) {
+  const committed = journal(e)
+  try {
+    const d = await db()
+    if (!d) throw Error()
+    await d.put('outbox', e)
+    committed?.()
+    memory.delete(e.id)
+  } catch { memory.set(e.id, e) }
+  notify()
+  return !memory.has(e.id)
+}
+export async function listOutbox(studentId: string): Promise<OutboxEntry[]> {
+  const all = new Map<string, OutboxEntry>()
+  const d = await db()
+  if (d) for (const e of await d.getAll('outbox').catch(() => [])) all.set(e.id, e)
+  memory.forEach((e, key) => all.set(key, e))
+  return [...all.values()].filter(e => e.studentId === studentId).sort((a, b) => a.createdAt - b.createdAt)
+}
+export async function dismissOutboxEntry(id: string) {
+  const d = await db()
+  if (d) await d.delete('outbox', id)
+  memory.delete(id)
+  notify()
+}
+export async function resetOutboxForTests() {
+  memory.clear()
+  drafts.clear()
+  waiting.clear()
+  notify()
+}
+
+function matches(d: Draft | undefined, e: OutboxEntry) {
+  if (d?.kind === 'check' && e.kind === 'dictation_check') return JSON.stringify(d.verdicts) === JSON.stringify(e.verdicts)
+  return d?.kind === 'photos' && e.kind === 'dictation_photos' &&
+    JSON.stringify(d.items.map(p => p.id)) === JSON.stringify(e.photoIds)
+}
+const quickKey = (id: string) => 'vb.mark.' + id
+function quickDraft(id: string): Draft | undefined {
+  try { return JSON.parse(localStorage.getItem(quickKey(id)) ?? 'null') } catch { return undefined }
+}
+
+// A reply owns exactly one revision. Compare and remove in the same transaction,
+// including when another tab replaced the paper during the request.
+async function settle(e: OutboxEntry, error?: ApiFailure) {
+  const revision = e.version ?? e.id
+  const notice: OutboxEntry | undefined = error && {
+    id: 'notice:' + revision, version: revision, kind: 'notice', studentId: e.studentId,
+    createdAt: e.createdAt, state: 'failed', error: error.message, code: error.code,
+  }
+  const d = await db()
+  const fallback = memory.get(e.id)
+  if (fallback && fallback.version !== e.version) return
+  const clear = !error || error.code === 'already_published'
+  if (d && d.objectStoreNames?.contains('outbox')) {
+    const tx = d.transaction(['outbox', 'drafts'], 'readwrite')
+    const box = tx.objectStore('outbox')
+    const ds = tx.objectStore('drafts')
+    const current = await box.get(e.id)
+    if ((!fallback && (!current || current.version !== e.version)) || (fallback && current?.createdAt > e.createdAt)) {
+      await tx.done
+      return
+    }
+    await box.delete(e.id)
+    if (notice) await box.put(notice)
+    if (clear && matches(await ds.get(e.id), e)) await ds.delete(e.id)
+    await tx.done
+  }
+  if (memory.get(e.id) === fallback) memory.delete(e.id)
+  if (fallback) {
+    try {
+      const key = journalPrefix(e.studentId) + e.id
+      if (JSON.parse(localStorage.getItem(key) ?? 'null')?.version === e.version) localStorage.removeItem(key)
+    } catch { /* unavailable */ }
+  }
+  if ((!d || fallback) && notice) memory.set(notice.id, notice)
+  if (clear && matches(drafts.get(e.id), e)) drafts.delete(e.id)
+  if (clear && e.kind === 'dictation_check' && matches(quickDraft(e.id), e)) {
+    try { localStorage.removeItem(quickKey(e.id)) } catch { /* unavailable */ }
+  }
+  notify()
+}
+
+const running = new Map<string, Promise<boolean>>()
+const again = new Set<string>()
+let attemptOwner: string | null = null
+export function setQueueOwner(id: string | null) { attemptOwner = id }
+let batchMax = 200
+export function setBatchMax(n: number) { batchMax = n }
+const currentOwner = () => owner() ?? attemptOwner
+
+async function send(e: OutboxEntry, batch: OutboxEntry[]) {
+  const headers = { 'X-Pupil-ID': e.studentId }
+  const result = waiting.get(e.version) ?? {}
+  try {
+    switch (e.kind) {
+      case 'attempt': {
+        const attempts = batch.flatMap(x => x.kind === 'attempt' ? [x.attempt] : [])
+        const r = await call(api.POST('/me/attempts:batch', { headers, body: { attempts } }))
+        const ok = new Set([...r.acceptedIds, ...r.duplicateIds])
+        for (const x of batch) {
+          const rejection = r.rejected.find(v => v.id === x.id)
+          if (!ok.has(x.id) && !rejection) return false
+          await settle(x, rejection ? new ApiFailure(400, rejection) : undefined)
+        }
+        if (currentOwner() === e.studentId && r.wordStates.length) wordListeners.forEach(fn => fn(r.wordStates))
+        return true
+      }
+      case 'reading':
+        await call(api.POST('/me/readings', { headers, body: { id: e.id, unitId: e.unitId, clientTs: e.clientTs } }))
+        break
+      case 'progress':
+        result.progress = await call(api.PUT('/me/units/{unitId}/progress', { headers, params: { path: { unitId: e.unitId } }, body: e.body }))
+        break
+      case 'dictation_photos': {
+        const photos = await Promise.all(e.photos.map(p => typeof p === 'string' ? p : photoBase64(p)))
+        result.paper = await call(api.POST('/me/dictations/{id}/submit', { headers, params: { path: { id: e.dictationId } }, body: { photos } }))
+        break
+      }
+      case 'dictation_check':
+        result.paper = await call(api.POST('/me/dictations/{id}/check', { headers, params: { path: { id: e.dictationId } }, body: { verdicts: e.verdicts } }))
+        break
+    }
+    if ('dictationId' in e && (!result.paper || result.paper.id !== e.dictationId ||
+      result.paper.studentId !== e.studentId || result.paper.status === 'assigned')) return false
+    await settle(e)
+    result.confirmed = true
+    return true
+  } catch (err) {
+    if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 ||
+      [401,403,408,429].includes(err.status) || err.code === 'account_changed') return false
+    result.error = err
+    await settle(e, err)
+    return true
   }
 }
 
-let activeFlush: Promise<boolean> | null = null
-let rerunRequested = false
-
-/**
- * Flush all pending outbox entries for the currently signed-in student.
- * Concurrency-safe: if another entry is enqueued while a flush is running,
- * `rerunRequested` forces a fresh pass right after the current pass finishes
- * and individual record puts/deletes never overwrite concurrent additions.
- * Returns true iff zero pending entries remain for the active student.
- */
-export async function flushOutbox(targetStudentId?: string): Promise<boolean> {
-  ensureNetworkListeners()
-  const studentId = targetStudentId ?? useSession.getState().student?.id
-  if (!studentId) return false
-
-  if (activeFlush) {
-    rerunRequested = true
-    await activeFlush
-    // After the active pass completes, check whether anything is still pending for this student
-    const left = (await listOutbox(studentId)).filter((e) => e.state === 'pending')
-    return left.length === 0
-  }
-
-  const run = (async (): Promise<boolean> => {
-    let anySent = false
+export async function flushOutbox(studentId = currentOwner()): Promise<boolean> {
+  if (!studentId || currentOwner() !== studentId) return false
+  const active = running.get(studentId)
+  if (active) { again.add(studentId); return active }
+  const run = async () => {
+    let refresh = false
     try {
       do {
-        rerunRequested = false
-        const currentSid = useSession.getState().student?.id
-        if (!currentSid || currentSid !== studentId) return false
-        const pending = (await listOutbox(studentId)).filter((e) => e.state === 'pending')
-        for (const entry of pending) {
-          if (useSession.getState().student?.id !== studentId) return false
-          const outcome = await sendEntry(entry)
-          if (outcome === 'ok') {
-            await idbDelete(OUTBOX_STORE, entry.id)
-            anySent = true
-            notify()
-          } else if (outcome === 'keep') {
-            // Stop this pass on 401/offline/5xx; keep every pending item untouched
-            rerunRequested = false
-            return false
-          } else {
-            await idbPut(OUTBOX_STORE, {
-              ...entry,
-              state: 'failed',
-              error: outcome.failed,
-              code: outcome.code,
-            } satisfies OutboxEntry)
-            notify()
+        again.delete(studentId)
+        const pending = (await listOutbox(studentId)).filter(e => e.state === 'pending')
+        while (pending.length) {
+          if (currentOwner() !== studentId) return false
+          const e = pending.shift()!
+          const batch = [e]
+          if (e.kind === 'attempt') {
+            while (batch.length < batchMax && pending[0]?.kind === 'attempt') batch.push(pending.shift()!)
           }
+          if (!await send(e, batch)) return false
+          if (e.kind !== 'attempt' && (e.kind !== 'progress' || e.body.readingComplete)) refresh = true
         }
-      } while (rerunRequested)
-
-      const remaining = (await listOutbox(studentId)).filter((e) => e.state === 'pending')
-      return remaining.length === 0
+      } while (again.has(studentId))
+      return true
     } finally {
-      activeFlush = null
-      if (anySent && useSession.getState().student?.id === studentId) {
+      running.delete(studentId)
+      if (refresh && owner() === studentId) {
         void useSession.getState().loadGarden()
         void useSession.getState().loadHome()
       }
     }
-  })()
-
-  activeFlush = run
-  return run
+  }
+  const promise = run().catch(() => false)
+  running.set(studentId, promise)
+  return promise
 }
 
-/**
- * Enqueue a reading completion and attempt immediate delivery.
- * Returns true ONLY when the server has confirmed receipt (never lies on 401 or offline).
- */
-export async function enqueueReading(unitId: string): Promise<boolean> {
-  ensureNetworkListeners()
-  const studentId = useSession.getState().student?.id
-  if (!studentId) return false
-  const entry: OutboxEntry = {
-    id: uuid(),
-    studentId,
-    kind: 'reading',
-    unitId,
-    clientTs: new Date().toISOString(),
-    createdAt: Date.now(),
-    state: 'pending',
+function entry(studentId: string, id: string, payload: Payload): OutboxEntry {
+  return { ...payload, studentId, id, version: uuid(), taskId: round(), createdAt: Date.now(), state: 'pending' }
+}
+async function deliver(e: OutboxEntry) {
+  const result: Result = {}
+  waiting.set(e.version, result)
+  try {
+    result.volatile = !await persist(e)
+    await flushOutbox(e.studentId)
+    return result
+  } finally { waiting.delete(e.version) }
+}
+export function storeAttempt(studentId: string, attempt: Attempt) {
+  return persist(entry(studentId, attempt.id, { kind: 'attempt', attempt }))
+}
+export async function savePosition(studentId: string, unitId: string, body: Schemas['UnitProgressUpdate']) {
+  const eventId = uuid()
+  const e = entry(studentId, eventId, { kind: 'progress', unitId, body: { ...body, eventId } })
+  e.taskId = body.taskId
+  return deliver(e)
+}
+export async function importReadings(studentId: string) {
+  const key = 'vb.readings.pending.' + studentId
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return
+    for (const { id, unitId, clientTs } of JSON.parse(raw)) {
+      if (!await persist(entry(studentId, id, { kind: 'reading', unitId, clientTs }))) return
+    }
+    if (localStorage.getItem(key) === raw) localStorage.removeItem(key)
+  } catch { /* leave source intact */ }
+}
+export async function enqueueReading(unitId: string) {
+  const sid = owner()
+  return !!sid && !!(await deliver(entry(sid, uuid(), { kind: 'reading', unitId, clientTs: new Date().toISOString() }))).confirmed
+}
+export function queuePaper(studentId: string, dictationId: string, paper: Paper) {
+  const key = (paper.kind === 'dictation_check' ? 'check:' : 'photos:') + studentId + ':' + dictationId
+  return deliver(entry(studentId, key, { ...paper, dictationId }))
+}
+export async function enqueueDictationCheck(id: string, verdicts: DictationVerdict[]) {
+  const sid = owner()
+  return !!sid && !!(await queuePaper(sid, id, { kind: 'dictation_check', verdicts })).confirmed
+}
+export async function enqueueDictationPhotos(id: string, photos: string[]) {
+  const sid = owner()
+  return !!sid && !!(await queuePaper(sid, id, { kind: 'dictation_photos', photos })).confirmed
+}
+
+async function draft(key: string): Promise<Draft | undefined> {
+  const d = await db()
+  return drafts.get(key) ?? quickDraft(key) ?? await d?.get('drafts', key).catch(() => undefined)
+}
+async function saveDraft(rec: Draft) {
+  if (rec.kind === 'check') {
+    // The tab can close synchronously after a toggle, before IDB even opens.
+    try { localStorage.setItem(quickKey(rec.key), JSON.stringify(rec)) } catch { /* IDB below */ }
   }
-  await idbPut(OUTBOX_STORE, entry)
+  try {
+    const d = await db()
+    if (!d) throw Error()
+    await d.put('drafts', rec)
+    drafts.delete(rec.key)
+  } catch { drafts.set(rec.key, rec) }
   notify()
-  await flushOutbox(studentId)
-  // Verify THIS specific entry was removed (confirmed 2xx) rather than kept or failed
-  const stillThere = await idbGet<OutboxEntry>(OUTBOX_STORE, entry.id)
-  return stillThere === null
 }
-
-/**
- * Enqueue dictation photos for guaranteed background submission when offline/5xx.
- */
-export async function enqueueDictationPhotos(dictationId: string, photos: string[]): Promise<boolean> {
-  ensureNetworkListeners()
-  const studentId = useSession.getState().student?.id
-  if (!studentId) return false
-  const entry: OutboxEntry = {
-    id: `photos:${studentId}:${dictationId}`,
-    studentId,
-    kind: 'dictation_photos',
-    dictationId,
-    photos,
-    createdAt: Date.now(),
-    state: 'pending',
-  }
-  await idbPut(OUTBOX_STORE, entry)
-  notify()
-  await flushOutbox(studentId)
-  const stillThere = await idbGet<OutboxEntry>(OUTBOX_STORE, entry.id)
-  return stillThere === null
+export async function loadCheckDraft(sid: string, id: string) {
+  const d = await draft('check:' + sid + ':' + id)
+  return d?.kind === 'check' ? d.verdicts : null
 }
-
-/**
- * Enqueue self-check verdicts for guaranteed background submission when offline/5xx.
- */
-export async function enqueueDictationCheck(dictationId: string, verdicts: DictationVerdict[]): Promise<boolean> {
-  ensureNetworkListeners()
-  const studentId = useSession.getState().student?.id
-  if (!studentId) return false
-  const entry: OutboxEntry = {
-    id: `check:${studentId}:${dictationId}`,
-    studentId,
-    kind: 'dictation_check',
-    dictationId,
-    verdicts,
-    createdAt: Date.now(),
-    state: 'pending',
-  }
-  await idbPut(OUTBOX_STORE, entry)
-  notify()
-  await flushOutbox(studentId)
-  const stillThere = await idbGet<OutboxEntry>(OUTBOX_STORE, entry.id)
-  return stillThere === null
+export async function loadPhotoDraft(sid: string, id: string) {
+  const d = await draft('photos:' + sid + ':' + id)
+  return d?.kind === 'photos' ? d.items : []
 }
-
-// ---------------------------------------------------------------- drafts (photos & self-check)
-
-const photoDraftKey = (studentId: string, dictationId: string) => `photos:${studentId}:${dictationId}`
-const checkDraftKey = (studentId: string, dictationId: string) => `check:${studentId}:${dictationId}`
-
-export async function loadPhotoDraft(studentId: string, dictationId: string): Promise<StoredPhotoDraft[]> {
-  const rec = await idbGet<DraftRecord>(DRAFT_STORE, photoDraftKey(studentId, dictationId))
-  return rec && rec.kind === 'photos' ? rec.items : []
+export function saveCheckDraft(studentId: string, id: string, verdicts: DictationVerdict[]) {
+  return saveDraft({ key: 'check:' + studentId + ':' + id, studentId, updatedAt: Date.now(), kind: 'check', verdicts })
 }
-
-export async function savePhotoDraft(studentId: string, dictationId: string, items: StoredPhotoDraft[]): Promise<boolean> {
-  if (items.length === 0) {
-    await clearPhotoDraft(studentId, dictationId)
-    return true
-  }
-  const totalBytes = items.reduce((sum, p) => sum + p.blob.size, 0)
-  if (totalBytes > MAX_PHOTO_DRAFT_TOTAL_BYTES) {
+export async function savePhotoDraft(studentId: string, id: string, items: StoredPhotoDraft[]) {
+  const rec: Draft = { key: 'photos:' + studentId + ':' + id, studentId, updatedAt: Date.now(), kind: 'photos', items }
+  if (items.reduce((n, x) => n + x.blob.size, 0) > MAX_PHOTO_DRAFT_TOTAL_BYTES) {
+    drafts.set(rec.key, rec)
+    notify()
     return false
   }
-  await idbPut<DraftRecord>(DRAFT_STORE, {
-    key: photoDraftKey(studentId, dictationId),
-    studentId,
-    kind: 'photos',
-    dictationId,
-    items,
-    updatedAt: Date.now(),
-  })
+  await saveDraft(rec)
   return true
 }
-
-export async function clearPhotoDraft(studentId: string, dictationId: string): Promise<void> {
-  await idbDelete(DRAFT_STORE, photoDraftKey(studentId, dictationId))
+export async function clearDictationDrafts(sid: string, id: string) {
+  const d = await db()
+  for (const key of ['photos:' + sid + ':' + id, 'check:' + sid + ':' + id]) {
+    drafts.delete(key)
+    try { localStorage.removeItem(quickKey(key)) } catch { /* unavailable */ }
+    await d?.delete('drafts', key)
+  }
 }
-
-export async function loadCheckDraft(studentId: string, dictationId: string): Promise<DictationVerdict[] | null> {
-  const rec = await idbGet<DraftRecord>(DRAFT_STORE, checkDraftKey(studentId, dictationId))
-  return rec && rec.kind === 'check' ? rec.verdicts : null
-}
-
-export async function saveCheckDraft(studentId: string, dictationId: string, verdicts: DictationVerdict[]): Promise<void> {
-  await idbPut<DraftRecord>(DRAFT_STORE, {
-    key: checkDraftKey(studentId, dictationId),
-    studentId,
-    kind: 'check',
-    dictationId,
-    verdicts,
-    updatedAt: Date.now(),
-  })
-}
-
-export async function clearCheckDraft(studentId: string, dictationId: string): Promise<void> {
-  await idbDelete(DRAFT_STORE, checkDraftKey(studentId, dictationId))
-}
-
-export async function clearDictationDrafts(studentId: string, dictationId: string): Promise<void> {
-  await Promise.all([clearPhotoDraft(studentId, dictationId), clearCheckDraft(studentId, dictationId)])
-}
-
-// ---------------------------------------------------------------- React summary hook
-
 export function useOutboxSummary(studentId: string | undefined) {
   const [entries, setEntries] = useState<OutboxEntry[]>([])
 
@@ -470,10 +393,14 @@ export function useOutboxSummary(studentId: string | undefined) {
     }
   }, [studentId])
 
-  const pendingCount = entries.filter((e) => e.state === 'pending').length
-  const failedItems = entries.filter((e) => e.state === 'failed')
+  const mine = entries.filter(e => e.studentId === studentId)
+  const pendingCount = new Set(mine.filter(e => e.state === 'pending').map(e =>
+    e.kind === 'progress' ? [e.taskId, e.unitId, e.body.position.reading ? 'read' : 'learn'].join(':')
+      : e.kind === 'attempt' ? [e.taskId, e.attempt.unitId, 'learn'].join(':') : e.id)).size
+  const failedItems = mine.filter((e) => e.state === 'failed')
 
   return {
+    entries: mine,
     pendingCount,
     failedItems,
     dismissFailed: (id: string) => void dismissOutboxEntry(id),

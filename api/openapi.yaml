@@ -1731,6 +1731,7 @@ components:
     ModuleResult:
       type: "object"
       properties:
+        position: { $ref: '#/components/schemas/UnitPosition' }
         unitId: {"type": "string"}
         module: {"type": "string"}
         completedAt: {"type": "string", "format": "date-time", "nullable": true}
@@ -2574,6 +2575,9 @@ components:
       type: object
       required: [position, clientTs]
       properties:
+        taskId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        readingComplete: { type: boolean }
         position: { $ref: '#/components/schemas/UnitPosition' }
         timeSpentDeltaMs:
           type: integer

@@ -56,7 +56,7 @@ export const useTeacherAuth = create<TeacherAuth>()((set, get) => ({
       void flushPendingLogout()
       return Promise.resolve()
     }
-    // No CSRF cookie ⇒ no session (it is set on login and cleared on logout); skip the 401 round-trip.
+    // No CSRF cookie ⇒ no session; skip the 401 round-trip.
     if (!/(?:^|;\s*)vb_csrf=/.test(document.cookie)) {
       setExpectedAccount(null)
       forget()
@@ -93,7 +93,6 @@ export const useTeacherAuth = create<TeacherAuth>()((set, get) => ({
   login: async (body) => {
     const epoch = ++authEpoch
     restoring = null
-    if (hasPendingLogout()) await flushPendingLogout()
     const session = await call(api.POST('/auth/teacher/login', { body }))
     clearPendingLogout()
     if (epoch !== authEpoch) return session
@@ -113,7 +112,7 @@ export const useTeacherAuth = create<TeacherAuth>()((set, get) => ({
     forget()
     broadcastAccountChange(null)
     set({ status: 'out', session: null })
-    await flushPendingLogout()
+    void flushPendingLogout()
   },
   expire: () => {
     if (!get().session) return

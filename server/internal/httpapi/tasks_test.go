@@ -540,6 +540,12 @@ func TestGetPupilHomeBundle(t *testing.T) {
 	})
 	want(t, task, 200, "create ranked task")
 
+	// An earlier-due read-only task must never mask the word ranking.
+	want(t, w.t1.post(v1+"tasks", map[string]any{
+		"requestId": uuid.NewString(), "studentIds": ids, "rankEnabled": true,
+		"dueDate": e.clock().Add(36 * time.Hour).Format("2006-01-02"),
+		"units":   []any{map[string]any{"unitId": unitB1, "modules": []string{"read"}}},
+	}), 200, "read-only task")
 	// Before 5th pupil completes, bundle returns home+garden+tasks+dictations with ranking.visible=false
 	b1 := pupils[0].get(v1 + "me/pupil-home")
 	want(t, b1, 200, "pupil-home before ranking")
@@ -569,4 +575,71 @@ func TestGetPupilHomeBundle(t *testing.T) {
 	if b2.body["ranking"].(map[string]any)["visible"] != true {
 		t.Fatalf("expected ranking visible after 5 finishers")
 	}
+}
+
+func TestPupilProgressRounds(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	st, other := e.client(), e.client()
+	st.loginStudent(w.s1num, w.s1pw)
+	other.loginStudent(w.s2num, w.s2pw)
+	path := v1 + "me/units/" + unitID + "/progress"
+	task := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "read", "learn"))
+	want(t, task, 200, "task")
+	now := e.clock()
+	want(t, st.put(path, map[string]any{"clientTs": now, "position": map[string]any{"stepIndex": 42}}), 200, "self")
+	body := map[string]any{"clientTs": now, "position": map[string]any{"stepIndex": 1}, "taskId": task.body["id"], "timeSpentDeltaMs": 10, "eventId": uuid.NewString()}
+	want(t, other.put(path, body), 404, "another pupil")
+	for i := 0; i < 2; i++ {
+		r := st.put(path, body)
+		want(t, r, 200, "task save and replay")
+		if r.body["timeSpentMs"] != float64(10) {
+			t.Fatal("counted twice")
+		}
+	}
+	for i, read := range [][]int{{1}, {0}, {0, 1}} {
+		body["position"] = map[string]any{"reading": map[string]any{"key": "two", "read": read, "total": 2}}
+		body["eventId"] = uuid.NewString()
+		body["readingComplete"] = i == 2
+		r := st.put(path, body)
+		want(t, r, 200, "merge")
+		if i == 1 && len(r.body["position"].(map[string]any)["reading"].(map[string]any)["read"].([]any)) != 2 {
+			t.Fatal("lost other device")
+		}
+	}
+	want(t, st.put(path, body), 200, "receipt replay")
+	if e.count("SELECT count(*) FROM reading_receipts") != 1 {
+		t.Fatal("duplicate receipt")
+	}
+	home := st.get(v1 + "me/home")
+	for _, it := range home.body["units"].([]any) {
+		u := it.(map[string]any)
+		if u["unitId"] == unitID && u["position"].(map[string]any)["stepIndex"] != float64(42) {
+			t.Fatal("moved self cursor")
+		}
+	}
+	pupil := objAt(objAt(st.get(v1+"me/tasks").body, "tasks", 0), "recipients", 0)
+	if objAt(pupil, "items", 0)["position"].(map[string]any)["stepIndex"] != float64(1) {
+		t.Fatal("lost task cursor")
+	}
+}
+
+func TestDeviceSessionReplacement(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	c := e.client()
+	c.loginStudent(w.s1num, w.s1pw)
+	if e.count("SELECT count(*) FROM sessions WHERE user_type='student'") != 1 {
+		t.Fatal("initial login")
+	}
+	c.loginStudent(w.s2num, w.s2pw)
+	if e.count("SELECT count(*) FROM sessions WHERE user_type='student'") != 1 {
+		t.Fatal("previous session still live")
+	}
+	r := c.post(v1+"auth/logout", nil)
+	want(t, r, 204, "logout")
+	if len(r.header.Values("Set-Cookie")) != 0 {
+		t.Fatal("late response would clear a newer session")
+	}
+	want(t, c.get(v1+"auth/me"), 401, "ended on server")
 }

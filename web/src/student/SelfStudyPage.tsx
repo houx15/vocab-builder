@@ -1,3 +1,4 @@
+import { useOutboxSummary } from '../lib/outbox'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
@@ -18,6 +19,7 @@ import { StudentShell } from './StudentShell'
  */
 export function SelfStudyPage() {
   const home = useSession((s) => s.home)
+  const { entries } = useOutboxSummary(useSession(s => s.student?.id))
   const [index, setIndex] = useState<ContentIndex | null>(null)
   const [catErr, setCatErr] = useState(false)
   const [switchingBook, setSwitchingBook] = useState<string | null>(null)
@@ -190,7 +192,7 @@ export function SelfStudyPage() {
           <div className="self-study-unit-grid">
             {units.map((u) => {
               const state = home.units.find((x) => x.unitId === u.unit.id)
-              const readDone = hasFinishedReading(state?.position?.reading)
+              const readDone = !!state?.position?.readCompleted || hasFinishedReading(state?.position?.reading) || entries.some(e => e.kind === 'progress' && e.unitId === u.unit.id && e.body.readingComplete)
               const mastered = (state?.wordCounts?.mastered ?? 0) + (state?.wordCounts?.graduated ?? 0)
               const total = state?.wordCounts?.total ?? u.wordCount
               const completed = state?.status === 'completed'
@@ -247,6 +249,7 @@ export function UnitHubPage() {
   const { bookId = '', unitId = '' } = useParams()
   const navigate = useNavigate()
   const home = useSession((s) => s.home)
+  const { entries } = useOutboxSummary(useSession(s => s.student?.id))
 
   const [pack, setPack] = useState<Pack | null>(null)
   const [packErr, setPackErr] = useState(false)
@@ -274,7 +277,7 @@ export function UnitHubPage() {
 
   const unitState = home?.units.find((u) => u.unitId === unitId)
   const book = home?.books.find((b) => b.bookId === bookId)
-  const readDone = hasFinishedReading(unitState?.position?.reading)
+  const readDone = !!unitState?.position?.readCompleted || hasFinishedReading(unitState?.position?.reading) || entries.some(e => e.kind === 'progress' && e.unitId === unitId && e.body.readingComplete)
   const mastered = (unitState?.wordCounts?.mastered ?? 0) + (unitState?.wordCounts?.graduated ?? 0)
   const total = unitState?.wordCounts?.total ?? pack?.words.length ?? 0
   const learnDone = unitState?.status === 'completed' || (total > 0 && mastered >= total)

@@ -59,6 +59,7 @@ export function SproutHabitat({
     )
   }
 
+  if (!garden) return null
   const kind: SproutKind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
   const leaves = garden?.leaves ?? 0
   const stage = stageFromLeaves(leaves)
