@@ -1,23 +1,25 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Brand } from '../components/Brand'
+import { LoadingState } from '../components/DesignPrimitives'
 import { Icon, type IconName } from '../components/Icon'
 import { setUnauthorizedHandler } from '../lib/api'
 import { useTeacherAuth } from './auth'
 import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useGroups, useStudents, useTasks, useTeacherBase } from './data'
-import { AssignPage } from './pages/AssignPage'
-import { BookTestPage } from './pages/BookTests'
-import { ContentPage } from './pages/ContentPage'
-import { CredentialSheetPage } from './pages/CredentialSheetPage'
-import { DictationReviewPage } from './pages/DictationReviewPage'
 import { OverviewPage } from './pages/OverviewPage'
-import { StudentDetailPage } from './pages/StudentDetailPage'
-import { StudentsPage } from './pages/StudentsPage'
-import { TaskDetailPage } from './pages/TaskDetailPage'
-import { TaskReportPage } from './pages/TaskReportPage'
-import { TeacherPrintPage } from './pages/TeacherPrintPage'
 import { Field, Spinner, TButton, TextInput } from './ui'
 import './teacher.css'
+
+const AssignPage = lazy(() => import('./pages/AssignPage').then((m) => ({ default: m.AssignPage })))
+const BookTestPage = lazy(() => import('./pages/BookTests').then((m) => ({ default: m.BookTestPage })))
+const ContentPage = lazy(() => import('./pages/ContentPage').then((m) => ({ default: m.ContentPage })))
+const CredentialSheetPage = lazy(() => import('./pages/CredentialSheetPage').then((m) => ({ default: m.CredentialSheetPage })))
+const DictationReviewPage = lazy(() => import('./pages/DictationReviewPage').then((m) => ({ default: m.DictationReviewPage })))
+const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage').then((m) => ({ default: m.StudentDetailPage })))
+const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })))
+const TaskDetailPage = lazy(() => import('./pages/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })))
+const TaskReportPage = lazy(() => import('./pages/TaskReportPage').then((m) => ({ default: m.TaskReportPage })))
+const TeacherPrintPage = lazy(() => import('./pages/TeacherPrintPage').then((m) => ({ default: m.TeacherPrintPage })))
 
 /**
  * Teacher area (redesigned 4-tab workspace). Mounted at `/teacher/*`.
@@ -38,27 +40,29 @@ export function TeacherApp() {
   return (
     <TeacherBaseContext.Provider value={base}>
       <div className="teacher-root select-text">
-        <Routes>
-          <Route path="login" element={<LoginPage />} />
-          <Route element={<RequireAuth />}>
-            <Route path="credentials/:batchId?" element={<CredentialSheetPage />} />
-            <Route path="print" element={<TeacherPrintPage />} />
-            <Route element={<TeacherLayout />}>
-              <Route index element={<Navigate to={`${base}/data`} replace />} />
-              <Route path="today" element={<Navigate to={`${base}/data`} replace />} />
-              <Route path="data" element={<OverviewPage />} />
-              <Route path="tasks/:taskId" element={<TaskDetailPage />} />
-              <Route path="reports/:taskId" element={<TaskReportPage />} />
-              <Route path="assign" element={<AssignPage />} />
-              <Route path="content" element={<ContentPage />} />
-              <Route path="students" element={<StudentsPage />} />
-              <Route path="students/:studentId" element={<StudentDetailPage />} />
-              <Route path="dictation/review/:id" element={<DictationReviewPage />} />
-              <Route path="tests/:testId" element={<BookTestPage />} />
-              <Route path="*" element={<Navigate to={`${base}/data`} replace />} />
+        <Suspense fallback={<div className="mx-auto max-w-[1220px] p-6"><LoadingState rows={3} /></div>}>
+          <Routes>
+            <Route path="login" element={<LoginPage />} />
+            <Route element={<RequireAuth />}>
+              <Route path="credentials/:batchId?" element={<CredentialSheetPage />} />
+              <Route path="print" element={<TeacherPrintPage />} />
+              <Route element={<TeacherLayout />}>
+                <Route index element={<Navigate to={`${base}/data`} replace />} />
+                <Route path="today" element={<Navigate to={`${base}/data`} replace />} />
+                <Route path="data" element={<OverviewPage />} />
+                <Route path="tasks/:taskId" element={<TaskDetailPage />} />
+                <Route path="reports/:taskId" element={<TaskReportPage />} />
+                <Route path="assign" element={<AssignPage />} />
+                <Route path="content" element={<ContentPage />} />
+                <Route path="students" element={<StudentsPage />} />
+                <Route path="students/:studentId" element={<StudentDetailPage />} />
+                <Route path="dictation/review/:id" element={<DictationReviewPage />} />
+                <Route path="tests/:testId" element={<BookTestPage />} />
+                <Route path="*" element={<Navigate to={`${base}/data`} replace />} />
+              </Route>
             </Route>
-          </Route>
-        </Routes>
+          </Routes>
+        </Suspense>
       </div>
     </TeacherBaseContext.Provider>
   )

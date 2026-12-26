@@ -15,41 +15,49 @@ import {
 import { Icon } from '../../components/Icon'
 import {
   errMessage,
+  invalidate,
   setStudentCheckin,
   useContentIndex,
   useGroups,
+  useMarkingQueue,
   useStudents,
   useTasks,
   useTeacherBase,
   type TaskPeriodQuery,
 } from '../data'
+import { fmtDateTime } from '../format'
 import { addDays, dateInTz, fmtDue, fmtPct, fmtTodayHeading, taskHeading, uniqueModules } from '../taskFormat'
 import type { TaskCard } from '../types'
 
-type PeriodKey = 'active' | 'last7' | 'last30' | 'all'
+type Period = 'active' | 'last7' | 'last30' | 'all'
 
 export function OverviewPage() {
   const base = useTeacherBase()
   const nav = useNavigate()
-  const [period, setPeriod] = useState<PeriodKey>('active')
+  const [period, setPeriod] = useState<Period>('active')
   const [now] = useState(() => new Date())
   const [groupId, setGroupId] = useState<string>('')
   const [checkinOpen, setCheckinOpen] = useState(false)
   const [checkinBusy, setCheckinBusy] = useState<string | null>(null)
   const [checkinErr, setCheckinErr] = useState<string | null>(null)
+  const [queueOpen, setQueueOpen] = useState(false)
+  const [queueTab, setQueueTab] = useState<'submitted' | 'published'>('submitted')
 
+  // Pass groupId directly to GET /tasks so weakWords follow BOTH class and period (Finding 9)
   const query = useMemo<TaskPeriodQuery>(() => {
     const today = dateInTz(now)
-    if (period === 'active') return { scope: 'active' }
-    if (period === 'last7') return { from: addDays(today, -7), to: addDays(today, -1) }
-    if (period === 'last30') return { from: addDays(today, -30), to: today }
-    return { scope: 'all' }
-  }, [period, now])
+    const g = groupId ? { groupId } : {}
+    if (period === 'active') return { ...g, scope: 'active' }
+    if (period === 'last7') return { ...g, from: addDays(today, -7), to: addDays(today, -1) }
+    if (period === 'last30') return { ...g, from: addDays(today, -30), to: today }
+    return { ...g, scope: 'all' }
+  }, [period, groupId, now])
 
   const tasksQ = useTasks(query)
   const groupsQ = useGroups()
   const studentsQ = useStudents()
   const idxQ = useContentIndex()
+  const queueQ = useMarkingQueue(queueTab, queueOpen)
 
   const overview = tasksQ.data
   const groups = useMemo(() => groupsQ.data?.items ?? [], [groupsQ.data])
@@ -78,46 +86,62 @@ export function OverviewPage() {
   }, [students, groupId])
 
   const inactiveList = useMemo(() => {
-    return (overview?.inactive ?? []).flatMap(({ studentId, missedDays, neverStarted }) => {
-      const student = studentMap.get(studentId)
-      if (!student || (groupId && !student.groupIds.includes(groupId))) return []
-      return [{ student, missedDays, neverStarted }]
-    })
+    const list = overview?.inactive ?? []
+    return list
+      .map((item) => {
+        const student = studentMap.get(item.studentId)
+        return student ? { ...item, student } : null
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x && (!groupId || x.student.groupIds.includes(groupId)))
   }, [overview, studentMap, groupId])
 
   const stats = useMemo(() => {
     let urgentNotStarted = 0
-    let pendingMark = 0
     let closedTotal = 0
     let closedOnTime = 0
+    let closedUnfinished = 0
     let closedCount = 0
-    let firstPendingTaskId: string | null = null
+    let totalRecipients = 0
+    let totalDone = 0
+    let totalOnTime = 0
     let firstUrgentTaskId: string | null = null
     const nowMs = now.getTime()
     for (const t of visibleTasks) {
       const due = fmtDue(t.dueAt, tz)
-      if (due.urgent && !t.cancelledAt) {
-        urgentNotStarted += t.notStarted
-        if (!firstUrgentTaskId && t.notStarted > 0) firstUrgentTaskId = t.id
+      if (!t.cancelledAt) {
+        totalRecipients += t.total
+        totalDone += t.done
+        totalOnTime += t.onTime
+        if (due.urgent) {
+          urgentNotStarted += t.notStarted
+          if (!firstUrgentTaskId && t.notStarted > 0) firstUrgentTaskId = t.id
+        }
+        if (t.dueAt && new Date(t.dueAt).getTime() <= nowMs) {
+          closedCount++
+          closedTotal += t.total
+          closedOnTime += t.onTime
+          closedUnfinished += Math.max(0, t.total - t.done)
+        }
       }
-      pendingMark += t.pendingMark
-      if (t.dueAt && new Date(t.dueAt).getTime() <= nowMs && !t.cancelledAt) {
-        closedCount++
-        closedTotal += t.total
-        closedOnTime += t.onTime
-      }
-      if (!firstPendingTaskId && t.pendingMark > 0) firstPendingTaskId = t.id
     }
     const onTimeRate = closedCount > 0 && closedTotal > 0 ? Math.round((closedOnTime / closedTotal) * 100) : null
+    const periodUnfinished = Math.max(0, totalRecipients - totalDone)
     return {
       urgentNotStarted,
-      pendingMark: groupId ? pendingMark : (overview?.pendingMark ?? pendingMark),
+      // Global pendingMark across all papers (task papers + standalone + redo), Finding 4
+      pendingMark: overview?.pendingMark ?? 0,
       onTimeRate,
       closedCount,
-      firstPendingTaskId,
+      closedOnTime,
+      closedTotal,
+      closedUnfinished,
+      totalRecipients,
+      totalDone,
+      totalOnTime,
+      periodUnfinished,
       firstUrgentTaskId,
     }
-  }, [visibleTasks, groupId, overview, tz, now])
+  }, [visibleTasks, overview, tz, now])
 
   const checkedInVisible = useMemo(
     () => visibleStudents.filter((s) => checkedInSet.has(s.id)).length,
@@ -138,6 +162,7 @@ export function OverviewPage() {
   }
 
   const noStudentsYet = studentsQ.data != null && students.length === 0
+  const isPastPeriod = period !== 'active'
 
   return (
     <div>
@@ -154,7 +179,8 @@ export function OverviewPage() {
                   <span>{visibleTasks.length} 项任务</span>
                 </>
               )}
-              {visibleStudents.length > 0 && (
+              {/* Only show check-in count once overview has loaded (avoid false 0/49 flash) */}
+              {overview && visibleStudents.length > 0 && (
                 <>
                   <span aria-hidden>·</span>
                   <button
@@ -208,8 +234,18 @@ export function OverviewPage() {
         </div>
       )}
 
+      {/* Stale-data refresh warning banner (Finding 10) */}
+      {tasksQ.error && overview && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e8c6ba] bg-[var(--terra-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--terra-ink)]">
+          <span>刷新失败（{tasksQ.error}），以下为上次数据</span>
+          <ActionButton size="sm" variant="secondary" onClick={() => invalidate('tasks:')}>
+            重试
+          </ActionButton>
+        </div>
+      )}
+
       {tasksQ.error && !overview ? (
-        <ErrorState message={tasksQ.error} onRetry={() => setPeriod((p) => p)} />
+        <ErrorState message={tasksQ.error} onRetry={() => invalidate('tasks:')} />
       ) : !overview ? (
         <LoadingState rows={3} />
       ) : noStudentsYet ? (
@@ -228,9 +264,23 @@ export function OverviewPage() {
         </div>
       ) : (
         <>
-          {/* 3-second attention strip */}
+          {/* 3-second attention strip (adapts cleanly for active vs past periods) */}
           <section className="t-att-grid" aria-label="关键提醒">
-            {stats.urgentNotStarted > 0 ? (
+            {isPastPeriod ? (
+              <div className="t-att-card calm">
+                <span className="t-att-ico">
+                  <Icon name="check-circle" size={20} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[20px] font-bold leading-none text-[var(--brand)] tabular-nums">
+                    {stats.totalRecipients > 0 ? `${stats.totalOnTime}/${stats.totalRecipients}` : '0 项'}
+                  </div>
+                  <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">
+                    {stats.totalRecipients > 0 ? '按时完成人次' : '该时段无任务'}
+                  </div>
+                </div>
+              </div>
+            ) : stats.urgentNotStarted > 0 ? (
               <button
                 type="button"
                 disabled={!stats.firstUrgentTaskId}
@@ -262,47 +312,65 @@ export function OverviewPage() {
               </div>
             )}
 
+            {/* Global marking queue card (Finding 4: opens ALL pending & published papers including standalone & redo) */}
             <button
               type="button"
-              disabled={!stats.firstPendingTaskId}
-              onClick={() => stats.firstPendingTaskId && nav(`${base}/tasks/${stats.firstPendingTaskId}?filter=review`)}
-              className={`t-att-card review ${stats.firstPendingTaskId ? 'interactive' : ''}`}
+              onClick={() => {
+                setQueueTab('submitted')
+                setQueueOpen(true)
+              }}
+              className="t-att-card review interactive"
             >
               <span className="t-att-ico">
                 <Icon name="photo-check" size={20} />
               </span>
               <div className="min-w-0">
-                <div className="text-[21px] font-bold leading-none text-[var(--sun-ink)] tabular-nums">{stats.pendingMark} 份</div>
+                <div className="text-[21px] font-bold leading-none text-[var(--sun-ink)] tabular-nums">
+                  {stats.pendingMark} 份
+                  {tasksQ.error && <span className="ml-1 text-[11px] font-normal">(旧)</span>}
+                </div>
                 <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">听写待复核</div>
               </div>
-              {stats.firstPendingTaskId && (
-                <span className="ml-auto hidden items-center gap-0.5 text-[12.5px] font-semibold text-[var(--sun-ink)] sm:inline-flex">
-                  去批改 <Icon name="arrow-right" size={13} />
-                </span>
-              )}
+              <span className="ml-auto hidden items-center gap-0.5 text-[12.5px] font-semibold text-[var(--sun-ink)] sm:inline-flex">
+                {stats.pendingMark > 0 ? '去批改' : '批改记录'} <Icon name="arrow-right" size={13} />
+              </span>
             </button>
 
-            <div className="t-att-card calm hidden md:flex">
-              <span className="t-att-ico">
-                <Icon name="check-circle" size={20} />
-              </span>
-              <div className="min-w-0">
-                <div className="text-[21px] font-bold leading-none text-[var(--brand)] tabular-nums">
-                  {stats.onTimeRate != null ? `${stats.onTimeRate}%` : `${visibleTasks.length} 项`}
-                </div>
-                <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">
-                  {stats.onTimeRate != null ? '按时完成率' : '进行中任务'}
+            {isPastPeriod ? (
+              <div className={`t-att-card hidden md:flex ${stats.periodUnfinished > 0 ? 'urgent' : 'calm'}`}>
+                <span className="t-att-ico">
+                  <Icon name={stats.periodUnfinished > 0 ? 'alert-dot' : 'check-circle'} size={20} />
+                </span>
+                <div className="min-w-0">
+                  <div className={`text-[21px] font-bold leading-none tabular-nums ${stats.periodUnfinished > 0 ? 'text-[var(--terra-ink)]' : 'text-[var(--brand)]'}`}>
+                    {stats.periodUnfinished} 人次
+                  </div>
+                  <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">未完成</div>
                 </div>
               </div>
-              {visibleTasks[0] && (
-                <Link
-                  to={`${base}/reports/${visibleTasks[0].id}`}
-                  className="ml-auto inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--brand)] hover:underline"
-                >
-                  报告 <Icon name="share" size={13} />
-                </Link>
-              )}
-            </div>
+            ) : (
+              <div className="t-att-card calm hidden md:flex">
+                <span className="t-att-ico">
+                  <Icon name="check-circle" size={20} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[21px] font-bold leading-none text-[var(--brand)] tabular-nums">
+                    {stats.onTimeRate != null ? `${stats.onTimeRate}%` : `${visibleTasks.length} 项`}
+                  </div>
+                  <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">
+                    {stats.onTimeRate != null ? '按时完成率' : '进行中任务'}
+                  </div>
+                </div>
+                {visibleTasks[0] && (
+                  <Link
+                    to={`${base}/reports/${visibleTasks[0].id}`}
+                    className="ml-auto inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--brand)] hover:underline"
+                  >
+                    报告 <Icon name="share" size={13} />
+                  </Link>
+                )}
+              </div>
+            )}
           </section>
 
           {/* Main 2-column grid */}
@@ -340,7 +408,7 @@ export function OverviewPage() {
               )}
             </div>
 
-            {/* Right column: weak words + 3+ days inactive */}
+            {/* Right column: weak words (scoped by class & period) + 好几天没学 */}
             <aside className="flex flex-col gap-3.5">
               <div className="y-card p-4">
                 <div className="mb-2 flex items-center justify-between">
@@ -380,17 +448,18 @@ export function OverviewPage() {
                 <div className="y-card p-4">
                   <div className="mb-2 flex items-center justify-between">
                     <h2 className="text-[14.5px] font-bold text-ink">好几天没学</h2>
-                    <span className="text-xs text-[var(--ink-muted)]">3 天以上</span>
+                    <span className="text-xs text-[var(--ink-muted)] tabular-nums">{inactiveList.length} 人</span>
                   </div>
                   <ul className="divide-y divide-[#f0eadc]">
-                    {inactiveList.slice(0, 5).map(({ student: s, missedDays, neverStarted }) => {
+                    {inactiveList.slice(0, 6).map(({ student: s, missedDays, neverStarted }) => {
                       const clsName = s.groupIds[0] ? groupNameById.get(s.groupIds[0]) : undefined
                       return (
                         <li key={s.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
                           <div className="min-w-0">
                             <div className="truncate text-[13.5px] font-semibold text-ink">{s.displayName}</div>
-                            <div className="truncate text-xs text-[var(--ink-soft)]">
-                              {clsName ? `${clsName} · ` : ''}{neverStarted ? `建号 ${missedDays} 天，尚未开始` : `${missedDays} 天未学`}
+                            <div className="truncate text-xs text-[var(--ink-soft)] tabular-nums">
+                              {clsName ? `${clsName} · ` : ''}
+                              {missedDays} 天未学{neverStarted ? '（从未开始）' : ''}
                             </div>
                           </div>
                           <Link to={`${base}/students/${s.id}`} className="y-btn y-btn-secondary y-btn-sm shrink-0">
@@ -406,6 +475,60 @@ export function OverviewPage() {
           </section>
         </>
       )}
+
+      {/* Global Dictation Marking Queue Drawer (Finding 4) */}
+      <Drawer
+        open={queueOpen}
+        onClose={() => setQueueOpen(false)}
+        title="听写批改队列"
+        subtitle="包含单元听写、错词重听与独立听写卷"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <Segmented<'submitted' | 'published'>
+            label="批改状态"
+            value={queueTab}
+            onChange={setQueueTab}
+            options={[
+              { value: 'submitted', label: `待批改 (${stats.pendingMark})` },
+              { value: 'published', label: '已批改' },
+            ]}
+          />
+          <Link to={`${base}/assign?mode=dictation`} onClick={() => setQueueOpen(false)} className="text-xs font-semibold text-[var(--brand)] hover:underline">
+            + 按词布置听写
+          </Link>
+        </div>
+        {queueQ.error && !queueQ.data ? (
+          <ErrorState message={queueQ.error} onRetry={() => invalidate('markingQueue:')} />
+        ) : !queueQ.data ? (
+          <LoadingState rows={3} />
+        ) : queueQ.data.items.length === 0 ? (
+          <EmptyState icon="photo-check" title={queueTab === 'submitted' ? '当前没有待批听写卷' : '还没有已批改记录'} />
+        ) : (
+          <ul className="divide-y divide-[#f0eadc]">
+            {queueQ.data.items.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 py-3 first:pt-0">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-sm font-bold text-ink">{p.displayName}</span>
+                    {p.redoOf && <StatusChip tone="prog">错词重听</StatusChip>}
+                    {p.taskIds.length === 0 && !p.redoOf && <StatusChip tone="neutral">独立卷</StatusChip>}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs text-[var(--ink-soft)]">
+                    {p.title} · {fmtDateTime(p.submittedAt)} 交卷
+                  </div>
+                </div>
+                <Link
+                  to={`${base}/dictation/review/${p.id}`}
+                  onClick={() => setQueueOpen(false)}
+                  className={`y-btn y-btn-sm shrink-0 ${queueTab === 'submitted' ? 'y-btn-primary' : 'y-btn-secondary'}`}
+                >
+                  {queueTab === 'submitted' ? '去复核' : '看结果'}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Drawer>
 
       {/* Check-in Drawer */}
       <Drawer
@@ -465,8 +588,6 @@ function TaskOverviewCard({
   const { title, sub } = taskHeading(idx, task.units)
   const mods = uniqueModules(task.units)
   const due = fmtDue(task.dueAt, tz)
-  // Only show red notStarted chips when the deadline is urgent (today/tomorrow/overdue).
-  // Tasks with days left only surface pending marks or word mistakes.
   const shownAttention = task.attention.filter((a) =>
     a.pendingMark > 0 || a.errors > 0 || (due.urgent && a.notStarted),
   )
@@ -538,7 +659,7 @@ function TaskOverviewCard({
             )}
           </div>
         </div>
-        <div className="text-right font-display text-[15px] font-semibold text-[var(--brand)] tabular-nums whitespace-nowrap">
+        <div className="whitespace-nowrap text-right font-display text-[15px] font-semibold text-[var(--brand)] tabular-nums">
           {task.done}/{task.total} 完成
         </div>
       </div>

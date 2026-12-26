@@ -26,6 +26,7 @@ import type {
   GroupList,
   LearningTask,
   LearningTaskInput,
+  MarkingPaper,
   PasswordResetResult,
   RecordingList,
   Student,
@@ -39,6 +40,7 @@ import type {
   TaskChange,
   TaskOverview,
   UnitDashboard,
+  WordGrid,
 } from './types'
 
 /** Absolute path where TeacherApp is mounted (e.g. "/teacher"), so pages can build links. */
@@ -65,6 +67,8 @@ interface Entry {
   state: Query<unknown>
   fetcher: () => Promise<unknown>
   seq: number
+  activeCount: number
+  stale: boolean
 }
 
 const cache = new Map<string, Entry>()
@@ -79,6 +83,7 @@ const IDLE: Query<never> = { data: null, error: null, errorStatus: null, loading
 
 function run(key: string, e: Entry) {
   const seq = ++e.seq
+  e.stale = false
   e.state = { ...e.state, loading: true }
   emit()
   e.fetcher().then(
@@ -89,16 +94,30 @@ function run(key: string, e: Entry) {
     },
     (err: unknown) => {
       if (cache.get(key) !== e || e.seq !== seq) return
-      // Keep stale data so open dialogs/pages survive a failed refresh.
+      // Keep stale data so open dialogs/pages survive a failed refresh, with error clearly set.
       e.state = { data: e.state.data, error: errMessage(err), errorStatus: err instanceof ApiFailure ? err.status : null, loading: false }
       emit()
     },
   )
 }
 
-/** Refetch every cached query whose key starts with one of `prefixes`. */
+/**
+ * Invalidate cached queries matching `prefixes`:
+ * - Active (currently mounted) queries refetch immediately.
+ * - Inactive (closed) queries are only marked stale (never refetched in the background)
+ *   and heavy detail/report entries are evicted to prevent memory growth.
+ */
 export function invalidate(...prefixes: string[]) {
-  for (const [key, e] of cache) if (prefixes.some((p) => key.startsWith(p))) run(key, e)
+  for (const [key, e] of cache) {
+    if (!prefixes.some((p) => key.startsWith(p))) continue
+    if (e.activeCount > 0) {
+      run(key, e)
+    } else if (key.startsWith('task:') || key.startsWith('taskReport:') || key.startsWith('taskWords:')) {
+      cache.delete(key)
+    } else {
+      e.stale = true
+    }
+  }
 }
 
 /** Drop everything (logout). */
@@ -116,13 +135,20 @@ function useQuery<T>(key: string | null, fetcher: () => Promise<T>): Query<T> {
     if (!key) return
     let e = cache.get(key)
     if (!e) {
-      e = { state: { ...IDLE, loading: true }, fetcher, seq: 0 }
+      e = { state: { ...IDLE, loading: true }, fetcher, seq: 0, activeCount: 0, stale: false }
       cache.set(key, e)
+      e.activeCount++
       run(key, e)
     } else {
-      // Stale-while-revalidate: show cached data immediately, refresh in the background.
       e.fetcher = fetcher
-      if (!e.state.loading) run(key, e)
+      e.activeCount++
+      if (!e.state.loading && (e.stale || e.state.error || !e.state.data)) {
+        run(key, e)
+      }
+    }
+    return () => {
+      const cur = cache.get(key)
+      if (cur === e && cur.activeCount > 0) cur.activeCount--
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, gen])
@@ -149,18 +175,41 @@ export function useAssignments() {
   return useQuery<AssignmentList>('assignments', () => call(api.GET('/assignments')))
 }
 
-export type TaskPeriodQuery = { scope?: 'active' | 'all'; from?: string; to?: string }
+export type TaskPeriodQuery = { groupId?: string; scope?: 'active' | 'all'; from?: string; to?: string }
 
 export function useTasks(q: TaskPeriodQuery = {}) {
-  const key = `tasks:${q.scope ?? 'active'}:${q.from ?? ''}:${q.to ?? ''}`
+  const key = `tasks:${q.groupId ?? ''}:${q.scope ?? 'active'}:${q.from ?? ''}:${q.to ?? ''}`
   return useQuery<TaskOverview>(key, () =>
-    call(api.GET('/tasks', { params: { query: { ...(q.scope ? { scope: q.scope } : {}), ...(q.from ? { from: q.from } : {}), ...(q.to ? { to: q.to } : {}) } } })),
+    call(
+      api.GET('/tasks', {
+        params: {
+          query: {
+            ...(q.groupId ? { groupId: q.groupId } : {}),
+            ...(q.scope ? { scope: q.scope } : {}),
+            ...(q.from ? { from: q.from } : {}),
+            ...(q.to ? { to: q.to } : {}),
+          },
+        },
+      }),
+    ),
   )
 }
 
 export function useTask(id: string | undefined) {
   return useQuery<LearningTask>(id ? `task:${id}` : null, () =>
     call(api.GET('/tasks/{id}', { params: { path: { id: id! } } })),
+  )
+}
+
+export function useTaskWordGrid(taskId: string | undefined, unitId: string | null) {
+  return useQuery<WordGrid>(taskId && unitId ? `taskWords:${taskId}:${unitId}` : null, () =>
+    call(api.GET('/tasks/{id}/units/{unitId}/words', { params: { path: { id: taskId!, unitId: unitId! } } })),
+  )
+}
+
+export function useMarkingQueue(status: 'submitted' | 'published' = 'submitted', enabled = true) {
+  return useQuery<{ items: MarkingPaper[] }>(enabled ? `markingQueue:${status}` : null, () =>
+    call(api.GET('/dictations/queue', { params: { query: { status } } })),
   )
 }
 
@@ -188,19 +237,26 @@ export async function createTask(body: LearningTaskInput): Promise<LearningTask>
 
 export async function changeTask(id: string, body: TaskChange): Promise<LearningTask> {
   const r = await call(api.PATCH('/tasks/{id}', { params: { path: { id } }, body }))
-  invalidate('tasks:', `task:${id}`, `taskReport:${id}`)
+  invalidate('tasks:', `task:${id}`, `taskReport:${id}`, 'progress:', 'students:')
   return r
 }
 
-export async function addTaskRecipients(id: string, studentIds: string[]): Promise<LearningTask> {
-  const r = await call(api.POST('/tasks/{id}/recipients', { params: { path: { id } }, body: { studentIds } }))
-  invalidate('tasks:', `task:${id}`, `taskReport:${id}`, 'students:', 'bookAccess')
+export async function addTaskRecipients(id: string, studentIds: string[], groupId?: string): Promise<LearningTask> {
+  const r = await call(
+    api.POST('/tasks/{id}/recipients', {
+      params: { path: { id } },
+      body: { studentIds, ...(groupId ? { groupId } : {}) },
+    }),
+  )
+  invalidate('tasks:', `task:${id}`, `taskReport:${id}`, `taskWords:${id}:`, 'students:', 'bookAccess')
   return r
 }
 
 export async function changeBookAccess(body: AccessChange): Promise<AccessMatrix> {
   const r = await call(api.POST('/book-access', { body }))
-  invalidate('bookAccess', 'students:', 'progress:', 'bookProgress:', 'bookWords:')
+  if (!body.preview) {
+    invalidate('bookAccess', 'students:', 'progress:', 'bookProgress:', 'bookWords:')
+  }
   return r
 }
 
@@ -432,7 +488,7 @@ export async function createAssignment(body: AssignmentCreate): Promise<Assignme
 
 export async function deleteStudentAssignment(studentId: string, unitId: string): Promise<void> {
   await call(api.DELETE('/students/{studentId}/assignments/{unitId}', { params: { path: { studentId, unitId } } }))
-  invalidate('assignments', 'dashboard:', `progress:${studentId}`)
+  invalidate('assignments', 'dashboard:', `progress:${studentId}`, 'tasks:', 'task:', 'students:')
 }
 
 /** Async action state for buttons/dialogs. */

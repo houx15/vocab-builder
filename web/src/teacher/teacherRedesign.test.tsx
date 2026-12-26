@@ -13,6 +13,7 @@ vi.mock('./data', async (importOriginal) => {
     useStudents: vi.fn(),
     useContentIndex: vi.fn(),
     useTaskReport: vi.fn(),
+    useMarkingQueue: vi.fn(() => ({ loading: false, error: null, errorStatus: null, data: { items: [] } })),
     useTeacherBase: () => '/teacher',
   }
 })
@@ -202,9 +203,71 @@ describe('OverviewPage behavior', () => {
     expect(screen.getByText('先添加你的第一批学生')).toBeTruthy()
     expect(screen.getByRole('button', { name: '添加学生' })).toBeTruthy()
   })
+
+  it('shows historical on-time / unfinished summary instead of 进展顺利 in past period', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const pastDue = `${addDays(today, -3)}T00:00:00+08:00`
+    vi.mocked(data.useTasks).mockReturnValue(
+      ok({
+        timezone: 'Asia/Shanghai',
+        pendingMark: 0,
+        checkedIn: [],
+        inactive: [],
+        weakWords: [],
+        tasks: [
+          {
+            id: 't-past',
+            groupId: 'g1',
+            groupName: '三(1)班',
+            assignedAt: `${addDays(today, -10)}T08:00:00+08:00`,
+            dueAt: pastDue,
+            cancelledAt: null,
+            rankEnabled: true,
+            units: [{ unitId: 'u1', modules: ['read'] }],
+            total: 10,
+            done: 8,
+            onTime: 7,
+            inProgress: 1,
+            notStarted: 1,
+            accuracy: 0.92,
+            pendingMark: 0,
+            attention: [],
+          },
+        ],
+      }),
+    )
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g1', name: '三(1)班', memberCount: 10, createdAt: '' }] }))
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({
+        items: [
+          { id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '', leaves: 12 },
+        ],
+      }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [{ unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' }],
+      }),
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/data']}>
+        <OverviewPage />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: '近 30 天' }))
+    expect(screen.getByText('按时完成人次')).toBeTruthy()
+    expect(screen.getByText('7/10')).toBeTruthy()
+    expect(screen.getByText('2 人次')).toBeTruthy()
+    expect(screen.getByText('未完成')).toBeTruthy()
+    expect(screen.queryByText('进展顺利')).toBeNull()
+  })
 })
 
-describe('TaskReportPage parent card default', () => {
+describe('TaskReportPage parent card default & safety', () => {
   it('shows child real name by default and anonymizes when 隐藏姓名 is checked', () => {
     const today = dateInTz(new Date(), 'Asia/Shanghai')
     const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
@@ -233,7 +296,7 @@ describe('TaskReportPage parent card default', () => {
             assignedAt: `${today}T08:00:00+08:00`,
             note: '',
             stats: emptyStats,
-            items: [{ unitId: 'u1', module: 'read', done: 1, total: 1, completedAt: `${today}T09:00:00+08:00`, dictationIds: [], marked: false, stats: emptyStats }],
+            items: [{ unitId: 'u1', module: 'read', done: 1, total: 1, completedAt: `${today}T09:00:00+08:00`, dictationIds: [], pendingMark: [], marked: false, stats: emptyStats }],
           },
         ],
       }),
@@ -243,6 +306,13 @@ describe('TaskReportPage parent card default', () => {
         schemaVersion: '1.0',
         textbook: { id: 'tb1', name: '示例' },
         units: [{ unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' }],
+      }),
+    )
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({
+        items: [
+          { id: 's1', studentNumber: '101', displayName: '陈雨桐', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' },
+        ],
       }),
     )
 
@@ -259,5 +329,119 @@ describe('TaskReportPage parent card default', () => {
     expect(cb.checked).toBe(false)
     fireEvent.click(cb)
     expect(screen.getByText('小芽同学的学习单')).toBeTruthy()
+  })
+
+  it('never falls back to another pupil when ?student= is missing or deleted', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    vi.mocked(data.useTaskReport).mockReturnValue(
+      ok({
+        id: 't1',
+        groupId: 'g1',
+        groupName: '三(1)班',
+        assignedAt: `${today}T08:00:00+08:00`,
+        dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
+        cancelledAt: null,
+        rankEnabled: true,
+        pace: 'normal',
+        shuffle: false,
+        note: '',
+        total: 1,
+        done: 1,
+        behind: [],
+        pendingMark: [],
+        mistakes: [],
+        stats: emptyStats,
+        recipients: [
+          {
+            studentId: 's1',
+            nickname: '陈雨桐',
+            assignedAt: `${today}T08:00:00+08:00`,
+            note: '',
+            stats: emptyStats,
+            items: [{ unitId: 'u1', module: 'read', done: 1, total: 1, completedAt: `${today}T09:00:00+08:00`, dictationIds: [], pendingMark: [], marked: false, stats: emptyStats }],
+          },
+        ],
+      }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [{ unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' }],
+      }),
+    )
+    vi.mocked(data.useStudents).mockReturnValue(ok({ items: [] }))
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/reports/t1?student=deleted-id']}>
+        <Routes>
+          <Route path="/teacher/reports/:taskId" element={<TaskReportPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('找不到该学生的学习单')).toBeTruthy()
+    expect(screen.queryByText('陈雨桐的学习单')).toBeNull()
+  })
+
+  it('hides nickname automatically when it equals studentNumber', () => {
+    const today = dateInTz(new Date(), 'Asia/Shanghai')
+    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    vi.mocked(data.useTaskReport).mockReturnValue(
+      ok({
+        id: 't1',
+        groupId: 'g1',
+        groupName: '三(1)班',
+        assignedAt: `${today}T08:00:00+08:00`,
+        dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
+        cancelledAt: null,
+        rankEnabled: true,
+        pace: 'normal',
+        shuffle: false,
+        note: '',
+        total: 1,
+        done: 1,
+        behind: [],
+        pendingMark: [],
+        mistakes: [],
+        stats: emptyStats,
+        recipients: [
+          {
+            studentId: 's1',
+            nickname: '20260101',
+            assignedAt: `${today}T08:00:00+08:00`,
+            note: '',
+            stats: emptyStats,
+            items: [{ unitId: 'u1', module: 'read', done: 1, total: 1, completedAt: `${today}T09:00:00+08:00`, dictationIds: [], pendingMark: [], marked: false, stats: emptyStats }],
+          },
+        ],
+      }),
+    )
+    vi.mocked(data.useContentIndex).mockReturnValue(
+      ok({
+        schemaVersion: '1.0',
+        textbook: { id: 'tb1', name: '示例' },
+        units: [{ unit: { id: 'u1', title: 'Unit 1 Farm', order: 1, sticker: '' }, book: { id: 'b1', name: '三上' }, wordCount: 13, pack: '' }],
+      }),
+    )
+    vi.mocked(data.useStudents).mockReturnValue(
+      ok({
+        items: [
+          { id: 's1', studentNumber: '20260101', displayName: '20260101', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' },
+        ],
+      }),
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/reports/t1']}>
+        <Routes>
+          <Route path="/teacher/reports/:taskId" element={<TaskReportPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('小芽同学的学习单')).toBeTruthy()
+    expect(screen.queryByText('20260101的学习单')).toBeNull()
   })
 })

@@ -58,11 +58,14 @@ export type ImportRow = S['ImportRow']
 export type ImportSummary = S['ImportSummary']
 export type StudentImportResult = S['StudentImportResult']
 
-// redesigned tasks & reports (commit 2098adc)
+// redesigned tasks & reports (commits 2098adc, 7fce7d0, 9da8c85)
 export type TaskOverview = S['TaskOverview']
 export type TaskCard = S['TaskCard']
 export type TaskWeakWord = S['TaskWeakWord']
 export type TaskAttention = S['TaskAttention']
+export type InactiveStudent = S['InactiveStudent']
+export type MarkingPaper = S['MarkingPaper']
+export type RevocationEffect = S['RevocationEffect']
 export type TaskUnitInput = S['TaskUnitInput']
 export type LearningTaskInput = S['LearningTaskInput']
 export type LearningTask = S['LearningTask']

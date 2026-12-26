@@ -15,7 +15,7 @@ async function loginTeacher(page: Page, username: string, password = 'GardenRoom
 }
 
 test.describe('Teacher 4-tab redesign walks', () => {
-  test('Walk 1: see who has not begun', async ({ page }) => {
+  test('Walk 1: see who has not begun and inspect 按单词 grid', async ({ page }) => {
     await loginTeacher(page, 'verify-demo')
     await expect(page.getByRole('heading', { name: '学情' })).toBeVisible()
     // Open the first task detail card
@@ -23,6 +23,9 @@ test.describe('Teacher 4-tab redesign walks', () => {
     await page.waitForURL(/\/teacher\/tasks\//)
     await page.getByRole('button', { name: /需关注/ }).click()
     await expect(page.locator('tbody').getByText('未开始').first()).toBeVisible()
+    // Switch to 按单词 view
+    await page.getByRole('tab', { name: '按单词' }).click()
+    await expect(page.getByText('已掌握').first()).toBeVisible()
   })
 
   test('Walk 2: give Unit 3 with three modules to a class under 20 seconds', async ({ page }) => {
@@ -43,13 +46,14 @@ test.describe('Teacher 4-tab redesign walks', () => {
     await expect(page.getByText('任务已发布')).toBeVisible()
   })
 
-  test('Walk 3: mark a dictation photo from 学情', async ({ page }) => {
+  test('Walk 3: mark a dictation photo from 学情 marking queue drawer', async ({ page }) => {
     await loginTeacher(page, 'verify-demo')
     const reviewBtn = page.getByRole('button', { name: /听写待复核/ })
     await expect(reviewBtn).toBeVisible()
     await reviewBtn.click()
-    await page.waitForURL(/\/teacher\/tasks\//)
-    await page.getByRole('link', { name: '去复核' }).first().click()
+    // Opens global marking queue drawer
+    await expect(page.getByRole('dialog', { name: '听写批改队列' })).toBeVisible()
+    await page.getByRole('dialog', { name: '听写批改队列' }).getByRole('link', { name: '去复核' }).first().click()
     await page.waitForURL(/\/teacher\/dictation\/review\//)
 
     // Mark every pending word select cleanly and publish
@@ -75,7 +79,10 @@ test.describe('Teacher 4-tab redesign walks', () => {
 
     // Select 三(1) 芽芽班 so students have only 三年级上册 initially
     await page.getByRole('button', { name: /三\(1\) 芽芽班/ }).click()
-    const switchBtn = page.locator('button[role="switch"][aria-label*="三年级下册"]').first()
+    const switchBtn = page.locator('button[role="switch"][aria-label*="三年级下册"]:visible').first()
+    if (!(await switchBtn.isVisible())) {
+      await page.getByRole('button', { name: /管理/ }).first().click()
+    }
     await expect(switchBtn).toBeVisible()
     const before = await switchBtn.getAttribute('aria-checked')
     await switchBtn.click()
@@ -106,12 +113,13 @@ test.describe('Teacher 4-tab redesign walks', () => {
 
   test('Scale check: 150 pupils and 40 tasks loads first page under 1 second', async ({ page }) => {
     await loginTeacher(page, 'scale-demo')
-    // Measure fresh reload of /teacher/data
+    await expect(page.getByText(/项任务/).first()).toBeVisible()
+    // Measure fresh reload of /teacher/data until the 40-task list is painted
     const t0 = Date.now()
     await page.goto(`${BASE}/teacher/data`, { waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('heading', { name: '学情' })).toBeVisible()
-    await expect(page.getByText(/项任务/).first()).toBeVisible()
+    await page.waitForFunction(() => document.body.innerText.includes('40 项任务'))
     const loadMs = Date.now() - t0
     expect(loadMs).toBeLessThan(1000)
+    await expect(page.getByRole('heading', { name: '学情' })).toBeVisible()
   })
 })

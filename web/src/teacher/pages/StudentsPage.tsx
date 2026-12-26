@@ -12,6 +12,7 @@ import {
 import { Icon } from '../../components/Icon'
 import { ApiFailure } from '../../lib/api'
 import {
+  addTaskRecipients,
   bookName,
   booksOf,
   changeBookAccess,
@@ -21,6 +22,7 @@ import {
   deleteGroup,
   deleteStudent,
   errMessage,
+  invalidate,
   renameGroup,
   resetPassword,
   setStudentsBook,
@@ -32,11 +34,14 @@ import {
   useGroups,
   useLatestBatch,
   useStudents,
+  useTasks,
   useTeacherBase,
 } from '../data'
 import { fmtRelative, fmtTime } from '../format'
 import { BookChips, GroupChips } from '../pickers'
-import type { Credential, Group, Student } from '../types'
+import { RevokeClassBookModal } from '../RevokeClassBookModal'
+import { taskHeading } from '../taskFormat'
+import type { Credential, Group, Student, TaskCard } from '../types'
 import { ConfirmDialog, Field, Modal, TButton, TextInput } from '../ui'
 import { ImportCsvDialog } from './ImportCsvDialog'
 
@@ -61,6 +66,7 @@ export function StudentsPage() {
   const listQ = useStudents(groupId)
   const idxQ = useContentIndex()
   const accessQ = useBookAccess()
+  const activeTasksQ = useTasks({ scope: 'active' })
   const latest = useLatestBatch().data
   const act = useAction()
 
@@ -71,6 +77,10 @@ export function StudentsPage() {
   const books = useMemo(() => booksOf(idx), [idx])
   const currentGroup = groups.find((g) => g.id === groupId) ?? null
   const groupNameMap = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups])
+  const activeTasksById = useMemo(
+    () => new Map((activeTasksQ.data?.tasks ?? []).map((t) => [t.id, t])),
+    [activeTasksQ.data],
+  )
 
   const accessMap = useMemo(() => {
     const m = new Map<string, Set<string>>()
@@ -107,6 +117,12 @@ export function StudentsPage() {
   const [deletingGroup, setDeletingGroup] = useState<Group | null>(null)
   const [bulkBookOpen, setBulkBookOpen] = useState(false)
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false)
+  const [revokingClassBook, setRevokingClassBook] = useState<{
+    group: Group
+    bookId: string
+    bookName: string
+  } | null>(null)
+  const [backfillBusyId, setBackfillBusyId] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const [errMsg, setErrMsg] = useState<string | null>(null)
 
@@ -191,6 +207,25 @@ export function StudentsPage() {
       )
     } catch (e) {
       setErrMsg(errMessage(e))
+    }
+  }
+
+  const onBackfillTask = async (student: Student, task: TaskCard) => {
+    setErrMsg(null)
+    setBackfillBusyId(task.id)
+    try {
+      await addTaskRecipients(task.id, [student.id], task.groupId ?? undefined)
+      setFlash(`已为 ${student.displayName} 补发「${taskHeading(idx, task.units).title}」`)
+    } catch (e) {
+      if (e instanceof ApiFailure && e.status === 409) {
+        const detail = (e.body?.fieldErrors ?? []).map((f) => f.message).join('；')
+        setErrMsg(`${student.displayName}：${detail || e.message}`)
+        invalidate('students:', 'groups', 'tasks:')
+      } else {
+        setErrMsg(errMessage(e))
+      }
+    } finally {
+      setBackfillBusyId(null)
     }
   }
 
@@ -313,16 +348,14 @@ export function StudentsPage() {
               >
                 <Icon name="check-circle" size={14} className="text-[var(--brand)]" />
                 {b.name}
-                {classGrantedBookIds.size > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`为全班收回 ${b.name}`}
-                    onClick={() => void onClassBookChange(b.id, 'revoke')}
-                    className="ml-0.5 text-[var(--ink-muted)] hover:text-[var(--terra-ink)]"
-                  >
-                    ×
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={`为全班收回 ${b.name}`}
+                  onClick={() => setRevokingClassBook({ group: currentGroup, bookId: b.id, bookName: b.name })}
+                  className="ml-0.5 text-[var(--ink-muted)] hover:text-[var(--terra-ink)]"
+                >
+                  ×
+                </button>
               </span>
             ))}
 
@@ -455,7 +488,14 @@ export function StudentsPage() {
                               className="mt-1 h-4 w-4 accent-[var(--brand)]"
                             />
                             <div className="min-w-0">
-                              <div className="truncate text-[15px] font-bold text-ink">{s.displayName}</div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-[15px] font-bold text-ink">{s.displayName}</span>
+                                {(s.missingTaskIds?.length ?? 0) > 0 && (
+                                  <span className="rounded-md bg-[var(--sun-soft)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--sun-ink)]">
+                                    可补发 {s.missingTaskIds!.length} 项
+                                  </span>
+                                )}
+                              </div>
                               <div className="font-word text-xs text-[var(--ink-muted)] tabular-nums">
                                 {s.studentNumber} · {s.leaves ?? 0} 片 · {fmtRelative(s.lastActiveAt)}
                               </div>
@@ -539,7 +579,14 @@ export function StudentsPage() {
                               />
                             </td>
                             <td>
-                              <div className="font-bold text-ink">{s.displayName}</div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-ink">{s.displayName}</span>
+                                {(s.missingTaskIds?.length ?? 0) > 0 && (
+                                  <span className="rounded-md bg-[var(--sun-soft)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--sun-ink)]">
+                                    可补发 {s.missingTaskIds!.length} 项
+                                  </span>
+                                )}
+                              </div>
                               <div className="font-word text-[11.5px] text-[var(--ink-muted)] tabular-nums">{s.studentNumber}</div>
                             </td>
                             <td>
@@ -595,11 +642,17 @@ export function StudentsPage() {
               <StudentInspectorBody
                 student={inspected}
                 base={base}
+                idx={idx}
                 books={books}
                 grantedIds={booksForStudent(inspected)}
                 classGrantedBookIds={classGrantedBookIds}
                 currentBookId={effectiveBookOf(idx, inspected)}
                 classNames={inspected.groupIds.map((gid) => groupNameMap.get(gid)).filter((n): n is string => !!n)}
+                missingTasks={(inspected.missingTaskIds ?? [])
+                  .map((tid) => activeTasksById.get(tid))
+                  .filter((t): t is TaskCard => !!t)}
+                backfillBusyId={backfillBusyId}
+                onBackfill={(t) => void onBackfillTask(inspected, t)}
                 onToggleBook={(bid, has) => void onToggleStudentBook(inspected, bid, has)}
                 onSetCurrentBook={(bid) => void onSetCurrentBook(inspected, bid)}
                 onResetPw={() => setResetting(inspected)}
@@ -618,11 +671,17 @@ export function StudentsPage() {
             <StudentInspectorBody
               student={inspected}
               base={base}
+              idx={idx}
               books={books}
               grantedIds={booksForStudent(inspected)}
               classGrantedBookIds={classGrantedBookIds}
               currentBookId={effectiveBookOf(idx, inspected)}
               classNames={inspected.groupIds.map((gid) => groupNameMap.get(gid)).filter((n): n is string => !!n)}
+              missingTasks={(inspected.missingTaskIds ?? [])
+                .map((tid) => activeTasksById.get(tid))
+                .filter((t): t is TaskCard => !!t)}
+              backfillBusyId={backfillBusyId}
+              onBackfill={(t) => void onBackfillTask(inspected, t)}
               onToggleBook={(bid, has) => void onToggleStudentBook(inspected, bid, has)}
               onSetCurrentBook={(bid) => void onSetCurrentBook(inspected, bid)}
               onResetPw={() => setResetting(inspected)}
@@ -634,6 +693,21 @@ export function StudentsPage() {
             />
           </Drawer>
         </div>
+      )}
+
+      {/* Revoke Class Book Preview Modal (Finding 3) */}
+      {revokingClassBook && (
+        <RevokeClassBookModal
+          groupId={revokingClassBook.group.id}
+          groupName={revokingClassBook.group.name}
+          bookId={revokingClassBook.bookId}
+          bookName={revokingClassBook.bookName}
+          onClose={() => setRevokingClassBook(null)}
+          onDone={(msg) => {
+            setRevokingClassBook(null)
+            setFlash(msg)
+          }}
+        />
       )}
 
       {/* Bulk Book Access Modal */}
@@ -789,11 +863,15 @@ export function StudentsPage() {
 function StudentInspectorBody({
   student,
   base,
+  idx,
   books,
   grantedIds,
   classGrantedBookIds,
   currentBookId,
   classNames,
+  missingTasks,
+  backfillBusyId,
+  onBackfill,
   onToggleBook,
   onSetCurrentBook,
   onResetPw,
@@ -802,11 +880,15 @@ function StudentInspectorBody({
 }: {
   student: Student
   base: string
+  idx: ReturnType<typeof useContentIndex>['data']
   books: { id: string; name: string }[]
   grantedIds: string[]
   classGrantedBookIds: Set<string>
   currentBookId: string | null
   classNames: string[]
+  missingTasks: TaskCard[]
+  backfillBusyId: string | null
+  onBackfill: (task: TaskCard) => void
   onToggleBook: (bookId: string, currentlyHas: boolean) => void
   onSetCurrentBook: (bookId: string) => void
   onResetPw: () => void
@@ -829,6 +911,33 @@ function StudentInspectorBody({
           看学习档案
         </Link>
       </div>
+
+      {/* Backfill missing active class tasks for late joiners */}
+      {missingTasks.length > 0 && (
+        <div className="rounded-xl border border-[#ebd7a4] bg-[var(--sun-soft)]/70 p-3">
+          <div className="mb-2 text-xs font-bold text-[var(--sun-ink)]">
+            班级进行中任务可补发（{missingTasks.length}）
+          </div>
+          <ul className="flex flex-col gap-1.5">
+            {missingTasks.map((t) => (
+              <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg bg-card px-2.5 py-1.5 text-xs">
+                <div className="min-w-0">
+                  <div className="truncate font-bold text-ink">{taskHeading(idx, t.units).title}</div>
+                  {t.groupName && <div className="text-[11px] text-[var(--ink-muted)]">{t.groupName}</div>}
+                </div>
+                <ActionButton
+                  size="sm"
+                  variant="primary"
+                  disabled={backfillBusyId === t.id}
+                  onClick={() => onBackfill(t)}
+                >
+                  {backfillBusyId === t.id ? '补发中…' : '补发'}
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Account & Password */}
       <div>

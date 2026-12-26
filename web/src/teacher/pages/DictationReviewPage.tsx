@@ -117,11 +117,12 @@ function Grading({ work, onPublished }: { work: Dictation; onPublished: (result:
       const body = { verdicts: completed, comment: comment.trim() }
       const result = await run(() => call(api.POST('/dictations/{id}/publish', { params, body })))
       if (!result) return
-      invalidate(`progress:${work.studentId}`, `bookWords:${work.studentId}:`, 'bookProgress:', 'dashboard:', 'tasks:', 'task:', 'taskReport:')
+      invalidate(`progress:${work.studentId}`, `bookWords:${work.studentId}:`, 'bookProgress:', 'dashboard:', 'tasks:', 'task:', 'taskReport:', 'markingQueue:')
       onPublished(result)
     } else if (confirm === 'redo' && published && !redo) {
       const result = await run(() => call(api.POST('/dictations/{id}/redo', { params })))
       if (!result) return
+      invalidate('markingQueue:', 'tasks:')
       setRedo(result)
     }
     close()

@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ActionButton, ErrorState, LoadingState, MODULE_META, StatusChip, type ModuleKey } from '../../components/DesignPrimitives'
+import { ActionButton, EmptyState, ErrorState, LoadingState, MODULE_META, StatusChip, type ModuleKey } from '../../components/DesignPrimitives'
 import { Icon } from '../../components/Icon'
 import { useTeacherAuth } from '../auth'
-import { changeTask, useAction, useContentIndex, useTaskReport, useTeacherBase } from '../data'
-import { fmtDue, fmtMinutes, fmtPct, unitLabel } from '../taskFormat'
+import { changeTask, invalidate, useAction, useContentIndex, useStudents, useTaskReport, useTeacherBase } from '../data'
+import { dateInTz, fmtDue, fmtMinutes, fmtPct, unitLabel } from '../taskFormat'
 import type { LearningTask, TaskRecipient } from '../types'
 import { Modal, Notice, TButton } from '../ui'
 
 interface BrandPrefs {
   shop: string
   message: string
+  qr: string
 }
 
 function readBrandPrefs(key: string): BrandPrefs {
@@ -19,9 +20,43 @@ function readBrandPrefs(key: string): BrandPrefs {
     return {
       shop: typeof raw?.shop === 'string' ? raw.shop.slice(0, 24) : '芽芽单词',
       message: typeof raw?.message === 'string' ? raw.message.slice(0, 40) : '每天一点点，看见芽慢慢长大',
+      qr: typeof raw?.qr === 'string' && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(raw.qr) ? raw.qr : '',
     }
   } catch {
-    return { shop: '芽芽单词', message: '每天一点点，看见芽慢慢长大' }
+    return { shop: '芽芽单词', message: '每天一点点，看见芽慢慢长大', qr: '' }
+  }
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = reject
+    img.src = src
+  })
+}
+
+async function prepareQrImage(file: File): Promise<string> {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('请选择 PNG、JPG 或 WebP 图片。')
+  if (file.size > 5 * 1024 * 1024) throw new Error('图片超过 5 MB，请裁剪后再试。')
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await loadImage(url)
+    const side = Math.max(img.naturalWidth, img.naturalHeight)
+    if (!side) throw new Error()
+    const scale = Math.min(1, 360 / side)
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale))
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale))
+    const ctx = c.getContext('2d')!
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, c.width, c.height)
+    ctx.drawImage(img, 0, 0, c.width, c.height)
+    return c.toDataURL('image/png')
+  } catch {
+    throw new Error('二维码图片无法打开，请换一张清晰图片。')
+  } finally {
+    URL.revokeObjectURL(url)
   }
 }
 
@@ -33,14 +68,28 @@ export function TaskReportPage() {
   const brandKey = user?.id ? `vb.report.brand.${user.id}` : 'vb.report.brand'
 
   const reportQ = useTaskReport(taskId)
+  const studentsQ = useStudents()
   const idx = useContentIndex().data
   const task = reportQ.data
   const act = useAction()
 
-  const selectedId = params.get('student') ?? task?.recipients[0]?.studentId ?? ''
-  const recipient = task?.recipients.find((r) => r.studentId === selectedId) ?? task?.recipients[0]
+  const studentNumById = useMemo(
+    () => new Map((studentsQ.data?.items ?? []).map((s) => [s.id, s.studentNumber])),
+    [studentsQ.data],
+  )
+
+  // Finding 7: if ?student= is explicitly requested and missing (e.g. deleted student), NEVER substitute another child!
+  const requestedStudentId = params.get('student')
+  const missingRequestedStudent =
+    !!task && !!requestedStudentId && !task.recipients.some((r) => r.studentId === requestedStudentId)
+  const recipient: TaskRecipient | undefined = !task
+    ? undefined
+    : requestedStudentId
+      ? task.recipients.find((r) => r.studentId === requestedStudentId)
+      : task.recipients[0]
 
   const [now] = useState(() => new Date())
+  // Keep child's name shown initially per Evie's approved drawing, with 隐藏姓名 toggle beside it
   const [anonymous, setAnonymous] = useState(false)
   const [noteDraft, setNoteDraft] = useState<string | null>(null)
   const [brand, setBrand] = useState<BrandPrefs>(() => readBrandPrefs(brandKey))
@@ -54,14 +103,18 @@ export function TaskReportPage() {
     return [...set]
   }, [task])
 
-  if (reportQ.error && !task) return <ErrorState message={reportQ.error} />
+  if (reportQ.error && !task) return <ErrorState message={reportQ.error} onRetry={() => invalidate(`taskReport:${taskId}`)} />
   if (!task) return <LoadingState rows={3} />
 
   const firstUnit = unitIds[0] ? unitLabel(idx, unitIds[0]) : { title: '学习任务', bookName: '', wordCount: 0 }
   const heading = unitIds.length <= 1 ? firstUnit.title : `${firstUnit.title} 等 ${unitIds.length} 单元`
   const due = fmtDue(task.dueAt)
   const currentNote = noteDraft ?? recipient?.note ?? ''
-  const displayName = recipient ? (anonymous ? '小芽同学' : recipient.nickname) : '小芽同学'
+
+  // Finding 7: if nickname equals studentNumber, never expose studentNumber as the child's name
+  const studentNum = recipient ? studentNumById.get(recipient.studentId) : undefined
+  const nicknameIsNumber = !!recipient && !!studentNum && recipient.nickname.trim() === studentNum.trim()
+  const displayName = !recipient || anonymous || nicknameIsNumber ? '小芽同学' : recipient.nickname
 
   const saveNote = async () => {
     if (!recipient) return
@@ -82,18 +135,20 @@ export function TaskReportPage() {
     setBrandOpen(false)
   }
 
+  // Finding 7: exported filename NEVER contains the child's name
   const downloadParentPng = async () => {
     if (!recipient) return
     const url = await renderParentCardPng({ task, recipient, heading, displayName, note: currentNote, brand })
+    const safeHeading = heading.replace(/[/\\:*?"<>|]/g, '-').slice(0, 32)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${displayName}-${heading}-学习单.png`
+    a.download = `芽芽学习单-${safeHeading}-${dateInTz(now)}.png`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   const behindSet = new Set(task.behind)
-  const followUps = task.recipients.filter((r) => behindSet.has(r.studentId) || r.items.some((i) => i.dictationIds.length > 0 && i.completedAt && !i.marked))
+  const followUps = task.recipients.filter((r) => behindSet.has(r.studentId) || r.items.some((i) => (i.pendingMark?.length ?? 0) > 0))
 
   return (
     <div>
@@ -118,6 +173,15 @@ export function TaskReportPage() {
         </div>
       </header>
 
+      {reportQ.error && (
+        <div role="alert" className="print-hide mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e8c6ba] bg-[var(--terra-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--terra-ink)]">
+          <span>刷新失败（{reportQ.error}），以下为上次数据</span>
+          <ActionButton size="sm" variant="secondary" onClick={() => invalidate(`taskReport:${task.id}`)}>
+            重试
+          </ActionButton>
+        </div>
+      )}
+
       {savedMsg && (
         <Notice tone="success" className="print-hide mb-3 flex items-center justify-between">
           <span>{savedMsg}</span>
@@ -132,7 +196,7 @@ export function TaskReportPage() {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-[var(--brand)]">发给家长 · 个人学习单</span>
             <div className="flex items-center gap-2">
-              {task.recipients.length > 1 && (
+              {task.recipients.length > 1 && !missingRequestedStudent && (
                 <select
                   aria-label="选择学生"
                   value={recipient?.studentId ?? ''}
@@ -149,14 +213,29 @@ export function TaskReportPage() {
                   ))}
                 </select>
               )}
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--ink-soft)]">
-                <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} />
-                隐藏姓名
-              </label>
+              {recipient && !nicknameIsNumber && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--ink-soft)]">
+                  <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} />
+                  隐藏姓名
+                </label>
+              )}
             </div>
           </div>
 
-          {recipient && (
+          {missingRequestedStudent ? (
+            <div className="y-card p-6">
+              <EmptyState
+                icon="students"
+                title="找不到该学生的学习单"
+                detail="该学生可能已被移除或不在本次任务名单中，不会代换为其他学生。"
+                action={
+                  <ActionButton variant="secondary" onClick={() => setParams({}, { replace: true })}>
+                    查看本任务其他学生
+                  </ActionButton>
+                }
+              />
+            </div>
+          ) : recipient ? (
             <div className="rounded-[26px] border border-[#d7e2cb] bg-[var(--meadow)] p-5 shadow-sm">
               <div className="mb-3 flex items-center justify-between">
                 <span className="rounded-full bg-[var(--sun)] px-3 py-1 text-xs font-bold text-[var(--brand)]">
@@ -177,29 +256,35 @@ export function TaskReportPage() {
                 </div>
               </div>
 
-              <div className="rounded-[20px] border border-[rgba(49,86,72,0.08)] bg-card p-4">
-                <div className="grid grid-cols-3 gap-2 border-b border-dashed border-[var(--line)] pb-3 text-center tabular-nums">
+              <div className="rounded-[20px] bg-card p-4 shadow-xs">
+                <div className="mb-3 grid grid-cols-3 gap-2 border-b border-[var(--line)] pb-3 text-center tabular-nums">
                   <div>
                     <div className="text-[11px] text-[var(--ink-muted)]">有效用时</div>
-                    <div className="mt-0.5 text-[18px] font-bold text-[var(--brand)]">{fmtMinutes(recipient.stats.responseMs)}</div>
+                    <div className="mt-0.5 text-[17px] font-bold text-[var(--brand)]">{fmtMinutes(recipient.stats.responseMs)}</div>
                   </div>
                   <div>
                     <div className="text-[11px] text-[var(--ink-muted)]">练习单词</div>
-                    <div className="mt-0.5 text-[18px] font-bold text-[var(--brand)]">{recipient.stats.words.length} 词</div>
+                    <div className="mt-0.5 text-[17px] font-bold text-[var(--brand)]">{recipient.stats.words.length} 词</div>
                   </div>
                   <div>
                     <div className="text-[11px] text-[var(--ink-muted)]">正确率</div>
-                    <div className="mt-0.5 text-[18px] font-bold text-[var(--brand)]">{fmtPct(recipient.stats.accuracy)}</div>
+                    <div className="mt-0.5 text-[17px] font-bold text-[var(--brand)]">{fmtPct(recipient.stats.accuracy)}</div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap justify-between gap-2 border-b border-dashed border-[var(--line)] py-2.5 text-xs font-semibold text-[#2b6427]">
+                {/* Module completion chips */}
+                <div className="mb-3 flex flex-wrap gap-1.5">
                   {(['read', 'learn', 'dictate'] as ModuleKey[]).map((m) => {
-                    const its = recipient.items.filter((i) => i.module === m)
-                    if (!its.length) return null
-                    const done = its.every((i) => !!i.completedAt)
+                    const items = recipient.items.filter((i) => i.module === m)
+                    if (items.length === 0) return null
+                    const done = items.every((i) => !!i.completedAt)
                     return (
-                      <span key={m} className={done ? 'inline-flex items-center gap-1 text-[#2b6427]' : 'inline-flex items-center gap-1 text-[var(--ink-muted)]'}>
+                      <span
+                        key={m}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          done ? 'bg-[var(--leaf-soft)] text-[#2b6427]' : 'bg-[var(--slate-soft)] text-[var(--ink-soft)]'
+                        }`}
+                      >
                         <Icon name={done ? 'check-circle' : 'empty-circle'} size={13} />
                         {MODULE_META[m].label} {done ? '已完成' : '未完成'}
                       </span>
@@ -207,16 +292,19 @@ export function TaskReportPage() {
                   })}
                 </div>
 
+                {/* Practiced words */}
                 {recipient.stats.words.length > 0 && (
-                  <div className="mt-3">
-                    <div className="mb-2 text-xs font-semibold text-[var(--ink-soft)]">本次练过的词</div>
+                  <div className="mb-3">
+                    <div className="mb-1.5 text-xs font-semibold text-[var(--ink-soft)]">本次练过的词</div>
                     <div className="flex flex-wrap gap-1.5">
                       {recipient.stats.words.slice(0, 18).map((w) => {
                         const wrong = recipient.stats.wrongWords.some((x) => x.wordId === w.wordId)
                         return (
                           <span
                             key={`${w.unitId}:${w.wordId}`}
-                            className={`rounded-lg px-2 py-0.5 font-word text-xs font-bold ${wrong ? 'bg-[var(--terra-soft)] text-[var(--terra-ink)]' : 'bg-[#f2f6ec] text-[var(--brand)]'}`}
+                            className={`rounded-lg px-2 py-0.5 font-word text-xs font-bold ${
+                              wrong ? 'bg-[var(--terra-soft)] text-[var(--terra-ink)]' : 'bg-[#f2f6ec] text-[var(--brand)]'
+                            }`}
                           >
                             {w.word}
                           </span>
@@ -226,16 +314,17 @@ export function TaskReportPage() {
                   </div>
                 )}
 
-                <div className="mt-3 rounded-xl bg-[#faf6eb] p-2.5">
+                {/* Teacher note */}
+                <div className="rounded-xl bg-[#faf6eb] p-2.5">
                   <textarea
                     rows={2}
-                    aria-label="老师寄语"
+                    maxLength={120}
+                    placeholder="写一句给家长的话（可选）"
                     value={currentNote}
                     onChange={(e) => setNoteDraft(e.target.value)}
-                    placeholder="写一句给家长的话（可选）"
                     className="w-full resize-none bg-transparent text-xs leading-relaxed text-ink outline-none placeholder:text-[var(--ink-muted)]"
                   />
-                  {noteDraft !== null && noteDraft !== (recipient.note ?? '') && (
+                  {noteDraft !== null && noteDraft !== recipient.note && (
                     <div className="mt-1 flex justify-end">
                       <ActionButton size="sm" variant="soft" disabled={act.busy} onClick={() => void saveNote()}>
                         保存寄语
@@ -245,17 +334,22 @@ export function TaskReportPage() {
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center justify-between px-1">
-                <div>
-                  <div className="text-[13px] font-bold text-[var(--brand)]">{brand.shop}</div>
-                  <div className="text-[11px] text-[var(--ink-soft)]">{brand.message}</div>
+              <div className="mt-3.5 flex items-center justify-between gap-2 px-1">
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-bold text-[var(--brand)]">{brand.shop}</div>
+                  <div className="truncate text-[11px] text-[var(--ink-soft)]">{brand.message}</div>
                 </div>
-                <button type="button" onClick={() => setBrandOpen(true)} className="text-xs font-semibold text-[var(--brand)] underline">
-                  落款
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {brand.qr && (
+                    <img src={brand.qr} alt="落款二维码" className="h-12 w-12 rounded-lg border border-[#d7e2cb] bg-white object-contain p-0.5" />
+                  )}
+                  <button type="button" onClick={() => setBrandOpen(true)} className="text-xs font-semibold text-[var(--brand)] underline-offset-4 hover:underline">
+                    落款
+                  </button>
+                </div>
               </div>
             </div>
-          )}
+          ) : null}
         </section>
 
         {/* Right: Colleague / Class brief (printable!) */}
@@ -279,21 +373,19 @@ export function TaskReportPage() {
             <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4 tabular-nums">
               <div className="rounded-xl bg-[#f8f5ec] px-3.5 py-2.5">
                 <span className="block text-[11.5px] text-[var(--ink-soft)]">任务完成</span>
-                <strong className="text-[20px] font-bold text-[var(--brand)]">
-                  {task.done} / {task.total}
-                </strong>
+                <b className="mt-0.5 block text-[20px] text-ink">{task.done} / {task.total}</b>
               </div>
               <div className="rounded-xl bg-[#f8f5ec] px-3.5 py-2.5">
                 <span className="block text-[11.5px] text-[var(--ink-soft)]">综合正确率</span>
-                <strong className="text-[20px] font-bold text-[var(--brand)]">{fmtPct(task.stats.accuracy)}</strong>
+                <b className="mt-0.5 block text-[20px] text-[var(--brand)]">{fmtPct(task.stats.accuracy)}</b>
               </div>
               <div className="rounded-xl bg-[#f8f5ec] px-3.5 py-2.5">
                 <span className="block text-[11.5px] text-[var(--ink-soft)]">平均用时</span>
-                <strong className="text-[20px] font-bold text-[var(--brand)]">{fmtMinutes(task.stats.responseMs)}</strong>
+                <b className="mt-0.5 block text-[20px] text-ink">{fmtMinutes(task.stats.responseMs)}</b>
               </div>
               <div className="rounded-xl bg-[#f8f5ec] px-3.5 py-2.5">
                 <span className="block text-[11.5px] text-[var(--ink-soft)]">待复核听写</span>
-                <strong className="text-[20px] font-bold text-[var(--sun-ink)]">{task.pendingMark.length} 份</strong>
+                <b className="mt-0.5 block text-[20px] text-[var(--sun-ink)]">{task.pendingMark.length} 份</b>
               </div>
             </div>
 
@@ -324,7 +416,7 @@ export function TaskReportPage() {
                 ) : (
                   <ul className="divide-y divide-[#f0eadc]">
                     {followUps.slice(0, 8).map((r) => {
-                      const pending = r.items.some((i) => i.dictationIds.length > 0 && i.completedAt && !i.marked)
+                      const pending = r.items.some((i) => (i.pendingMark?.length ?? 0) > 0)
                       const status = pending ? '听写待复核' : r.items.every((i) => i.done === 0 && !i.completedAt) ? '未开始' : '进行中'
                       return (
                         <li key={r.studentId} className="flex items-center justify-between py-2 text-[13px]">
@@ -349,6 +441,20 @@ export function TaskReportPage() {
 function BrandDialog({ open, initial, onClose, onSave }: { open: boolean; initial: BrandPrefs; onClose: () => void; onSave: (b: BrandPrefs) => void }) {
   const [shop, setShop] = useState(initial.shop)
   const [message, setMessage] = useState(initial.message)
+  const [qr, setQr] = useState(initial.qr)
+  const [qrErr, setQrErr] = useState<string | null>(null)
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return
+    setQrErr(null)
+    try {
+      const dataUrl = await prepareQrImage(file)
+      setQr(dataUrl)
+    } catch (e) {
+      setQrErr(e instanceof Error ? e.message : '图片处理失败')
+    }
+  }
+
   return (
     <Modal
       open={open}
@@ -357,7 +463,7 @@ function BrandDialog({ open, initial, onClose, onSave }: { open: boolean; initia
       footer={
         <>
           <TButton onClick={onClose}>取消</TButton>
-          <TButton variant="primary" onClick={() => onSave({ shop: shop.trim() || '芽芽单词', message: message.trim() })}>
+          <TButton variant="primary" onClick={() => onSave({ shop: shop.trim() || '芽芽单词', message: message.trim(), qr })}>
             保存
           </TButton>
         </>
@@ -372,6 +478,24 @@ function BrandDialog({ open, initial, onClose, onSave }: { open: boolean; initia
           <span>底部寄语</span>
           <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={40} className="h-10 rounded-xl border border-[var(--line-strong)] bg-white px-3 text-sm" />
         </label>
+        <div className="flex flex-col gap-1.5 text-sm font-semibold">
+          <span>二维码（可选，印在长图右下角）</span>
+          <div className="flex items-center gap-3">
+            {qr && (
+              <img src={qr} alt="二维码预览" className="h-16 w-16 rounded-xl border border-[var(--line)] bg-white object-contain p-1" />
+            )}
+            <label className="y-btn y-btn-secondary y-btn-sm cursor-pointer">
+              {qr ? '更换二维码' : '上传二维码'}
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => void onFile(e.target.files?.[0])} />
+            </label>
+            {qr && (
+              <button type="button" onClick={() => setQr('')} className="text-xs font-semibold text-[var(--terra-ink)] hover:underline">
+                移除
+              </button>
+            )}
+          </div>
+          {qrErr && <p className="text-xs font-normal text-[var(--terra-ink)]">{qrErr}</p>}
+        </div>
       </div>
     </Modal>
   )
@@ -391,17 +515,15 @@ async function renderParentCardPng({
   note: string
   brand: BrandPrefs
 }): Promise<string> {
-  const sprout = await new Promise<HTMLImageElement | null>((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = '/art/sprouts/sprout1-100.webp'
-  })
+  const [sprout, qrImg] = await Promise.all([
+    loadImage('/art/sprouts/sprout1-100.webp').catch(() => null),
+    brand.qr ? loadImage(brand.qr).catch(() => null) : Promise.resolve(null),
+  ])
 
   const W = 1080
   const words = recipient.stats.words.slice(0, 18)
   const wordRows = Math.max(1, Math.ceil(words.length / 4))
-  const H = 960 + wordRows * 68 + (note ? 120 : 0)
+  const H = 980 + wordRows * 68 + (note ? 120 : 0) + (qrImg ? 40 : 0)
   const canvas = document.createElement('canvas')
   canvas.width = W
   canvas.height = H
@@ -420,7 +542,7 @@ async function renderParentCardPng({
   ctx.fillStyle = '#315648'
   ctx.font = `700 28px ${sans}`
   ctx.textBaseline = 'middle'
-  ctx.fillText(new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }), 92, 84)
+  ctx.fillText(new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: 'long', day: 'numeric' }), 92, 84)
 
   ctx.fillStyle = '#315648'
   ctx.font = `700 64px ${sans}`
@@ -434,7 +556,8 @@ async function renderParentCardPng({
     ctx.drawImage(sprout, 822, 78, 174, 174)
   }
 
-  const cardH = H - 430
+  const footH = qrImg ? 176 : 126
+  const cardH = H - 304 - footH - 24
   rr(48, 304, W - 96, cardH, 42, '#fffdf8')
 
   const kpis = [
@@ -482,12 +605,18 @@ async function renderParentCardPng({
     ctx.fillText(note, 118, ny + 48, W - 236)
   }
 
+  const maxFootTextW = qrImg ? W - 280 : W - 136
   ctx.fillStyle = '#315648'
   ctx.font = `700 32px ${sans}`
-  ctx.fillText(brand.shop, 68, H - 76)
+  ctx.fillText(brand.shop, 68, H - (qrImg ? 104 : 76), maxFootTextW)
   ctx.fillStyle = '#5b6b62'
   ctx.font = `500 24px ${sans}`
-  ctx.fillText(brand.message, 68, H - 36)
+  ctx.fillText(brand.message, 68, H - (qrImg ? 60 : 36), maxFootTextW)
+
+  if (qrImg) {
+    rr(W - 196, H - 168, 136, 136, 16, '#ffffff')
+    ctx.drawImage(qrImg, W - 188, H - 160, 120, 120)
+  }
 
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('导出失败'))), 'image/png'),

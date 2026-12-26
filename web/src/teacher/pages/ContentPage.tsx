@@ -34,6 +34,7 @@ import {
   useStudents,
   useTeacherBase,
 } from '../data'
+import { RevokeClassBookModal } from '../RevokeClassBookModal'
 
 type WordStep = 'S1' | 'S2' | 'S3' | 'S4' | 'S5'
 
@@ -541,11 +542,11 @@ function LearnPreview({ pack }: { pack: Pack }) {
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="学生学习步骤">
           {(
             [
-              { id: 'S1', label: 'S1 认读' },
-              { id: 'S2', label: 'S2 拼读' },
-              { id: 'S3', label: 'S3 挖空' },
-              { id: 'S4', label: 'S4 拼块' },
-              { id: 'S5', label: 'S5 拼写' },
+              { id: 'S1', label: '认读' },
+              { id: 'S2', label: '拼读' },
+              { id: 'S3', label: '挖空' },
+              { id: 'S4', label: '拼块' },
+              { id: 'S5', label: '拼写' },
             ] as const
           ).map((s) => (
             <button
@@ -659,6 +660,7 @@ function BookAccessDrawer({
   const studentsQ = useStudents()
   const accessQ = useBookAccess()
   const act = useAction()
+  const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null)
 
   const groups = groupsQ.data?.items ?? []
   const students = studentsQ.data?.items ?? []
@@ -670,64 +672,79 @@ function BookAccessDrawer({
     return m
   }, [accessQ.data])
 
-  const applyClass = async (groupId: string, groupName: string, action: 'grant' | 'revoke') => {
-    const res = await act.run(() => changeBookAccess({ groupId, bookIds: [bookId], action }))
+  const grantClass = async (groupId: string, groupName: string) => {
+    const res = await act.run(() => changeBookAccess({ groupId, bookIds: [bookId], action: 'grant' }))
     if (res) {
-      onChanged(action === 'grant' ? `已为「${groupName}」开通《${bookName}》` : `已为「${groupName}」收回《${bookName}》`)
+      onChanged(`已为「${groupName}」开通《${bookName}》`)
     }
   }
 
   return (
-    <Drawer open onClose={onClose} title={`授权《${bookName}》给班级`}>
-      {act.error && (
-        <div role="alert" className="mb-3 rounded-xl bg-[var(--terra-soft)] px-3 py-2 text-xs text-[var(--terra-ink)]">
-          {act.error}
-        </div>
-      )}
-      {!groupsQ.data || !accessQ.data ? (
-        <LoadingState label="正在加载授权状态…" />
-      ) : groups.length === 0 ? (
-        <EmptyState icon="students" title="还没有班级" />
-      ) : (
-        <ul className="divide-y divide-[#f0eadc]">
-          {groups.map((g) => {
-            const members = students.filter((s) => s.groupIds.includes(g.id))
-            const grantedCount = members.filter((s) => accessMap.get(s.id)?.has(bookId)).length
-            const allGranted = members.length > 0 && grantedCount === members.length
-            return (
-              <li key={g.id} className="flex items-center justify-between gap-3 py-3 first:pt-0">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-bold text-ink">{g.name}</div>
-                  <div className="text-xs text-[var(--ink-soft)] tabular-nums">
-                    已开通 {grantedCount} / {members.length} 人
+    <>
+      <Drawer open onClose={onClose} title={`授权《${bookName}》给班级`}>
+        {act.error && (
+          <div role="alert" className="mb-3 rounded-xl bg-[var(--terra-soft)] px-3 py-2 text-xs text-[var(--terra-ink)]">
+            {act.error}
+          </div>
+        )}
+        {!groupsQ.data || !accessQ.data ? (
+          <LoadingState label="正在加载授权状态…" />
+        ) : groups.length === 0 ? (
+          <EmptyState icon="students" title="还没有班级" />
+        ) : (
+          <ul className="divide-y divide-[#f0eadc]">
+            {groups.map((g) => {
+              const members = students.filter((s) => s.groupIds.includes(g.id))
+              const grantedCount = members.filter((s) => accessMap.get(s.id)?.has(bookId)).length
+              const allGranted = members.length > 0 && grantedCount === members.length
+              return (
+                <li key={g.id} className="flex items-center justify-between gap-3 py-3 first:pt-0">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-ink">{g.name}</div>
+                    <div className="text-xs text-[var(--ink-soft)] tabular-nums">
+                      已开通 {grantedCount} / {members.length} 人
+                    </div>
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {allGranted ? (
-                    <ActionButton
-                      variant="secondary"
-                      size="sm"
-                      disabled={act.busy}
-                      onClick={() => void applyClass(g.id, g.name, 'revoke')}
-                    >
-                      收回授权
-                    </ActionButton>
-                  ) : (
-                    <ActionButton
-                      variant="primary"
-                      size="sm"
-                      disabled={act.busy || members.length === 0}
-                      onClick={() => void applyClass(g.id, g.name, 'grant')}
-                    >
-                      全班开通
-                    </ActionButton>
-                  )}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {allGranted ? (
+                      <ActionButton
+                        variant="secondary"
+                        size="sm"
+                        disabled={act.busy}
+                        onClick={() => setRevoking({ id: g.id, name: g.name })}
+                      >
+                        收回授权
+                      </ActionButton>
+                    ) : (
+                      <ActionButton
+                        variant="primary"
+                        size="sm"
+                        disabled={act.busy || members.length === 0}
+                        onClick={() => void grantClass(g.id, g.name)}
+                      >
+                        全班开通
+                      </ActionButton>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Drawer>
+      {revoking && (
+        <RevokeClassBookModal
+          groupId={revoking.id}
+          groupName={revoking.name}
+          bookId={bookId}
+          bookName={bookName}
+          onClose={() => setRevoking(null)}
+          onDone={(msg) => {
+            setRevoking(null)
+            onChanged(msg)
+          }}
+        />
       )}
-    </Drawer>
+    </>
   )
 }
