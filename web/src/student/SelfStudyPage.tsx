@@ -90,6 +90,10 @@ export function SelfStudyPage() {
           </h1>
           {activeBook && (
             <div className="flex flex-wrap items-center gap-2">
+              <Link to="/dictation/demo?return=%2Fbooks" className="self-study-sub-btn">
+                <Icon name="headphones" size={15} />
+                自由练听写
+              </Link>
               <Link
                 to={`/books/${activeBook.bookId}/words`}
                 state={{ from: '/books' }}

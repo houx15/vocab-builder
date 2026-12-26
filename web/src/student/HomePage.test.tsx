@@ -730,6 +730,9 @@ describe('CollectionPage & SelfStudyPage (P5)', () => {
     const tab = await screen.findByRole('tab', { name: '三上' })
     expect(tab.textContent).toBe('三上')
     expect(screen.getByText('已掌握 2 / 27 词')).toBeTruthy()
+    // Piece E (Codex 9): free 12-word practice dictation entry in 自学 (never touches teacher's paper)
+    const demoLink = screen.getByRole('link', { name: /自由练听写/ })
+    expect(demoLink.getAttribute('href')).toBe('/dictation/demo?return=%2Fbooks')
     unmount()
 
     render(
