@@ -5,6 +5,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/spelling"
+	"github.com/jackc/pgx/v5"
 	"sort"
 	"time"
 )
@@ -13,7 +14,7 @@ func (s *Server) ClassOverview(ctx context.Context, req api.ClassOverviewRequest
 	if _, err := s.ownGroup(ctx, req.Id); err != nil {
 		return nil, err
 	}
-	groups, err := classBooks(ctx, s.pool)
+	groups, err := s.classBooks(ctx, s.pool)
 	if err != nil {
 		return nil, err
 	}
@@ -24,6 +25,35 @@ func (s *Server) ClassOverview(ctx context.Context, req api.ClassOverviewRequest
 		return nil, err
 	}
 	out.Latest = latest.Tasks
+	scores := []api.ClassScore{}
+	out.UnitRanking = &scores
+	var task uuid.UUID
+	var unit string
+	err = s.pool.QueryRow(ctx, `SELECT t.id,m.unit_id FROM learning_tasks t JOIN task_modules m ON m.task_id=t.id AND m.module='learn'
+ WHERE t.teacher_id=$1 AND t.group_id=$2 AND t.rank_enabled AND t.cancelled_at IS NULL AND NOT t.legacy AND `+eligibleRoster+`
+ ORDER BY t.assigned_at DESC,t.id,m.ordinal LIMIT 1`, mustTeacher(ctx), req.Id).Scan(&task, &unit)
+	if err != nil && err != pgx.ErrNoRows {
+		return nil, err
+	}
+	if err == nil {
+		out.UnitTaskId = &task
+		out.UnitId = &unit
+		rows, err := s.pool.Query(ctx, rankingScores+`SELECT student_id,display_name,accuracy,place FROM ranked WHERE n>=$5 AND slot<=3 ORDER BY slot`, mustTeacher(ctx), task, unit, uuid.Nil, rankThreshold, s.now())
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var score api.ClassScore
+			if err := rows.Scan(&score.StudentId, &score.Name, &score.Accuracy, &score.Place); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			scores = append(scores, score)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
 	now := s.now().In(china)
 	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, china)
 	rows, err := s.pool.Query(ctx, `SELECT s.id,s.display_name,count(a.proven_at)
@@ -87,7 +117,7 @@ func (s *Server) ClassOverview(ctx context.Context, req api.ClassOverviewRequest
 			clear(seen)
 			previous = id
 		}
-		u, ok := s.content.Unit(unit)
+		u, ok := s.content.PublishedUnit(unit)
 		if !ok {
 			continue
 		}

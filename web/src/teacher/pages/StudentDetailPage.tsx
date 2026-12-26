@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
 import { Icon } from '../../components/Icon'
+import { isSproutKind, sproutImageUrl } from '../../lib/sprout'
 import type { Pack } from '../../lib/content'
 import {
   bookName,
@@ -14,7 +15,7 @@ import {
   useStudentProgress,
   useTeacherBase,
 } from '../data'
-import { fmtDateTime, fmtDuration, fmtSeconds, zhLabel } from '../format'
+import { fmtDateTime, fmtSeconds, zhLabel } from '../format'
 import { dateInTz } from '../taskFormat'
 import { TaskOverviewCard } from '../TaskOverviewCard'
 import type { Recording, StudentProgressDetail } from '../types'
@@ -134,7 +135,10 @@ export function StudentDetailPage() {
 
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="font-display text-[26px] font-bold leading-tight text-ink">{student.displayName}</h1>
+          <h1 className="flex items-center gap-2 font-display text-[26px] font-bold leading-tight text-ink">
+            {isSproutKind(overview?.sproutKind) && <img className="h-12 w-12 object-contain" alt="" src={sproutImageUrl(overview.sproutKind, overview.sproutStage ?? 0)} />}
+            {student.displayName}
+          </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] text-[var(--ink-soft)] tabular-nums">
             <span>学号 {student.studentNumber}</span>
             {student.groupIds.map((gid) => {
@@ -190,12 +194,7 @@ function StudentBody({
   const todayYmd = dateInTz(now)
   const [todayYear, todayMonth, todayDay] = todayYmd.split('-').map(Number)
 
-  const totalSeconds = useMemo(() => {
-    if (overview?.time && overview.time.length > 0) {
-      return overview.time.reduce((sum, t) => sum + (t.seconds ?? 0), 0)
-    }
-    return Math.round(detail.totalTimeSpentMs / 1000)
-  }, [overview, detail.totalTimeSpentMs])
+  const totalSeconds = overview?.time?.reduce((sum, item) => sum + item.seconds, 0) ?? 0
 
   const wordSummary = useMemo(() => {
     if (overview?.words) {
@@ -244,39 +243,9 @@ function StudentBody({
     return { leadingBlanks, cells, checkedInMonth, learnedInMonth }
   }, [calendarDays, todayYear, todayMonth, todayDay])
 
-  // Derive words to strengthen from student's real wordStates + recentAttempts
-  const weakWords = useMemo<WeakWordItem[]>(() => {
-    const wordMap = new Map(packs.flatMap((p) => p.words.map((w) => [w.id, w] as const)))
-    const wrongByWord = new Map<string, number>()
-    for (const a of detail.recentAttempts) {
-      if (!a.correct && a.wordId) {
-        wrongByWord.set(a.wordId, (wrongByWord.get(a.wordId) ?? 0) + 1)
-      }
-    }
-    const items: WeakWordItem[] = []
-    const seen = new Set<string>()
-    for (const ws of detail.wordStates) {
-      const errs = wrongByWord.get(ws.wordId) ?? 0
-      if (ws.status === 'dormant' || ws.needsRelearn || errs > 0) {
-        const meta = wordMap.get(ws.wordId)
-        if (!meta) continue
-        seen.add(ws.wordId)
-        items.push({
-          key: ws.wordId,
-          word: meta.text,
-          meaning: zhLabel(meta.zh),
-          wrongCount: errs,
-        })
-      }
-    }
-    for (const [wid, errs] of wrongByWord) {
-      if (seen.has(wid)) continue
-      const meta = wordMap.get(wid)
-      if (!meta) continue
-      items.push({ key: wid, word: meta.text, meaning: zhLabel(meta.zh), wrongCount: errs })
-    }
-    return items.sort((a, b) => b.wrongCount - a.wrongCount || a.word.localeCompare(b.word)).slice(0, 10)
-  }, [detail.wordStates, detail.recentAttempts, packs])
+  const weakWords: WeakWordItem[] = (overview?.weakWords ?? []).map(w => ({
+    key: w.wordId, word: w.text, meaning: zhLabel(w.zh), wrongCount: w.wrongCount,
+  }))
 
   const tasks = overview?.tasks ?? []
   const denom = Math.max(wordSummary.total, 1)
@@ -314,7 +283,7 @@ function StudentBody({
         <div className="y-card px-4 py-3.5">
           <div className="text-xs text-[var(--ink-soft)]">累计学习</div>
           <div className="mt-1 text-[24px] font-bold text-ink tabular-nums">
-            {totalSeconds > 0 ? fmtTotalSeconds(totalSeconds) : fmtDuration(detail.totalTimeSpentMs)}
+            {totalSeconds > 0 ? fmtTotalSeconds(totalSeconds) : '—'}
           </div>
           <div className="text-xs text-[var(--ink-muted)] tabular-nums">本月学习 {monthGrid.learnedInMonth} 天</div>
         </div>

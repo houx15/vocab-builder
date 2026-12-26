@@ -58,7 +58,7 @@ func (s *Server) ChangeBookAccess(ctx context.Context, req api.ChangeBookAccessR
 		if isRevoke {
 			effects, err = s.revocationEffects(ctx, tx, students, *b)
 			if err == nil {
-				err = checkWithdrawal(ctx, tx, effects)
+				err = s.checkWithdrawal(ctx, tx, effects)
 			}
 			if err != nil || preview {
 				return err

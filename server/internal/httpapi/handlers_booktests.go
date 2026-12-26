@@ -77,7 +77,7 @@ func (s *Server) CreateBookTest(ctx context.Context, req api.CreateBookTestReque
 		return nil, errBadRequest("测试的词数需要在 30 到 50 之间。")
 	}
 	textbookID := s.content.DefaultTextbookID()
-	units, _, ok := s.bookUnits(textbookID, b.BookId)
+	units, bookName, ok := s.bookUnits(textbookID, b.BookId)
 	if !ok {
 		return nil, errBadRequest("没有这一册。")
 	}
@@ -100,7 +100,7 @@ func (s *Server) CreateBookTest(ctx context.Context, req api.CreateBookTestReque
 		}
 	}
 	if len(missing) > 0 {
-		return nil, errBadRequest("这些学生还没有开通这一册：" + strings.Join(missing, "、") + "。")
+		return nil, errBadRequest(strings.Join(missing, "、") + " 未开通" + bookName + "。请到「学生」开通教材。")
 	}
 	in := make([]booktest.Unit, len(units))
 	var versions []string

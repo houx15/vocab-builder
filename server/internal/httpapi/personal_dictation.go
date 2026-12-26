@@ -32,7 +32,7 @@ func (s *Server) weakest(rows []db.DictationCandidatesRow, student db.Student, g
 	seen := map[lexeme]bool{}
 	for _, row := range rows {
 		st := row.WordState
-		u, ok := s.content.Unit(st.UnitID)
+		u, ok := s.content.PublishedUnit(st.UnitID)
 		if !ok || u.TextbookID != student.TextbookID || !grants[u.BookID] {
 			continue
 		}
@@ -41,7 +41,7 @@ func (s *Server) weakest(rows []db.DictationCandidatesRow, student db.Student, g
 			continue
 		}
 		k := lexeme{spelling.Normalize(w.Text), w.Zh}
-		if row.RecentCorrect > 0 {
+		if row.RecentCorrect > 0 || st.GraduatedAt != nil {
 			seen[k] = true
 			continue
 		}
@@ -111,7 +111,7 @@ func (s *Server) personalPapers(ctx context.Context, tx pgx.Tx, students []db.St
 			slices.SortFunc(words, func(a, b api.DictationItem) int { x, y := key(a), key(b); return bytes.Compare(x[:], y[:]) })
 		}
 		for _, w := range words {
-			u, _ := s.content.Unit(w.UnitId)
+			u, _ := s.content.PublishedUnit(w.UnitId)
 			versions[u.ID] = u.PackVersion
 		}
 		out.Items = append(out.Items, api.PersonalPaper{StudentId: st.ID, Name: st.DisplayName, Words: words})
@@ -190,7 +190,7 @@ func (s *Server) PersonalDictation(ctx context.Context, req api.PersonalDictatio
 				return nil
 			}
 		}
-		students, name, err := previewRoster(ctx, tx, b.GroupId, b.StudentIds)
+		students, name, err := s.previewRoster(ctx, tx, b.GroupId, b.StudentIds)
 		if err != nil {
 			return err
 		}

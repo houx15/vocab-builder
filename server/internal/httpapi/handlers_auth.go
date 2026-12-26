@@ -164,6 +164,8 @@ func (s *Server) StudentLogin(ctx context.Context, req api.StudentLoginRequestOb
 	if err != nil {
 		return nil, err
 	}
+	// Establish an offline allowance without resetting it on another login.
+	_, _ = s.pool.Exec(ctx, "INSERT INTO study_clock(student_id,available_from) VALUES($1,$2) ON CONFLICT DO NOTHING", st.ID, s.now().Add(-20*time.Second))
 	user, err := s.studentUser(ctx, st)
 	if err != nil {
 		return nil, err

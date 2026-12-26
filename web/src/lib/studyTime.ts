@@ -16,22 +16,26 @@ export function studyPart(path: string): Part | undefined {
 // A gesture opens a short activity window. Sleep, background time and a
 // suspended event loop never get reconstructed as a long study session.
 export function observeActivity(record: (start: number, end: number) => void) {
-  let start = 0
+  let start = -1
   let until = 0
   function flush() {
-    const now = Date.now()
+    const now = performance.now()
     const end = Math.min(now, until)
-    if (start && start < end && now - start <= 20_000) record(start, end)
-    start = 0
+    if (start >= 0 && start < end && now - start <= 20_000) {
+      const wall = Date.now()
+      record(wall - Math.round(now - start), wall - Math.round(now - end))
+    }
+    start = -1
     if (now < until && document.visibilityState === 'visible') start = now
   }
   function stop() {
     flush()
-    start = until = 0
+    start = -1
+    until = 0
   }
   function active() {
     if (document.visibilityState !== 'visible') return
-    const now = Date.now()
+    const now = performance.now()
     if (now >= until || now < start) {
       flush()
       start = now
@@ -58,9 +62,11 @@ export function useStudyTime() {
   useEffect(() => {
     const part = studyPart(pathname)
     if (!pupil || !part) return
-    const taskId = new URLSearchParams(search).get('task') || undefined
+    const params = new URLSearchParams(search)
+    const taskId = params.get('task') || undefined
+    const unitId = params.get('unit') || pathname.match(/^\/(?:unit|read|dictation)\/([^/]+)$/)?.[1]
     return observeActivity((start, end) => {
-      void enqueueStudyTime(pupil, { taskId, part, start: new Date(start).toISOString(), end: new Date(end).toISOString() })
+      void enqueueStudyTime(pupil, { taskId, unitId, part, start: new Date(start).toISOString(), end: new Date(end).toISOString() })
     })
   }, [pupil, pathname, search])
 }

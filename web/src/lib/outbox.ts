@@ -56,7 +56,7 @@ function db() {
 }
 
 export function hasVolatileWork(studentId: string) {
-  return [...memory.values()].some(e => e.studentId === studentId && e.state === 'pending') ||
+  return [...memory.values()].some(e => e.studentId === studentId && e.kind !== 'study_time' && e.state === 'pending') ||
     [...drafts.values()].some(d => d.studentId === studentId)
 }
 export function useStorageWarning(studentId?: string) {
@@ -248,9 +248,20 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
         if (currentOwner() === e.studentId && r.wordStates.length) wordListeners.forEach(fn => fn(r.wordStates))
         return acceptedAny ? 'delivered' : 'rejected'
       }
-      case 'study_time':
-        await call(api.POST('/me/study-time', { headers, body: e.slice }))
-        break
+      case 'study_time': {
+        const now = Date.now()
+        const slices = batch.flatMap(item => {
+          if (item.kind !== 'study_time') return []
+          const { taskId, part, unitId, start, end } = item.slice
+          const durationMs = Date.parse(end) - Date.parse(start)
+          const ageMs = Math.max(0, now - Date.parse(end))
+          if (!(durationMs > 0 && durationMs <= 20000 && ageMs <= 2592000000)) return []
+          return [{ id: item.id, taskId, part, unitId, durationMs, ageMs }]
+        })
+        if (slices.length) await call(api.POST('/me/study-time/batch', { headers, body: { slices } }))
+        await Promise.all(batch.map(item => settle(item)))
+        return 'delivered'
+      }
       case 'reading':
         await call(api.POST('/me/readings', { headers, body: { id: e.id, unitId: e.unitId, clientTs: e.clientTs } }))
         break
@@ -277,6 +288,11 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
     result.confirmed = true
     return 'delivered'
   } catch (err) {
+    if (e.kind === 'study_time') {
+      if (!(err instanceof ApiFailure) || err.status === 0 || err.status === 401 || err.code === 'account_changed') return 'retry'
+      await Promise.all(batch.map(item => settle(item)))
+      return 'rejected'
+    }
     if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 ||
       [401,403,408,429].includes(err.status) || err.code === 'account_changed') return 'retry'
     result.error = err
@@ -296,10 +312,14 @@ export async function flushOutbox(studentId = currentOwner()): Promise<boolean> 
       do {
         again.delete(studentId)
         const pending = (await listOutbox(studentId)).filter(e => e.state === 'pending')
+          .sort((a, b) => Number(a.kind === 'study_time') - Number(b.kind === 'study_time'))
         while (pending.length) {
           if (currentOwner() !== studentId) return false
           const e = pending.shift()!
           const batch = [e]
+          if (e.kind === 'study_time') {
+            while (batch.length < 256 && pending[0]?.kind === 'study_time') batch.push(pending.shift()!)
+          }
           if (e.kind === 'attempt') {
             while (batch.length < batchMax && pending[0]?.kind === 'attempt') batch.push(pending.shift()!)
           }
@@ -340,8 +360,17 @@ async function deliver(e: OutboxEntry) {
     return result
   } finally { waiting.delete(e.version) }
 }
-export function enqueueStudyTime(studentId: string, slice: Schemas['StudySlice']) {
-  return deliver({ ...entry(studentId, uuid(), { kind: 'study_time', slice }), taskId: slice.taskId })
+// Journal each heartbeat immediately, but share one request across heartbeats.
+// A normal submission, reconnect or focus may drain these sooner.
+const scheduled = new Set<string>()
+export async function enqueueStudyTime(studentId: string, slice: Schemas['StudySlice']) {
+  await persist({ ...entry(studentId, uuid(), { kind: 'study_time', slice }), taskId: slice.taskId })
+  if (scheduled.has(studentId)) return
+  scheduled.add(studentId)
+  window.setTimeout(() => {
+    scheduled.delete(studentId)
+    void flushOutbox(studentId)
+  }, 30_000)
 }
 export function storeAttempt(studentId: string, attempt: Attempt) {
   return persist(entry(studentId, attempt.id, { kind: 'attempt', attempt }))
@@ -449,7 +478,7 @@ export function useOutboxSummary(studentId: string | undefined) {
     }
   }, [studentId])
 
-  const mine = entries.filter(e => e.studentId === studentId)
+  const mine = entries.filter(e => e.studentId === studentId && e.kind !== 'study_time')
   const pendingCount = new Set(mine.filter(e => e.state === 'pending').map(e =>
     e.kind === 'progress' ? [e.taskId, e.unitId, e.body.position.reading ? 'read' : 'learn'].join(':')
       : e.kind === 'attempt' ? [e.taskId, e.attempt.unitId, 'learn'].join(':') : e.id)).size

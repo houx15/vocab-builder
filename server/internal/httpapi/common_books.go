@@ -53,20 +53,52 @@ func missingBooks(readers []readerBooks, books []string) []api.BookGap {
 				g.BookIds = append(g.BookIds, b)
 			}
 		}
-		if len(g.BookIds) > 0 {
+		if len(g.BookIds) > 0 || len(books) == 0 && len(p.Books) == 0 {
 			gaps = append(gaps, g)
 		}
 	}
 	return gaps
 }
-func gapError(gaps []api.BookGap) *HTTPError {
-	e := &HTTPError{Status: 409, Code: "no_common_book", Message: "请先开通共同教材。"}
-	for _, g := range gaps {
-		e.Fields = append(e.Fields, api.FieldError{Field: "students." + g.StudentId.String(), Code: "missing_books", Message: g.Name + " 缺少 " + strings.Join(g.BookIds, "、")})
+func (s *Server) classGap(gaps []api.BookGap) *HTTPError {
+	e := s.gapError(gaps)
+	if len(gaps) > 0 {
+		e.Message = "全班需要开通同一册教材。" + e.Message
 	}
 	return e
 }
-func readBooks(ctx context.Context, q *db.Queries, students []db.Student) ([]readerBooks, error) {
+func (s *Server) gapError(gaps []api.BookGap) *HTTPError {
+	e := &HTTPError{Status: 409, Code: "no_common_book"}
+	names := map[string]string{}
+	for _, id := range s.content.TextbookIDs() {
+		tb, _ := s.content.Textbook(id)
+		for _, b := range tb.Books() {
+			names[b.ID] = b.Name
+		}
+	}
+	var reasons []string
+	for _, g := range gaps {
+		var books []string
+		for _, id := range g.BookIds {
+			if name := names[id]; name != "" {
+				books = append(books, name)
+			}
+		}
+		message := g.Name + " 未开通" + strings.Join(books, "、")
+		if len(books) == 0 {
+			message += "教材"
+		}
+		reasons = append(reasons, message)
+		e.Fields = append(e.Fields, api.FieldError{Field: "students." + g.StudentId.String(), Code: "missing_books", Message: message})
+	}
+	e.Message = strings.Join(reasons, "；")
+	if len(gaps) == 0 {
+		e.Message = "班级没有共同教材"
+
+	}
+	e.Message += "。请到「学生」开通教材。"
+	return e
+}
+func (s *Server) readBooks(ctx context.Context, q *db.Queries, students []db.Student) ([]readerBooks, error) {
 	if len(students) == 0 {
 		return []readerBooks{}, nil
 	}
@@ -76,6 +108,9 @@ func readBooks(ctx context.Context, q *db.Queries, students []db.Student) ([]rea
 	}
 	byPupil := map[uuid.UUID][]string{}
 	for _, g := range grants {
+		if !s.content.VisibleBook(g.BookID) {
+			continue
+		}
 		byPupil[g.StudentID] = append(byPupil[g.StudentID], g.BookID)
 	}
 	out := make([]readerBooks, 0, len(students))
@@ -89,7 +124,7 @@ func (s *Server) CommonBooks(ctx context.Context, req api.CommonBooksRequestObje
 	if err != nil {
 		return nil, err
 	}
-	rows, err := readBooks(ctx, s.q, sts)
+	rows, err := s.readBooks(ctx, s.q, sts)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +137,7 @@ func teacherLock(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, "SELECT id FROM teachers WHERE id=$1 FOR NO KEY UPDATE", mustTeacher(ctx))
 	return err
 }
-func classBooks(ctx context.Context, q db.DBTX) (map[uuid.UUID][]readerBooks, error) {
+func (s *Server) classBooks(ctx context.Context, q db.DBTX) (map[uuid.UUID][]readerBooks, error) {
 	rows, err := q.Query(ctx, `SELECT m.group_id,s.id,s.display_name,s.textbook_id,coalesce(array_agg(b.book_id ORDER BY b.book_id) FILTER(WHERE b.book_id IS NOT NULL),'{}')
  FROM student_group_members m JOIN students s ON s.id=m.student_id JOIN student_groups g ON g.id=m.group_id
  LEFT JOIN book_grants b ON b.student_id=s.id
@@ -118,6 +153,13 @@ func classBooks(ctx context.Context, q db.DBTX) (map[uuid.UUID][]readerBooks, er
 		if err := rows.Scan(&group, &p.ID, &p.Name, &p.Textbook, &p.Books); err != nil {
 			return nil, err
 		}
+		books := p.Books[:0]
+		for _, id := range p.Books {
+			if s.content.VisibleBook(id) {
+				books = append(books, id)
+			}
+		}
+		p.Books = books
 		groups[group] = append(groups[group], p)
 	}
 	return groups, rows.Err()
@@ -127,14 +169,14 @@ func (s *Server) membershipTx(ctx context.Context, fn func(*db.Queries) error) e
 		if err := teacherLock(ctx, tx); err != nil {
 			return err
 		}
-		before, err := classBooks(ctx, tx)
+		before, err := s.classBooks(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if err := fn(db.New(tx)); err != nil {
 			return err
 		}
-		after, err := classBooks(ctx, tx)
+		after, err := s.classBooks(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -146,7 +188,7 @@ func (s *Server) membershipTx(ctx context.Context, fn func(*db.Queries) error) e
 			for _, p := range people {
 				if !old[p.ID] {
 					if common := bookSet(people); len(common.BookIds) == 0 {
-						return gapError(common.Missing)
+						return s.classGap(common.Missing)
 					}
 					break
 				}
@@ -155,8 +197,8 @@ func (s *Server) membershipTx(ctx context.Context, fn func(*db.Queries) error) e
 		return nil
 	})
 }
-func checkWithdrawal(ctx context.Context, tx pgx.Tx, effects []api.RevocationEffect) error {
-	groups, err := classBooks(ctx, tx)
+func (s *Server) checkWithdrawal(ctx context.Context, tx pgx.Tx, effects []api.RevocationEffect) error {
+	groups, err := s.classBooks(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -170,6 +212,9 @@ func checkWithdrawal(ctx context.Context, tx pgx.Tx, effects []api.RevocationEff
 		}
 	}
 	for _, ps := range groups {
+		if len(bookSet(ps).BookIds) == 0 {
+			continue
+		}
 		changed := false
 		for i, p := range ps {
 			if lost[p.ID] != nil {
@@ -184,7 +229,7 @@ func checkWithdrawal(ctx context.Context, tx pgx.Tx, effects []api.RevocationEff
 		}
 		if changed {
 			if c := bookSet(ps); len(c.BookIds) == 0 {
-				return gapError(c.Missing)
+				return s.classGap(c.Missing)
 			}
 		}
 	}
@@ -197,12 +242,12 @@ func (s *Server) withBookAccess(ctx context.Context, students []db.Student, book
 			return err
 		}
 		q := db.New(tx)
-		readers, err := readBooks(ctx, q, students)
+		readers, err := s.readBooks(ctx, q, students)
 		if err != nil {
 			return err
 		}
 		if gaps := missingBooks(readers, []string{book}); len(gaps) > 0 {
-			return gapError(gaps)
+			return s.gapError(gaps)
 		}
 		return fn(q)
 	})

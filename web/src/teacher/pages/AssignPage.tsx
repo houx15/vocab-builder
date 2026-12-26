@@ -629,6 +629,10 @@ function UnitTaskComposer({
                     另发一份新任务
                   </ActionButton>
                 </div>
+              ) : publishConflict.code === 'no_common_book' ? (
+                <Link to={effectiveTargetMode === 'class' && activeGroupId ? `${base}/students?group=${activeGroupId}` : `${base}/students`} className="y-btn y-btn-secondary y-btn-sm">
+                  开通教材
+                </Link>
               ) : (
                 <ActionButton
                   size="sm"
@@ -649,7 +653,7 @@ function UnitTaskComposer({
                 {publishConflict.existingTask.groupName ? '）' : ''}。可直接打开原任务，或明确另发一份新任务。
               </p>
             )}
-            {publishConflict.details.length > 0 && (
+            {publishConflict.code !== 'no_common_book' && publishConflict.details.length > 0 && (
               <ul className="mt-2 list-disc pl-5 text-xs">
                 {publishConflict.details.map((d, i) => (
                   <li key={i}>{d}</li>
@@ -712,7 +716,7 @@ function UnitTaskComposer({
                     <li key={m.studentId} className="flex flex-wrap items-center gap-1.5">
                       <b>{m.name}</b>
                       <span className="text-[var(--ink-soft)]">
-                        当前已开：{m.bookIds.length > 0 ? m.bookIds.map((b) => bookName(idx, b)).join('、') : '未开通任何教材'}
+                        {m.bookIds.length > 0 ? '未开通：' + m.bookIds.map((b) => bookName(idx, b)).join('、') : '未开通任何教材'}
                       </span>
                     </li>
                   ))}

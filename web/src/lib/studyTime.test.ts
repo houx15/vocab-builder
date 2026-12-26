@@ -29,3 +29,16 @@ it('leaves teacher previews, printing and results untimed', () => {
   expect(['/teacher/content', '/dictation/sheet', '/unit/u/complete', '/home'].map(studyPart)).toEqual(Array(4).fill(undefined))
   expect(['/read/u', '/books/b/preview', '/unit/u', '/dictation/d', '/test/t', '/review'].map(studyPart)).toEqual(['read','read','learn','dictate','test','review'])
 })
+
+it('uses elapsed time through a tablet clock change', () => {
+  vi.useFakeTimers()
+  let ms = 0
+  const stop = observeActivity((a,b) => { ms += b-a })
+  try {
+    document.dispatchEvent(new Event('keydown'))
+    vi.advanceTimersByTime(2000)
+    vi.setSystemTime(Date.now()+7200000)
+    vi.advanceTimersByTime(8000)
+    expect(ms).toBe(10000)
+  } finally { stop(); vi.useRealTimers() }
+})

@@ -29,6 +29,7 @@ type Word struct {
 }
 
 type Unit struct {
+	Hidden      bool
 	ID          string
 	Title       string
 	Order       int
@@ -125,6 +126,10 @@ func (s *Store) Reload(ctx context.Context) error {
 		if err := json.Unmarshal(raw, &idx); err != nil {
 			return fmt.Errorf("content: %s/index.json: %w", dir, err)
 		}
+		policy, err := s.publication(ctx, dir)
+		if err != nil {
+			return fmt.Errorf("publication %s: %w", dir, err)
+		}
 		tb := &Textbook{ID: idx.Textbook.ID, Name: idx.Textbook.Name}
 		for _, ue := range idx.Units {
 			praw, err := s.files.Read(ctx, ue.Pack)
@@ -144,7 +149,10 @@ func (s *Store) Reload(ctx context.Context) error {
 			for i, w := range pf.Words {
 				u.wordSet[w.ID] = i
 			}
-			tb.Units = append(tb.Units, u)
+			u.Hidden = policy.hidden(u)
+			if !u.Hidden {
+				tb.Units = append(tb.Units, u)
+			}
 			units[u.ID] = u
 		}
 		sort.SliceStable(tb.Units, func(i, j int) bool {

@@ -127,6 +127,15 @@ func (q *Queries) EraseStudentWordStates(ctx context.Context, studentID uuid.UUI
 	return err
 }
 
+const eraseStudyIntervals = `-- name: EraseStudyIntervals :exec
+DELETE FROM study_intervals WHERE student_id=$1
+`
+
+func (q *Queries) EraseStudyIntervals(ctx context.Context, studentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, eraseStudyIntervals, studentID)
+	return err
+}
+
 const findTakenStudentNumbers = `-- name: FindTakenStudentNumbers :many
 SELECT student_number, teacher_id, display_name FROM students
 WHERE deleted_at IS NULL AND student_number = ANY($1::text[])

@@ -122,7 +122,9 @@ func (s *Server) GetDaily(ctx context.Context, _ api.GetDailyRequestObject) (api
 		return nil, err
 	}
 	for _, g := range grants {
-		rows[g.StudentID].grants[g.BookID] = g
+		if s.content.VisibleBook(g.BookID) {
+			rows[g.StudentID].grants[g.BookID] = g
+		}
 	}
 	completed, err := q.CompletedUnitsForTeacher(ctx, teacher)
 	if err != nil {

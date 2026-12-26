@@ -49,9 +49,11 @@ export function TaskOverviewCard({
   const nav = useNavigate()
   const { title, parts } = taskTitleAndParts(task, idx)
   const due = fmtDue(task.dueAt, tz)
-  const allDone = task.total > 0 && task.done >= task.total
+  const own = pupilMode ? task.own : undefined
+  const accuracy = own ? own.accuracy : task.accuracy
+  const allDone = own ? !!own.completedAt : task.total > 0 && task.done >= task.total
   const isSinglePupil = pupilMode || (!task.groupId && task.total === 1)
-  const singlePupil = !task.groupId && task.pupils?.length === 1 ? task.pupils[0] : null
+  const singlePupil = own ?? (!task.groupId && task.pupils?.length === 1 ? task.pupils[0] : null)
   const showUrgent = !allDone && !task.cancelledAt && due.urgent && !due.past
   const showOverdue = !allDone && !task.cancelledAt && due.past
 
@@ -78,7 +80,7 @@ export function TaskOverviewCard({
   const rightStatusText = isSinglePupil
     ? allDone
       ? '已打卡'
-      : task.inProgress > 0
+      : (own ? own.done : task.inProgress) > 0
         ? '进行中'
         : '未开始'
     : `${task.done}/${task.total} 已打卡`
@@ -151,9 +153,9 @@ export function TaskOverviewCard({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl bg-[#f8f5ec] px-3 py-2.5">
         <div className="min-w-0">
           <ProgressBar
-            done={task.done}
-            inProgress={task.inProgress}
-            total={task.total}
+            done={own?.done ?? task.done}
+            inProgress={own ? 0 : task.inProgress}
+            total={own?.total ?? task.total}
             label={`${title} 打卡进度`}
           />
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
@@ -162,13 +164,13 @@ export function TaskOverviewCard({
                 <b className="text-ink">
                   {singlePupil.done}/{singlePupil.total}
                 </b>{' '}
-                {task.weakWordCount ? '词' : '板块'}
+                {task.weakWordCount ? '份' : '板块'}
               </span>
             )}
-            {task.accuracy != null ? (
+            {accuracy != null ? (
               <span>
                 {isSinglePupil ? '正确率' : '平均正确率'}{' '}
-                <b className="text-ink">{fmtPct(task.accuracy)}</b>
+                <b className="text-ink">{fmtPct(accuracy)}</b>
               </span>
             ) : (
               <span className="text-[var(--ink-muted)]">还没有成绩</span>
@@ -178,7 +180,7 @@ export function TaskOverviewCard({
 
         <div
           className={`whitespace-nowrap text-right font-display text-[15px] font-bold tabular-nums ${
-            task.done > 0 ? 'text-[var(--brand)]' : 'text-[var(--ink-muted)]'
+            (own?.done ?? task.done) > 0 ? 'text-[var(--brand)]' : 'text-[var(--ink-muted)]'
           }`}
         >
           {rightStatusText}

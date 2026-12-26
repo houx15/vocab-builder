@@ -143,15 +143,31 @@ describe('Unified pupil outbox & drafts (Piece B: Codex 2 & 4)', () => {
 it('replays offline study intervals only for the original account', async () => {
   const { enqueueStudyTime } = await import('./outbox')
   const post = vi.spyOn(api, 'POST').mockRejectedValueOnce(new TypeError('offline'))
-  const slice = { part: 'learn' as const, start: '2026-10-12T12:00:00Z', end: '2026-10-12T12:00:10Z' }
+  const end = Date.now()
+  const slice = { part: 'learn' as const, start: new Date(end - 10000).toISOString(), end: new Date(end).toISOString() }
   await enqueueStudyTime('s-a', slice)
   expect(await listOutbox('s-a')).toHaveLength(1)
+  await flushOutbox('s-a')
   setStudent('s-b')
   await flushOutbox('s-b')
   expect(post).toHaveBeenCalledTimes(1)
   post.mockResolvedValueOnce({ data: { accepted: true }, response: new Response() } as never)
   setStudent('s-a')
   await flushOutbox('s-a')
-  expect(post).toHaveBeenLastCalledWith('/me/study-time', { headers: { 'X-Pupil-ID': 's-a' }, body: slice })
+  expect(post).toHaveBeenLastCalledWith('/me/study-time/batch', { headers: { 'X-Pupil-ID': 's-a' }, body: { slices: [expect.objectContaining({ part: 'learn', durationMs: 10000 })] } })
+  expect(await listOutbox('s-a')).toHaveLength(0)
+})
+
+it('keeps timing invisible and batches refused slices without a notice', async () => {
+  const { enqueueStudyTime, hasVolatileWork } = await import('./outbox')
+  const post = vi.spyOn(api, 'POST').mockRejectedValue(new TypeError('offline'))
+  const slice = { part: 'read' as const, start: new Date(Date.now() - 10000).toISOString(), end: new Date().toISOString() }
+  await enqueueStudyTime('s-a', slice)
+  await enqueueStudyTime('s-a', slice)
+  expect(hasVolatileWork('s-a')).toBe(false)
+  expect(post).not.toHaveBeenCalled()
+  post.mockClear().mockResolvedValue({ error: { code: 'invalid', message: 'invalid' }, response: new Response(null, { status: 400 }) } as never)
+  await flushOutbox('s-a')
+  expect(post).toHaveBeenCalledTimes(1)
   expect(await listOutbox('s-a')).toHaveLength(0)
 })

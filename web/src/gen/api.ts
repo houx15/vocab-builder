@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/study-time/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordActivity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -1363,6 +1379,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActivityBatch: {
+            slices: components["schemas"]["TimedActivity"][];
+        };
+        TimedActivity: {
+            /** Format: uuid */
+            id: string;
+            part: string;
+            ageMs: number;
+            durationMs: number;
+            /** Format: uuid */
+            taskId?: string;
+            unitId?: string;
+        };
+        ClassScore: {
+            /** Format: uuid */
+            studentId: string;
+            name: string;
+            place: number;
+            accuracy: number;
+        };
         PersonalResult: {
             items: components["schemas"]["PersonalPaper"][];
             previewToken: string;
@@ -1398,6 +1434,8 @@ export interface components {
             seconds?: number;
             /** Format: date-time */
             completedAt?: string;
+            sproutKind?: string;
+            sproutStage?: number;
         };
         ReportWord: {
             text: string;
@@ -1409,6 +1447,9 @@ export interface components {
             words: components["schemas"]["BankSummary"];
             time: components["schemas"]["StudyDuration"][];
             tasks: components["schemas"]["TaskCard"][];
+            weakWords?: components["schemas"]["BankWord"][];
+            sproutKind?: string;
+            sproutStage?: number;
         };
         StudyDuration: {
             day: string;
@@ -1434,6 +1475,7 @@ export interface components {
             part: "learn" | "read" | "dictate" | "review" | "test";
             /** Format: uuid */
             taskId?: string;
+            unitId?: string;
         };
         ClassOverview: {
             members: components["schemas"]["ClassMember"][];
@@ -1441,6 +1483,10 @@ export interface components {
             weakWords: components["schemas"]["TaskMistake"][];
             latest: components["schemas"]["TaskCard"][];
             common: components["schemas"]["CommonResult"];
+            unitRanking?: components["schemas"]["ClassScore"][];
+            unitId?: string;
+            /** Format: uuid */
+            unitTaskId?: string;
         };
         ClassMember: {
             /** Format: uuid */
@@ -1470,6 +1516,7 @@ export interface components {
             name: string;
             done: number;
             total: number;
+            accuracy?: number;
         };
         TaskUnitInput: {
             unitId: string;
@@ -1608,6 +1655,7 @@ export interface components {
             notStarted: boolean;
         };
         TaskCard: {
+            own?: components["schemas"]["DeskPupil"];
             weakWordCount?: number;
             pupils?: components["schemas"]["DeskPupil"][];
             period?: string;
@@ -3178,6 +3226,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonalResult"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    recordActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityBatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recorded"];
                 };
             };
             default: components["responses"]["DefaultError"];

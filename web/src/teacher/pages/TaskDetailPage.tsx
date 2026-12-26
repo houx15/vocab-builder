@@ -65,7 +65,7 @@ export function TaskDetailPage() {
   })
   const [cancelConfirm, setCancelConfirm] = useState(false)
   const [flash, setFlash] = useState<string | null>(() => (params.get('created') === '1' ? '任务已发布，学生首页已同步更新。' : null))
-  const [rosterErr, setRosterErr] = useState<{ message: string; details: string[] } | null>(null)
+  const [rosterErr, setRosterErr] = useState<{ message: string; details: string[]; missingBook: boolean } | null>(null)
   const act = useAction()
 
   const studentNumMap = useMemo(() => new Map(allStudents.map((s) => [s.id, s.studentNumber])), [allStudents])
@@ -184,7 +184,8 @@ export function TaskDetailPage() {
           const who = match ? lateJoiners[Number(match[1])]?.displayName : undefined
           return who ? `${who}：${fe.message}` : fe.message
         })
-        setRosterErr({ message: e.message, details })
+        const missingBook = e.code === 'no_common_book'
+        setRosterErr({ message: e.message, details: missingBook ? [] : details, missingBook })
       } else {
         act.setError(e instanceof Error ? e.message : String(e))
       }
@@ -272,7 +273,9 @@ export function TaskDetailPage() {
         <div role="alert" className="mb-3 rounded-2xl border border-[#e6bfb2] bg-[var(--terra-soft)] p-3.5 text-sm text-[var(--terra-ink)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold">{rosterErr.message}</span>
-            <ActionButton
+            {rosterErr.missingBook ? (
+              <Link className="y-btn y-btn-secondary y-btn-sm" to={task.groupId ? `${base}/students?group=${task.groupId}` : `${base}/students`}>开通教材</Link>
+            ) : <ActionButton
               size="sm"
               variant="secondary"
               onClick={() => {
@@ -281,7 +284,7 @@ export function TaskDetailPage() {
               }}
             >
               刷新班级名单
-            </ActionButton>
+            </ActionButton>}
           </div>
           {rosterErr.details.length > 0 && (
             <ul className="mt-1.5 list-disc pl-5 text-xs">

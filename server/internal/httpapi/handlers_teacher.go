@@ -107,9 +107,24 @@ func (s *Server) groupsOf(ctx context.Context) (map[uuid.UUID][]uuid.UUID, error
 	return out, nil
 }
 
-func studentDTO(st db.Student, groups []uuid.UUID, grants []db.BookGrant) api.Student {
+func (s *Server) studentDTO(st db.Student, groups []uuid.UUID, grants []db.BookGrant) api.Student {
 	if groups == nil {
 		groups = []uuid.UUID{}
+	}
+	var visible []db.BookGrant
+	g := grantSet{}
+	for _, r := range grants {
+		if s.content.VisibleBook(r.BookID) {
+			visible = append(visible, r)
+			g[r.BookID] = r
+		}
+	}
+	grants = visible
+	if st.CurrentBookID != nil && !g.has(*st.CurrentBookID) {
+		st.CurrentBookID = nil
+		if v := s.effectiveBook(st, g); v != "" {
+			st.CurrentBookID = &v
+		}
 	}
 	return api.Student{
 		Id: st.ID, StudentNumber: st.StudentNumber, DisplayName: st.DisplayName, TextbookId: st.TextbookID,
@@ -128,7 +143,7 @@ func (s *Server) studentDTOWithGroups(ctx context.Context, st db.Student) (api.S
 	if err != nil {
 		return api.Student{}, err
 	}
-	return studentDTO(st, g[st.ID], grants), nil
+	return s.studentDTO(st, g[st.ID], grants), nil
 }
 
 func isUniqueViolation(err error) bool {
@@ -191,7 +206,7 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
 	}
 	out := api.StudentList{Items: []api.Student{}}
 	for _, r := range rows {
-		student := studentDTO(r, groups[r.ID], grants[r.ID])
+		student := s.studentDTO(r, groups[r.ID], grants[r.ID])
 		if result := byStudent[r.ID]; result != nil {
 			student.Leaves = &result.leaves
 			student.MissingTaskIds = &result.missing
@@ -297,7 +312,7 @@ func (s *Server) CreateStudent(ctx context.Context, req api.CreateStudentRequest
 		if err != nil {
 			return err
 		}
-		out = api.StudentCreated{Student: studentDTO(st, groupIDs, grants), Credential: cred, CredentialBatchId: batch}
+		out = api.StudentCreated{Student: s.studentDTO(st, groupIDs, grants), Credential: cred, CredentialBatchId: batch}
 		return nil
 	})
 	if err != nil {
@@ -614,21 +629,27 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 	if err != nil {
 		return nil, err
 	}
+	rows, err := parseImportCSV(req.Body.Csv, s.cfg.CSVImportMaxRows)
+	if err != nil {
+		return nil, err
+	}
 	if len(groupIDs) > 0 {
-		groups, err := classBooks(ctx, s.pool)
+		groups, err := s.classBooks(ctx, s.pool)
 		if err != nil {
 			return nil, err
 		}
 		for _, g := range groupIDs {
-			common := bookSet(append(groups[g], readerBooks{Name: "导入学生", Textbook: textbookID, Books: books}))
+			people := groups[g]
+			for _, r := range rows {
+				if r.name != "" {
+					people = append(people, readerBooks{Name: r.name, Textbook: textbookID, Books: books})
+				}
+			}
+			common := bookSet(people)
 			if len(common.BookIds) == 0 {
-				return nil, gapError(common.Missing)
+				return nil, s.classGap(common.Missing)
 			}
 		}
-	}
-	rows, err := parseImportCSV(req.Body.Csv, s.cfg.CSVImportMaxRows)
-	if err != nil {
-		return nil, err
 	}
 	var numbers []string
 	for _, r := range rows {
@@ -708,7 +729,7 @@ func (s *Server) ImportStudents(ctx context.Context, req api.ImportStudentsReque
 			if err != nil {
 				return err
 			}
-			created = append(created, studentDTO(st, groupIDs, grants))
+			created = append(created, s.studentDTO(st, groupIDs, grants))
 			creds = append(creds, api.Credential{StudentId: st.ID, StudentNumber: r.number, DisplayName: r.name, Password: pw, Generated: generated})
 		}
 		batch, err := s.saveCredentialBatch(ctx, q, teacher, creds)
@@ -748,7 +769,7 @@ func (s *Server) eraseStudent(ctx context.Context, id uuid.UUID) error {
 	}
 	err = s.tx(ctx, func(q *db.Queries) error {
 		for _, f := range []func(context.Context, uuid.UUID) error{
-			q.EraseStudentAttempts, q.EraseStudentWordStates, q.EraseStudentProgress, q.EraseStudentDailyReviews,
+			q.EraseStudyIntervals, q.EraseStudentAttempts, q.EraseStudentWordStates, q.EraseStudentProgress, q.EraseStudentDailyReviews,
 			q.EraseStudentRecordings, q.EraseStudentBookTestTakers, q.EraseStudentBookGrants, q.EraseStudentBookGrantEvents,
 			q.EraseStudentCurrentBookEvents, q.EraseStudentAssignments, q.EraseStudentGroupMemberships, q.EraseStudentSessions,
 		} {

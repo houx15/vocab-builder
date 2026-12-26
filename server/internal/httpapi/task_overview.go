@@ -59,13 +59,18 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	var progress api.DeskPupil
 	wrongWords := make(map[[2]string]struct{})
 	var complete, onTime bool
-	var attempts, errors int
+	var attempts, errors, pupilAttempts int
 	board := newTotals()
 
 	finishPupil := func() {
 		if pupil.StudentId == uuid.Nil {
 			return
 		}
+		if pupilAttempts > 0 {
+			v := 100 * float32(pupilAttempts-pupil.Errors) / float32(pupilAttempts)
+			progress.Accuracy = &v
+		}
+		pupilAttempts = 0
 		pupil.WrongWordCount = len(wrongWords)
 		clear(wrongWords)
 		if !complete {
@@ -181,6 +186,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 
 		add := func(e answerEvent) {
 			attempts++
+			pupilAttempts++
 			if !e.Correct {
 				errors++
 				pupil.Errors++

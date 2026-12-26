@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ActionButton, EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
+import { isSproutKind, sproutImageUrl } from '../../lib/sprout'
 import { Icon } from '../../components/Icon'
 import { invalidate, useContentIndex, useStudents, useTaskReport, useTeacherBase } from '../data'
 import { dateInTz, unitLabel } from '../taskFormat'
@@ -14,15 +15,6 @@ interface WordRow {
 interface SummaryStat {
   label: string
   value: string
-}
-
-function sproutStageFromLeaves(leaves: number): number {
-  if (leaves >= 1000) return 1000
-  if (leaves >= 800) return 800
-  if (leaves >= 500) return 500
-  if (leaves >= 300) return 300
-  if (leaves >= 100) return 100
-  return 0
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -57,27 +49,12 @@ function buildSummaryStats(recipient: TaskRecipient): SummaryStat[] {
     return stats
   }
 
-  // Fallback when server summary object is absent (older test fixtures)
-  if (recipient.stats.responseMs != null && recipient.stats.responseMs > 0) {
-    const mins = Math.max(1, Math.round(recipient.stats.responseMs / 60_000))
-    stats.push({ label: '学习', value: `${mins} 分钟` })
-  }
-  if (recipient.stats.words.length > 0) {
-    stats.push({ label: '新掌握', value: `${recipient.stats.words.length} 词` })
-  }
-  if (recipient.stats.accuracy != null) {
-    stats.push({ label: '听写正确率', value: `${Math.round(recipient.stats.accuracy)}%` })
-  }
   return stats
 }
 
 function buildWordColumns(recipient: TaskRecipient): { weak: WordRow[]; mastered: WordRow[] } {
   const weak: WordRow[] = recipient.stats.wrongWords.map((w) => ({ text: w.word, meaning: w.meaning }))
-  const mastered: WordRow[] = recipient.summary
-    ? recipient.summary.newWords.map((w) => ({ text: w.text, meaning: w.meaning }))
-    : recipient.stats.words
-        .filter((w) => !recipient.stats.wrongWords.some((x) => x.unitId === w.unitId && x.wordId === w.wordId))
-        .map((w) => ({ text: w.word, meaning: w.meaning }))
+  const mastered = (recipient.summary?.newWords ?? []).map(w => ({ text: w.text, meaning: w.meaning }))
   return { weak, mastered }
 }
 
@@ -106,14 +83,21 @@ export function TaskReportPage() {
 
   const missingRequestedStudent =
     !!task && !!requestedStudentId && !task.recipients.some((r) => r.studentId === requestedStudentId)
-  const recipient: TaskRecipient | undefined = !task
+  const initial: TaskRecipient | undefined = !task
     ? undefined
     : requestedStudentId
       ? task.recipients.find((r) => r.studentId === requestedStudentId)
       : task.recipients[0]
 
+  const firstReport = useTaskReport(!requestedStudentId && initial ? taskId : undefined, initial?.studentId)
+  const recipient = !requestedStudentId && initial
+    ? firstReport.data?.recipients.find(r => r.studentId === initial.studentId) ?? initial
+    : initial
+
   const [now] = useState(() => new Date())
-  const [pngUrl, setPngUrl] = useState<string | null>(null)
+  // An in-flight image for a previous selection must never be shown or downloaded.
+  const [image, setImage] = useState<{ recipient: TaskRecipient; url: string } | null>(null)
+  const pngUrl = image && image.recipient === recipient ? image.url : null
   const [pngError, setPngError] = useState<string | null>(null)
 
   const unitIds = useMemo(() => {
@@ -145,10 +129,9 @@ export function TaskReportPage() {
     return nickname
   }
 
-  const student = recipient ? studentsById.get(recipient.studentId) : undefined
   const displayName = recipient ? safeStudentName(recipient.studentId, recipient.nickname) : '小芽同学'
-  const stage = sproutStageFromLeaves(student?.leaves ?? 100)
-  const sproutSrc = `/art/sprouts/sprout2-${stage}.webp`
+  const kind = recipient?.summary?.sproutKind
+  const sproutSrc = isSproutKind(kind) ? sproutImageUrl(kind, recipient?.summary?.sproutStage ?? 0) : ''
   const dateText = useMemo(() => {
     const refIso = recipient?.summary?.completedAt ?? now.toISOString()
     return new Date(refIso).toLocaleDateString('zh-CN', {
@@ -167,7 +150,7 @@ export function TaskReportPage() {
 
   useEffect(() => {
     if (!recipient || !namesReady || missingRequestedStudent) {
-      setPngUrl(null)
+      setImage(null)
       return
     }
     let cancelled = false
@@ -188,11 +171,11 @@ export function TaskReportPage() {
           return
         }
         objectUrl = url
-        setPngUrl(url)
+        setImage({ recipient, url })
       },
       (err: unknown) => {
         if (!cancelled) {
-          setPngUrl(null)
+          setImage(null)
           setPngError(err instanceof Error ? err.message : '图片生成失败')
         }
       },
@@ -385,7 +368,7 @@ function ReportPreviewFallback({
           </div>
         </div>
         <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#f9f6e8]">
-          <img src={sproutSrc} alt="" className="h-14 w-14 object-contain" />
+          {sproutSrc && <img src={sproutSrc} alt="" className="h-14 w-14 object-contain" />}
         </div>
       </div>
 
@@ -478,7 +461,7 @@ export async function renderCheckinReportPng({
   weak: WordRow[]
   mastered: WordRow[]
 }): Promise<string> {
-  const sprout = await loadImage(sproutSrc).catch(() => null)
+  const sprout = sproutSrc ? await loadImage(sproutSrc).catch(() => null) : null
 
   const W = 1080
   const PAD = 48
@@ -567,8 +550,8 @@ export async function renderCheckinReportPng({
   const circleSize = 152
   const cx = W - PAD - circleSize
   const cy = 58
-  rr(cx, cy, circleSize, circleSize, circleSize / 2, '#f9f6e8')
   if (sprout) {
+    rr(cx, cy, circleSize, circleSize, circleSize / 2, '#f9f6e8')
     ctx.drawImage(sprout, cx + 14, cy + 14, circleSize - 28, circleSize - 28)
   }
 

@@ -112,10 +112,16 @@ func (s *Server) GetGarden(ctx context.Context, _ api.GetGardenRequestObject) (a
 	} else if missed > 0 {
 		out.Mood = "thirsty"
 	}
+	out.Stage = sproutStage(out.Leaves)
+	return api.GetGarden200JSONResponse(out), nil
+}
+
+func sproutStage(leaves int) int {
+	stage := 0
 	for _, threshold := range []int{100, 300, 500, 800, 1000} {
-		if out.Leaves >= threshold {
-			out.Stage++
+		if leaves >= threshold {
+			stage++
 		}
 	}
-	return api.GetGarden200JSONResponse(out), nil
+	return stage
 }

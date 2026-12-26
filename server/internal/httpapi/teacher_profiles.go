@@ -32,6 +32,23 @@ func (s *Server) StudentOverview(ctx context.Context, req api.StudentOverviewReq
 		return nil, err
 	}
 	out := api.StudentOverview200JSONResponse{Words: bankSummary(records), Calendar: []api.CalendarMark{}}
+	weak := []api.BankWord{}
+	for _, record := range records {
+		if record.Status == "tricky" {
+			weak = append(weak, record.BankWord)
+		}
+	}
+	sort.Slice(weak, func(i, j int) bool {
+		if weak[i].WrongCount != weak[j].WrongCount {
+			return weak[i].WrongCount > weak[j].WrongCount
+		}
+		return weak[i].WordId < weak[j].WordId
+	})
+	out.WeakWords = &weak
+	out.SproutKind, out.SproutStage, err = s.teacherSprout(ctx, st.ID)
+	if err != nil {
+		return nil, err
+	}
 	out.Time, err = s.durations(ctx, st.ID)
 	if err != nil {
 		return nil, err
@@ -59,20 +76,32 @@ func (s *Server) StudentOverview(ctx context.Context, req api.StudentOverviewReq
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	board, err := s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), student: &st.ID})
-	if err != nil {
-		return nil, err
-	}
-	out.Tasks = board.Tasks
-	for _, c := range out.Tasks {
-		if c.Done > 0 && c.CancelledAt == nil && c.Pupils != nil {
+	view := api.ListTasksParamsView("history")
+	limit := 100
+	q := api.ListTasksParams{View: &view, StudentId: &st.ID, Limit: &limit}
+	out.Tasks = []api.TaskCard{}
+	for {
+		board, err := s.desk(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range board.Tasks {
 			for _, p := range *c.Pupils {
-				if p.CompletedAt != nil {
+				if p.StudentId != st.ID {
+					continue
+				}
+				c.Own = &p
+				if c.CancelledAt == nil && p.CompletedAt != nil {
 					m := day(p.CompletedAt.In(china).Format(time.DateOnly))
 					m.Completed = append(m.Completed, c.Id)
 				}
 			}
+			out.Tasks = append(out.Tasks, c)
 		}
+		if board.NextCursor == nil {
+			break
+		}
+		q.Cursor = board.NextCursor
 	}
 	for _, m := range marks {
 		out.Calendar = append(out.Calendar, *m)
@@ -87,6 +116,11 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 	r := &t.Recipients[0]
 	x := &api.PersonalSummary{NewWords: []api.ReportWord{}, CompletedAt: finishedAt(*r)}
 	r.Summary = x
+	var sproutErr error
+	x.SproutKind, x.SproutStage, sproutErr = s.teacherSprout(ctx, r.StudentId)
+	if sproutErr != nil {
+		return sproutErr
+	}
 	end := s.now()
 	if x.CompletedAt != nil {
 		end = *x.CompletedAt
@@ -111,8 +145,26 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 		a := 100 * float64(x.DictationCorrect) / float64(x.DictationTotal)
 		x.DictationAccuracy = &a
 	}
-	if err := s.pool.QueryRow(ctx, `SELECT floor(sum(extract(epoch from end_at-start_at)))::int FROM study_intervals i JOIN learning_tasks t ON t.id=i.task_id WHERE t.timed AND i.task_id=$1 AND i.student_id=$2`, t.Id, r.StudentId).Scan(&x.Seconds); err != nil {
+	// Direct activity belongs to its entry. Match self-study only to a
+	// completed module, with a known unit (or the exact submitted paper).
+	var micros int64
+	for _, item := range r.Items {
+		var partTime int64
+		if err := s.pool.QueryRow(ctx, `SELECT coalesce(sum(extract(epoch FROM least(i.end_at,coalesce($6::timestamptz,i.end_at))-greatest(i.start_at,$3)) * 1000000),0)::bigint
+ FROM study_intervals i JOIN learning_tasks t ON t.id=$1 AND t.timed
+ WHERE i.student_id=$2 AND i.end_at>$3 AND i.task_id IS NULL AND i.part=$4 AND $6::timestamptz IS NOT NULL AND i.start_at<$6
+ AND ((i.part IN ('read','learn') AND i.unit_id=$5) OR (i.part='dictate' AND i.unit_id=ANY($7::text[])))`, t.Id, r.StudentId, r.AssignedAt, item.Module, item.UnitId, item.CompletedAt, paperStrings(item.DictationIds)).Scan(&partTime); err != nil {
+			return err
+		}
+		micros += partTime
+	}
+	var direct int64
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(sum(extract(epoch from end_at-start_at)*1000000),0)::bigint FROM study_intervals i JOIN learning_tasks t ON t.id=i.task_id WHERE t.timed AND i.task_id=$1 AND i.student_id=$2`, t.Id, r.StudentId).Scan(&direct); err != nil {
 		return err
+	}
+	if total := direct + micros; total > 0 {
+		seconds := int(total / 1000000)
+		x.Seconds = &seconds
 	}
 	words := map[lexeme]string{}
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT unit_id,unnest(word_ids) FROM task_modules WHERE task_id=$1
@@ -175,4 +227,22 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 	}
 	x.Reviewed = len(seen)
 	return rows.Err()
+}
+
+func paperStrings(ids []uuid.UUID) []string {
+	var result []string
+	for _, id := range ids {
+		result = append(result, id.String())
+	}
+	return result
+}
+func (s *Server) teacherSprout(ctx context.Context, id uuid.UUID) (*string, *int, error) {
+	var kind *string
+	var leaves int
+	err := s.pool.QueryRow(ctx, `SELECT (SELECT kind FROM student_sprouts WHERE student_id=$1),count(*) FROM leaf_awards WHERE student_id=$1`, id).Scan(&kind, &leaves)
+	if kind == nil || err != nil {
+		return nil, nil, err
+	}
+	stage := sproutStage(leaves)
+	return kind, &stage, nil
 }

@@ -27,6 +27,18 @@ type grantSet map[string]db.BookGrant
 func (g grantSet) has(bookID string) bool { _, ok := g[bookID]; return ok }
 
 func (s *Server) grantsOf(ctx context.Context, q *db.Queries, studentID uuid.UUID) (grantSet, error) {
+	out, err := allGrants(ctx, q, studentID)
+	for book := range out {
+		if !s.content.VisibleBook(book) {
+			delete(out, book)
+		}
+	}
+	return out, err
+}
+
+// Hiding a sample changes discovery, not the right to finish already issued
+// work or upload answers queued before the catalog changed.
+func allGrants(ctx context.Context, q *db.Queries, studentID uuid.UUID) (grantSet, error) {
 	rows, err := q.ListBookGrantsForStudent(ctx, studentID)
 	if err != nil {
 		return nil, err
@@ -46,6 +58,9 @@ func (s *Server) grantsByStudent(ctx context.Context, teacher uuid.UUID) (map[uu
 	}
 	out := map[uuid.UUID][]db.BookGrant{}
 	for _, r := range rows {
+		if !s.content.VisibleBook(r.BookID) {
+			continue
+		}
 		out[r.StudentID] = append(out[r.StudentID], r)
 	}
 	return out, nil
@@ -518,11 +533,11 @@ func (s *Server) RunBackfills(ctx context.Context) error {
 
 // grantedUnit is studentUnit with the grants loaded (single-unit requests).
 func (s *Server) grantedUnit(ctx context.Context, st db.Student, unitID string) (*content.Unit, bool) {
-	g, err := s.grantsOf(ctx, s.q, st.ID)
+	g, err := allGrants(ctx, s.q, st.ID)
 	if err != nil {
 		return nil, false
 	}
-	return s.studentUnit(st, g, unitID)
+	return s.ownedUnit(st, g, unitID)
 }
 
 // studentBookDetails: the student's granted books for the teacher's detail page, with the

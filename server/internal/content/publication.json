@@ -1,0 +1,4 @@
+{
+  "hiddenBooks": ["pep-test-g1a", "pep-test-g1b", "pep-test-g2a", "pep-test-g2b", "pep-test-g3b", "pep-test-g4b", "pep-test-g5b", "pep-test-g6b"],
+  "hiddenUnits": ["pep-test-g4a-u1", "pep-test-g5a-u1", "pep-test-g6a-u1"]
+}

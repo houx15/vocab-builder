@@ -10,6 +10,7 @@ import {
   useGroups,
   useTeacherBase,
 } from '../data'
+import { unitLabel } from '../taskFormat'
 import { TaskOverviewCard } from '../TaskOverviewCard'
 
 /**
@@ -60,7 +61,7 @@ export function ClassPage() {
   const commonBookNames = overview.common.bookIds.map((bid) => bookName(idx, bid))
   const latestTask = overview.latest[0] ?? null
   const memberCount = overview.members.length
-  const rankedMembers = [...overview.members].sort((a, b) => a.place - b.place || b.newWords - a.newWords)
+  const rankedMembers = overview.members.filter(m => m.place > 0).slice(0, 3)
 
   return (
     <div>
@@ -171,16 +172,16 @@ export function ClassPage() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[15.5px] font-bold text-ink">班级榜单</h2>
             <div className="flex items-center gap-1.5">
-              <StatusChip tone="brand">本周新掌握</StatusChip>
-              {!overview.rankingOpen && <StatusChip tone="idle">学生端未满门槛</StatusChip>}
+              <StatusChip tone="brand">本周新词</StatusChip>
+
             </div>
           </div>
 
           {rankedMembers.length === 0 ? (
-            <p className="py-6 text-center text-xs text-[var(--ink-muted)]">暂无学生</p>
+            <p className="py-6 text-center text-xs text-[var(--ink-muted)]">暂未开榜</p>
           ) : (
             <ul className="flex flex-col gap-1.5 tabular-nums">
-              {rankedMembers.slice(0, 8).map((m) => {
+              {rankedMembers.map((m) => {
                 const medalBg =
                   m.place === 1
                     ? 'bg-[#f8de8b] text-[#7c560d]'
@@ -208,6 +209,23 @@ export function ClassPage() {
               })}
             </ul>
           )}
+          <div className="mt-4 mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-ink">单元正确率</h3>
+            {overview.unitId && <span className="truncate text-xs text-[var(--ink-muted)]">{unitLabel(idx, overview.unitId).title}</span>}
+          </div>
+          {overview.unitRanking?.length ? (
+            <ol className="flex flex-col gap-1.5 tabular-nums">
+              {overview.unitRanking.map(m => (
+                <li key={m.studentId}>
+                  <Link to={`${base}/students/${m.studentId}`} className="flex items-center gap-3 rounded-xl bg-[#faf7ef] px-3 py-2">
+                    <span className="w-6 text-center text-xs font-bold">{m.place}</span>
+                    <span className="min-w-0 flex-1 truncate font-bold">{m.name}</span>
+                    <span className="font-bold text-[var(--brand)]">{Math.round(m.accuracy)}%</span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="py-4 text-center text-xs text-[var(--ink-muted)]">暂未开榜</p>}
         </div>
 
         <div className="y-card p-4">

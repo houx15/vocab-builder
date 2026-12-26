@@ -16,7 +16,7 @@ import (
 
 func (s *Server) CreateAssignment(ctx context.Context, req api.CreateAssignmentRequestObject) (api.CreateAssignmentResponseObject, error) {
 	teacher := mustTeacher(ctx)
-	u, ok := s.content.Unit(req.Body.UnitId)
+	u, ok := s.content.PublishedUnit(req.Body.UnitId)
 	if !ok {
 		return nil, errBadRequest("没有这个单元。")
 	}

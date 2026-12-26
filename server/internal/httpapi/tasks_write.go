@@ -54,7 +54,7 @@ func roster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, explicit *[]uuid.U
 
 // Lock the previewed pupils and their current memberships. Never expand a
 // class ID to its latest roster at publish time.
-func previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.UUID) ([]db.Student, *string, error) {
+func (s *Server) previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.UUID) ([]db.Student, *string, error) {
 	students, _, err := roster(ctx, tx, nil, &ids)
 	if err != nil || group == nil {
 		return students, nil, err
@@ -91,12 +91,12 @@ func previewRoster(ctx context.Context, tx pgx.Tx, group *uuid.UUID, ids []uuid.
 		conflict.Message = strings.Join(missing, "、") + " 已不在" + name + "，请核对名单。"
 		return nil, nil, conflict
 	}
-	groups, err := classBooks(ctx, tx)
+	groups, err := s.classBooks(ctx, tx)
 	if err != nil {
 		return nil, nil, err
 	}
 	if c := bookSet(groups[*group]); len(c.BookIds) == 0 {
-		return nil, nil, gapError(c.Missing)
+		return nil, nil, s.classGap(c.Missing)
 	}
 	return students, &name, nil
 }
@@ -161,7 +161,7 @@ func (s *Server) CreateTask(ctx context.Context, req api.CreateTaskRequestObject
 		if !due.After(now) {
 			return errBadRequest("截止日期不能早于今天。")
 		}
-		students, name, err := previewRoster(ctx, tx, b.GroupId, b.StudentIds)
+		students, name, err := s.previewRoster(ctx, tx, b.GroupId, b.StudentIds)
 		if err != nil {
 			return err
 		}
@@ -210,7 +210,7 @@ LIMIT 1`, mustTeacher(ctx), due, now.Add(-24*time.Hour), wantStudents, wantMods)
 		seen := map[string]bool{}
 		ordinal := 0
 		for _, unit := range b.Units {
-			u, ok := s.content.Unit(unit.UnitId)
+			u, ok := s.content.PublishedUnit(unit.UnitId)
 			if !ok || seen[unit.UnitId] {
 				return errBadRequest("单元无效或重复。")
 			}
@@ -271,14 +271,14 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		return err
 	}
 	q := db.New(tx)
-	readers, err := readBooks(ctx, q, students)
+	readers, err := s.readBooks(ctx, q, students)
 	if err != nil {
 		return err
 	}
 	var books []string
 	seen := map[string]bool{}
 	for _, m := range modules {
-		u, ok := s.content.Unit(m.Unit)
+		u, ok := s.content.PublishedUnit(m.Unit)
 		if !ok {
 			return errNotFound("单元")
 		}
@@ -288,7 +288,7 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		}
 	}
 	if gaps := missingBooks(readers, books); len(gaps) > 0 {
-		return gapError(gaps)
+		return s.gapError(gaps)
 	}
 	for _, st := range students {
 		tag, err := tx.Exec(ctx, "INSERT INTO task_recipients(task_id,student_id,assigned_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", id, st.ID, now)
@@ -300,7 +300,7 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		}
 
 		for _, m := range modules {
-			u, ok := s.content.Unit(m.Unit)
+			u, ok := s.content.PublishedUnit(m.Unit)
 			if !ok || u.TextbookID != st.TextbookID || u.PackVersion != m.Version {
 				return errConflict("edition_changed", "请核对学生的教材和单元版本。")
 			}
@@ -328,7 +328,7 @@ func (s *Server) AddTaskRecipients(ctx context.Context, req api.AddTaskRecipient
 		if err != nil {
 			return notFoundIfNoRows(err, "有效任务")
 		}
-		students, _, err := previewRoster(ctx, tx, group, req.Body.StudentIds)
+		students, _, err := s.previewRoster(ctx, tx, group, req.Body.StudentIds)
 		if err != nil {
 			return err
 		}

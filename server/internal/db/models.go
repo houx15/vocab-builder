@@ -280,12 +280,23 @@ type StudentSprout struct {
 	Kind      string
 }
 
+type StudyClock struct {
+	StudentID     uuid.UUID
+	AvailableFrom time.Time
+}
+
 type StudyInterval struct {
 	StudentID uuid.UUID
 	StartAt   time.Time
 	EndAt     time.Time
 	TaskID    *uuid.UUID
+	UnitID    *string
 	Part      string
+}
+
+type StudyReceipt struct {
+	StudentID uuid.UUID
+	ID        uuid.UUID
 }
 
 type TaskModule struct {

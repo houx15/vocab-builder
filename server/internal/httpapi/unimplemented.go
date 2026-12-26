@@ -353,3 +353,7 @@ func (Unimplemented) CommonBooks(context.Context, api.CommonBooksRequestObject) 
 func (Unimplemented) PersonalDictation(context.Context, api.PersonalDictationRequestObject) (api.PersonalDictationResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) RecordActivity(context.Context, api.RecordActivityRequestObject) (api.RecordActivityResponseObject, error) {
+	return nil, ErrNotImplemented
+}
