@@ -29,25 +29,31 @@ export function hasFinishedReading(value: unknown): boolean {
     && new Set(it.read.filter(i => Number.isInteger(i) && i >= 0 && i < it.total)).size === it.total
 }
 
-const storageKey = (student: string, unit: string) => 'vb.reading.' + student + '.' + unit
+const storageKey = (student: string, unit: string, taskId?: string | null) =>
+  taskId ? `vb.reading.task.${student}.${taskId}.${unit}` : `vb.reading.${student}.${unit}`
 
-export function readingState(student: string, unit: string, ids: string[], remote: unknown) {
+export function readingState(student: string, unit: string, ids: string[], remote: unknown, taskId?: string | null) {
   const key = readingKey(ids)
   let local: unknown
-  try { local = JSON.parse(localStorage.getItem(storageKey(student, unit)) ?? 'null') } catch { /* optional */ }
+  try { local = JSON.parse(localStorage.getItem(storageKey(student, unit, taskId)) ?? 'null') } catch { /* optional */ }
   const read = (item: unknown) => valid(item, key)
     ? item.read.filter(i => Number.isInteger(i) && i >= 0 && i < ids.length) : []
-  const server = new Set(read(remote))
+  // A task is its own round (Codex 3): ignore earlier self-study remote completion when taskId is set
+  // so a unit read before the task was assigned opens fresh and submits a new receipt once all sentences are heard.
+  const server = taskId ? new Set<number>() : new Set(read(remote))
   const all = new Set([...server, ...read(local)])
-  return { done: new Set([...all].map(i => ids[i])), synced: server.size === all.size,
-    complete: !!ids.length && server.size === ids.length }
+  return {
+    done: new Set([...all].map(i => ids[i])),
+    synced: taskId ? true : server.size === all.size,
+    complete: !!ids.length && (taskId ? all.size === ids.length : server.size === ids.length),
+  }
 }
 
-// Reader is keyed by account, book and unit, and mounts only after /me/home has loaded.
-export function useReadingProgress(unit: string | null, ids: string[]) {
+// Reader is keyed by account, book, unit (and optional taskId round), and mounts only after /me/home has loaded.
+export function useReadingProgress(unit: string | null, ids: string[], taskId?: string | null) {
   const student = useSession(s => s.student?.id) ?? ''
   const [initial] = useState(() => readingState(student, unit ?? '', ids,
-    useSession.getState().home?.units.find(u => u.unitId === unit)?.position?.reading))
+    useSession.getState().home?.units.find(u => u.unitId === unit)?.position?.reading, taskId))
   const [done, setDone] = useState(initial.done)
   const [saved, setSaved] = useState(initial.complete)
   const [error, setError] = useState(initial.synced ? '' : '上次跟读还没同步。')
@@ -58,7 +64,7 @@ export function useReadingProgress(unit: string | null, ids: string[]) {
   function save(next: Set<string>) {
     if (!unit || !student || !ids.length) return
     const reading = { key: readingKey(ids), total: ids.length, read: ids.flatMap((id, i) => next.has(id) ? [i] : []) }
-    try { localStorage.setItem(storageKey(student, unit), JSON.stringify(reading)) } catch { /* server still works */ }
+    try { localStorage.setItem(storageKey(student, unit, taskId), JSON.stringify(reading)) } catch { /* server still works */ }
     const clientTs = new Date().toISOString()
     const elapsed = Math.max(0, Math.min(Date.now() - started.current, 300000))
     started.current = Date.now()
@@ -66,20 +72,24 @@ export function useReadingProgress(unit: string | null, ids: string[]) {
     queue.current = queue.current.then(async () => {
       const state = useSession.getState()
       if (state.student?.id !== student) return
+      const doneAll = next.size === ids.length
+      const prevReading = state.home?.units.find(u => u.unitId === unit)?.position?.reading
       const position = state.home?.units.find(u => u.unitId === unit)?.position
-      // A reading task and word mastery share a unit, but have separate completion rules.
-      const result = await call(api.PUT('/me/units/{unitId}/progress', {
-        params: { path: { unitId: unit } },
-        body: { clientTs, position: { ...position, reading }, timeSpentDeltaMs: elapsed, completed: false },
-      }))
-      if (useSession.getState().student?.id !== student) return
-      const stored = result.position?.reading
-      if (!valid(stored, reading.key) || !reading.read.every(i => stored.read.includes(i))) throw new Error()
-      useSession.setState(s => s.home ? { home: { ...s.home, units: s.home.units.map(u =>
-        u.unitId === unit ? { ...u, ...result } : u) } } : {})
+      const nextReading = taskId && hasFinishedReading(prevReading) && !doneAll ? prevReading : reading
+      if (!taskId || doneAll || !hasFinishedReading(prevReading)) {
+        const result = await call(api.PUT('/me/units/{unitId}/progress', {
+          params: { path: { unitId: unit } },
+          body: { clientTs, position: { ...position, reading: nextReading }, timeSpentDeltaMs: elapsed, completed: false },
+        }))
+        if (useSession.getState().student?.id !== student) return
+        const stored = result.position?.reading
+        if (!taskId && (!valid(stored, reading.key) || !reading.read.every(i => stored.read.includes(i)))) throw new Error()
+        useSession.setState(s => s.home ? {
+          home: { ...s.home, units: s.home.units.map(u => u.unitId === unit ? { ...u, ...result } : u) },
+        } : {})
+      }
       if (latest.current === next) {
         setError('')
-        const doneAll = next.size === ids.length
         setSaved(doneAll)
         if (doneAll) void recordReading(unit)
       }

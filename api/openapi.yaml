@@ -1727,9 +1727,14 @@ components:
         completedAt: {"type": "string", "format": "date-time", "nullable": true}
         pendingMark: {type: array, items: {type: string, format: uuid}}
         dictationIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        nextDictationId: {"type": "string", "format": "uuid", "nullable": true}
         marked: {"type": "boolean"}
         done: {"type": "integer"}
         total: {"type": "integer"}
+        spellDone: {"type": "integer"}
+        quizDone: {"type": "integer"}
+        missingSpellWords: {"type": "array", "items": {"type": "string"}}
+        missingQuizWords: {"type": "array", "items": {"type": "string"}}
         accuracy: {"type": "number", "format": "double"}
         stats: {"$ref": "#/components/schemas/StudyStats"}
       required: ["unitId", "module", "completedAt", "dictationIds", "pendingMark", "marked", "done", "total", "stats"]

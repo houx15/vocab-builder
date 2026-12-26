@@ -9,6 +9,7 @@ import { StartPage } from './pages'
 import { CollectionPage } from './CollectionPage'
 import { PupilHomePage } from './PupilHomePage'
 import { SelfStudyPage, UnitHubPage } from './SelfStudyPage'
+import { UnitReadPage } from './UnitReadPage'
 
 vi.mock('../lib/audio', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/audio')>()),
@@ -419,8 +420,9 @@ describe('PupilHomePage (P2)', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Unit 1 On the Farm')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '已完成' })).toBeTruthy()
+    // Finished tasks sit inside the quiet folded "已完成 1 项" row and remain accessible
+    expect(await screen.findByText('已完成 1 项')).toBeTruthy()
+    expect(screen.getByText('Unit 1 On the Farm')).toBeTruthy()
     // Self-study selfCheck dictation must NEVER appear in 老师布置的
     expect(screen.queryByText('自学听写')).toBeNull()
   })
@@ -499,7 +501,7 @@ describe('PupilHomePage (P2)', () => {
                 note: '',
                 stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
                 items: [
-                  { unitId: 'u1', module: 'learn', done: 13, total: 26, completedAt: null, dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 } },
+                  { unitId: 'u1', module: 'learn', done: 13, total: 13, spellDone: 13, quizDone: 0, missingSpellWords: [], missingQuizWords: ['u1-w1'], completedAt: null, dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 } },
                 ],
               },
             ],
@@ -546,6 +548,136 @@ describe('PupilHomePage (P2)', () => {
       </MemoryRouter>,
     )
     expect(second.container.querySelector('.habitat-card')?.getAttribute('data-moment')).toBe('idle')
+  })
+
+  it('Piece A (Codex 5, 6 & Walk 3): shows 差拼写 when quiz done without spell, opens nextDictationId (part 2), and sorts open bookTests ahead of folded finished tasks', async () => {
+    const dueSoon = new Date(Date.now() + 2 * 86_400_000).toISOString()
+    useSession.setState({
+      home: {
+        ...useSession.getState().home!,
+        bookTests: [
+          { id: 'bt-open', bookId: 'b1', bookName: '三上', wordCount: 20, status: 'assigned', position: 0, dueAt: dueSoon },
+          { id: 'bt-done', bookId: 'b1', bookName: '二下', wordCount: 20, status: 'completed', position: 20, percent: 95, dueAt: null },
+        ],
+      } as unknown as NonNullable<typeof initial.home>,
+    })
+    mockGetRoutes({
+      '/me/tasks': {
+        timezone: 'Asia/Shanghai',
+        reviewCount: 4,
+        checkedIn: [],
+        inactive: [],
+        weakWords: [],
+        stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+        tasks: [
+          {
+            id: 't-codex56',
+            groupId: 'g1',
+            groupName: '三(1)班',
+            assignedAt: '2026-12-25T08:00:00+08:00',
+            dueAt: new Date(Date.now() + 4 * 86_400_000).toISOString(),
+            cancelledAt: null,
+            rankEnabled: false,
+            pace: 'normal',
+            shuffle: false,
+            note: '',
+            total: 1,
+            done: 0,
+            behind: [],
+            pendingMark: [],
+            mistakes: [],
+            stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+            recipients: [
+              {
+                studentId: 'child',
+                nickname: '林知夏',
+                assignedAt: '2026-12-25T08:00:00+08:00',
+                note: '',
+                stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+                items: [
+                  {
+                    unitId: 'u1',
+                    module: 'learn',
+                    done: 0,
+                    total: 13,
+                    spellDone: 0,
+                    quizDone: 13,
+                    missingSpellWords: ['u1-w1', 'u1-w2', 'u1-w3'],
+                    missingQuizWords: [],
+                    completedAt: null,
+                    dictationIds: [],
+                    pendingMark: [],
+                    marked: false,
+                    stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+                  },
+                  {
+                    unitId: 'u1',
+                    module: 'dictate',
+                    done: 1,
+                    total: 2,
+                    completedAt: null,
+                    dictationIds: ['part-1', 'part-2'],
+                    nextDictationId: 'part-2',
+                    pendingMark: ['part-1'],
+                    marked: false,
+                    stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      '/me/dictations': { items: [] },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <Routes>
+          <Route path="/home" element={<PupilHomePage />} />
+          <Route path="/dictation/:attemptId" element={<p data-testid="opened-dict">opened</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // Codex 6: quiz done + spell missing MUST say 差拼写 (never 待小测!)
+    expect(await screen.findByText('单词 · 差拼写 3 词')).toBeTruthy()
+    expect(screen.queryByText(/待小测/)).toBeNull()
+    // Walk 3 & Codex 9: open graduation test sits in open list, completed graduation test sits in folded 已完成 1 项
+    expect(screen.getByText('《三上》毕业测试')).toBeTruthy()
+    expect(screen.getByText('已完成 1 项')).toBeTruthy()
+    expect(screen.getByText('看成绩')).toBeTruthy()
+    // Codex 5: clicking 听写 1/2 opens nextDictationId = part-2 (never stuck on part-1!)
+    fireEvent.click(screen.getByRole('button', { name: /听写 1\/2/ }))
+    expect(await screen.findByTestId('opened-dict')).toBeTruthy()
+  })
+
+  it('Piece A (Codex 3 & Walk 7): UnitReadPage refuses to finish at 0 sentences and only completes after all items are heard', async () => {
+    const postSpy = vi.spyOn(api, 'POST').mockResolvedValue({ response: new Response(null, { status: 204 }) } as never)
+    const putSpy = vi.spyOn(api, 'PUT').mockResolvedValue({ data: { unitId: 'u1', status: 'in_progress', position: {} }, response: new Response() } as never)
+
+    render(
+      <MemoryRouter initialEntries={['/read/u1?task=t1']}>
+        <Routes>
+          <Route path="/read/:unitId" element={<UnitReadPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const finishBtn = await screen.findByRole('button', { name: /完成点读/ })
+    // Pressing before hearing sentences must NOT call POST /me/readings!
+    fireEvent.click(finishBtn)
+    expect(await screen.findByText(/还有 13 句没听完/)).toBeTruthy()
+    expect(postSpy).not.toHaveBeenCalled()
+
+    // Tap all 13 items, then finish -> posts reading receipt AND updates unit progress!
+    const items = screen.getAllByRole('button').filter((b) => b.hasAttribute('data-read-item'))
+    expect(items.length).toBe(13)
+    for (const btn of items) fireEvent.click(btn)
+    fireEvent.click(screen.getByRole('button', { name: '完成本单元点读' }))
+    expect(await screen.findByText('点读完成！')).toBeTruthy()
+    expect(postSpy).toHaveBeenCalledWith('/me/readings', expect.anything())
+    expect(putSpy).toHaveBeenCalledWith('/me/units/{unitId}/progress', expect.anything())
   })
 })
 

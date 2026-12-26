@@ -1240,9 +1240,15 @@ export interface components {
             completedAt: string | null;
             pendingMark: string[];
             dictationIds: string[];
+            /** Format: uuid */
+            nextDictationId?: string | null;
             marked: boolean;
             done: number;
             total: number;
+            spellDone?: number;
+            quizDone?: number;
+            missingSpellWords?: string[];
+            missingQuizWords?: string[];
             /** Format: double */
             accuracy?: number;
             stats: components["schemas"]["StudyStats"];

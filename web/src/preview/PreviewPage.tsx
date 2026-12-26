@@ -20,6 +20,9 @@ export function PreviewPage() {
   const { bookId } = useParams()
   const [params] = useSearchParams()
   const unitId = params.get('unit')
+  const taskId = params.get('task')
+  const returnParam = params.get('return') || '/home'
+  const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
   const home = useSession((s) => s.home)
   const studentId = useSession((s) => s.student?.id)
   const granted = home?.books.filter((book) => hasTextbookPreview(book.bookId))
@@ -35,7 +38,16 @@ export function PreviewPage() {
     </nav>
   )
   if (selected && studentId && canRead && (!unitId || target)) {
-    return <PreviewBook key={`${studentId}:${selected}:${unitId}`} bookId={selected} target={target} books={books} />
+    return (
+      <PreviewBook
+        key={`${studentId}:${selected}:${unitId}:${taskId ?? ''}`}
+        bookId={selected}
+        target={target}
+        taskId={taskId}
+        returnTo={returnTo}
+        books={books}
+      />
+    )
   }
   return (
     <main className="preview preview-status">
@@ -47,8 +59,8 @@ export function PreviewPage() {
   )
 }
 
-function PreviewBook({ bookId, target, books }: {
-  bookId: string; target?: { unitId: string; unitTitle?: string }; books: ReactNode
+function PreviewBook({ bookId, target, taskId, returnTo, books }: {
+  bookId: string; target?: { unitId: string; unitTitle?: string }; taskId?: string | null; returnTo: string; books: ReactNode
 }) {
   const [edition, setEdition] = useState<Edition>()
   const [error, setError] = useState('')
@@ -73,8 +85,8 @@ function PreviewBook({ bookId, target, books }: {
   </main>
   const intro = target && matchingUnit(edition.book, bookId, target.unitId, target.unitTitle ?? '')
   if (target && !intro) return <main className="preview-status" role="alert">这节课暂无对应的点读内容。<Link to="/home">回到学习首页</Link></main>
-  const task = intro && target ? { unit: intro, id: target.unitId } : undefined
-  return <Reader edition={edition} task={task} books={books} />
+  const task = intro && target ? { unit: intro, id: target.unitId, taskId } : undefined
+  return <Reader edition={edition} task={task} returnTo={returnTo} books={books} />
 }
 
 function boxStyle([x, y, width, height]: PreviewBox): CSSProperties {
@@ -83,14 +95,14 @@ function boxStyle([x, y, width, height]: PreviewBox): CSSProperties {
 
 type Passage = { unit: PreviewUnit; sentence: ReadingTurn }
 type Card = Passage & { above: boolean }
-type Assignment = { unit: PreviewUnit; id: string }
+type Assignment = { unit: PreviewUnit; id: string; taskId?: string | null }
 
 /** Read-only embedded pupil textbook page reader for teacher 教材 preview (zero writes). */
 export function EmbeddedPreviewReader({ edition, unit }: { edition: Edition; unit?: PreviewUnit }) {
-  return <Reader edition={edition} embeddedUnit={unit} books={null} />
+  return <Reader edition={edition} embeddedUnit={unit} returnTo="/home" books={null} />
 }
 
-function Reader({ edition: { book, base }, task, embeddedUnit, books }: { edition: Edition; task?: Assignment; embeddedUnit?: PreviewUnit; books: ReactNode }) {
+function Reader({ edition: { book, base }, task, embeddedUnit, returnTo = '/home', books }: { edition: Edition; task?: Assignment; embeddedUnit?: PreviewUnit; returnTo?: string; books: ReactNode }) {
   const assigned = task?.unit ?? embeddedUnit
   const readOnly = !!embeddedUnit
   // Some printed pages contain multiple passages, including neighbouring units on glossary pages.
@@ -109,7 +121,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, books }: { editio
     const numbers = Object.keys(book.pages).map(Number).filter(n => !assigned || entries.has(n)).sort((a, b) => a - b)
     return { entries, numbers, turns, sentenceIds: turns.flatMap(t => t.partIds) }
   }, [book, assigned])
-  const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds)
+  const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds, task?.taskId)
   const { done, ready, saved } = progress
   const [pickedIndex, setIndex] = useState<number>()
   const nextUnfinished = numbers.findIndex(n => entries.get(n)?.some(p => !turnDone(p.sentence, done)))
@@ -335,7 +347,7 @@ function Reader({ edition: { book, base }, task, embeddedUnit, books }: { editio
         <button aria-label="上一页" disabled={previous < 0} onClick={() => go(previous)}><Icon name="arrow-right" className="rotate-180" /></button>
         <span aria-live="polite">{label}</span>
         {task && (finished ? (
-          <Link className="preview-learn" to="/home" replace aria-label="回到学习首页"><Icon name="check" size={18} />已读完，回首页</Link>
+          <Link className="preview-learn" to={returnTo} replace aria-label="回到上一页"><Icon name="check" size={18} />已读完，返回</Link>
         ) : current ? (
           <button className="preview-guide" data-testid="read-current" onClick={readCurrent}>
             <Icon name="play" size={16} />听这句

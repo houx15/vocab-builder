@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { clearIndexCache, loadIndex } from '../lib/content'
 import { prefetchReview } from '../lib/prefetch'
-import { collectionStore, useSession } from '../lib/session'
+import { collectionStore, useSession, type StudentHome } from '../lib/session'
 import {
   consumeJustPlanted,
   effectiveMood,
@@ -27,6 +27,7 @@ import { SproutHabitat, type HabitatMoment } from './SproutHabitat'
 import { StudentShell } from './StudentShell'
 
 type ModuleKey = 'read' | 'learn' | 'dictate'
+type BookTestItem = StudentHome['bookTests'][number]
 
 const MODULE_LABELS: Record<ModuleKey, string> = {
   read: '点读',
@@ -34,9 +35,13 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   dictate: '听写',
 }
 
-function formatDueBadge(dueAt: string | null | undefined, tz: string): { label: string; tone: 'urgent' | 'overdue' | 'normal' } | null {
+export function formatDueBadge(
+  dueAt: string | null | undefined,
+  tz = 'Asia/Shanghai',
+): { label: string; tone: 'urgent' | 'overdue' | 'normal' } | null {
   if (!dueAt) return null
   const endMs = Date.parse(dueAt)
+  if (Number.isNaN(endMs)) return null
   const inclusive = new Date(endMs - 60_000)
   const todayYmd = dateInTz(new Date(), tz)
   const dueYmd = dateInTz(inclusive, tz)
@@ -57,7 +62,6 @@ function unitMetaOf(idx: ContentIndex | null, unitId: string): { title: string; 
 
 function moduleChipState(
   item: LearningTask['recipients'][number]['items'][number],
-  unitWordCount: number,
 ): { state: 'done' | 'prog' | 'empty'; icon: IconName; label: string } {
   const mod = item.module as ModuleKey
   const base = MODULE_LABELS[mod] ?? item.module
@@ -71,18 +75,39 @@ function moduleChipState(
     }
     return { state: 'done', icon: 'check-circle', label: base }
   }
-  if (item.done > 0 && item.total > 0) {
-    if (mod === 'learn') {
-      // Server counts S5_spell + unit_quiz = 2 * wordCount; only show real words of this unit.
-      const wordsTotal = unitWordCount > 0 ? unitWordCount : item.total % 2 === 0 ? item.total / 2 : item.total
-      if (item.done < wordsTotal) {
-        return { state: 'prog', icon: 'prog-circle', label: `${base} ${item.done}/${wordsTotal}` }
-      }
+  if (mod === 'learn') {
+    const missingSpell = item.missingSpellWords?.length ?? 0
+    const missingQuiz = item.missingQuizWords?.length ?? 0
+    const spellDone = item.spellDone ?? item.done
+    const quizDone = item.quizDone ?? 0
+    const total = item.total
+    // Codex 6: quiz already finished for this round, only spelling is missing — never claim 待小测
+    if (total > 0 && missingSpell > 0 && quizDone >= total && spellDone < total) {
+      return { state: 'prog', icon: 'prog-circle', label: `${base} · 差拼写 ${missingSpell} 词` }
+    }
+    if (total > 0 && spellDone >= total && (missingQuiz > 0 || !item.completedAt)) {
       return { state: 'prog', icon: 'prog-circle', label: `${base} · 待小测` }
     }
+    if (spellDone > 0 && total > 0) {
+      return { state: 'prog', icon: 'prog-circle', label: `${base} ${spellDone}/${total}` }
+    }
+    return { state: 'empty', icon: 'empty-circle', label: base }
+  }
+  if (item.done > 0 && item.total > 0) {
     return { state: 'prog', icon: 'prog-circle', label: `${base} ${item.done}/${item.total}` }
   }
   return { state: 'empty', icon: 'empty-circle', label: base }
+}
+
+type HomeEntry =
+  | { kind: 'task'; id: string; dueMs: number; done: boolean; task: LearningTask }
+  | { kind: 'dictation'; id: string; dueMs: number; done: boolean; item: DictationItem }
+  | { kind: 'bookTest'; id: string; dueMs: number; done: boolean; test: BookTestItem }
+
+function dueSortMs(dueAt: string | null | undefined): number {
+  if (!dueAt) return Number.MAX_SAFE_INTEGER
+  const t = Date.parse(dueAt)
+  return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t
 }
 
 export function PupilHomePage() {
@@ -181,25 +206,12 @@ export function PupilHomePage() {
 
   const tz = board?.timezone ?? 'Asia/Shanghai'
 
-  // Active tasks sorted: unfinished first, then earliest due date first
-  const tasks = useMemo(() => {
-    const raw = (board?.tasks ?? []).filter((t) => !t.cancelledAt)
-    return [...raw].sort((a, b) => {
-      const aRec = a.recipients[0]
-      const bRec = b.recipients[0]
-      const aDone = !!aRec && aRec.items.length > 0 && aRec.items.every((it) => !!it.completedAt)
-      const bDone = !!bRec && bRec.items.length > 0 && bRec.items.every((it) => !!it.completedAt)
-      if (aDone !== bDone) return aDone ? 1 : -1
-      const at = a.dueAt ? Date.parse(a.dueAt) : Number.MAX_SAFE_INTEGER
-      const bt = b.dueAt ? Date.parse(b.dueAt) : Number.MAX_SAFE_INTEGER
-      return at - bt
-    })
-  }, [board])
+  const activeTasks = useMemo(() => (board?.tasks ?? []).filter((t) => !t.cancelledAt), [board])
 
   // Track which dictation IDs are already represented inside LearningTask cards
   const taskDictationIds = useMemo(() => {
     const set = new Set<string>()
-    for (const t of tasks) {
+    for (const t of activeTasks) {
       for (const r of t.recipients) {
         for (const it of r.items) {
           for (const did of it.dictationIds ?? []) set.add(did)
@@ -207,23 +219,56 @@ export function PupilHomePage() {
       }
     }
     return set
-  }, [tasks])
+  }, [activeTasks])
 
-  const standaloneDictations = useMemo(() => {
-    return (dictations ?? []).filter((d) => !taskDictationIds.has(d.id) && !d.selfCheck)
-  }, [dictations, taskDictationIds])
+  // Walk 3 + Codex 9: unify ALL open items sorted by due date first, and fold ALL finished items into one quiet row
+  const { openEntries, doneEntries } = useMemo(() => {
+    const open: HomeEntry[] = []
+    const done: HomeEntry[] = []
 
-  const openBookTests = useMemo(() => (home?.bookTests ?? []).filter((t) => t.status !== 'completed'), [home])
+    for (const t of activeTasks) {
+      const items = t.recipients[0]?.items ?? []
+      const isDone = items.length > 0 && items.every((it) => !!it.completedAt)
+      const entry: HomeEntry = { kind: 'task', id: t.id, dueMs: dueSortMs(t.dueAt), done: isDone, task: t }
+      if (isDone) done.push(entry)
+      else open.push(entry)
+    }
 
-  // Choose ranking target: first rank-enabled task unit
+    for (const d of dictations ?? []) {
+      if (taskDictationIds.has(d.id) || d.selfCheck) continue
+      const isDone = d.status === 'submitted' || d.status === 'published'
+      const entry: HomeEntry = { kind: 'dictation', id: d.id, dueMs: dueSortMs(d.dueAt), done: isDone, item: d }
+      if (isDone) done.push(entry)
+      else open.push(entry)
+    }
+
+    for (const bt of home?.bookTests ?? []) {
+      const isDone = bt.status === 'completed'
+      const entry: HomeEntry = { kind: 'bookTest', id: bt.id, dueMs: dueSortMs(bt.dueAt), done: isDone, test: bt }
+      if (isDone) done.push(entry)
+      else open.push(entry)
+    }
+
+    open.sort((a, b) => a.dueMs - b.dueMs)
+    done.sort((a, b) => b.dueMs - a.dueMs)
+    return { openEntries: open, doneEntries: done }
+  }, [activeTasks, dictations, taskDictationIds, home?.bookTests])
+
+  // Choose ranking target: first rank-enabled task unit (unfinished preferred, else latest finished)
   const rankTarget = useMemo(() => {
-    for (const t of tasks) {
+    const ordered = [...activeTasks].sort((a, b) => {
+      const aDone = (a.recipients[0]?.items ?? []).every((it) => !!it.completedAt)
+      const bDone = (b.recipients[0]?.items ?? []).every((it) => !!it.completedAt)
+      if (aDone !== bDone) return aDone ? 1 : -1
+      return dueSortMs(a.dueAt) - dueSortMs(b.dueAt)
+    })
+    for (const t of ordered) {
       if (!t.rankEnabled) continue
-      const firstUnit = t.recipients[0]?.items[0]?.unitId
+      const firstUnit = t.recipients[0]?.items.find((it) => it.module === 'learn')?.unitId ?? t.recipients[0]?.items[0]?.unitId
       if (firstUnit) return { taskId: t.id, unitId: firstUnit }
     }
     return null
-  }, [tasks])
+  }, [activeTasks])
 
   const ranking = useUnitRanking(rankTarget?.taskId ?? null, rankTarget?.unitId ?? null)
 
@@ -239,7 +284,7 @@ export function PupilHomePage() {
   const reviewMinutes = Math.max(1, home?.review.estimatedMinutes ?? Math.ceil(reviewCount / 4))
 
   const hasBooks = (home?.books.length ?? 0) > 0
-  const totalTaskNotes = tasks.length + openBookTests.length + standaloneDictations.length
+  const totalTaskNotes = openEntries.length + doneEntries.length
 
   const openTaskModule = async (task: LearningTask, explicitItem?: LearningTask['recipients'][number]['items'][number]) => {
     setActionErr(null)
@@ -251,27 +296,32 @@ export function PupilHomePage() {
     if (mod === 'read') {
       const meta = unitMetaOf(index, target.unitId)
       if (meta.bookId && hasTextbookPreview(meta.bookId)) {
-        navigate(`/books/${meta.bookId}/preview?unit=${encodeURIComponent(target.unitId)}&from=home`)
+        navigate(`/books/${meta.bookId}/preview?unit=${encodeURIComponent(target.unitId)}&task=${encodeURIComponent(task.id)}&return=%2Fhome`)
       } else {
-        navigate(`/read/${encodeURIComponent(target.unitId)}?from=home`)
+        navigate(`/read/${encodeURIComponent(target.unitId)}?task=${encodeURIComponent(task.id)}&return=%2Fhome`)
       }
       return
     }
     if (mod === 'learn') {
-      navigate(`/unit/${encodeURIComponent(target.unitId)}?from=home`)
+      navigate(`/unit/${encodeURIComponent(target.unitId)}?task=${encodeURIComponent(task.id)}&return=%2Fhome`)
       return
     }
     if (mod === 'dictate') {
-      // If paper already exists (submitted/published/in-progress), open it directly; otherwise start/resume
-      const existingId = target.dictationIds?.[0]
-      if (existingId) {
-        navigate(`/dictation/${existingId}?from=home`)
+      // Codex 5: always open the first unsubmitted paper (nextDictationId) for multi-part dictations!
+      const dictById = new Map((dictations ?? []).map((d) => [d.id, d]))
+      const fallbackUnsubmitted = target.dictationIds?.find((id) => dictById.get(id)?.status === 'assigned')
+      const paperId =
+        target.nextDictationId ??
+        fallbackUnsubmitted ??
+        target.dictationIds?.[target.dictationIds.length - 1]
+      if (paperId) {
+        navigate(`/dictation/${paperId}?return=%2Fhome`)
         return
       }
       setStartingId(task.id)
       try {
         const paper = await startOrResumeUnitDictation(target.unitId)
-        if (paper) navigate(`/dictation/${paper.id}?from=home`)
+        if (paper) navigate(`/dictation/${paper.id}?return=%2Fhome`)
         else setActionErr('这份听写暂时打不开，请再试一次。')
       } catch (e) {
         setActionErr(e instanceof Error ? e.message : '这份听写暂时打不开，请再试一次。')
@@ -282,6 +332,73 @@ export function PupilHomePage() {
   }
 
   const rankUnitTitle = rankTarget ? unitMetaOf(index, rankTarget.unitId).title : ''
+
+  const renderEntry = (entry: HomeEntry) => {
+    if (entry.kind === 'dictation') {
+      return <StandaloneDictationNote key={`d-${entry.id}`} item={entry.item} tz={tz} />
+    }
+    if (entry.kind === 'bookTest') {
+      return <BookTestNote key={`bt-${entry.id}`} test={entry.test} tz={tz} />
+    }
+    const task = entry.task
+    const items = task.recipients[0]?.items ?? []
+    const unitIds = [...new Set(items.map((it) => it.unitId))]
+    const firstMeta = unitIds[0] ? unitMetaOf(index, unitIds[0]) : { title: '学习任务', bookId: '', bookName: '', wordCount: 0 }
+    const title = unitIds.length > 1 ? `${firstMeta.title} 等 ${unitIds.length} 单元` : firstMeta.title
+    const allDone = entry.done
+    const anyStarted = items.some((it) => !!it.completedAt || it.done > 0 || (it.quizDone ?? 0) > 0)
+    const due = !allDone ? formatDueBadge(task.dueAt, tz) : null
+    const onlyDictateDone = allDone && items.every((it) => it.module === 'dictate')
+    const ctaLabel =
+      startingId === task.id
+        ? '打开中…'
+        : onlyDictateDone
+          ? '看卷面'
+          : allDone
+            ? '已完成'
+            : anyStarted
+              ? '继续'
+              : '开始'
+
+    return (
+      <article
+        key={`t-${task.id}`}
+        data-task-id={task.id}
+        className={`pupil-note-card ${allDone ? 'done' : ''} ${due?.tone === 'urgent' ? 'urgent' : ''}`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h2 className="truncate text-[15px] font-bold text-ink">{title}</h2>
+            {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {items.map((it) => {
+              const chip = moduleChipState(it)
+              return (
+                <button
+                  key={`${it.unitId}-${it.module}`}
+                  type="button"
+                  onClick={() => void openTaskModule(task, it)}
+                  className={`pupil-mod-chip ${chip.state}`}
+                >
+                  <Icon name={chip.icon} size={13} />
+                  <span>{chip.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={startingId === task.id}
+          onClick={() => void openTaskModule(task)}
+          className={`pupil-note-btn ${allDone ? 'secondary' : 'primary'}`}
+        >
+          {ctaLabel}
+        </button>
+      </article>
+    )
+  }
 
   return (
     <StudentShell>
@@ -294,24 +411,20 @@ export function PupilHomePage() {
             {/* Tablet / Desktop ranking sits directly below habitat */}
             {ranking?.visible && (
               <div className="hidden md:block">
-                <UnitRankingCard
-                  ranking={ranking}
-                  unitTitle={rankUnitTitle}
-                  displayName={student.displayName}
-                />
+                <UnitRankingCard ranking={ranking} unitTitle={rankUnitTitle} displayName={student.displayName} />
               </div>
             )}
           </div>
 
-          {/* Right column: Teacher's tasks (notes) + Sprout's daily review */}
+          {/* Right column: Open tasks by due date -> Sprout's daily review -> Quiet folded completed line */}
           <div className="pupil-home-right">
             <section aria-labelledby="pupil-tasks-heading">
               <div className="pupil-tasks-head">
                 <h1 id="pupil-tasks-heading" className="text-[16px] font-bold text-ink">
                   老师布置的
                 </h1>
-                {totalTaskNotes > 0 && (
-                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">{totalTaskNotes} 项</span>
+                {openEntries.length > 0 && (
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">{openEntries.length} 项待完成</span>
                 )}
               </div>
 
@@ -343,106 +456,18 @@ export function PupilHomePage() {
               )}
 
               <div className="pupil-note-list">
-                {/* 1. LearningTask note cards */}
-                {tasks.map((task) => {
-                  const rec = task.recipients[0]
-                  const items = rec?.items ?? []
-                  const unitIds = [...new Set(items.map((it) => it.unitId))]
-                  const firstMeta = unitIds[0] ? unitMetaOf(index, unitIds[0]) : { title: '学习任务', bookId: '', bookName: '', wordCount: 0 }
-                  const title = unitIds.length > 1 ? `${firstMeta.title} 等 ${unitIds.length} 单元` : firstMeta.title
-                  const allDone = items.length > 0 && items.every((it) => !!it.completedAt)
-                  const anyStarted = items.some((it) => !!it.completedAt || it.done > 0)
-                  const due = !allDone ? formatDueBadge(task.dueAt, tz) : null
-                  const onlyDictateDone = allDone && items.every((it) => it.module === 'dictate')
-                  const ctaLabel =
-                    startingId === task.id
-                      ? '打开中…'
-                      : onlyDictateDone
-                        ? '看卷面'
-                        : allDone
-                          ? '已完成'
-                          : anyStarted
-                            ? '继续'
-                            : '开始'
+                {/* 1. ALL open items first, strictly sorted by due day ascending */}
+                {openEntries.map(renderEntry)}
 
-                  return (
-                    <article
-                      key={task.id}
-                      data-task-id={task.id}
-                      className={`pupil-note-card ${allDone ? 'done' : ''} ${due?.tone === 'urgent' ? 'urgent' : ''}`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h2 className="truncate text-[15px] font-bold text-ink">{title}</h2>
-                          {due && (
-                            <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>
-                          )}
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {items.map((it) => {
-                            const itemWordCount =
-                              home?.units.find((u) => u.unitId === it.unitId)?.wordCounts?.total ??
-                              unitMetaOf(index, it.unitId).wordCount
-                            const chip = moduleChipState(it, itemWordCount)
-                            return (
-                              <button
-                                key={`${it.unitId}-${it.module}`}
-                                type="button"
-                                onClick={() => void openTaskModule(task, it)}
-                                className={`pupil-mod-chip ${chip.state}`}
-                              >
-                                <Icon name={chip.icon} size={13} />
-                                <span>{chip.label}</span>
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={startingId === task.id}
-                        onClick={() => void openTaskModule(task)}
-                        className={`pupil-note-btn ${allDone ? 'secondary' : 'primary'}`}
-                      >
-                        {ctaLabel}
-                      </button>
-                    </article>
-                  )
-                })}
-
-                {/* 2. Standalone / redo dictations */}
-                {standaloneDictations.map((d) => (
-                  <StandaloneDictationNote key={d.id} item={d} tz={tz} />
-                ))}
-
-                {/* 3. Open graduation book tests */}
-                {openBookTests.map((t) => {
-                  const due = formatDueBadge(t.dueAt, tz)
-                  return (
-                    <article key={t.id} className="pupil-note-card" data-test-id={t.id}>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h2 className="truncate text-[15px] font-bold text-ink">《{t.bookName}》毕业测试</h2>
-                          {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
-                        </div>
-                        <div className="mt-1 text-xs text-[var(--ink-soft)]">
-                          {t.wordCount} 词 · {t.status === 'in_progress' ? `进行到第 ${t.position} 词` : '未开始'}
-                        </div>
-                      </div>
-                      <Link to={`/test/${t.id}`} className="pupil-note-btn primary">
-                        {t.status === 'in_progress' ? '继续' : '开始'}
-                      </Link>
-                    </article>
-                  )
-                })}
-
-                {/* 4. Empty state ONLY when BOTH tasks AND dictations succeeded and are empty */}
-                {allReady && totalTaskNotes === 0 && (
+                {/* 2. Empty state ONLY when BOTH tasks AND dictations succeeded and there are no open items */}
+                {allReady && openEntries.length === 0 && (
                   <div className="pupil-empty-note">
                     {hasBooks ? (
                       <>
                         <div>
-                          <div className="text-[14.5px] font-bold text-ink">老师今天没有布置新任务</div>
+                          <div className="text-[14.5px] font-bold text-ink">
+                            {doneEntries.length > 0 ? '老师布置的任务都完成啦' : '老师今天没有布置新任务'}
+                          </div>
                           <div className="mt-0.5 text-xs text-[var(--ink-soft)]">去自学挑一个单元，给小芽多攒几片叶子吧。</div>
                         </div>
                         <Link to="/books" className="pupil-note-btn primary shrink-0">
@@ -459,9 +484,9 @@ export function PupilHomePage() {
                 )}
               </div>
 
-              {/* Sprout's own daily review line — separated clearly below teacher's tasks */}
+              {/* 3. Sprout's own daily review line — directly below open tasks (visible above fold on phone with <= 2 open tasks!) */}
               {reviewCount > 0 && (
-                <div className="pupil-review-line mt-3">
+                <div className="pupil-review-line mt-2.5">
                   <div className="min-w-0">
                     <div className="text-[14px] font-bold text-ink">芽芽的今日复习 · {reviewCount} 词</div>
                     <div className="text-xs text-[var(--ink-soft)]">约 {reviewMinutes} 分钟</div>
@@ -471,16 +496,26 @@ export function PupilHomePage() {
                   </Link>
                 </div>
               )}
+
+              {/* 4. All finished tasks, handed-in dictations & completed graduation tests in ONE quiet folded row */}
+              {doneEntries.length > 0 && (
+                <details className="pupil-done-fold mt-2.5">
+                  <summary className="pupil-done-summary">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Icon name="check-circle" size={14} className="text-[var(--brand)]" />
+                      已完成 {doneEntries.length} 项
+                    </span>
+                    <Icon name="arrow-right" size={14} className="pupil-done-chevron" />
+                  </summary>
+                  <div className="pupil-note-list mt-2">{doneEntries.map(renderEntry)}</div>
+                </details>
+              )}
             </section>
 
             {/* Phone ranking stands UNDER the tasks (never pushing first task below the fold!) */}
             {ranking?.visible && (
               <div className="mt-3 md:hidden">
-                <UnitRankingCard
-                  ranking={ranking}
-                  unitTitle={rankUnitTitle}
-                  displayName={student.displayName}
-                />
+                <UnitRankingCard ranking={ranking} unitTitle={rankUnitTitle} displayName={student.displayName} />
               </div>
             )}
 
@@ -504,11 +539,40 @@ export function PupilHomePage() {
   )
 }
 
+function BookTestNote({ test, tz }: { test: BookTestItem; tz: string }) {
+  const done = test.status === 'completed'
+  const due = !done ? formatDueBadge(test.dueAt, tz) : null
+  return (
+    <article
+      className={`pupil-note-card ${done ? 'done' : ''} ${due?.tone === 'urgent' ? 'urgent' : ''}`}
+      data-test-id={test.id}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h2 className="truncate text-[15px] font-bold text-ink">《{test.bookName}》毕业测试</h2>
+          {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
+        </div>
+        <div className="mt-1 text-xs text-[var(--ink-soft)] tabular-nums">
+          {done
+            ? `已完成 · ${test.percent ?? 0}%`
+            : `${test.wordCount} 词 · ${test.status === 'in_progress' ? `进行到第 ${test.position} 词` : '未开始'}`}
+        </div>
+      </div>
+      <Link to={`/test/${test.id}`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
+        {done ? '看成绩' : test.status === 'in_progress' ? '继续' : '开始'}
+      </Link>
+    </article>
+  )
+}
+
 function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string }) {
   const done = item.status === 'submitted' || item.status === 'published'
   const due = !done ? formatDueBadge(item.dueAt, tz) : null
   return (
-    <article className={`pupil-note-card ${done ? 'done' : ''}`} data-dictation-id={item.id}>
+    <article
+      className={`pupil-note-card ${done ? 'done' : ''} ${due?.tone === 'urgent' ? 'urgent' : ''}`}
+      data-dictation-id={item.id}
+    >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <h2 className="truncate text-[15px] font-bold text-ink">{item.title}</h2>
@@ -527,7 +591,7 @@ function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string
           </span>
         </div>
       </div>
-      <Link to={`/dictation/${item.id}?from=home`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
+      <Link to={`/dictation/${item.id}?return=%2Fhome`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
         {done ? '看卷面' : '开始'}
       </Link>
     </article>

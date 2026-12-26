@@ -789,10 +789,41 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 16px;
+    padding: 11px 15px;
     border-radius: 16px;
     border: 1px dashed #c8d8be;
     background: #f5f9ef;
+  }
+
+  .pupil-done-fold {
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    background: #faf8f2;
+    padding: 10px 14px;
+  }
+
+  .pupil-done-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    list-style: none;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink-soft);
+  }
+
+  .pupil-done-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .pupil-done-chevron {
+    transition: transform 0.16s ease;
+    color: var(--ink-muted);
+  }
+
+  .pupil-done-fold[open] .pupil-done-chevron {
+    transform: rotate(90deg);
   }
 
   /* Unit Accuracy Ranking */

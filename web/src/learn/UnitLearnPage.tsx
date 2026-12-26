@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ApiFailure } from '../lib/api'
+import { api, ApiFailure, call } from '../lib/api'
 import { loadPack, preloadImages, wordById, type Pack } from '../lib/content'
 import { preload, stopAudio } from '../lib/audio'
 import { assetTiers, enforceCacheLimit, protectedUnitDirs, touchUnit, warm } from '../lib/prefetch'
@@ -47,9 +47,34 @@ function resumeIndex(unitId: string, plan: Step[]): number {
   return index
 }
 
+/**
+ * Determine the exact starting step for a teacher task round (Codex 6):
+ * open directly at the first missing spell word, or at UQ when all spelling is done
+ * and only the unit quiz remains — never skip missing spelling because of an older self-study cursor.
+ */
+function taskRoundStartIndex(
+  plan: Step[],
+  missingSpellWords: string[] | undefined,
+  missingQuizWords: string[] | undefined,
+): number | null {
+  if (missingSpellWords && missingSpellWords.length > 0) {
+    const firstWord = missingSpellWords[0]
+    // Open at the first step introducing/practising this missing word (S1/S2/S5)
+    const hit = plan.findIndex((s) => 'w' in s && s.w === firstWord)
+    if (hit >= 0) return hit
+    return 0
+  }
+  if (missingQuizWords && missingQuizWords.length > 0) {
+    const uqIdx = plan.findIndex((s) => s.k === 'UQ')
+    if (uqIdx >= 0) return uqIdx
+  }
+  return null
+}
+
 function UnitSession({ unitId }: { unitId: string }) {
   const nav = useNavigate()
   const [params] = useSearchParams()
+  const taskId = params.get('task')
   const returnParam = params.get('return') || '/home'
   const returnTo = /^\/(?![/\\])/.test(returnParam) ? returnParam : '/home'
   const cfg = useSession((s) => s.config)
@@ -88,9 +113,38 @@ function UnitSession({ unitId }: { unitId: string }) {
     // Wait for /me/home before choosing the first assets so progress from another device is honoured.
     if (!pack || !home || plan.length === 0) return
     let alive = true
-    const start = resumeIndex(unitId, plan)
-    const [first, rest] = assetTiers(pack, groups, plan[start])
     void (async () => {
+      let start = resumeIndex(unitId, plan)
+      // When opened from a teacher task (?task=<id>), ask server what is missing for THIS task round!
+      if (taskId) {
+        try {
+          const board = await call(api.GET('/me/tasks'))
+          const task = board.tasks.find((t) => t.id === taskId)
+          const item = task?.recipients[0]?.items.find((it) => it.unitId === unitId && it.module === 'learn')
+          if (item && !item.completedAt) {
+            const roundStart = taskRoundStartIndex(plan, item.missingSpellWords, item.missingQuizWords)
+            if (roundStart !== null) start = roundStart
+          } else if (item?.completedAt) {
+            start = 0
+          }
+        } catch {
+          // Offline fallback: read cached task board for this student if present
+          try {
+            const sid = useSession.getState().student?.id
+            const raw = sid ? localStorage.getItem(`vb.tasks.${sid}`) : null
+            const cached = raw ? (JSON.parse(raw) as { tasks?: Array<{ id: string; recipients: Array<{ items: Array<{ unitId: string; module: string; completedAt?: string | null; missingSpellWords?: string[]; missingQuizWords?: string[] }> }> }> }) : null
+            const item = cached?.tasks?.find((t) => t.id === taskId)?.recipients[0]?.items.find((it) => it.unitId === unitId && it.module === 'learn')
+            if (item && !item.completedAt) {
+              const roundStart = taskRoundStartIndex(plan, item.missingSpellWords, item.missingQuizWords)
+              if (roundStart !== null) start = roundStart
+            }
+          } catch {
+            /* keep default resumeIndex */
+          }
+        }
+      }
+      if (!alive) return
+      const [first, rest] = assetTiers(pack, groups, plan[start])
       await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
       // decode the first audio into memory and paint the first pictures (both now come from the cache)
       await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
@@ -103,7 +157,7 @@ function UnitSession({ unitId }: { unitId: string }) {
     return () => {
       alive = false
     }
-  }, [pack, plan, groups, unitId, home])
+  }, [pack, plan, groups, unitId, home, taskId])
 
   const step = idx === null ? undefined : plan[Math.min(idx, plan.length - 1)]
 

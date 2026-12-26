@@ -694,10 +694,15 @@ function ModuleCell({ items, base }: { items: ModuleResult[]; base: string }) {
     )
   }
   if (doneCount > 0) {
+    const waitingQuiz =
+      items[0].module === 'learn' &&
+      totalCount > 0 &&
+      items.every((i) => (i.spellDone ?? i.done) >= i.total) &&
+      items.some((i) => !i.completedAt)
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-[var(--sun-ink)] tabular-nums">
         <Icon name="prog-circle" size={15} />
-        {doneCount}/{totalCount || '?'}
+        {waitingQuiz ? '待小测' : `${doneCount}/${totalCount || '?'}`}
       </span>
     )
   }

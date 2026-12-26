@@ -400,3 +400,95 @@ func TestTaskRankingChangeAndSproutThresholds(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskRoundMissingBreakdownAndNextDictation(t *testing.T) {
+	// 1. Learn module reports real word count (not 2*size) and exact missingSpellWords vs missingQuizWords (Codex 6, Walk 5).
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	id, pw := studentWithBooks(e, w.t1, "round01", bookB)
+	st := e.client()
+	want(t, st.loginStudent("round01", pw), 200, "login")
+
+	// Assign unitB1 (4 words) learn module
+	task := w.t1.post(v1+"tasks", map[string]any{
+		"requestId":  uuid.NewString(),
+		"studentIds": []string{id},
+		"units":      []any{map[string]any{"unitId": unitB1, "modules": []string{"learn"}}},
+	})
+	want(t, task, 200, "create task")
+
+	// Pupil does ONLY unit_quiz (4 words) after task was set, missing all 4 S5_spell attempts (Codex 6)
+	e.setNow(e.clock().Add(time.Minute))
+	var quizOnly []any
+	for i := 1; i <= 4; i++ {
+		a := attempt(fmt.Sprintf("%s-w%03d", unitB1, i), "unit_quiz", "MC_word_meaning", true, 0, e.clock())
+		a["unitId"] = unitB1
+		quizOnly = append(quizOnly, a)
+	}
+	want(t, st.post(v1+"me/attempts:batch", map[string]any{"attempts": quizOnly}), 200, "quiz only")
+
+	mine := st.get(v1 + "me/tasks")
+	want(t, mine, 200, "me/tasks")
+	item := objAt(objAt(objAt(mine.body, "tasks", 0), "recipients", 0), "items", 0)
+	if item["total"] != float64(4) {
+		t.Fatalf("expected total=4 words (not 8), got %v", item["total"])
+	}
+	if item["done"] != float64(0) || item["spellDone"] != float64(0) || item["quizDone"] != float64(4) {
+		t.Fatalf("unexpected spell/quiz breakdown: done=%v spellDone=%v quizDone=%v", item["done"], item["spellDone"], item["quizDone"])
+	}
+	if len(item["missingSpellWords"].([]any)) != 4 || len(item["missingQuizWords"].([]any)) != 0 {
+		t.Fatalf("expected 4 missingSpellWords and 0 missingQuizWords, got %v / %v", item["missingSpellWords"], item["missingQuizWords"])
+	}
+	if item["completedAt"] != nil {
+		t.Fatalf("must not be completed while spelling is missing")
+	}
+
+	// 2. Multi-part dictation (> 50 words -> 2 parts): nextDictationId advances from part 1 to part 2 after part 1 submit (Codex 5).
+	big := twoBookContent(t)
+	var fiftyTwo []map[string]string
+	for i := 1; i <= 52; i++ {
+		fiftyTwo = append(fiftyTwo, map[string]string{"id": fmt.Sprintf("%s-w%03d", unitB1, i), "text": fmt.Sprintf("word%d", i), "zh": fmt.Sprintf("词%d", i), "pos": "n."})
+	}
+	rawPack, err := json.Marshal(map[string]any{"packVersion": "b1", "words": fiftyTwo, "texts": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(big, "tb1", unitB1, "pack.b1.json"), rawPack, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e2 := setupContent(t, big)
+	w2 := makeWorld(e2)
+	id2, pw2 := studentWithBooks(e2, w2.t1, "split01", bookB)
+	st2 := e2.client()
+	want(t, st2.loginStudent("split01", pw2), 200, "login split")
+	splitTask := w2.t1.post(v1+"tasks", map[string]any{
+		"requestId":  uuid.NewString(),
+		"studentIds": []string{id2},
+		"units":      []any{map[string]any{"unitId": unitB1, "modules": []string{"dictate"}}},
+	})
+	want(t, splitTask, 200, "create split dictation task")
+	b1 := st2.get(v1 + "me/tasks")
+	want(t, b1, 200, "before submit")
+	dItem1 := objAt(objAt(objAt(b1.body, "tasks", 0), "recipients", 0), "items", 0)
+	dIds := dItem1["dictationIds"].([]any)
+	if len(dIds) != 2 || dItem1["nextDictationId"] != dIds[0] {
+		t.Fatalf("expected 2 papers with nextDictationId=part1, got ids=%v next=%v", dIds, dItem1["nextDictationId"])
+	}
+	photo := dictationPhoto(t, 40)
+	// Submit part 1 -> nextDictationId must switch to part 2!
+	want(t, st2.post(v1+"me/dictations/"+dIds[0].(string)+"/submit", map[string]any{"photos": []string{photo}}), 200, "submit part 1")
+	b2 := st2.get(v1 + "me/tasks")
+	want(t, b2, 200, "after part 1")
+	dItem2 := objAt(objAt(objAt(b2.body, "tasks", 0), "recipients", 0), "items", 0)
+	if dItem2["nextDictationId"] != dIds[1] {
+		t.Fatalf("expected nextDictationId=part2 (%v), got %v", dIds[1], dItem2["nextDictationId"])
+	}
+	// Submit part 2 -> nextDictationId becomes nil and completedAt is set
+	want(t, st2.post(v1+"me/dictations/"+dIds[1].(string)+"/submit", map[string]any{"photos": []string{photo}}), 200, "submit part 2")
+	b3 := st2.get(v1 + "me/tasks")
+	want(t, b3, 200, "after part 2")
+	dItem3 := objAt(objAt(objAt(b3.body, "tasks", 0), "recipients", 0), "items", 0)
+	if dItem3["nextDictationId"] != nil || dItem3["completedAt"] == nil {
+		t.Fatalf("expected nextDictationId=nil and completedAt set, got next=%v completedAt=%v", dItem3["nextDictationId"], dItem3["completedAt"])
+	}
+}

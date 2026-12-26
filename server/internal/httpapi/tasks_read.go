@@ -51,9 +51,9 @@ const creditedPapers = ` FROM task_papers own
 
 const boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.pace,b.shuffle,b.note,b.pupil_note,
  b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
- cardinality(b.word_ids),up.completed_at,rr.at,
- a.spelled,a.answered,a.correct,a.finished,a.answers,
- p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,
+ b.word_ids,up.completed_at,rr.at,
+ a.spelled,a.answered,a.correct,a.finished,a.answers,a.spelled_words,a.quizzed_words,
+ p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,p.next_paper,
  (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
  (b.module='learn' OR (b.module='dictate' AND NOT EXISTS (SELECT 1 FROM task_modules lm WHERE lm.task_id=b.id AND lm.unit_id=b.unit_id AND lm.module='learn'))) AND l.student_id=b.student_id AND l.unit_id=b.unit_id AND l.earned_at>=b.received AND ($5::timestamptz IS NULL OR l.earned_at<$5)
  AND (b.cancelled_at IS NULL OR l.earned_at<b.cancelled_at OR EXISTS (
@@ -71,14 +71,17 @@ LEFT JOIN LATERAL (
  count(*) FILTER(WHERE context='unit_quiz') answered,
  count(*) FILTER(WHERE context='unit_quiz' AND correct) correct,
  max(client_ts) finished,jsonb_agg(jsonb_build_object('id',id,'word',word_id,'correct',correct,'ms',response_ms,
- 'answer',CASE WHEN context='learn' AND NOT correct THEN answer END)) answers
+ 'answer',CASE WHEN context='learn' AND NOT correct THEN answer END)) answers,
+ array_agg(word_id) FILTER(WHERE context='learn') spelled_words,
+ array_agg(word_id) FILTER(WHERE context='unit_quiz') quizzed_words
  FROM (
 ` + firstAnswers + ` ) first_answers
 ) a ON true
 LEFT JOIN LATERAL (
  SELECT array_agg(d.id ORDER BY own.part) ids,count(d.submitted_at) submitted,count(d.published_at) marked,
  max(d.submitted_at) finished,array_agg(d.id) FILTER(WHERE d.submitted_at IS NOT NULL AND d.published_at IS NULL) pending,
- array_agg(d.answers::text) FILTER(WHERE d.answers IS NOT NULL) answers
+ array_agg(d.answers::text) FILTER(WHERE d.answers IS NOT NULL) answers,
+ (array_agg(d.id ORDER BY own.part) FILTER(WHERE d.submitted_at IS NULL))[1] next_paper
 ` + creditedPapers + `) p ON true
 ORDER BY b.assigned_at DESC,b.id,b.student_id,b.ordinal`
 
@@ -145,15 +148,18 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 		var who api.TaskRecipient
 		item := api.ModuleResult{PendingMark: []uuid.UUID{}, DictationIds: []uuid.UUID{}}
 		var legacy bool
-		var size, spell, answered, correct, submitted, marked int
+		var wordIDs, spelledWords, quizzedWords []string
+		var spell, answered, correct, submitted, marked int
 		var prior, read, learned, handed *time.Time
 		var answers []answerEvent
 		var paperAnswers []string
 		var leaves []string
 		var papers, pending []uuid.UUID
+		var nextPaper *uuid.UUID
 		err = rows.Scan(&task.Id, &task.GroupId, &task.GroupName, &task.AssignedAt, &task.DueAt, &task.CancelledAt, &task.RankEnabled, &task.Pace, &task.Shuffle, &task.Note, &who.Note,
-			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &size, &prior, &read,
-			&spell, &answered, &correct, &learned, &answers, &papers, &submitted, &marked, &handed, &pending, &paperAnswers, &leaves)
+			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &wordIDs, &prior, &read,
+			&spell, &answered, &correct, &learned, &answers, &spelledWords, &quizzedWords, &papers, &submitted, &marked, &handed, &pending, &paperAnswers, &nextPaper, &leaves)
+		size := len(wordIDs)
 		if err != nil {
 			return out, err
 		}
@@ -188,19 +194,43 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 				item.CompletedAt = read
 			}
 		case item.Module == "learn":
-			item.Total = size * 2
-			item.Done = spell + answered
+			item.Total = size
+			item.Done = spell
+			sDone, qDone := spell, answered
+			item.SpellDone = &sDone
+			item.QuizDone = &qDone
+			spelledSet := make(map[string]struct{}, len(spelledWords))
+			for _, w := range spelledWords {
+				spelledSet[w] = struct{}{}
+			}
+			quizzedSet := make(map[string]struct{}, len(quizzedWords))
+			for _, w := range quizzedWords {
+				quizzedSet[w] = struct{}{}
+			}
+			missingSpell := make([]string, 0, max(0, size-spell))
+			missingQuiz := make([]string, 0, max(0, size-answered))
+			for _, w := range wordIDs {
+				if _, ok := spelledSet[w]; !ok {
+					missingSpell = append(missingSpell, w)
+				}
+				if _, ok := quizzedSet[w]; !ok {
+					missingQuiz = append(missingQuiz, w)
+				}
+			}
+			item.MissingSpellWords = &missingSpell
+			item.MissingQuizWords = &missingQuiz
 			if size > 0 && answered == size {
 				pct := 100 * float64(correct) / float64(size)
 				item.Accuracy = &pct
 			}
-			if size > 0 && item.Done == item.Total {
+			if size > 0 && spell == size && answered == size {
 				item.CompletedAt = learned
 			}
 		case item.Module == "dictate":
 			item.Total = len(papers)
 			item.Done = submitted
 			item.DictationIds = append(item.DictationIds, papers...)
+			item.NextDictationId = nextPaper
 			if submitted == item.Total && item.Total > 0 {
 				item.CompletedAt = handed
 				item.Marked = marked == item.Total
