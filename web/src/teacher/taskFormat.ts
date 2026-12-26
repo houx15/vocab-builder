@@ -53,10 +53,11 @@ export function unitLabel(idx: ContentIndex | null | undefined, unitId: string):
 
 export function taskHeading(idx: ContentIndex | null | undefined, units: TaskUnitInput[]): { title: string; sub: string } {
   if (!units.length) return { title: '学习任务', sub: '' }
-  const first = unitLabel(idx, units[0].unitId)
-  const totalWords = units.reduce((n, u) => n + unitLabel(idx, u.unitId).wordCount, 0)
+  const metas = units.map(u => unitLabel(idx, u.unitId))
+  const first = metas[0]
+  const totalWords = metas.reduce((n, u) => n + u.wordCount, 0)
   const title = units.length === 1 ? first.title : `${first.title} 等 ${units.length} 个单元`
-  const parts = [totalWords ? `${totalWords} 词` : '', first.bookName].filter(Boolean)
+  const parts = [totalWords ? `${totalWords} 词` : '', [...new Set(metas.map(u => u.bookName).filter(Boolean))].join('、')].filter(Boolean)
   return { title, sub: parts.join(' · ') }
 }
 
@@ -67,10 +68,13 @@ export function uniqueModules(units: TaskUnitInput[]): ModuleKey[] {
   return order.filter((m) => present.has(m))
 }
 
-export function fmtPct(ratio: number | null | undefined): string {
-  if (ratio == null || Number.isNaN(ratio)) return '—'
-  const val = ratio <= 1 ? Math.round(ratio * 100) : Math.round(ratio)
-  return `${val}%`
+/** Task API accuracies are percentages, including values between zero and one. */
+export function fmtPct(percent: number | null | undefined): string {
+  return percent == null || !Number.isFinite(percent) ? '—' : `${Math.round(percent)}%`
+}
+
+export function rankingLabel(threshold?: number): string {
+  return threshold ? `单元正确率榜（满 ${threshold} 人完成单元小测后可见）` : '单元正确率榜'
 }
 
 export function fmtMinutes(ms: number | null | undefined): string {

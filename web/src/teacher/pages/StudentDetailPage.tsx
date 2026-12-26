@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Pack } from '../../lib/content'
-import { deleteStudentAssignment, errMessage, invalidate, updateStudent, useAction, useAllPacks, useContentIndex, useGroups, useRecordings, useStudentProgress, useTeacherBase } from '../data'
+import { deleteStudentAssignment, errMessage, invalidate, updateStudent, useAction, useAllPacks, useContentIndex, useGroups, useRecordings, useStudentProgress, useStudentReport, useTeacherBase } from '../data'
 import { BookSelect, GroupChips } from '../pickers'
 import { fmtDate, fmtDateTime, fmtDuration, isPast, fmtRelative, fmtSeconds, fmtTime, zhLabel } from '../format'
 import type { AttemptActivity, AttemptRecord, Recording, ReviewDay, Student, StudentAssignment, StudentProgressDetail, WordState } from '../types'
 import { ConfirmDialog, Empty, LoadError, Notice, PageHeader, Panel, Spinner, StackBar, TButton, UnitStatusPill, WordStatusChip, tdCls, thCls } from '../ui'
+import { fmtDue, unitLabel } from '../taskFormat'
 import { BooksPanel } from './BooksPanel'
 
 const ACTIVITY: Record<AttemptActivity, string> = {
@@ -99,6 +100,10 @@ export function StudentDetailPage() {
           </>
         }
       />
+      <div className="mb-6 grid gap-6 xl:grid-cols-2">
+        <SettingsPanel student={detail.student} />
+        <AssignmentsPanel student={detail.student} assignments={detail.assignments} />
+      </div>
       {error ? <p className="text-[#c2410c]">内容加载失败：{error}</p> : !packs ? <Spinner /> : <Body detail={detail} packs={packs} />}
     </>
   )
@@ -115,7 +120,7 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
   // review days in the last 30 calendar days (incl. days the child never opened the app); today only counts once finished
   const reviewDays = detail.reviewHistory.filter((d) => d.status !== 'today')
   const doneDays = reviewDays.filter((d) => d.status === 'done').length
-  const missedDays = reviewDays.filter((d) => d.status === 'missed').length
+  const missedDays = reviewDays.length - doneDays
   const startedUnits = detail.units.filter((u) => u.status !== 'not_started').length
   // Gate 6: one single request for all units' recordings of this student profile
   const recordingsQ = useRecordings(detail.student.id)
@@ -129,10 +134,6 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-6 xl:grid-cols-2">
-        <SettingsPanel student={detail.student} />
-        <AssignmentsPanel student={detail.student} assignments={detail.assignments} />
-      </div>
       <BooksPanel student={detail.student} books={detail.books} tests={detail.bookTests} currentBookId={currentBookId} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="累计学习用时" value={fmtDuration(detail.totalTimeSpentMs)} />
@@ -140,7 +141,7 @@ function Body({ detail, packs }: { detail: StudentProgressDetail; packs: Pack[] 
         <Stat
           label="按时复习（近 30 天）"
           value={reviewDays.length ? `${doneDays} / ${reviewDays.length} 天` : '—'}
-          sub={reviewDays.length ? (missedDays ? `有 ${missedDays} 天该复习却没打开` : '该复习的日子都复习了') : '还没有到期要复习的词'}
+          sub={reviewDays.length ? (missedDays ? `有 ${missedDays} 天未完成复习` : '该复习的日子都复习了') : '还没有到期要复习的词'}
         />
         <Stat label="学过的单元" value={`${startedUnits} 个`} />
       </div>
@@ -244,6 +245,22 @@ function AssignmentsPanel({ student, assignments }: { student: Student; assignme
   const base = useTeacherBase()
   const [removing, setRemoving] = useState<StudentAssignment | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const report = useStudentReport(student.id)
+  const index = useContentIndex().data
+  // Migrated individual assignments retain their original IDs and cancellation control.
+  const legacyIds = new Set(assignments.map(a => a.id))
+  const tasks = report.data?.tasks ?? []
+  const cancelled = new Set(tasks.filter(t => t.cancelledAt).map(t => t.id))
+  const legacy = assignments.filter(a => !cancelled.has(a.id))
+  const rows = tasks.flatMap(task => {
+    const pupil = task.recipients.find(r => r.studentId === student.id)
+    if (!pupil || task.cancelledAt || legacyIds.has(task.id)) return []
+    return [...new Set(pupil.items.map(i => i.unitId))].map(unitId => {
+      const items = pupil.items.filter(i => i.unitId === unitId)
+      return { task, unitId, items, assignedAt: pupil.assignedAt }
+    })
+  })
+  const labels: Record<string, string> = { read: '点读预习', learn: '单词学习', dictate: '单词听写' }
   return (
     <Panel
       title="布置的单元"
@@ -254,11 +271,25 @@ function AssignmentsPanel({ student, assignments }: { student: Student; assignme
       }
     >
       {msg && <Notice className="mx-5 mt-4">{msg}</Notice>}
-      {assignments.length === 0 ? (
+      {report.error && <LoadError message={report.error} />}
+      {report.loading && !report.data && <Spinner />}
+      {report.data && !report.error && legacy.length === 0 && rows.length === 0 ? (
         <Empty>还没有给这个学生布置单元。</Empty>
       ) : (
         <ul>
-          {assignments.map((a) => (
+          {rows.map(({ task, unitId, items, assignedAt }) => (
+            <li key={`${task.id}:${unitId}`} className="border-b border-ink/5 last:border-0">
+              <Link to={`${base}/tasks/${task.id}?student=${student.id}`} className="flex flex-wrap items-center gap-3 px-5 py-3 hover:bg-bg-deep">
+                <div className="min-w-40 flex-1">
+                  <div className="font-display text-base">{unitLabel(index, unitId).title}</div>
+                  <div className="text-xs text-ink-soft">{task.groupName ?? '指定学生'} · {items.map(i => labels[i.module] ?? i.module).join('、')}</div>
+                  <div className="text-xs text-ink-soft">布置于 {fmtDate(assignedAt)} · {fmtDue(task.dueAt).text}</div>
+                </div>
+                <UnitStatusPill status={items.every(i => i.completedAt) ? 'completed' : items.some(i => i.done || i.quizDone || i.position || i.completedAt) ? 'in_progress' : 'not_started'} />
+              </Link>
+            </li>
+          ))}
+          {legacy.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-3 border-b border-ink/5 px-5 py-3 last:border-0">
               <div className="min-w-40 flex-1">
                 <div className="font-display text-base">{a.unitTitle ?? a.unitId}</div>

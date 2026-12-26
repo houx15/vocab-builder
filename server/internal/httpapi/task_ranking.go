@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
@@ -83,9 +84,9 @@ func (s *Server) GetTaskRanking(ctx context.Context, req api.GetTaskRankingReque
 const rankThreshold = 3
 
 // This predicate is only applied to pupil responses. A teacher can add more recipients later.
-const eligibleRoster = `(SELECT count(*) FROM task_recipients tr JOIN students pupil
+var eligibleRoster = `(SELECT count(*) FROM task_recipients tr JOIN students pupil
  ON pupil.id=tr.student_id AND pupil.deleted_at IS NULL AND pupil.teacher_id=t.teacher_id
- WHERE tr.task_id=t.id)>=3`
+ WHERE tr.task_id=t.id)>=` + strconv.Itoa(rankThreshold)
 
 var china = time.FixedZone("Asia/Shanghai", 8*3600)
 

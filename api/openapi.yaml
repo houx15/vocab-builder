@@ -1822,6 +1822,7 @@ components:
         assignedAt: {"type": "string", "format": "date-time"}
         dueAt: {"type": "string", "format": "date-time", "nullable": true}
         cancelledAt: {"type": "string", "format": "date-time", "nullable": true}
+        rankThreshold: {type: integer, minimum: 1, description: 单元正确率榜开放所需的已完成小测人数。}
         rankEnabled: {"type": "boolean"}
         recipients: {"type": "array", "items": {"$ref": "#/components/schemas/TaskRecipient"}}
         done: {"type": "integer"}
@@ -1833,12 +1834,13 @@ components:
         pace: {"type": "string"}
         shuffle: {"type": "boolean"}
         stats: {"$ref": "#/components/schemas/StudyStats"}
-      required: ["id", "groupId", "groupName", "assignedAt", "dueAt", "cancelledAt", "rankEnabled", "recipients", "done", "total", "behind", "pendingMark", "mistakes", "note", "pace", "shuffle", "stats"]
+      required: ["id", "groupId", "groupName", "assignedAt", "dueAt", "cancelledAt", "rankEnabled", "rankThreshold", "recipients", "done", "total", "behind", "pendingMark", "mistakes", "note", "pace", "shuffle", "stats"]
       additionalProperties: false
     TaskOverview:
       type: object
-      required: [timezone, tasks, weakWords, checkedIn, inactive, pendingMark]
+      required: [rankThreshold, timezone, tasks, weakWords, checkedIn, inactive, pendingMark]
       properties:
+        rankThreshold: {type: integer, minimum: 1}
         timezone: {type: string}
         tasks: {type: array, items: {$ref: '#/components/schemas/TaskCard'}}
         weakWords: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/TaskWeakWord'}}
@@ -1864,11 +1866,12 @@ components:
         errors: {type: integer}
     TaskAttention:
       type: object
-      required: [studentId, nickname, errors, pendingMark, notStarted]
+      required: [studentId, nickname, errors, wrongWordCount, pendingMark, notStarted]
       properties:
         studentId: {type: string, format: uuid}
         nickname: {type: string}
-        errors: {type: integer}
+        errors: {type: integer, description: 首次计分作答中的错误次数。}
+        wrongWordCount: {type: integer, description: 按单元和单词去重的错词数。}
         pendingMark: {type: integer}
         notStarted: {type: boolean}
     TaskCard:

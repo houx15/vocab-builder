@@ -9,6 +9,8 @@ vi.mock('./data', async (importOriginal) => {
   return {
     ...actual,
     useTasks: vi.fn(),
+    useStudentReport: vi.fn(),
+    useTask: vi.fn(),
     useGroups: vi.fn(),
     useStudents: vi.fn(),
     useContentIndex: vi.fn(),
@@ -30,6 +32,7 @@ import { AssignPage } from './pages/AssignPage'
 import { BooksPanel } from './pages/BooksPanel'
 import { OverviewPage } from './pages/OverviewPage'
 import { StudentDetailPage } from './pages/StudentDetailPage'
+import { TaskDetailPage } from './pages/TaskDetailPage'
 import { TaskReportPage } from './pages/TaskReportPage'
 import { RevokeClassBookModal } from './RevokeClassBookModal'
 
@@ -63,7 +66,9 @@ describe('taskFormat helpers', () => {
   })
 
   it('formats percentages, minutes, and unique ordered modules', () => {
-    expect(fmtPct(0.846)).toBe('85%')
+    expect(fmtPct(84.6)).toBe('85%')
+    expect(fmtPct(1)).toBe('1%')
+    expect(fmtPct(0.6)).toBe('1%')
     expect(fmtPct(null)).toBe('—')
     expect(fmtMinutes(null)).toBe('—')
     expect(fmtMinutes(30_000)).toBe('<1 分')
@@ -117,7 +122,7 @@ describe('OverviewPage behavior', () => {
 
     vi.mocked(data.useTasks).mockReturnValue(
       ok({
-        timezone: 'Asia/Shanghai',
+        rankThreshold: 3, timezone: 'Asia/Shanghai',
         pendingMark: 2,
         checkedIn: ['s1'],
         inactive: [{ studentId: 's2', missedDays: 4, neverStarted: false }],
@@ -139,7 +144,7 @@ describe('OverviewPage behavior', () => {
             notStarted: 14,
             accuracy: null,
             pendingMark: 0,
-            attention: [{ studentId: 's2', nickname: '周小禾', notStarted: true, errors: 0, pendingMark: 0 }],
+            attention: [{ studentId: 's2', nickname: '周小禾', notStarted: true, errors: 0, wrongWordCount: 0, pendingMark: 0 }],
           },
           {
             id: 't-sooner',
@@ -155,7 +160,7 @@ describe('OverviewPage behavior', () => {
             onTime: 4,
             inProgress: 6,
             notStarted: 6,
-            accuracy: 0.9,
+            accuracy: 90,
             pendingMark: 2,
             attention: [],
           },
@@ -199,7 +204,7 @@ describe('OverviewPage behavior', () => {
 
   it('shows onboarding CTA for a new teacher with zero students', () => {
     vi.mocked(data.useTasks).mockReturnValue(
-      ok({ timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
+      ok({ rankThreshold: 3, timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
     )
     vi.mocked(data.useGroups).mockReturnValue(ok({ items: [] }))
     vi.mocked(data.useStudents).mockReturnValue(ok({ items: [] }))
@@ -220,7 +225,7 @@ describe('OverviewPage behavior', () => {
     const pastDue = `${addDays(today, -3)}T00:00:00+08:00`
     vi.mocked(data.useTasks).mockReturnValue(
       ok({
-        timezone: 'Asia/Shanghai',
+        rankThreshold: 3, timezone: 'Asia/Shanghai',
         pendingMark: 0,
         checkedIn: [],
         inactive: [],
@@ -240,7 +245,7 @@ describe('OverviewPage behavior', () => {
             onTime: 7,
             inProgress: 1,
             notStarted: 1,
-            accuracy: 0.92,
+            accuracy: 92,
             pendingMark: 0,
             attention: [],
           },
@@ -281,7 +286,7 @@ describe('OverviewPage behavior', () => {
 describe('TaskReportPage parent card default & safety', () => {
   it('shows child real name by default and anonymizes when 隐藏姓名 is checked', () => {
     const today = dateInTz(new Date(), 'Asia/Shanghai')
-    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    const emptyStats = { words: [], wrongWords: [], accuracy: 95, responseMs: 120_000, leaves: 10 }
     vi.mocked(data.useTaskReport).mockReturnValue(
       ok({
         id: 't1',
@@ -291,6 +296,7 @@ describe('TaskReportPage parent card default & safety', () => {
         dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
         cancelledAt: null,
         rankEnabled: true,
+        rankThreshold: 3,
         pace: 'normal',
         shuffle: false,
         note: '',
@@ -344,7 +350,7 @@ describe('TaskReportPage parent card default & safety', () => {
 
   it('never falls back to another pupil when ?student= is missing or deleted', () => {
     const today = dateInTz(new Date(), 'Asia/Shanghai')
-    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    const emptyStats = { words: [], wrongWords: [], accuracy: 95, responseMs: 120_000, leaves: 10 }
     vi.mocked(data.useTaskReport).mockReturnValue(
       ok({
         id: 't1',
@@ -354,6 +360,7 @@ describe('TaskReportPage parent card default & safety', () => {
         dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
         cancelledAt: null,
         rankEnabled: true,
+        rankThreshold: 3,
         pace: 'normal',
         shuffle: false,
         note: '',
@@ -398,7 +405,7 @@ describe('TaskReportPage parent card default & safety', () => {
 
   it('hides nickname automatically when it equals studentNumber', () => {
     const today = dateInTz(new Date(), 'Asia/Shanghai')
-    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    const emptyStats = { words: [], wrongWords: [], accuracy: 95, responseMs: 120_000, leaves: 10 }
     vi.mocked(data.useTaskReport).mockReturnValue(
       ok({
         id: 't1',
@@ -408,6 +415,7 @@ describe('TaskReportPage parent card default & safety', () => {
         dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
         cancelledAt: null,
         rankEnabled: true,
+        rankThreshold: 3,
         pace: 'normal',
         shuffle: false,
         note: '',
@@ -458,7 +466,7 @@ describe('TaskReportPage parent card default & safety', () => {
 
   it('withholds names and disables export when roster arrives late or fails, and masks number-nicknames in class brief follow-up list', () => {
     const today = dateInTz(new Date(), 'Asia/Shanghai')
-    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    const emptyStats = { words: [], wrongWords: [], accuracy: 95, responseMs: 120_000, leaves: 10 }
     vi.mocked(data.useTaskReport).mockReturnValue(
       ok({
         id: 't1',
@@ -468,6 +476,7 @@ describe('TaskReportPage parent card default & safety', () => {
         dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
         cancelledAt: null,
         rankEnabled: true,
+        rankThreshold: 3,
         pace: 'normal',
         shuffle: false,
         note: '',
@@ -545,7 +554,7 @@ describe('OverviewPage marking queue stale error (Cause A)', () => {
   it('shows stale-data alert banner inside marking queue drawer when refresh fails', () => {
     const today = dateInTz(new Date(), 'Asia/Shanghai')
     vi.mocked(data.useTasks).mockReturnValue(
-      ok({ timezone: 'Asia/Shanghai', pendingMark: 1, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
+      ok({ rankThreshold: 3, timezone: 'Asia/Shanghai', pendingMark: 1, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
     )
     vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g1', name: '三(1)班', memberCount: 1, createdAt: '' }] }))
     vi.mocked(data.useStudents).mockReturnValue(
@@ -613,7 +622,7 @@ describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', ()
       ok({ items: [{ id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: ['g1'], books: [], currentBookId: null, lastActiveAt: null, createdAt: '' }] }),
     )
     vi.mocked(data.useTasks).mockReturnValue(
-      ok({ timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
+      ok({ rankThreshold: 7, timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
     )
     vi.mocked(data.useContentIndex).mockReturnValue(
       ok({
@@ -641,6 +650,7 @@ describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', ()
       </MemoryRouter>,
     )
 
+    expect(screen.getByText(/满 7 人/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /发布给三\(1\)班/ }))
     await screen.findByText('task-done')
     expect(createMock).toHaveBeenCalledTimes(1)
@@ -666,6 +676,7 @@ describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', ()
         dueAt: null,
         cancelledAt: null,
         rankEnabled: true,
+        rankThreshold: 3,
         pace: 'normal',
         shuffle: false,
         note: '',
@@ -729,6 +740,7 @@ describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', ()
           dueAt: null,
           cancelledAt: null,
           rankEnabled: true,
+          rankThreshold: 3,
           pace: 'normal',
           shuffle: false,
           note: '',
@@ -777,6 +789,7 @@ describe('AssignPage idempotency & Finding 6 unit set (Cause C + Finding 6)', ()
           dueAt: null,
           cancelledAt: null,
           rankEnabled: true,
+          rankThreshold: 3,
           pace: 'normal',
           shuffle: false,
           note: '',
@@ -853,7 +866,7 @@ describe('Gates 2, 5, 6: BooksPanel modal, TaskReport note draft preservation, s
 
   it('Gate 5: keeps further typing while saving a teacher note on TaskReportPage', async () => {
     const today = dateInTz(new Date(), 'Asia/Shanghai')
-    const emptyStats = { words: [], wrongWords: [], accuracy: 0.95, responseMs: 120_000, leaves: 10 }
+    const emptyStats = { words: [], wrongWords: [], accuracy: 95, responseMs: 120_000, leaves: 10 }
     vi.mocked(data.useTaskReport).mockReturnValue(
       ok({
         id: 't1',
@@ -863,6 +876,7 @@ describe('Gates 2, 5, 6: BooksPanel modal, TaskReport note draft preservation, s
         dueAt: `${addDays(today, 5)}T00:00:00+08:00`,
         cancelledAt: null,
         rankEnabled: true,
+        rankThreshold: 3,
         pace: 'normal',
         shuffle: false,
         note: '',
@@ -928,6 +942,11 @@ describe('Gates 2, 5, 6: BooksPanel modal, TaskReport note draft preservation, s
         { unit: { id: 'u3', title: 'Unit 3', order: 3, sticker: '' }, words: [], texts: [] },
       ] as never),
     )
+    vi.mocked(data.useStudentReport).mockReturnValue(ok({ tasks: [
+      { id: 'class-task', groupName: '体验班', recipients: [{ studentId: 's1', assignedAt: '2026-12-20T12:00:00Z',
+        items: [{ unitId: 'u1', module: 'learn' }, { unitId: 'u1', module: 'read' }, { unitId: 'u2', module: 'dictate' }] }] },
+      { id: 'cancelled', cancelledAt: '2026-12-21T12:00:00Z', recipients: [] },
+    ] } as never))
     vi.mocked(data.useStudentProgress).mockReturnValue(
       ok({
         student: { id: 's1', studentNumber: '101', displayName: '林小禾', textbookId: 'tb1', groupIds: [], books: [], currentBookId: 'b1', lastActiveAt: null, createdAt: '' },
@@ -954,7 +973,64 @@ describe('Gates 2, 5, 6: BooksPanel modal, TaskReport note draft preservation, s
       </MemoryRouter>,
     )
 
+    expect(screen.queryByText('还没有给这个学生布置单元。')).toBeNull()
+    const assigned = document.querySelectorAll('a[href^="/teacher/tasks/class-task"]')
+    expect(assigned).toHaveLength(2)
+    expect(assigned[0].textContent).toContain('体验班')
+    expect(assigned[0].textContent).toContain('单词学习')
+    expect(assigned[1].textContent).toContain('单词听写')
     expect(recSpy).toHaveBeenCalledTimes(1)
     expect(recSpy).toHaveBeenCalledWith('s1')
   })
+})
+
+it('keeps class headcount, error events, word count and response time distinct on every teacher view', () => {
+  const pupils = ['甲', '乙', '丙'].map((displayName, i) => ({
+    id: 'p' + i, displayName, studentNumber: 'demo' + i, groupIds: ['g1'], books: [],
+  }))
+  const unitId = 'u1'
+  const mistakes = Array.from({ length: 5 }, (_, i) => ({
+    unitId, wordId: 'w' + i, word: 'word' + i, meaning: '', studentIds: i ? ['p0'] : ['p0', 'p1'],
+    errors: [3, 2, 1, 1, 1][i], attempts: 6, spellings: [],
+  }))
+  const stats = { words: mistakes, wrongWords: mistakes, accuracy: 100 * 22 / 30, responseMs: 180000, leaves: 0 }
+  const task = {
+    id: 'task', groupId: 'g1', groupName: '体验班', rankEnabled: true, rankThreshold: 3, assignedAt: new Date().toISOString(),
+    dueAt: null, done: 3, total: 3, behind: [], pendingMark: [], mistakes, stats, note: '',
+    recipients: pupils.map(p => ({ studentId: p.id, nickname: p.displayName, note: '',
+      items: [{ unitId, module: 'learn', done: 5, total: 5, completedAt: new Date().toISOString(), pendingMark: [] }],
+      stats: { ...stats, responseMs: 60000, wrongWords: mistakes.filter(m => m.studentIds.includes(p.id)) } })),
+  }
+  vi.mocked(data.useTask).mockReturnValue(ok(task as never))
+  vi.mocked(data.useTaskReport).mockReturnValue(ok(task as never))
+  vi.mocked(data.useStudents).mockReturnValue(ok({ items: pupils } as never))
+  vi.mocked(data.useGroups).mockReturnValue(ok({ items: [] }))
+  vi.mocked(data.useContentIndex).mockReturnValue(ok({ units: [] } as never))
+  vi.mocked(data.useTasks).mockReturnValue(ok({ timezone: 'Asia/Shanghai', rankThreshold: 3, checkedIn: [], inactive: [],
+    pendingMark: 0, weakWords: mistakes, tasks: [{ ...task, units: [{ unitId, modules: ['learn'] }], inProgress: 0,
+      notStarted: 0, pendingMark: 0, onTime: 3, accuracy: stats.accuracy,
+      attention: [{ studentId: 'p0', nickname: '甲', errors: 7, wrongWordCount: 5, pendingMark: 0, notStarted: false }] }] } as never))
+  for (const Page of [TaskDetailPage, TaskReportPage, OverviewPage]) {
+    const view = render(<MemoryRouter><Page /></MemoryRouter>)
+    if (Page === OverviewPage) {
+      expect(screen.getByText('甲 · 错 5 词')).toBeTruthy()
+      expect(screen.getByText('错 3/6 次')).toBeTruthy()
+    } else {
+      expect(screen.getByText('2 人错')).toBeTruthy()
+      expect(screen.queryByText('3 人错')).toBeNull()
+      if (Page === TaskReportPage) expect(screen.getByText('累计作答用时')).toBeTruthy()
+      else expect(screen.getByText(/满 3 人/)).toBeTruthy()
+    }
+    view.unmount()
+  }
+
+  const second = { ...task.recipients[0].items[0], unitId: 'u2', total: 15, done: 15, accuracy: 100 }
+  const first = { ...task.recipients[0].items[0], accuracy: 20 }
+  vi.mocked(data.useTask).mockReturnValue(ok({ ...task, recipients: task.recipients.map(r => ({ ...r, items: [first, second] })) } as never))
+  vi.mocked(data.useContentIndex).mockReturnValue(ok({ units: [first, second].map(i => ({
+    unit: { id: i.unitId, title: i.unitId }, book: { name: '示例册' }, wordCount: i.total,
+  })) } as never))
+  render(<MemoryRouter><TaskDetailPage /></MemoryRouter>)
+  expect(screen.getByText('20 词')).toBeTruthy()
+  expect(screen.getAllByText('80%').length).toBeGreaterThan(0)
 })

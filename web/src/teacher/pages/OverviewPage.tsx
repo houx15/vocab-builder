@@ -291,7 +291,7 @@ export function OverviewPage() {
                   <Icon name="alert-dot" size={20} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[21px] font-bold leading-none text-[var(--terra-ink)] tabular-nums">{stats.urgentNotStarted} 人</div>
+                  <div className="text-[21px] font-bold leading-none text-[var(--terra-ink)] tabular-nums">{stats.urgentNotStarted} 人次</div>
                   <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">临期尚未开始</div>
                 </div>
                 {stats.firstUrgentTaskId && (
@@ -431,11 +431,11 @@ export function OverviewPage() {
                               <span className="ml-1.5 text-xs text-[var(--ink-soft)]">{w.meaning}</span>
                             </div>
                             <span className="shrink-0 text-xs font-bold text-[var(--terra-ink)] tabular-nums">
-                              {w.errors}/{w.attempts} 错
+                              错 {w.errors}/{w.attempts} 次
                             </span>
                           </div>
                           <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#f2ece0]">
-                            <div className="h-full rounded-full bg-[#d6856c]" style={{ width: `${Math.max(ratio, 8)}%` }} />
+                            <div className="h-full rounded-full bg-[#d6856c]" style={{ width: `${ratio}%` }} />
                           </div>
                         </li>
                       )
@@ -597,7 +597,7 @@ function TaskOverviewCard({
   const mods = uniqueModules(task.units)
   const due = fmtDue(task.dueAt, tz)
   const shownAttention = task.attention.filter((a) =>
-    a.pendingMark > 0 || a.errors > 0 || (due.urgent && a.notStarted),
+    a.pendingMark > 0 || a.wrongWordCount > 0 || (due.urgent && a.notStarted),
   )
 
   return (
@@ -678,7 +678,7 @@ function TaskOverviewCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold text-[var(--ink-muted)]">需关注</span>
             {shownAttention.map((a) => {
-              const reason = a.pendingMark > 0 ? '待复核' : a.errors > 0 ? `错 ${a.errors} 词` : '未开始'
+              const reason = a.pendingMark > 0 ? '待复核' : a.wrongWordCount > 0 ? `错 ${a.wrongWordCount} 词` : '未开始'
               const tone = a.pendingMark > 0 ? 'prog' : 'warn'
               return (
                 <Link key={a.studentId} to={`${base}/tasks/${task.id}?student=${a.studentId}`}>

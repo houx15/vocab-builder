@@ -6,10 +6,15 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * - 5 core child walks verifying teacher pages after each walk
  * - Offline (`context.setOffline`) & two-pupil-on-one-device walks covering Pieces A–E & Walk notes
  */
-const BASE = process.env.E2E_BASE ?? 'http://127.0.0.1:18492'
-const PG_URL = process.env.E2E_PG_URL ?? 'postgres://garden@127.0.0.1:55492/postgres?sslmode=disable'
-const TEACHER_USER = process.env.E2E_TEACHER_USER ?? 'lin-demo'
-const TEACHER_PASS = process.env.E2E_TEACHER_PASS ?? 'GardenRoom42'
+const BASE = process.env.E2E_BASE!
+const PG_URL = process.env.E2E_PG_URL!
+const TEACHER_USER = process.env.E2E_TEACHER_USER!
+const TEACHER_PASS = process.env.E2E_TEACHER_PASS!
+
+test.skip(
+  !BASE || !PG_URL || !TEACHER_USER || !TEACHER_PASS,
+  'Set E2E_BASE, E2E_PG_URL, E2E_TEACHER_USER and E2E_TEACHER_PASS for a dedicated pupil test environment.',
+)
 
 async function makeTestJpegB64(page: Page): Promise<string> {
   return page.evaluate(() => {

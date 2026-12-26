@@ -25,7 +25,7 @@ import {
   useTaskWordGrid,
   useTeacherBase,
 } from '../data'
-import { fmtDue, fmtMinutes, fmtPct, unitLabel } from '../taskFormat'
+import { fmtDue, fmtMinutes, fmtPct, rankingLabel, unitLabel } from '../taskFormat'
 import type { ModuleResult, TaskRecipient, WordGrid, WordStatus } from '../types'
 import { ConfirmDialog, Notice } from '../ui'
 
@@ -113,7 +113,7 @@ export function TaskDetailPage() {
     if (!task) return []
     const score = (r: TaskRecipient) => {
       const hasPending = pendingIdsOf(r.items).length > 0
-      const allEmpty = r.items.every((i) => !i.completedAt && i.done === 0)
+      const allEmpty = r.items.every((i) => !i.completedAt && !i.quizDone && i.done === 0)
       if (allEmpty) return 0
       if (hasPending) return 1
       if (behindSet.has(r.studentId)) return 2
@@ -136,8 +136,10 @@ export function TaskDetailPage() {
   if (taskQ.error && !task) return <ErrorState message={taskQ.error} onRetry={() => invalidate(`task:${taskId}`)} />
   if (!task) return <LoadingState rows={4} />
 
-  const firstUnit = unitIds[0] ? unitLabel(idx, unitIds[0]) : { title: '学习任务', bookName: '', wordCount: 0 }
-  const heading = unitIds.length <= 1 ? firstUnit.title : `${firstUnit.title} 等 ${unitIds.length} 单元`
+  const unitMetas = unitIds.map(id => unitLabel(idx, id))
+  const bookNames = [...new Set(unitMetas.map(u => u.bookName).filter(Boolean))]
+  const wordCount = unitMetas.reduce((n, u) => n + u.wordCount, 0)
+  const heading = unitIds.length <= 1 ? (unitMetas[0]?.title ?? '学习任务') : `${unitMetas[0].title} 等 ${unitIds.length} 单元`
   const due = fmtDue(task.dueAt)
   const pendingPaperIds = task.pendingMark
 
@@ -191,16 +193,16 @@ export function TaskDetailPage() {
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[var(--ink-soft)] tabular-nums">
             <span>{task.groupName ? `${task.groupName}（${task.total} 人）` : `指定 ${task.total} 人`}</span>
-            {firstUnit.bookName && (
+            {bookNames.length > 0 && (
               <>
                 <span aria-hidden>·</span>
-                <span>{firstUnit.bookName}</span>
+                <span>{bookNames.join('、')}</span>
               </>
             )}
-            {firstUnit.wordCount > 0 && (
+            {wordCount > 0 && (
               <>
                 <span aria-hidden>·</span>
-                <span>{firstUnit.wordCount} 词</span>
+                <span>{wordCount} 词</span>
               </>
             )}
             <span aria-hidden>·</span>
@@ -294,7 +296,7 @@ export function TaskDetailPage() {
                 {m === 'dictate' ? ' 已交' : ''}
               </div>
               <div className="text-xs text-[var(--ink-muted)] tabular-nums">
-                {m === 'dictate' ? (c.pendingPapers > 0 ? `${c.pendingPapers} 份待复核` : '全部已核') : `${Math.round((c.done / Math.max(c.total, 1)) * 100)}%`}
+                {m === 'dictate' ? (c.pendingPapers > 0 ? `${c.pendingPapers} 份待复核` : '暂无待复核') : `${Math.round((c.done / Math.max(c.total, 1)) * 100)}%`}
               </div>
             </div>
           )
@@ -434,7 +436,7 @@ export function TaskDetailPage() {
                         <th key={m}>{MODULE_META[m].label}</th>
                       ))}
                       <th>错词</th>
-                      <th>用时</th>
+                      <th>作答用时</th>
                       <th />
                     </tr>
                   </thead>
@@ -459,7 +461,7 @@ export function TaskDetailPage() {
 
                           <td>
                             {r.stats.wrongWords.length === 0 ? (
-                              behindSet.has(r.studentId) ? (
+                              behindSet.has(r.studentId) || pendingIds.length > 0 || r.stats.accuracy == null ? (
                                 <span className="text-[var(--ink-muted)]">—</span>
                               ) : (
                                 <StatusChip tone="done">全对</StatusChip>
@@ -504,7 +506,7 @@ export function TaskDetailPage() {
 
           {task.groupId && !task.cancelledAt && (
             <div className="flex items-center justify-between border-t border-[var(--line)] bg-[#faf7ef] px-4 py-2.5 text-xs text-[var(--ink-soft)]">
-              <span>单元正确率榜（满 5 人交齐显示前三名与本人位置）</span>
+              <span>{rankingLabel(task.rankThreshold)}</span>
               <button
                 type="button"
                 role="switch"
@@ -527,7 +529,7 @@ export function TaskDetailPage() {
           ) : (
             <ul className="mt-3 divide-y divide-[#f0eadc]">
               {task.mistakes.slice(0, 8).map((m) => {
-                const pctBar = m.attempts > 0 ? Math.min(100, Math.round((m.errors / m.attempts) * 100)) : 40
+                const pctBar = task.total ? (m.studentIds.length / task.total) * 100 : 0
                 const who = m.studentIds.map((id) => studentNameMap.get(id)).filter(Boolean)
                 return (
                   <li key={`${m.unitId}:${m.wordId}`} className="py-2.5 first:pt-0 last:pb-0">
@@ -536,10 +538,10 @@ export function TaskDetailPage() {
                         <span className="font-word text-[15.5px] font-bold text-ink">{m.word}</span>
                         <span className="ml-1.5 text-xs text-[var(--ink-soft)]">{m.meaning}</span>
                       </div>
-                      <span className="shrink-0 text-xs font-bold text-[var(--terra-ink)] tabular-nums">{m.errors} 人错</span>
+                      <span className="shrink-0 text-xs font-bold text-[var(--terra-ink)] tabular-nums">{m.studentIds.length} 人错</span>
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#f2ece0]">
-                      <div className="h-full rounded-full bg-[#d6856c]" style={{ width: `${Math.max(pctBar, 10)}%` }} />
+                      <div className="h-full rounded-full bg-[#d6856c]" style={{ width: `${pctBar}%` }} />
                     </div>
                     {m.spellings.length > 0 && (
                       <div className="mt-1 text-[11.5px] text-[var(--ink-soft)]">
@@ -681,8 +683,8 @@ function ModuleCell({ items, base }: { items: ModuleResult[]; base: string }) {
   if (allComplete) {
     const first = items[0]
     const detail =
-      first.module === 'learn' && first.accuracy != null
-        ? fmtPct(first.accuracy)
+      first.module === 'learn' && totalCount > 0 && items.every(i => i.accuracy != null)
+        ? fmtPct(items.reduce((sum, i) => sum + (i.accuracy ?? 0) * i.total, 0) / totalCount)
         : totalCount > 0
           ? `${doneCount}/${totalCount}`
           : '已完成'
@@ -692,6 +694,9 @@ function ModuleCell({ items, base }: { items: ModuleResult[]; base: string }) {
         {detail}
       </span>
     )
+  }
+  if (doneCount === 0 && items.some(i => i.quizDone)) {
+    return <span className="text-xs text-[var(--sun-ink)]">待拼写</span>
   }
   if (doneCount > 0) {
     const waitingQuiz =

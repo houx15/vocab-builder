@@ -4,19 +4,28 @@ import { expect, test, type Page } from '@playwright/test'
  * Five teacher walks + new-teacher onboarding + 150-pupil/40-task scale performance check
  * against the redesigned 4-tab teacher workspace (学情, 布置任务, 教材, 学生).
  */
-const BASE = process.env.E2E_BASE ?? 'http://127.0.0.1:15483'
+const BASE = process.env.E2E_BASE!
+const TEACHER_USER = process.env.E2E_TEACHER_USER!
+const TEACHER_PASS = process.env.E2E_TEACHER_PASS!
+const EMPTY_USER = process.env.E2E_EMPTY_TEACHER_USER!
+const SCALE_USER = process.env.E2E_SCALE_TEACHER_USER!
 
-async function loginTeacher(page: Page, username: string, password = 'GardenRoom42') {
+async function loginTeacher(page: Page, username: string) {
   await page.goto(`${BASE}/teacher/login`, { waitUntil: 'networkidle' })
   await page.locator('input[autocomplete="username"], input[name="username"], input').first().fill(username)
-  await page.locator('input[type="password"]').fill(password)
+  await page.locator('input[type="password"]').fill(TEACHER_PASS)
   await page.locator('button[type="submit"]').click()
   await page.waitForURL(/\/teacher\/data/, { timeout: 10_000 })
 }
 
 test.describe('Teacher 4-tab redesign walks', () => {
+  test.skip(
+    !BASE || !TEACHER_USER || !TEACHER_PASS,
+    'Set E2E_BASE, E2E_TEACHER_USER and E2E_TEACHER_PASS for a dedicated teacher test environment.',
+  )
+
   test('Walk 1: see who has not begun and inspect 按单词 grid', async ({ page }) => {
-    await loginTeacher(page, 'verify-demo')
+    await loginTeacher(page, TEACHER_USER)
     await expect(page.getByRole('heading', { name: '学情' })).toBeVisible()
     // Open the first task detail card
     await page.getByRole('link', { name: /详情/ }).first().click()
@@ -29,7 +38,7 @@ test.describe('Teacher 4-tab redesign walks', () => {
   })
 
   test('Walk 2: give Unit 3 with three modules to a class under 20 seconds', async ({ page }) => {
-    await loginTeacher(page, 'verify-demo')
+    await loginTeacher(page, TEACHER_USER)
     const start = Date.now()
     await page.getByRole('link', { name: '布置任务' }).first().click()
     await page.waitForURL(/\/teacher\/assign/)
@@ -57,7 +66,7 @@ test.describe('Teacher 4-tab redesign walks', () => {
   })
 
   test('Walk 3: mark a dictation photo from 学情 marking queue drawer', async ({ page }) => {
-    await loginTeacher(page, 'verify-demo')
+    await loginTeacher(page, TEACHER_USER)
     const reviewBtn = page.getByRole('button', { name: /听写待复核/ })
     await expect(reviewBtn).toBeVisible()
     await reviewBtn.click()
@@ -82,7 +91,7 @@ test.describe('Teacher 4-tab redesign walks', () => {
   })
 
   test('Walk 4: give one pupil a second book on 学生', async ({ page }) => {
-    await loginTeacher(page, 'verify-demo')
+    await loginTeacher(page, TEACHER_USER)
     await page.getByRole('link', { name: '学生' }).first().click()
     await page.waitForURL(/\/teacher\/students/)
     await expect(page.getByRole('heading', { name: '学生' })).toBeVisible()
@@ -106,7 +115,7 @@ test.describe('Teacher 4-tab redesign walks', () => {
   })
 
   test('Walk 5: view and save a parent report card', async ({ page }) => {
-    await loginTeacher(page, 'verify-demo')
+    await loginTeacher(page, TEACHER_USER)
     await page.getByRole('link', { name: /报告/ }).first().click()
     await page.waitForURL(/\/teacher\/reports\//)
     await expect(page.getByRole('heading', { name: '分享学情报告' })).toBeVisible()
@@ -122,13 +131,15 @@ test.describe('Teacher 4-tab redesign walks', () => {
   })
 
   test('New teacher with 0 classes sees clear first step', async ({ page }) => {
-    await loginTeacher(page, 'empty-demo')
+    test.skip(!EMPTY_USER, 'Set E2E_EMPTY_TEACHER_USER for the empty classroom.')
+    await loginTeacher(page, EMPTY_USER)
     await expect(page.getByText('先添加你的第一批学生')).toBeVisible()
     await expect(page.getByRole('button', { name: '添加学生' })).toBeVisible()
   })
 
   test('Scale check: 150 pupils and 40 tasks loads first page under 1 second', async ({ page }) => {
-    await loginTeacher(page, 'scale-demo')
+    test.skip(!SCALE_USER, 'Set E2E_SCALE_TEACHER_USER for the scale classroom.')
+    await loginTeacher(page, SCALE_USER)
     await expect(page.getByText(/项任务/).first()).toBeVisible()
     // Measure fresh reload of /teacher/data until the 40-task list is painted
     const t0 = Date.now()
@@ -140,23 +151,24 @@ test.describe('Teacher 4-tab redesign walks', () => {
   })
 
   test('Two tabs with two accounts: switching account in Tab 2 clears Tab 1 and never shows Account A data', async ({ context }) => {
+    test.skip(!EMPTY_USER, 'Set E2E_EMPTY_TEACHER_USER for the empty classroom.')
     const tab1 = await context.newPage()
     const tab2 = await context.newPage()
-    await loginTeacher(tab1, 'verify-demo')
+    await loginTeacher(tab1, TEACHER_USER)
     await expect(tab1.getByText('林老师').filter({ visible: true }).first()).toBeVisible()
     await tab1.getByRole('link', { name: '学生' }).first().click()
     await tab1.waitForURL(/\/teacher\/students/)
     await expect(tab1.getByText('三(1) 芽芽班').first()).toBeVisible()
 
-    // In Tab 2, sign out verify-demo (林老师) and sign in empty-demo (新老师)
+    // In Tab 2, switch from the populated classroom to the empty classroom
     await tab2.goto(`${BASE}/teacher/data`, { waitUntil: 'networkidle' })
     await tab2.getByRole('button', { name: '退出' }).filter({ visible: true }).first().click()
     await tab2.waitForURL(/\/teacher\/login/)
     // Tab 1 must immediately leave Students page and redirect to /teacher/login
     await tab1.waitForURL(/\/teacher\/login/, { timeout: 5_000 })
 
-    // Now sign in empty-demo (新老师) in Tab 2
-    await loginTeacher(tab2, 'empty-demo')
+    // Sign in to the empty classroom in Tab 2
+    await loginTeacher(tab2, EMPTY_USER)
     await expect(tab2.getByText('新老师').filter({ visible: true }).first()).toBeVisible()
     await tab1.waitForURL(/\/teacher\/data/, { timeout: 5_000 })
     await expect(tab1.getByText('新老师').filter({ visible: true }).first()).toBeVisible()
@@ -167,17 +179,18 @@ test.describe('Teacher 4-tab redesign walks', () => {
   })
 
   test('Gate 1 cross-role: student login in Tab 2 immediately logs out Tab 1 teacher view', async ({ context }) => {
+    test.skip(!process.env.E2E_PUPIL_USER || !process.env.E2E_PUPIL_PASS, 'Set E2E_PUPIL_USER and E2E_PUPIL_PASS for the cross-role walk.')
     const teacherTab = await context.newPage()
     const studentTab = await context.newPage()
-    await loginTeacher(teacherTab, 'verify-demo')
+    await loginTeacher(teacherTab, TEACHER_USER)
     await teacherTab.getByRole('link', { name: '学生' }).first().click()
     await teacherTab.waitForURL(/\/teacher\/students/)
     await expect(teacherTab.getByText('三(1) 芽芽班').first()).toBeVisible()
 
     // Student signs in on Tab 2 via /login (same cookie jar!)
     await studentTab.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
-    await studentTab.locator('input').first().fill('81001')
-    await studentTab.locator('input[type="password"]').fill('leaf42')
+    await studentTab.locator('input').first().fill(process.env.E2E_PUPIL_USER!)
+    await studentTab.locator('input[type="password"]').fill(process.env.E2E_PUPIL_PASS!)
     await studentTab.locator('button[type="submit"]').click()
     await studentTab.waitForURL(/\/(start|home)/, { timeout: 10_000 })
 
