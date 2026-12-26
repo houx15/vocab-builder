@@ -12,7 +12,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${E2E_REMOTE:-kookat}"
 BASE="${E2E_BASE:-https://vocab.kookat.icu}"
 APP=apps/vocab-builder
-USER_NAME="e2e-online-$(date +%s)"
+USER_NAME="e2e-online-$(date +%s)-$(openssl rand -hex 3)"
 PASS="$(openssl rand -hex 12)"
 
 ssh "$HOST" "cd $APP && set -a && . ./api.env && set +a && VBADMIN_PASSWORD='$PASS' ./current/vbadmin create-teacher -username '$USER_NAME' -display-name 'E2E 在线测试'"

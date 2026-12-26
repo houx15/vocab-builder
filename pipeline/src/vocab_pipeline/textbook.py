@@ -21,7 +21,9 @@ from .checks import _tokens, check_pack, target_spans
 from .models import ContentPack, Word
 from .package import _h, build, espeak_with_markup
 from .pep_test import enrich_choices, find_word_parts, mark_seen_chunks, word_data
+from .tts_say import TOKEN
 
+VIEWER = Path(__file__).resolve().parents[2] / "textbooks"
 
 
 def read_json(path: Path):
@@ -155,6 +157,7 @@ def read_passages(path: Path, ocr: dict, page_map: dict[int, int], edition: str)
 
 def attach_targets(sentence: dict, anchor: dict, words: list[dict], overrides: dict) -> list[dict]:
     tokens = _tokens(sentence["text"])
+    matches = list(TOKEN.finditer(sentence["text"]))
     raw_tokens = [" ".join(_tokens(token["text"])) for token in anchor["tokens"]]
     # Keep unchanged tokens on a corrected line. A one-for-one replacement keeps its
     # box when the remaining tokens establish the line's order.
@@ -172,16 +175,28 @@ def attach_targets(sentence: dict, anchor: dict, words: list[dict], overrides: d
             continue
         for span in target_spans(tokens, word["text"], word.get("inflectedForms", ())):
             exact = tokens[span.start:span.stop] == _tokens(word["text"])
-            candidates.append((span, word["id"], override, exact))
-    candidates.sort(key=lambda candidate: (-len(candidate[0]), not candidate[3]))
-    for span, word_id, override, _ in candidates:
+            # Hyphenated and spaced headwords can have identical token sequences.
+            surface = sentence["text"][matches[span.start].start():matches[span.stop - 1].end()]
+            literal = word["text"].casefold() == surface.casefold()
+            # A repeated word can have one damaged OCR occurrence and one good one.
+            specific = overrides.get(f"{word['text']}@{span.start + 1}", override)
+            if specific != "skip":
+                candidates.append((span, word["id"], specific, exact, literal))
+    candidates.sort(key=lambda candidate: (-len(candidate[0]), not candidate[4], not candidate[3]))
+    for span, word_id, override, _, _ in candidates:
         if used.isdisjoint(span):
             used.update(span)
             boxes = [aligned[i] for i in span] if all(i in aligned for i in span) else []
             if not boxes and anchor["locator"].startswith("@") and span.start == 0 and span.stop == len(tokens):
                 boxes = anchor["boxes"]
             if override:
-                boxes = [override]
+                if isinstance(override, dict):
+                    # A listening gap is part of the line but has no OCR tokens of its own.
+                    boxes = [override["gap"]]
+                    if boxes[0] not in anchor["boxes"]:
+                        anchor["boxes"].append(boxes[0])
+                else:
+                    boxes = [override]
             hits.append({"wordId": word_id, "start": span.start, "end": span.stop,
                          "surface": " ".join(tokens[i] for i in span), "boxes": boxes})
     hits.sort(key=lambda hit: hit["start"])
@@ -231,32 +246,41 @@ def art_assets(editorial: Path, work: Path, renders: dict, page_map: dict[int, i
         if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".webp", ".svg"}:
             shutil.copyfile(path, directory / path.name)
     sources = {}
+    stems = headword_stems(word_sources(editorial / "vocabulary.tsv"))
     for unit, word, page, crop, caption in rows(editorial / "figures.tsv"):
-        stem = f"textbook-{unit}-{slug(word)}"
+        stem = f"textbook-{unit}-{stems[unit, word]}"
         if page == "art":
             asset = Path(crop)
-            if asset.name != crop or asset.suffix.lower() not in {".png", ".jpg", ".webp"}:
+            if asset.name != crop or asset.suffix.lower() not in {".png", ".jpg", ".webp", ".svg"}:
                 raise ValueError(f"{unit} {word}: expected a filename from editorial/art")
-            with Image.open(editorial / "art" / asset) as image:
-                (directory / f"{stem}.webp").write_bytes(webp(image, width=512, quality=88))
+            if asset.suffix.lower() == ".svg":
+                shutil.copyfile(editorial / "art" / asset, directory / f"{stem}.svg")
+            else:
+                with Image.open(editorial / "art" / asset) as image:
+                    (directory / f"{stem}.webp").write_bytes(webp(image, width=512, quality=88))
             sources[(unit, word)] = (stem, {"kind": "editorialWordArt", "caption": caption})
             continue
-        printed = int(page)
-        box = [float(value) for value in crop.split(",")]
-        validate_box(box)
-        x, y, width, height = box
-        pdf_page = page_map[printed]
-        with Image.open(renders[pdf_page]) as source:
-            w, h = source.size
-            image = source.crop((round(x*w), round(y*h), round((x+width)*w), round((y+height)*h)))
-            (directory / f"{stem}.webp").write_bytes(webp(image, width=512, quality=88))
-        sources[(unit, word)] = (stem, {"kind": "textbookContext", "printedPage": printed,
-                                        "pdfPage": pdf_page, "box": box, "caption": caption})
+        # Legacy figure rows locate a scan. They are never vocabulary artwork.
+        continue
     return directory, sources
 
 
 def slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+
+
+def headword_stems(source: dict) -> dict:
+    """Keep legacy stems for unambiguous words. Disambiguate e.g. face-to-face and face to face."""
+    stems = {}
+    for unit, entries in source.items():
+        groups = defaultdict(list)
+        for entry in entries:
+            groups[slug(entry["word"])].append(entry["word"])
+        for stem, words in groups.items():
+            for word in words:
+                suffix = hashlib.sha256(word.encode()).hexdigest()[:8]
+                stems[unit, word] = stem if len(words) == 1 else f"{stem}-{suffix}"
+    return stems
 
 
 def synthesize(output: Path, sentence: str, tts: str, markup: str | None = None) -> str:
@@ -300,8 +324,13 @@ def load_target_overrides(editorial: Path) -> dict:
     overrides = defaultdict(dict)
     if path.exists():
         for unit, page, locator, word, action in rows(path):
-            overrides[(unit, int(page), locator)][word] = (
-                action if action == "skip" else [float(value) for value in action.split(",")])
+            target = overrides[(unit, int(page), locator)]
+            if action == "skip":
+                target[word] = action
+            else:
+                box = [float(value) for value in action.removeprefix("gap:").split(",")]
+                validate_box(box)
+                target[word] = {"gap": box} if action.startswith("gap:") else box
     return overrides
 
 
@@ -385,6 +414,11 @@ def espeak_markup_for(texts: dict, source: dict, editorial: Path) -> tuple[dict[
             if segments:
                 markup[text] = "".join(segments) + escape(text[previous:])
                 mandarin_clips += mandarin
+    # The student books use spaced slashes for alternatives in listening tasks.
+    # Keep the original typography and token offsets while voicing the choice.
+    for text in candidates:
+        if " / " in text:
+            markup[text] = markup.get(text, escape(text)).replace(" / ", " or ")
     override_path = editorial / "speech-overrides.tsv"
     if override_path.exists():
         for text, spoken in rows(override_path):
@@ -396,13 +430,18 @@ def espeak_markup_for(texts: dict, source: dict, editorial: Path) -> tuple[dict[
 
 def unit_words(source: dict, pronunciation: dict, figures: dict, art: Path, edition: str,
                audio_ipa: dict | None = None, approved_parts: set[tuple[str, str, str]] | None = None) -> dict:
+    stems = headword_stems(source)
     words_by_unit = {}
     for unit, entries in source.items():
         words = []
         for row in entries:
-            word = word_data(row, f"{edition}-{unit}", pronunciation, art)
+            # A homograph can have a different reading in another unit (e.g. mm).
+            headword = row["word"]
+            key = f"{unit}::{headword}"
+            reading = {headword: pronunciation[key]} if key in pronunciation else pronunciation
+            word = word_data(row, f"{edition}-{unit}", reading, art)
             # The standard packager uses the suffix after the final hyphen for media stems.
-            word["id"] = f"{edition}-{unit}-w{slug(row['word']).replace('-', '_')}"
+            word["id"] = f"{edition}-{unit}-w{stems[unit, row['word']].replace('-', '_')}"
             if ipa := (audio_ipa or {}).get((unit, row["word"])):
                 word["_audioIpa"] = ipa
             if row["word"] == "orange" and row["pos"] == "n.":
@@ -411,8 +450,6 @@ def unit_words(source: dict, pronunciation: dict, figures: dict, art: Path, edit
             if choice:
                 word["_imageStem"] = choice[0]
             word["imageless"] = not any(art.glob(f"{word['_imageStem']}.*"))
-            if word["imageless"]:
-                raise ValueError(f"{unit} {row['word']}: missing figure")
             words.append(word)
         enrich_choices(words)
         words_by_unit[unit] = words
@@ -441,7 +478,7 @@ def unit_words(source: dict, pronunciation: dict, figures: dict, art: Path, edit
 
 def belongs_in_pack(text: dict, anchors: dict, unit: dict) -> bool:
     printed = anchors[text["sentences"][0]["id"]]["printedPage"]
-    return unit["start"] <= printed <= unit["end"]
+    return unit["start"] <= printed <= unit["end"] or printed in unit.get("supplementaryReadingPages", ())
 
 
 def printed_page_map(book: dict, renders: dict) -> dict[int, int]:
@@ -455,13 +492,10 @@ def printed_page_map(book: dict, renders: dict) -> dict[int, int]:
     return mapping
 
 
-def rendition_masks(book: dict, pages: dict, anchors: dict, figures: dict) -> dict:
+def rendition_masks(book: dict, pages: dict, anchors: dict) -> dict:
     protected = defaultdict(list)
     for anchor in anchors.values():
         protected[anchor["pdfPage"]].extend(anchor["boxes"])
-    for _, source in figures.values():
-        if source["kind"] == "textbookContext":
-            protected[source["pdfPage"]].append(source["box"])
     masks = defaultdict(list)
     for mask in book.get("renditionMasks", ()):
         page = mask["pdfPage"]
@@ -471,7 +505,7 @@ def rendition_masks(book: dict, pages: dict, anchors: dict, figures: dict) -> di
         validate_box(box)
         x, y, w, h = box
         if any(x < a + c and a < x + w and y < b + d and b < y + h for a, b, c, d in protected[page]):
-            raise ValueError(f"Rendition mask obscures a reviewed hotspot or figure on PDF page {page}")
+            raise ValueError(f"Rendition mask obscures a reviewed hotspot on PDF page {page}")
         masks[page].append(box)
     return masks
 
@@ -481,7 +515,7 @@ def reader_word_media(word: Word) -> dict:
              for form in word.form_pronunciations]
     return {
         "audio": f"content/{word.audio}",
-        "image": f"content/{word.image}",
+        "image": f"content/{word.image}" if word.image else None,
         "readingChunks": [{"text": chunk.text, "ipa": chunk.ipa, "audio": f"content/{chunk.audio or word.audio}"}
                           for chunk in word.reading_chunks],
         "wordParts": [{"text": part.text, "zh": part.zh, "start": part.chunk_start, "end": part.chunk_end,
@@ -524,7 +558,7 @@ def assemble(args: argparse.Namespace) -> None:
             pronunciation[word] = spec
     art, figures = art_assets(review, args.work, renders, page_map, args.art)
     learner_renders = {page: path for page, path in renders.items() if page not in excluded_pages}
-    masks = rendition_masks(book, learner_renders, anchors, figures)
+    masks = rendition_masks(book, learner_renders, anchors)
     parts_path = review / "word-parts.tsv"
     approved_parts = {tuple(row) for row in rows(parts_path)} if parts_path.exists() else set()
     words_by_unit = unit_words(source, pronunciation, figures, art, edition, audio_ipa, approved_parts)
@@ -643,7 +677,7 @@ def assemble(args: argparse.Namespace) -> None:
                     "textbookIpa": row["textbookIpa"], "textbookIpaScope": row["ipaScope"],
                     "source": {key: row[key] for key in ("appendixPage", "firstPage")},
                     **reader_word_media(word),
-                    "imageSource": figure[1] if figure else {"kind": "existingWordArt", "caption": word.zh},
+                    "imageSource": figure[1] if figure else {"kind": "existingWordArt" if word.image else "imageless", "caption": word.zh},
                     "grammar": note, "exampleSentenceId": word.example_sentence_id, "contexts": contexts[word.id],
                 })
         manifest_units.append({**unit, "pack": pack_path.relative_to(output).as_posix() if pack_path else None,
@@ -660,6 +694,8 @@ def assemble(args: argparse.Namespace) -> None:
                 "isolatedWordPronunciationOverrides": len(audio_ipa),
                 "pages": page_assets, "units": manifest_units}
     report = validate(output, manifest)
+    for name in ("reader.css", "reader.js", "index.html"):
+        shutil.copyfile(VIEWER / name, output / name)
     write_json(output / "reader.json", manifest)
     current_pages = {output / page["image"] for page in page_assets.values()}
     for page in (output / "pages").glob("p[0-9][0-9][0-9].*.webp"):
@@ -720,8 +756,22 @@ def validate(root: Path, manifest: dict, decode_audio: bool = False) -> dict:
             for path in (*pack.phoneme_audio.values(), *pack.letter_audio.values()):
                 asset(f"content/{path}")
         for text in groups:
-            for sentence in text["sentences"]:
+            end = 0
+            for index, sentence in enumerate(text["sentences"]):
                 sid = sentence["id"]
+                if turn := sentence.get("turn"):
+                    count = turn["count"]
+                    parts = text["sentences"][index:index + count]
+                    if (index < end or count < 2 or len(parts) != count or not turn["boxes"]
+                            or turn["text"] != " ".join(p["text"] for p in parts)
+                            or any(p["pdfPage"] != sentence["pdfPage"] or p.get("speaker") != sentence.get("speaker")
+                                   or p.get("voice") != sentence.get("voice")
+                                   or p["id"].rsplit("-line", 1)[0] != sid.rsplit("-line", 1)[0] for p in parts)):
+                        raise ValueError(f"Invalid combined reading: {sid}")
+                    end = index + count
+                    asset(turn["audio"])
+                    for box in turn["boxes"]:
+                        validate_box(box)
                 if sid in sentences or not sentence["boxes"]:
                     raise ValueError(f"Invalid sentence id or missing hotspot: {sid}")
                 sentences[sid] = sentence
@@ -746,7 +796,8 @@ def validate(root: Path, manifest: dict, decode_audio: bool = False) -> dict:
         if len(words) != unit["wordCount"]:
             raise ValueError(f"{unit['id']}: incorrect word count")
         for word in words.values():
-            asset(word["image"])
+            if word["image"]:
+                asset(word["image"])
             asset(word["audio"])
             if (not word["readingChunks"] or "".join(c["text"] for c in word["readingChunks"]) != word["text"]
                     or not word["zh"] or not word["pos"] or not word["contexts"]):

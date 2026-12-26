@@ -168,6 +168,9 @@ func uploadContent(ctx context.Context, cfg *config.Config, args []string, valid
 	workers := 1
 	if validate != nil {
 		workers = 24
+	} else if cfg.StorageBackend == "oss" {
+		// Check independent immutable objects in parallel. The index still goes last.
+		workers = 12
 	}
 	group, uploadCtx := errgroup.WithContext(ctx)
 	group.SetLimit(workers)
@@ -187,7 +190,7 @@ func uploadContent(ctx context.Context, cfg *config.Config, args []string, valid
 				return fmt.Errorf("check %s: %w", key, err)
 			}
 			if done := ready.Add(1); workers > 1 && done%500 == 0 {
-				fmt.Printf("preview assets ready: %d/%d\n", done, len(hashed))
+				fmt.Fprintf(os.Stderr, "assets ready: %d/%d\n", done, len(hashed))
 			}
 			return nil
 		})

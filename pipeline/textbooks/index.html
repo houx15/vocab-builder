@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>教材点读</title>
+  <link rel="stylesheet" href="./reader.css">
+  <script src="./reader.js" type="module"></script>
+</head>
+<body>
+  <header class="book-header">
+    <div><p id="book"></p><h1>教材点读</h1></div>
+    <label>单元 <select id="unit"></select></label>
+  </header>
+  <main>
+    <nav class="toolbar" aria-label="阅读视图">
+      <label>课文 <select id="section"></select></label>
+      <div class="tabs">
+        <button id="text-mode" aria-pressed="true">课文</button>
+        <button id="page-mode" aria-pressed="false">原页</button>
+        <button id="word-mode" aria-pressed="false">词表</button>
+      </div>
+    </nav>
+    <p id="status" role="status"></p>
+    <div class="workspace">
+      <section class="reading" aria-label="阅读区">
+        <div class="heading">
+          <div><p id="page-label"></p><h2 id="section-title"></h2></div>
+          <button id="listen" class="primary">听读一遍</button>
+        </div>
+        <div id="text"></div>
+        <div id="page" hidden></div>
+        <div id="words" hidden></div>
+      </section>
+      <aside class="sidebar">
+        <section id="task" class="card" aria-label="跟读任务">
+          <h2>跟读任务</h2>
+          <p id="task-progress"></p>
+          <button id="timer">开始跟读</button>
+          <button id="finish" class="primary" disabled>完成课文</button>
+        </section>
+        <section id="detail" class="card" aria-label="词语详情" hidden></section>
+      </aside>
+    </div>
+  </main>
+  <audio id="audio" preload="none"></audio>
+</body>
+</html>
