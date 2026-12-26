@@ -139,3 +139,19 @@ describe('Unified pupil outbox & drafts (Piece B: Codex 2 & 4)', () => {
     expect((await listOutbox('s-a')).filter((e) => e.state === 'pending')).toHaveLength(0)
   })
 })
+
+it('replays offline study intervals only for the original account', async () => {
+  const { enqueueStudyTime } = await import('./outbox')
+  const post = vi.spyOn(api, 'POST').mockRejectedValueOnce(new TypeError('offline'))
+  const slice = { part: 'learn' as const, start: '2026-10-12T12:00:00Z', end: '2026-10-12T12:00:10Z' }
+  await enqueueStudyTime('s-a', slice)
+  expect(await listOutbox('s-a')).toHaveLength(1)
+  setStudent('s-b')
+  await flushOutbox('s-b')
+  expect(post).toHaveBeenCalledTimes(1)
+  post.mockResolvedValueOnce({ data: { accepted: true }, response: new Response() } as never)
+  setStudent('s-a')
+  await flushOutbox('s-a')
+  expect(post).toHaveBeenLastCalledWith('/me/study-time', { headers: { 'X-Pupil-ID': 's-a' }, body: slice })
+  expect(await listOutbox('s-a')).toHaveLength(0)
+})

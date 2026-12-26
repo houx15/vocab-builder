@@ -174,6 +174,7 @@ type LearningTask struct {
 	Shuffle     bool
 	Note        string
 	Legacy      bool
+	Timed       bool
 }
 
 type LoginThrottle struct {
@@ -276,6 +277,14 @@ type StudentGroupMember struct {
 type StudentSprout struct {
 	StudentID uuid.UUID
 	Kind      string
+}
+
+type StudyInterval struct {
+	StudentID uuid.UUID
+	StartAt   time.Time
+	EndAt     time.Time
+	TaskID    *uuid.UUID
+	Part      string
 }
 
 type TaskModule struct {
