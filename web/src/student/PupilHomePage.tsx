@@ -120,7 +120,8 @@ export function PupilHomePage() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  const { tasksState, dictState, allReady, anyLoading, anyError, refresh: refreshHomeData } = usePupilHomeData(student.id)
+  const { tasksState, dictState, bundleRanking, pollTick, allReady, anyLoading, anyError, refresh: refreshHomeData } =
+    usePupilHomeData(student.id)
   const outbox = useOutboxSummary(student.id)
   const board = tasksState.data
   const dictations = dictState.data
@@ -130,10 +131,7 @@ export function PupilHomePage() {
   const [actionErr, setActionErr] = useState<string | null>(null)
   const [moment, setMoment] = useState<HabitatMoment>(null)
 
-  useEffect(() => {
-    void useSession.getState().loadHome()
-    void useSession.getState().loadGarden()
-  }, [])
+  // Note: usePupilHomeData loads home + garden + tasks + dictations + ranking in ONE request (/me/pupil-home).
 
   const grantedKey = home?.books.map((b) => b.bookId).sort().join(',')
   useEffect(() => {
@@ -273,7 +271,7 @@ export function PupilHomePage() {
     return null
   }, [activeTasks])
 
-  const ranking = useUnitRanking(rankTarget?.taskId ?? null, rankTarget?.unitId ?? null)
+  const ranking = useUnitRanking(rankTarget?.taskId ?? null, rankTarget?.unitId ?? null, bundleRanking, pollTick)
 
   const stickerCount = useMemo(() => {
     const set = new Set<string>([

@@ -175,6 +175,15 @@ paths:
           description: "OK"
           content: {"application/json": {"schema": {"$ref": "#/components/schemas/AccessMatrix"}}}
         default: {"$ref": "#/components/responses/DefaultError"}
+  /me/pupil-home:
+    get:
+      tags: ["student"]
+      operationId: "getPupilHome"
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/PupilHomeBundle"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
   /me/tasks:
     get:
       tags: ["student"]
@@ -1899,6 +1908,18 @@ components:
         accuracy: {"type": "number", "format": "double", "nullable": true}
         change: {"type": "number", "format": "double", "nullable": true}
       required: ["visible", "top", "place", "accuracy", "change"]
+      additionalProperties: false
+    PupilHomeBundle:
+      type: "object"
+      properties:
+        home: {"$ref": "#/components/schemas/StudentHome"}
+        garden: {"$ref": "#/components/schemas/Garden"}
+        tasks: {"$ref": "#/components/schemas/TaskBoard"}
+        dictations: {"type": "array", "items": {"$ref": "#/components/schemas/Dictation"}}
+        rankingTaskId: {"type": "string", "format": "uuid", "nullable": true}
+        rankingUnitId: {"type": "string", "nullable": true}
+        ranking: {"$ref": "#/components/schemas/TaskRanking", "nullable": true}
+      required: ["home", "garden", "tasks", "dictations"]
       additionalProperties: false
     MarkingPaper:
       type: object

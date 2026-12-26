@@ -794,3 +794,145 @@ describe('Piece C: Offline logout and garden 5xx protection (Codex 1 & 7)', () =
     expect(screen.queryByTestId('habitat-leaves')).toBeNull()
   })
 })
+
+describe('Piece D: Keyed ranking & slow-network single-flight polling (Codex 8 & 10)', () => {
+  it('immediately clears Task A ranking names when active task switches to Task B before B ranking arrives', async () => {
+    let phase: 'A' | 'B' = 'A'
+    let resolveRankB!: (v: unknown) => void
+    const makeTask = (id: string, unitId: string) => ({
+      id,
+      groupId: 'g1',
+      groupName: '三(1)班',
+      assignedAt: '2026-12-25T08:00:00+08:00',
+      dueAt: null,
+      cancelledAt: null,
+      rankEnabled: true,
+      pace: 'normal',
+      shuffle: false,
+      note: '',
+      total: 1,
+      done: 0,
+      behind: [],
+      pendingMark: [],
+      mistakes: [],
+      stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+      recipients: [
+        {
+          studentId: 'child',
+          nickname: '林知夏',
+          assignedAt: '2026-12-25T08:00:00+08:00',
+          note: '',
+          stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+          items: [
+            { unitId, module: 'learn', done: 1, total: 13, completedAt: null, dictationIds: [], pendingMark: [], marked: false, stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 } },
+          ],
+        },
+      ],
+    })
+
+    vi.spyOn(api, 'GET').mockImplementation((path: string, opts?: { params?: { path?: { id?: string } } }) => {
+      if (path === '/me/pupil-home') return Promise.resolve({ error: { code: 'not_found' }, response: new Response(null, { status: 404 }) }) as never
+      if (path === '/me/tasks') {
+        return Promise.resolve({
+          data: {
+            timezone: 'Asia/Shanghai',
+            reviewCount: 0,
+            checkedIn: [],
+            inactive: [],
+            weakWords: [],
+            stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 },
+            tasks: phase === 'A' ? [makeTask('task-A', 'u1')] : [makeTask('task-B', 'u2')],
+          },
+          response: new Response(),
+        }) as never
+      }
+      if (path === '/me/dictations') return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+      if (path === '/me/tasks/{id}/units/{unitId}/ranking') {
+        if (opts?.params?.path?.id === 'task-A') {
+          return Promise.resolve({
+            data: { visible: true, top: [{ nickname: '甲同学', place: 1, accuracy: 99 }], place: 4, accuracy: 88, change: null },
+            response: new Response(),
+          }) as never
+        }
+        return new Promise((res) => {
+          resolveRankB = res
+        }) as never
+      }
+      return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    // Task A ranking visible
+    expect((await screen.findAllByText('甲同学')).length).toBeGreaterThan(0)
+
+    // Switch to Task B via window focus poll while Task B ranking is still slow/in-flight
+    phase = 'B'
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    expect(await screen.findByText('Unit 2 In the Garden')).toBeTruthy()
+    // Task A's name MUST vanish immediately — never displayed under Unit 2!
+    expect(screen.queryByText('甲同学')).toBeNull()
+
+    // Resolve Task B ranking as visible -> appears cleanly
+    await act(async () => {
+      resolveRankB({
+        data: { visible: true, top: [{ nickname: '乙同学', place: 1, accuracy: 97 }], place: 2, accuracy: 95, change: null },
+        response: new Response(),
+      })
+    })
+    expect((await screen.findAllByText('乙同学')).length).toBeGreaterThan(0)
+  })
+
+  it('uses consolidated GET /me/pupil-home, skips overlapping poll while slow request runs, and still applies slow answer', async () => {
+    vi.useFakeTimers()
+    let calls = 0
+    let resolveBundle!: (v: unknown) => void
+    vi.spyOn(api, 'GET').mockImplementation((path: string) => {
+      if (path === '/me/pupil-home') {
+        calls++
+        return new Promise((res) => {
+          resolveBundle = res
+        }) as never
+      }
+      return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    expect(calls).toBe(1)
+    // 35 seconds pass on slow network -> 30s interval fires, MUST NOT start an overlapping second request!
+    await act(async () => {
+      vi.advanceTimersByTime(35_000)
+    })
+    expect(calls).toBe(1)
+
+    // Slow first request finally arrives -> MUST be applied cleanly!
+    await act(async () => {
+      resolveBundle({
+        data: {
+          home: useSession.getState().home,
+          garden: useSession.getState().garden,
+          tasks: { timezone: 'Asia/Shanghai', reviewCount: 0, checkedIn: [], inactive: [], weakWords: [], stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 }, tasks: [] },
+          dictations: [],
+          rankingTaskId: null,
+          rankingUnitId: null,
+          ranking: null,
+        },
+        response: new Response(),
+      })
+    })
+    expect(screen.getByText('老师今天没有布置新任务')).toBeTruthy()
+    vi.useRealTimers()
+  })
+})

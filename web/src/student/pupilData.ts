@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, call, type Schemas } from '../lib/api'
+import { api, ApiFailure, call, type Schemas } from '../lib/api'
 import { useSession } from '../lib/session'
 
 export type TaskBoard = Schemas['TaskBoard']
 export type LearningTask = Schemas['LearningTask']
 export type TaskRanking = Schemas['TaskRanking']
 export type DictationItem = Schemas['Dictation']
+export type PupilHomeBundle = Schemas['PupilHomeBundle']
 
 /**
  * Discriminated load state so "loading", "failed", and "ready (possibly empty)"
@@ -15,6 +16,12 @@ export type LoadResult<T> =
   | { status: 'loading'; data: T | null }
   | { status: 'ready'; data: T }
   | { status: 'error'; data: T | null }
+
+export interface KeyedRanking {
+  taskId: string
+  unitId: string
+  data: TaskRanking
+}
 
 function readCached<T>(key: string): T | null {
   try {
@@ -34,9 +41,12 @@ function writeCached(key: string, val: unknown): void {
 }
 
 /**
- * Unified pupil home data hook: fetches BOTH GET /me/tasks and GET /me/dictations together
- * on mount, every 30s, on focus, on online, and on manual refresh.
- * Exposes explicit discriminated status for each so empty states only appear when both succeeded.
+ * Unified pupil home data hook (Piece D: Codex 8 & 10):
+ * - Single consolidated GET /me/pupil-home round-trip (home + garden + tasks + dictations + keyed ranking),
+ *   falling back cleanly to /me/tasks + /me/dictations if the bundle route is unavailable (e.g. legacy mocks).
+ * - Single in-flight guard: background polling / focus / online NEVER starts a new round while one is running.
+ * - Slower answer still used: accepts any response with seq > appliedSeq (never starves slow connections).
+ * - Ranking is strictly keyed by (taskId, unitId) and refreshed on every poll round.
  */
 export function usePupilHomeData(studentId: string | undefined) {
   const tasksCacheKey = studentId ? `vb.tasks.${studentId}` : null
@@ -48,47 +58,107 @@ export function usePupilHomeData(studentId: string | undefined) {
     status: 'loading',
     data: null,
   })
-  const reqSeq = useRef(0)
+  const [bundleRanking, setBundleRanking] = useState<KeyedRanking | null>(null)
+  const [pollTick, setPollTick] = useState(0)
 
-  const refresh = useCallback(async () => {
-    if (!studentId) return
-    const seq = ++reqSeq.current
-    setTasksState((prev) => ({ status: 'loading', data: prev.data }))
-    setDictState((prev) => ({ status: 'loading', data: prev.data }))
+  const inFlightRef = useRef(false)
+  const reqSeqRef = useRef(0)
+  const tasksAppliedSeqRef = useRef(0)
+  const dictAppliedSeqRef = useRef(0)
 
-    const tasksP = call(api.GET('/me/tasks')).then(
-      (data) => {
-        if (reqSeq.current !== seq) return
-        if (tasksCacheKey) writeCached(tasksCacheKey, data)
-        setTasksState({ status: 'ready', data })
-      },
-      () => {
-        if (reqSeq.current !== seq) return
-        setTasksState((prev) => ({ status: 'error', data: prev.data }))
-      },
-    )
+  const refresh = useCallback(
+    async (opts: { force?: boolean } = {}) => {
+      if (!studentId) return
+      // Codex 10: do not start a new background polling round while one is already running
+      if (inFlightRef.current && !opts.force) return
 
-    const dictP = call(api.GET('/me/dictations')).then(
-      (res) => {
-        if (reqSeq.current !== seq) return
-        setDictState({ status: 'ready', data: res.items ?? [] })
-      },
-      () => {
-        if (reqSeq.current !== seq) return
-        setDictState((prev) => ({ status: 'error', data: prev.data }))
-      },
-    )
+      inFlightRef.current = true
+      const seq = ++reqSeqRef.current
+      setTasksState((prev) => ({ status: 'loading', data: prev.data }))
+      setDictState((prev) => ({ status: 'loading', data: prev.data }))
 
-    await Promise.all([tasksP, dictP])
-  }, [studentId, tasksCacheKey])
+      try {
+        // Primary: 1 consolidated request instead of 4–5!
+        const bundle = await call(api.GET('/me/pupil-home'))
+        if (bundle && typeof bundle === 'object' && 'tasks' in bundle && 'dictations' in bundle && 'home' in bundle && 'garden' in bundle) {
+          if (seq > tasksAppliedSeqRef.current) {
+            tasksAppliedSeqRef.current = seq
+            if (tasksCacheKey) writeCached(tasksCacheKey, bundle.tasks)
+            setTasksState({ status: 'ready', data: bundle.tasks })
+          }
+          if (seq > dictAppliedSeqRef.current) {
+            dictAppliedSeqRef.current = seq
+            setDictState({ status: 'ready', data: bundle.dictations ?? [] })
+          }
+          useSession.getState().applyBundle(bundle.home, bundle.garden)
+          if (bundle.rankingTaskId && bundle.rankingUnitId && bundle.ranking) {
+            setBundleRanking({
+              taskId: bundle.rankingTaskId,
+              unitId: bundle.rankingUnitId,
+              data: bundle.ranking,
+            })
+          } else {
+            setBundleRanking(null)
+          }
+          setPollTick((n) => n + 1)
+          return
+        }
+        // Unexpected shape (e.g. a unit test mock returning `{ items: [] }`): fall back cleanly
+        throw new ApiFailure(404, { code: 'not_found', message: '' })
+      } catch (err) {
+        // Only fall back to split endpoints when /me/pupil-home is absent (404 / test mocks);
+        // real network or 5xx errors stay discriminated error states!
+        const useSplitFallback = err instanceof ApiFailure && err.status === 404
+        if (!useSplitFallback) {
+          if (seq > tasksAppliedSeqRef.current) {
+            setTasksState((prev) => ({ status: 'error', data: prev.data }))
+          }
+          if (seq > dictAppliedSeqRef.current) {
+            setDictState((prev) => ({ status: 'error', data: prev.data }))
+          }
+          return
+        }
+
+        const tasksP = call(api.GET('/me/tasks')).then(
+          (data) => {
+            // Codex 10: a slower answer is still used as long as nothing newer has landed!
+            if (seq <= tasksAppliedSeqRef.current) return
+            tasksAppliedSeqRef.current = seq
+            if (tasksCacheKey) writeCached(tasksCacheKey, data)
+            setTasksState({ status: 'ready', data })
+          },
+          () => {
+            if (seq <= tasksAppliedSeqRef.current) return
+            setTasksState((prev) => ({ status: 'error', data: prev.data }))
+          },
+        )
+
+        const dictP = call(api.GET('/me/dictations')).then(
+          (res) => {
+            if (seq <= dictAppliedSeqRef.current) return
+            dictAppliedSeqRef.current = seq
+            setDictState({ status: 'ready', data: res.items ?? [] })
+          },
+          () => {
+            if (seq <= dictAppliedSeqRef.current) return
+            setDictState((prev) => ({ status: 'error', data: prev.data }))
+          },
+        )
+
+        await Promise.all([tasksP, dictP])
+        setPollTick((n) => n + 1)
+      } finally {
+        inFlightRef.current = false
+      }
+    },
+    [studentId, tasksCacheKey],
+  )
 
   useEffect(() => {
-    void refresh()
+    void refresh({ force: true })
     const onResume = () => {
       if (document.hidden || !navigator.onLine) return
       void refresh()
-      void useSession.getState().loadGarden()
-      void useSession.getState().loadHome()
     }
     const timer = window.setInterval(onResume, 30_000)
     window.addEventListener('focus', onResume)
@@ -107,21 +177,38 @@ export function usePupilHomeData(studentId: string | undefined) {
   return {
     tasksState,
     dictState,
+    bundleRanking,
+    pollTick,
     allReady,
     anyLoading,
     anyError,
-    refresh,
+    refresh: () => refresh({ force: true }),
   }
 }
 
-export function useUnitRanking(taskId: string | null, unitId: string | null) {
-  const [ranking, setRanking] = useState<TaskRanking | null>(null)
+/**
+ * Keyed unit ranking hook (Codex 8):
+ * - Immediately returns null whenever (taskId, unitId) changes so old Task A names
+ *   can NEVER render under Task B's heading while Task B's ranking is in flight.
+ * - Uses atomic bundleRanking when its (taskId, unitId) matches; otherwise fetches and
+ *   refreshes automatically on every pollTick (so when the 5th pupil finishes, the ranking appears!).
+ */
+export function useUnitRanking(
+  taskId: string | null,
+  unitId: string | null,
+  bundleRanking: KeyedRanking | null = null,
+  pollTick = 0,
+): TaskRanking | null {
+  const [fetched, setFetched] = useState<KeyedRanking | null>(null)
+  const bundleMatches =
+    !!taskId &&
+    !!unitId &&
+    !!bundleRanking &&
+    bundleRanking.taskId === taskId &&
+    bundleRanking.unitId === unitId
 
   useEffect(() => {
-    if (!taskId || !unitId) {
-      setRanking(null)
-      return
-    }
+    if (!taskId || !unitId || bundleMatches) return
     let live = true
     void call(
       api.GET('/me/tasks/{id}/units/{unitId}/ranking', {
@@ -129,17 +216,20 @@ export function useUnitRanking(taskId: string | null, unitId: string | null) {
       }),
     )
       .then((res) => {
-        if (live) setRanking(res)
+        if (live) setFetched({ taskId, unitId, data: res })
       })
       .catch(() => {
-        if (live) setRanking(null)
+        if (live) setFetched((prev) => (prev?.taskId === taskId && prev?.unitId === unitId ? null : prev))
       })
     return () => {
       live = false
     }
-  }, [taskId, unitId])
+  }, [taskId, unitId, bundleMatches, pollTick])
 
-  return ranking
+  if (!taskId || !unitId) return null
+  if (bundleMatches) return bundleRanking.data
+  if (fetched && fetched.taskId === taskId && fetched.unitId === unitId) return fetched.data
+  return null
 }
 
 /**

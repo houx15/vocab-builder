@@ -517,3 +517,55 @@ func TestSetSproutRefusesBlindOverwriteUnlessReplaceTrue(t *testing.T) {
 		t.Fatalf("expected sprout3 after replace, got %v", g2.body["sproutKind"])
 	}
 }
+
+func TestGetPupilHomeBundle(t *testing.T) {
+	e := setupContent(t, twoBookContent(t))
+	w := makeWorld(e)
+	var ids []string
+	var pupils []*client
+	for i := 0; i < 5; i++ {
+		num := fmt.Sprintf("bundle%02d", i)
+		id, pw := studentWithBooks(e, w.t1, num, bookB)
+		p := e.client()
+		want(t, p.loginStudent(num, pw), 200, "login")
+		ids = append(ids, id)
+		pupils = append(pupils, p)
+	}
+	task := w.t1.post(v1+"tasks", map[string]any{
+		"requestId":   uuid.NewString(),
+		"studentIds":  ids,
+		"rankEnabled": true,
+		"units":       []any{map[string]any{"unitId": unitB1, "modules": []string{"learn"}}},
+	})
+	want(t, task, 200, "create ranked task")
+
+	// Before 5th pupil completes, bundle returns home+garden+tasks+dictations with ranking.visible=false
+	b1 := pupils[0].get(v1 + "me/pupil-home")
+	want(t, b1, 200, "pupil-home before ranking")
+	if b1.body["home"] == nil || b1.body["garden"] == nil || b1.body["tasks"] == nil || b1.body["dictations"] == nil {
+		t.Fatalf("missing bundle fields: %v", b1.body)
+	}
+	if b1.body["ranking"].(map[string]any)["visible"] != false {
+		t.Fatalf("expected ranking hidden before 5 finishers")
+	}
+
+	// All 5 complete unit_quiz -> next single pupil-home call returns ranking.visible=true keyed to task!
+	e.setNow(e.clock().Add(time.Minute))
+	for _, p := range pupils {
+		var batch []any
+		for i := 1; i <= 4; i++ {
+			a := attempt(fmt.Sprintf("%s-w%03d", unitB1, i), "unit_quiz", "MC_word_meaning", true, 0, e.clock())
+			a["unitId"] = unitB1
+			batch = append(batch, a)
+		}
+		want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": batch}), 200, "quiz")
+	}
+	b2 := pupils[0].get(v1 + "me/pupil-home")
+	want(t, b2, 200, "pupil-home with ranking")
+	if b2.body["rankingTaskId"] != task.body["id"] || b2.body["rankingUnitId"] != unitB1 {
+		t.Fatalf("unexpected ranking keys: %v / %v", b2.body["rankingTaskId"], b2.body["rankingUnitId"])
+	}
+	if b2.body["ranking"].(map[string]any)["visible"] != true {
+		t.Fatalf("expected ranking visible after 5 finishers")
+	}
+}

@@ -88,6 +88,7 @@ interface SessionState {
   logout: () => Promise<void>
   loadHome: () => Promise<StudentHome | null>
   loadGarden: () => Promise<Garden | null>
+  applyBundle: (home: StudentHome, garden: Garden) => void
   chooseSprout: (kind: SproutKind, replace?: boolean) => Promise<Garden | null>
   record: (a: Omit<Attempt, 'id' | 'clientTs'>) => void
 }
@@ -227,6 +228,15 @@ export const useSession = create<SessionState>((set, get) => ({
       set({ gardenLoaded: true, gardenError: true })
       return null
     }
+  },
+
+  applyBundle: (home, garden) => {
+    const student = get().student
+    if (!student) return
+    writeJSON(mineKey('vb.home'), home)
+    writeJSON(mineKey('vb.garden'), garden)
+    applyHome(home)
+    set({ garden, gardenLoaded: true, gardenError: false })
   },
 
   chooseSprout: async (sproutKind, replace = false) => {

@@ -132,6 +132,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/pupil-home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPupilHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/tasks": {
         parameters: {
             query?: never;
@@ -1398,6 +1414,16 @@ export interface components {
             accuracy: number | null;
             /** Format: double */
             change: number | null;
+        };
+        PupilHomeBundle: {
+            home: components["schemas"]["StudentHome"];
+            garden: components["schemas"]["Garden"];
+            tasks: components["schemas"]["TaskBoard"];
+            dictations: components["schemas"]["Dictation"][];
+            /** Format: uuid */
+            rankingTaskId?: string | null;
+            rankingUnitId?: string | null;
+            ranking?: components["schemas"]["TaskRanking"];
         };
         MarkingPaper: {
             /** Format: uuid */
@@ -2942,6 +2968,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessMatrix"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getPupilHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PupilHomeBundle"];
                 };
             };
             default: components["responses"]["DefaultError"];

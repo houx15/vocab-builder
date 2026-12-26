@@ -15,6 +15,10 @@ type Unimplemented struct{}
 
 var _ api.StrictServerInterface = Unimplemented{}
 
+func (Unimplemented) GetPupilHome(context.Context, api.GetPupilHomeRequestObject) (api.GetPupilHomeResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (Unimplemented) ListAssignments(context.Context, api.ListAssignmentsRequestObject) (api.ListAssignmentsResponseObject, error) {
 	return nil, ErrNotImplemented
 }
