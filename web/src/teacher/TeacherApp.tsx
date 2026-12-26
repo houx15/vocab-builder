@@ -5,7 +5,7 @@ import { Icon, type IconName } from '../components/Icon'
 import { setUnauthorizedHandler } from '../lib/api'
 import { useTeacherAuth } from './auth'
 import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useGroups, useStudents, useTasks, useTeacherBase } from './data'
-import { AssignmentsPage } from './pages/AssignmentsPage'
+import { AssignPage } from './pages/AssignPage'
 import { BookTestPage } from './pages/BookTests'
 import { ContentPage } from './pages/ContentPage'
 import { CredentialSheetPage } from './pages/CredentialSheetPage'
@@ -49,7 +49,7 @@ export function TeacherApp() {
               <Route path="data" element={<OverviewPage />} />
               <Route path="tasks/:taskId" element={<TaskDetailPage />} />
               <Route path="reports/:taskId" element={<TaskReportPage />} />
-              <Route path="assign" element={<AssignmentsPage />} />
+              <Route path="assign" element={<AssignPage />} />
               <Route path="content" element={<ContentPage />} />
               <Route path="students" element={<StudentsPage />} />
               <Route path="students/:studentId" element={<StudentDetailPage />} />

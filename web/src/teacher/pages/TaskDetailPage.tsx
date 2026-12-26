@@ -45,7 +45,7 @@ export function TaskDetailPage() {
     return f === 'attention' || f === 'review' || f === 'done' ? f : 'all'
   })
   const [cancelConfirm, setCancelConfirm] = useState(false)
-  const [flash, setFlash] = useState<string | null>(null)
+  const [flash, setFlash] = useState<string | null>(() => (params.get('created') === '1' ? '任务已发布，学生首页已同步更新。' : null))
   const act = useAction()
 
   const studentNumMap = useMemo(() => new Map(allStudents.map((s) => [s.id, s.studentNumber])), [allStudents])
