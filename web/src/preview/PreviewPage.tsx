@@ -85,8 +85,14 @@ type Passage = { unit: PreviewUnit; sentence: ReadingTurn }
 type Card = Passage & { above: boolean }
 type Assignment = { unit: PreviewUnit; id: string }
 
-function Reader({ edition: { book, base }, task, books }: { edition: Edition; task?: Assignment; books: ReactNode }) {
-  const assigned = task?.unit
+/** Read-only embedded pupil textbook page reader for teacher 教材 preview (zero writes). */
+export function EmbeddedPreviewReader({ edition, unit }: { edition: Edition; unit?: PreviewUnit }) {
+  return <Reader edition={edition} embeddedUnit={unit} books={null} />
+}
+
+function Reader({ edition: { book, base }, task, embeddedUnit, books }: { edition: Edition; task?: Assignment; embeddedUnit?: PreviewUnit; books: ReactNode }) {
+  const assigned = task?.unit ?? embeddedUnit
+  const readOnly = !!embeddedUnit
   // Some printed pages contain multiple passages, including neighbouring units on glossary pages.
   const { entries, numbers, sentenceIds, turns } = useMemo(() => {
     const entries = new Map<number, Passage[]>()
@@ -103,7 +109,7 @@ function Reader({ edition: { book, base }, task, books }: { edition: Edition; ta
     const numbers = Object.keys(book.pages).map(Number).filter(n => !assigned || entries.has(n)).sort((a, b) => a - b)
     return { entries, numbers, turns, sentenceIds: turns.flatMap(t => t.partIds) }
   }, [book, assigned])
-  const progress = useReadingProgress(task?.id ?? null, sentenceIds)
+  const progress = useReadingProgress(readOnly ? null : (task?.id ?? null), sentenceIds)
   const { done, ready, saved } = progress
   const [pickedIndex, setIndex] = useState<number>()
   const nextUnfinished = numbers.findIndex(n => entries.get(n)?.some(p => !turnDone(p.sentence, done)))
@@ -256,14 +262,15 @@ function Reader({ edition: { book, base }, task, books }: { edition: Edition; ta
     {progress.error ? <p role="alert">{progress.error} <button className="btn" onClick={progress.retry}>重试</button></p>
       : <p role="status">正在加载跟读进度…</p>}
   </main>
-  const title = task?.unit.title ?? book.book.title
+  const title = task?.unit.title ?? embeddedUnit?.title ?? book.book.title
   const pageLabel = (n: number) => book.pages[n].printedPage != null ? `第 ${book.pages[n].printedPage} 页` : `书页 ${n}`
   const label = double && !task ? visible.map(i => book.pages[numbers[i]].printedPage ?? numbers[i]).join(' – ') : pageLabel(number)
   const heardTurn = card && heard === card.sentence.id
-  const words = card && heardTurn ? turnWords(card.unit, card.sentence) : []
+  const words = card && (heardTurn || readOnly) ? turnWords(card.unit, card.sentence) : []
   const finished = task && nextUnfinished < 0 && saved
+  const Root = readOnly ? 'div' : 'main'
   return (
-    <main className="preview preview-reader" aria-label="点读预习" data-mode={task ? 'task' : 'book'}
+    <Root className={`preview preview-reader${readOnly ? ' preview-embedded' : ''}`} aria-label="点读预习" data-mode={task ? 'task' : 'book'}
       onClickCapture={e => {
         if ((card || contents) && !(e.target as Element).closest('.preview-card, .preview-contents, button, a')) close()
       }}>
@@ -284,9 +291,9 @@ function Reader({ edition: { book, base }, task, books }: { edition: Edition; ta
           }
         }} />
       <header className="preview-bar">
-        {task && !finished && <Link to="/home" aria-label="稍后继续" title="稍后继续"><Icon name="home" size={21} /></Link>}
-        {!task && <Link aria-label="回到学习首页" title="回到学习首页" to="/home"><Icon name="home" size={21} /></Link>}
-        {!task && <button aria-expanded={contents} onClick={() => { close(); setContents(!contents) }}><Icon name="book" size={19} />目录</button>}
+        {!readOnly && task && !finished && <Link to="/home" aria-label="稍后继续" title="稍后继续"><Icon name="home" size={21} /></Link>}
+        {!readOnly && !task && <Link aria-label="回到学习首页" title="回到学习首页" to="/home"><Icon name="home" size={21} /></Link>}
+        {!readOnly && !task && <button aria-expanded={contents} onClick={() => { close(); setContents(!contents) }}><Icon name="book" size={19} />目录</button>}
         <h1>{title}</h1>
         {task && <small className="preview-count" aria-label="单元跟读进度">{turns.filter(t => turnDone(t, done)).length} / {turns.length}</small>}
         <button onClick={() => { close(); setIndex(index); setLarge(!large); scan.current?.scrollTo(0, 0) }}><Icon name="search" size={18} />{large ? '整页' : '放大'}</button>
@@ -351,7 +358,7 @@ function Reader({ edition: { book, base }, task, books }: { edition: Edition; ta
       {card && (
         <div className="preview-card" ref={note} data-opposite={double ? (card.sentence.pdfPage === numbers[left] ? "right" : "left") : undefined} key={card.sentence.id} data-above={card.above} data-large={large}>
           <button className="preview-close" aria-label="关闭卡片" onClick={close}>×</button>
-          {heardTurn && (turnDone(card.sentence, done)
+          {!readOnly && heardTurn && (turnDone(card.sentence, done)
             ? <p className="preview-done"><Icon name="check" size={18} />已跟读</p>
             : <ReadAlong key={heard} onBeforeRecord={stopClip} onRecording={setRecording} onDone={() => {
               const active = visible.find(i => entries.get(numbers[i])?.some(p =>
@@ -376,7 +383,7 @@ function Reader({ edition: { book, base }, task, books }: { edition: Edition; ta
                 ))}
               </div>
             )}
-            {heardTurn && card.sentence.semanticChunks.length > 0 && (
+            {(heardTurn || readOnly) && card.sentence.semanticChunks.length > 0 && (
               <div className="preview-chips" aria-label="语块解析">
                 {card.sentence.semanticChunks.map((chunk, i) => (
                   <button key={i} className="btn" data-playing={playing === chunk.audio} onClick={() => play(chunk.audio)}>
@@ -390,6 +397,6 @@ function Reader({ edition: { book, base }, task, books }: { edition: Edition; ta
       )}
       {error && <p className="preview-error" role="alert">{error}</p>}
       {progress.error && <p className="preview-error" role="alert">{progress.error} <button onClick={progress.retry}>重试</button></p>}
-    </main>
+    </Root>
   )
 }

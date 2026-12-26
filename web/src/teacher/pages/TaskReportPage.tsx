@@ -173,7 +173,7 @@ export function TaskReportPage() {
                   <div className="font-word text-xs text-[var(--ink-soft)]">{heading}</div>
                 </div>
                 <div className="grid h-20 w-20 shrink-0 place-items-center rounded-full bg-[#f9f6e8]">
-                  <img src="/art/sprouts/sprout1-100.png" alt="" className="h-16 w-16 object-contain" />
+                  <img src="/art/sprouts/sprout1-100.webp" alt="" className="h-16 w-16 object-contain" />
                 </div>
               </div>
 
@@ -395,7 +395,7 @@ async function renderParentCardPng({
     const img = new Image()
     img.onload = () => resolve(img)
     img.onerror = () => resolve(null)
-    img.src = '/art/sprouts/sprout1-100.png'
+    img.src = '/art/sprouts/sprout1-100.webp'
   })
 
   const W = 1080

@@ -324,7 +324,7 @@ function UnitTaskComposer() {
     prefs.duePreset === '3d' ? '3 天后' : prefs.duePreset === 'nextMon' ? '下周一' : '一周后'
 
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_348px]">
+    <div className="grid grid-cols-1 items-start gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_348px] lg:pb-0">
       {/* Left: 4 smooth steps */}
       <div className="flex flex-col gap-3.5">
         {/* Step 1: Recipients */}
@@ -455,7 +455,7 @@ function UnitTaskComposer() {
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
             {bookUnits.map((u) => {
               const checked = selectedUnitIds.includes(u.unit.id)
               const alreadyActive = activeUnitSet.has(u.unit.id)
@@ -473,7 +473,7 @@ function UnitTaskComposer() {
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-word text-[15px] font-bold text-ink">{u.unit.title}</div>
+                    <div className="font-word text-[15px] font-bold leading-snug text-ink">{u.unit.title}</div>
                     <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
                       {u.wordCount} 词{alreadyActive ? ' · 进行中' : ''}
                     </div>
@@ -663,7 +663,7 @@ function UnitTaskComposer() {
           {/* Solo sprout header */}
           <div className="mb-3.5 flex items-center gap-3 border-b border-[var(--line)] pb-3.5">
             <div className="relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-[#f4f7ec]">
-              <img src="/art/sprouts/sprout1-100.png" alt="" className="h-12 w-12 object-contain" />
+              <img src="/art/sprouts/sprout1-100.webp" alt="" className="h-12 w-12 object-contain" />
             </div>
             <div className="min-w-0">
               <div className="truncate text-[14.5px] font-bold text-ink tabular-nums">
@@ -731,6 +731,21 @@ function UnitTaskComposer() {
           {act.busy ? '发布中…' : publishLabel}
         </ActionButton>
       </aside>
+
+      {/* Phone / narrow sticky lower-edge publish bar (always reachable above bottom nav) */}
+      <div className="fixed inset-x-0 bottom-[62px] z-30 border-t border-[var(--line)] bg-[#fffdf8]/95 px-4 py-2.5 shadow-[0_-4px_14px_rgba(36,52,44,0.08)] backdrop-blur lg:hidden">
+        <div className="mx-auto flex max-w-[680px] items-center justify-between gap-3">
+          <div className="min-w-0 text-xs">
+            <div className="truncate font-bold text-ink tabular-nums">{targetLabel}</div>
+            <div className="truncate text-[var(--ink-soft)] tabular-nums">
+              {selectedUnitMetas.length} 个单元 · {orderedModules.map((m) => MODULE_META[m].label).join('/')} · {fmtShortDate(dueYmd)}截止
+            </div>
+          </div>
+          <ActionButton variant="primary" size="sm" disabled={!canPublish} onClick={() => void onPublish()} className="shrink-0 px-5">
+            {act.busy ? '发布中…' : '发布任务'}
+          </ActionButton>
+        </div>
+      </div>
     </div>
   )
 }

@@ -256,7 +256,7 @@ export function OverviewPage() {
                 </span>
                 <div className="min-w-0">
                   <div className="text-[18px] font-bold leading-none text-[var(--brand)]">进展顺利</div>
-                  <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">暂无临期未开始</div>
+                  <div className="mt-1 text-[12.5px] text-[var(--ink-soft)]">没有快到期的</div>
                 </div>
               </div>
             )}
@@ -472,7 +472,7 @@ function TaskOverviewCard({
 
   return (
     <article className={`t-task-card ${due.urgent && task.notStarted > 0 ? 'urgent-border' : ''}`}>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <Link to={`${base}/tasks/${task.id}`} className="font-word text-[16px] font-bold text-ink hover:text-[var(--brand)]">
@@ -491,13 +491,18 @@ function TaskOverviewCard({
             )}
             {task.cancelledAt && <StatusChip tone="idle">已撤回</StatusChip>}
           </div>
-          <div className={`mt-1 inline-flex items-center gap-1 text-xs ${due.urgent ? 'font-semibold text-[var(--terra-ink)]' : 'text-[var(--ink-soft)]'}`}>
-            <Icon name="calendar" size={13} />
-            <span>{due.text}</span>
+          <div className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs ${due.urgent ? 'font-semibold text-[var(--terra-ink)]' : 'text-[var(--ink-soft)]'}`}>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <Icon name="calendar" size={13} />
+              {due.text}
+            </span>
+            {shownAttention.length === 0 && sub && (
+              <span className="text-[var(--ink-muted)]">· {sub}</span>
+            )}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center justify-end gap-1.5">
           <Link to={`${base}/reports/${task.id}`} className="y-btn y-btn-secondary y-btn-sm">
             <Icon name="share" size={13} />
             报告
@@ -537,11 +542,11 @@ function TaskOverviewCard({
         </div>
       </div>
 
-      {/* Attention row */}
-      {(shownAttention.length > 0 || sub) && (
+      {/* Attention row — only rendered when there is someone needing attention */}
+      {shownAttention.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--line)] pt-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            {shownAttention.length > 0 && <span className="text-xs font-semibold text-[var(--ink-muted)]">需关注</span>}
+            <span className="text-xs font-semibold text-[var(--ink-muted)]">需关注</span>
             {shownAttention.map((a) => {
               const reason = a.pendingMark > 0 ? '待复核' : a.errors > 0 ? `错 ${a.errors} 词` : '未开始'
               const tone = a.pendingMark > 0 ? 'prog' : 'warn'

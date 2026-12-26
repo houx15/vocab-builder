@@ -7,7 +7,7 @@ import { BLOCK_COLOR, JoinedWord } from '../../components/Block'
 import { LetterKeyboard } from '../../components/Keyboard'
 import { Button, Prompt, Shake, SpeakerButton, StarBurst } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
-import { WordImage, useRecorder, type StageProps } from '../common'
+import { WordImage, useReadOnlyLearn, useRecorder, type StageProps } from '../common'
 import { Icon } from '../../components/Icon'
 
 /** Map a letter position in the word to its phonics block index. */
@@ -41,6 +41,7 @@ function HintRow({ word, level }: { word: Word; level: number }) {
 
 /** S5 整词拼写 (spec 4.6). The key mastery stage. */
 export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
+  const readOnly = useReadOnlyLearn()
   const { rec } = useRecorder(pack, context)
   const audio = assetUrl(word.audio)
   const [typed, setTyped] = useState('')
@@ -99,7 +100,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
         answer: fe?.answer ?? typed,
       })
       setResult(perfect ? 'perfect' : 'ok')
-      if (perfect && word.isException) collectionStore.add('exceptionWords', word.id)
+      if (!readOnly && perfect && word.isException) collectionStore.add('exceptionWords', word.id)
       sfx(perfect ? 'win' : 'good')
       mascotHappy()
     } else {
@@ -116,7 +117,7 @@ export function S5Spell({ pack, word, onDone, context = 'learn' }: StageProps) {
       setWrong((n) => n + 1)
       setHint((h) => Math.min(3, h + 1))
     }
-  }, [result, typed, word, hint, rec])
+  }, [readOnly, result, typed, word, hint, rec])
 
   return (
     <div className="flex flex-col items-center gap-4 w-full" data-qa-type={result ? undefined : word.text}>

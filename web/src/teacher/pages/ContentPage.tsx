@@ -12,9 +12,17 @@ import {
   type ModuleKey,
 } from '../../components/DesignPrimitives'
 import { Icon } from '../../components/Icon'
+import { ReadOnlyLearnProvider } from '../../learn/common'
+import { S1Meet } from '../../learn/stages/S1Meet'
+import { S2Phonics } from '../../learn/stages/S2Phonics'
+import { S3Blank } from '../../learn/stages/S3Blank'
+import { S4Assemble } from '../../learn/stages/S4Assemble'
+import { S5Spell } from '../../learn/stages/S5Spell'
 import { assetUrl, type Pack, type Word } from '../../lib/content'
 import { hasTextbookPreview } from '../../preview/available'
-import { loadPreview, type Preview, type PreviewUnit } from '../../preview/content'
+import { loadPreview, type PreviewUnit } from '../../preview/content'
+import type { Edition } from '../../preview/intro'
+import { EmbeddedPreviewReader } from '../../preview/PreviewPage'
 import {
   booksOf,
   changeBookAccess,
@@ -27,7 +35,7 @@ import {
   useTeacherBase,
 } from '../data'
 
-type WordStep = 'S1' | 'S3' | 'S5'
+type WordStep = 'S1' | 'S2' | 'S3' | 'S4' | 'S5'
 
 export function ContentPage() {
   const base = useTeacherBase()
@@ -175,7 +183,7 @@ export function ContentPage() {
               {tab === 'read' && (
                 <ReadPreview bookId={bookId!} pack={packQ.data} audio={audio} />
               )}
-              {tab === 'learn' && <LearnPreview pack={packQ.data} audio={audio} />}
+              {tab === 'learn' && <LearnPreview pack={packQ.data} />}
               {tab === 'dictate' && <DictatePreview pack={packQ.data} audio={audio} />}
 
               {/* Compact bottom preview cards of the other two modules */}
@@ -353,18 +361,16 @@ function ReadPreview({ bookId, pack, audio }: { bookId: string; pack: Pack; audi
   const [activeSentenceId, setActiveSentenceId] = useState<string | null>(
     pack.texts[0]?.sentences[0]?.id ?? null,
   )
-  const [previewState, setPreviewState] = useState<{ bookId: string; book: Preview; base: string } | null>(null)
-  const [pageIdx, setPageIdx] = useState(0)
+  const [previewState, setPreviewState] = useState<{ bookId: string; edition: Edition } | null>(null)
 
-  // If the book has a point-reading textbook page edition, load it read-only
+  // If the book has a point-reading textbook page edition, load it and render the pupil's own EmbeddedPreviewReader read-only
   useEffect(() => {
     if (!hasTextbookPreview(bookId)) return
     const ac = new AbortController()
     loadPreview(bookId, ac.signal)
       .then((res) => {
         if (!ac.signal.aborted) {
-          setPreviewState({ bookId, book: res.book, base: res.base })
-          setPageIdx(0)
+          setPreviewState({ bookId, edition: res })
         }
       })
       .catch(() => {
@@ -373,108 +379,25 @@ function ReadPreview({ bookId, pack, audio }: { bookId: string; pack: Pack; audi
     return () => ac.abort()
   }, [bookId])
 
-  const previewData = previewState?.bookId === bookId ? previewState : null
+  const previewEdition = previewState?.bookId === bookId ? previewState.edition : null
 
   const previewUnit: PreviewUnit | undefined = useMemo(() => {
-    if (!previewData) return undefined
+    if (!previewEdition) return undefined
     return (
-      previewData.book.units.find((u) => u.id === pack.unit.id) ??
-      previewData.book.units[pack.unit.order - 1] ??
-      previewData.book.units[0]
+      previewEdition.book.units.find((u) => u.id === pack.unit.id) ??
+      previewEdition.book.units[pack.unit.order - 1] ??
+      previewEdition.book.units[0]
     )
-  }, [previewData, pack.unit.id, pack.unit.order])
-
-  const previewPages = useMemo(() => {
-    if (!previewData || !previewUnit) return []
-    const pageNums = [...new Set(previewUnit.sections.flatMap((s) => s.sentences.map((x) => x.pdfPage)))]
-    return pageNums
-      .map((num) => ({ num, page: previewData.book.pages[String(num)] }))
-      .filter((x) => !!x.page)
-  }, [previewData, previewUnit])
+  }, [previewEdition, pack.unit.id, pack.unit.order])
 
   const wordSet = useMemo(
     () => new Set(pack.words.map((w) => w.text.toLowerCase())),
     [pack.words],
   )
 
-  // Real interactive point-reading page (zero writes!)
-  if (previewData && previewUnit && previewPages.length > 0) {
-    const cur = previewPages[Math.min(pageIdx, previewPages.length - 1)]
-    const pageSentences = previewUnit.sections.flatMap((s) =>
-      s.sentences.filter((sent) => sent.pdfPage === cur.num),
-    )
-    return (
-      <div className="rounded-2xl border border-[var(--line)] bg-[#fffdf8] p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="rounded-full bg-[var(--brand-soft)] px-3 py-1 font-word text-xs font-bold text-[var(--brand)]">
-            {pack.unit.title}
-          </span>
-          <div className="flex items-center gap-2 text-xs text-[var(--ink-soft)] tabular-nums">
-            <span>
-              第 {Math.min(pageIdx, previewPages.length - 1) + 1} / {previewPages.length} 页 · {pageSentences.length} 句
-            </span>
-            <button
-              type="button"
-              onClick={() => setRate((r) => (r === 1 ? 0.8 : 1))}
-              className="rounded-full border border-[var(--line-strong)] bg-card px-2.5 py-0.5 font-semibold text-ink hover:border-[var(--brand)]"
-            >
-              {rate.toFixed(1)}×
-            </button>
-          </div>
-        </div>
-
-        <div className="relative mx-auto max-w-[540px] overflow-hidden rounded-xl border border-[var(--line)]">
-          <img
-            src={previewData.base + cur.page.image}
-            alt={`${pack.unit.title} 教材页`}
-            className="block w-full"
-          />
-          {pageSentences.map((sent) =>
-            sent.boxes.map(([x, y, w, h], bi) => {
-              const playing = audio.playing === `pv:${sent.id}`
-              return (
-                <button
-                  key={`${sent.id}-${bi}`}
-                  type="button"
-                  aria-label={`朗读：${sent.text}`}
-                  onClick={() => {
-                    setActiveSentenceId(sent.id)
-                    audio.play(`pv:${sent.id}`, previewData.base + sent.audio, rate)
-                  }}
-                  style={{
-                    left: `${x * 100}%`,
-                    top: `${y * 100}%`,
-                    width: `${w * 100}%`,
-                    height: `${h * 100}%`,
-                  }}
-                  className={`absolute rounded border transition-colors ${
-                    playing
-                      ? 'border-[var(--brand)] bg-[var(--brand)]/20'
-                      : 'border-transparent hover:border-[var(--brand)]/60 hover:bg-[var(--brand)]/10'
-                  }`}
-                />
-              )
-            }),
-          )}
-        </div>
-
-        {previewPages.length > 1 && (
-          <div className="mt-3 flex items-center justify-center gap-2">
-            <ActionButton variant="secondary" size="sm" disabled={pageIdx <= 0} onClick={() => setPageIdx((i) => Math.max(0, i - 1))}>
-              上一页
-            </ActionButton>
-            <ActionButton
-              variant="secondary"
-              size="sm"
-              disabled={pageIdx >= previewPages.length - 1}
-              onClick={() => setPageIdx((i) => Math.min(previewPages.length - 1, i + 1))}
-            >
-              下一页
-            </ActionButton>
-          </div>
-        )}
-      </div>
-    )
+  // Real pupil textbook page reader (read-only, zero writes)
+  if (previewEdition && previewUnit) {
+    return <EmbeddedPreviewReader key={`${bookId}:${previewUnit.id}`} edition={previewEdition} unit={previewUnit} />
   }
 
   // Story / sentence point-reading view (for books without scanned page overlay, e.g. tb1)
@@ -511,7 +434,7 @@ function ReadPreview({ bookId, pack, audio }: { bookId: string; pack: Pack; audi
             {allTexts[0].kind === 'dialogue' ? '对话课文' : '短文朗读'} · 原声 {rate.toFixed(1)}×
           </div>
         </div>
-        <img src="/art/sprouts/sprout2-100.png" alt="" className="h-14 w-14 shrink-0 object-contain" />
+        <img src="/art/sprouts/sprout2-100.webp" alt="" className="h-14 w-14 shrink-0 object-contain" />
       </div>
 
       <div className="flex flex-col gap-2">
@@ -593,24 +516,36 @@ function HighlightedSentence({ text, targetWords }: { text: string; targetWords:
   )
 }
 
-function LearnPreview({ pack, audio }: { pack: Pack; audio: SharedAudio }) {
+function LearnPreview({ pack }: { pack: Pack }) {
   const [wordIdx, setWordIdx] = useState(0)
   const [step, setStep] = useState<WordStep>('S1')
   const words = pack.words
-  const w: Word | undefined = words[Math.min(wordIdx, Math.max(0, words.length - 1))]
+  const safeIdx = Math.min(wordIdx, Math.max(0, words.length - 1))
+  const w: Word | undefined = words[safeIdx]
 
   if (!w) return <EmptyState icon="mod-learn" title="本单元暂无单词" />
 
-  const playing = audio.playing === `learn:${w.id}`
+  const advance = () => {
+    const order: WordStep[] = ['S1', 'S2', 'S3', 'S4', 'S5']
+    const next = order.indexOf(step) + 1
+    if (next < order.length) setStep(order[next])
+    else if (safeIdx + 1 < words.length) {
+      setWordIdx(safeIdx + 1)
+      setStep('S1')
+    }
+  }
+
   return (
-    <div className="rounded-2xl border border-[var(--line)] bg-[#fffdf8] p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5" role="tablist" aria-label="学习步骤">
+    <div className="rounded-2xl border border-[var(--line)] bg-[#fffdf8] p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="学生学习步骤">
           {(
             [
-              { id: 'S1', label: 'S1 认读拼读' },
-              { id: 'S3', label: 'S3 挖空补全' },
-              { id: 'S5', label: 'S5 听音拼写' },
+              { id: 'S1', label: 'S1 认读' },
+              { id: 'S2', label: 'S2 拼读' },
+              { id: 'S3', label: 'S3 挖空' },
+              { id: 'S4', label: 'S4 拼块' },
+              { id: 'S5', label: 'S5 拼写' },
             ] as const
           ).map((s) => (
             <button
@@ -630,18 +565,18 @@ function LearnPreview({ pack, audio }: { pack: Pack; audio: SharedAudio }) {
         <div className="flex items-center gap-2 text-xs text-[var(--ink-soft)] tabular-nums">
           <button
             type="button"
-            disabled={wordIdx <= 0}
+            disabled={safeIdx <= 0}
             onClick={() => setWordIdx((i) => Math.max(0, i - 1))}
             className="y-btn y-btn-secondary y-btn-sm"
           >
             上一个
           </button>
           <span>
-            {Math.min(wordIdx, words.length - 1) + 1} / {words.length}
+            {safeIdx + 1} / {words.length}
           </span>
           <button
             type="button"
-            disabled={wordIdx >= words.length - 1}
+            disabled={safeIdx >= words.length - 1}
             onClick={() => setWordIdx((i) => Math.min(words.length - 1, i + 1))}
             className="y-btn y-btn-secondary y-btn-sm"
           >
@@ -650,76 +585,16 @@ function LearnPreview({ pack, audio }: { pack: Pack; audio: SharedAudio }) {
         </div>
       </div>
 
-      <div className="flex flex-col items-center rounded-2xl bg-[#faf7ef] px-5 py-7 text-center">
-        {w.image && (
-          <img
-            src={assetUrl(w.image)}
-            alt={w.zh}
-            className="mb-4 h-28 w-28 rounded-2xl bg-card object-contain p-2 shadow-xs"
-          />
-        )}
-
-        {step === 'S1' && (
-          <>
-            <div className="flex flex-wrap justify-center gap-1.5">
-              {w.phonics.map((b, i) => (
-                <span key={i} style={blockStyle(b.type)} className="rounded-xl px-3 py-1.5 font-word text-2xl font-bold">
-                  {b.grapheme}
-                </span>
-              ))}
-            </div>
-            <div className="mt-2 font-word text-sm text-[var(--ink-muted)]">{w.ipa}</div>
-          </>
-        )}
-
-        {step === 'S3' && (
-          <div className="flex flex-wrap justify-center gap-1.5">
-            {w.phonics.map((b, i) => {
-              const blank = i === Math.floor(w.phonics.length / 2)
-              return blank ? (
-                <span
-                  key={i}
-                  className="inline-flex min-w-12 items-center justify-center rounded-xl border-2 border-dashed border-[var(--brand)] bg-card px-3 py-1.5 font-word text-2xl font-bold text-[var(--brand)]"
-                >
-                  ?
-                </span>
-              ) : (
-                <span key={i} style={blockStyle(b.type)} className="rounded-xl px-3 py-1.5 font-word text-2xl font-bold">
-                  {b.grapheme}
-                </span>
-              )
-            })}
-          </div>
-        )}
-
-        {step === 'S5' && (
-          <div className="flex flex-wrap justify-center gap-1.5">
-            {[...w.text].map((_, i) => (
-              <span
-                key={i}
-                className="inline-flex h-11 w-9 items-center justify-center rounded-xl border-b-2 border-[var(--brand)] bg-card font-word text-xl font-bold text-[var(--ink-muted)]"
-              >
-                _
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div className="mt-3 text-base font-bold text-ink">
-          {w.pos ? `${w.pos} ` : ''}
-          {w.zh}
+      {/* Actual pupil learning stage components, read-only (zero attempts/collection writes) */}
+      <ReadOnlyLearnProvider>
+        <div className="overflow-x-auto rounded-2xl bg-[#faf7ef] p-3">
+          {step === 'S1' && <S1Meet key={`${w.id}:S1`} pack={pack} word={w} onDone={advance} />}
+          {step === 'S2' && <S2Phonics key={`${w.id}:S2`} pack={pack} word={w} onDone={advance} />}
+          {step === 'S3' && <S3Blank key={`${w.id}:S3`} pack={pack} word={w} round={1} onDone={advance} />}
+          {step === 'S4' && <S4Assemble key={`${w.id}:S4`} pack={pack} word={w} onDone={advance} />}
+          {step === 'S5' && <S5Spell key={`${w.id}:S5`} pack={pack} word={w} onDone={advance} />}
         </div>
-
-        <ActionButton
-          variant={playing ? 'primary' : 'secondary'}
-          size="sm"
-          className="mt-4"
-          onClick={() => audio.play(`learn:${w.id}`, assetUrl(w.audio), 1)}
-        >
-          <Icon name="speaker" size={14} />
-          {playing ? '播放中…' : '试听读音'}
-        </ActionButton>
-      </div>
+      </ReadOnlyLearnProvider>
     </div>
   )
 }
