@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { JoinedWord } from '../components/Block'
 import { Icon } from '../components/Icon'
@@ -7,6 +7,8 @@ import type { ContentIndex } from '../gen/content.zod'
 import { api, call, type Schemas } from '../lib/api'
 import { play, stopAudio } from '../lib/audio'
 import { assetUrl, loadPack, wordById, type Pack, type Word } from '../lib/content'
+import { onOutboxDelivered } from '../lib/outbox'
+import { uuid } from '../lib/rng'
 import { useSession } from '../lib/session'
 import { isSproutKind, lessonPoseUrl } from '../lib/sprout'
 import { saveBankPracticeQueue } from './bankPractice'
@@ -15,6 +17,20 @@ type WordBank = Schemas['WordBank']
 type BankWord = Schemas['BankWord']
 type WordHistory = Schemas['WordHistory']
 type FilterStatus = 'all' | 'tricky' | 'consolidating' | 'mastered'
+
+interface ScopedBank {
+  studentId: string
+  data: WordBank
+}
+
+interface ScopedHistory {
+  studentId: string
+  wordId: string
+  data: WordHistory
+}
+
+const FOCUSABLE_SEL =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const STATUS_RANK: Record<BankWord['status'], number> = {
   tricky: 0,
@@ -57,10 +73,11 @@ export function WordBankTab({
   const garden = useSession((s) => s.garden)
   const kind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
 
-  const [bank, setBank] = useState<WordBank | null>(null)
+  const [scopedBank, setScopedBank] = useState<ScopedBank | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [reloadTick, setReloadTick] = useState(0)
+  const [historyReloadTick, setHistoryReloadTick] = useState(0)
 
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<FilterStatus>('all')
@@ -70,83 +87,212 @@ export function WordBankTab({
   const [clearedNotice, setClearedNotice] = useState<number>(0)
 
   const [selectedWord, setSelectedWord] = useState<BankWord | null>(null)
-  const [history, setHistory] = useState<WordHistory | null>(null)
+  const [scopedHistory, setScopedHistory] = useState<ScopedHistory | null>(null)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState(false)
-  const [packWord, setPackWord] = useState<{ word: Word; pack: Pack } | null>(null)
+  const [packWord, setPackWord] = useState<{ wordId: string; word: Word; pack: Pack } | null>(null)
   const [playingId, setPlayingId] = useState<string | null>(null)
 
+  const bankReqSeqRef = useRef(0)
+  const historyReqSeqRef = useRef(0)
+  const onSummaryChangeRef = useRef(onSummaryChange)
+  onSummaryChangeRef.current = onSummaryChange
+  const drawerRef = useRef<HTMLElement | null>(null)
+  const returnFocusWordIdRef = useRef<string | null>(null)
+  const [isOverlayDrawer, setIsOverlayDrawer] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 1023px)').matches
+      : false,
+  )
+
   useEffect(() => {
-    let live = true
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 1023px)')
+    const sync = () => setIsOverlayDrawer(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+
+  // Reset pupil-scoped drawer/filters immediately when another pupil signs in.
+  const prevStudentRef = useRef<string | undefined>(studentId)
+  useEffect(() => {
+    if (prevStudentRef.current === studentId) return
+    prevStudentRef.current = studentId
+    setScopedBank(null)
+    setSelectedWord(null)
+    setScopedHistory(null)
+    setPackWord(null)
+    setClearedNotice(0)
+    setQuery('')
+    setStatusFilter('all')
+    setBookFilter('all')
+    setUnitFilter('all')
+  }, [studentId])
+
+  // Automatically refetch when outbox delivers late answers for THIS pupil!
+  useEffect(() => {
+    if (!studentId) return
+    return onOutboxDelivered((sid) => {
+      if (sid === studentId) {
+        setReloadTick((n) => n + 1)
+        setHistoryReloadTick((n) => n + 1)
+      }
+    })
+  }, [studentId])
+
+  useEffect(() => {
+    if (!studentId) {
+      setScopedBank(null)
+      setLoading(false)
+      setError(false)
+      return
+    }
+    const seq = ++bankReqSeqRef.current
+    const forStudent = studentId
     setLoading(true)
     setError(false)
     void call(api.GET('/me/word-bank'))
       .then((res) => {
-        if (!live) return
-        setBank(res)
-        onSummaryChange?.(res.summary.total)
-        if (studentId) {
-          const prevKey = `vb.bank.tricky.${studentId}`
-          try {
-            const prevRaw = sessionStorage.getItem(prevKey)
-            const prev = prevRaw !== null ? Number(prevRaw) : null
-            if (prev !== null && Number.isFinite(prev) && res.summary.tricky < prev) {
-              setClearedNotice(prev - res.summary.tricky)
-            }
-            sessionStorage.setItem(prevKey, String(res.summary.tricky))
-          } catch {
-            /* ignore */
+        if (seq !== bankReqSeqRef.current) return
+        setScopedBank({ studentId: forStudent, data: res })
+        setSelectedWord((cur) => (cur ? res.items.find((x) => x.wordId === cur.wordId) ?? null : null))
+        onSummaryChangeRef.current?.(res.summary.total)
+        const prevKey = `vb.bank.tricky.${forStudent}`
+        try {
+          const prevRaw = sessionStorage.getItem(prevKey)
+          const prev = prevRaw !== null ? Number(prevRaw) : null
+          if (prev !== null && Number.isFinite(prev) && res.summary.tricky < prev) {
+            setClearedNotice(prev - res.summary.tricky)
           }
+          sessionStorage.setItem(prevKey, String(res.summary.tricky))
+        } catch {
+          /* ignore */
         }
       })
       .catch(() => {
-        if (live) setError(true)
+        if (seq !== bankReqSeqRef.current) return
+        setError(true)
       })
       .finally(() => {
-        if (live) setLoading(false)
+        if (seq === bankReqSeqRef.current) setLoading(false)
       })
     return () => {
-      live = false
       stopAudio()
     }
-  }, [studentId, reloadTick, onSummaryChange])
+  }, [studentId, reloadTick])
 
-  // On-demand word history + pack detail when a word is opened
+  // On-demand word history + pack detail strictly keyed to (studentId, selectedWord.wordId)
   useEffect(() => {
-    if (!selectedWord) {
-      setHistory(null)
+    if (!selectedWord || !studentId) {
+      setScopedHistory(null)
       setPackWord(null)
+      setHistoryLoading(false)
+      setHistoryError(false)
       return
     }
-    let live = true
+    const seq = ++historyReqSeqRef.current
+    const forStudent = studentId
+    const forWordId = selectedWord.wordId
     setHistoryLoading(true)
     setHistoryError(false)
-    setHistory(null)
-    setPackWord(null)
+    setScopedHistory((cur) => (cur && cur.studentId === forStudent && cur.wordId === forWordId ? cur : null))
+    setPackWord((cur) => (cur && cur.wordId === forWordId ? cur : null))
 
-    void call(api.GET('/me/word-bank/{wordId}/history', { params: { path: { wordId: selectedWord.wordId } } }))
+    void call(api.GET('/me/word-bank/{wordId}/history', { params: { path: { wordId: forWordId } } }))
       .then((res) => {
-        if (live) setHistory(res)
+        if (seq !== historyReqSeqRef.current) return
+        setScopedHistory({ studentId: forStudent, wordId: forWordId, data: res })
+        setHistoryError(false)
       })
       .catch(() => {
-        if (live) setHistoryError(true)
+        if (seq !== historyReqSeqRef.current) return
+        setHistoryError(true)
       })
       .finally(() => {
-        if (live) setHistoryLoading(false)
+        if (seq === historyReqSeqRef.current) setHistoryLoading(false)
       })
 
     void loadPack(selectedWord.unitId)
       .then((pack) => {
-        if (!live) return
-        const w = wordById(pack, selectedWord.wordId)
-        if (w) setPackWord({ word: w, pack })
+        if (seq !== historyReqSeqRef.current) return
+        const w = wordById(pack, forWordId)
+        if (w) setPackWord({ wordId: forWordId, word: w, pack })
       })
       .catch(() => undefined)
+  }, [selectedWord?.wordId, selectedWord?.unitId, studentId, historyReloadTick])
 
-    return () => {
-      live = false
+  const openWordDrawer = useCallback((w: BankWord) => {
+    returnFocusWordIdRef.current = w.wordId
+    setSelectedWord(w)
+  }, [])
+
+  const closeWordDrawer = useCallback(() => {
+    const targetId = returnFocusWordIdRef.current ?? selectedWord?.wordId ?? null
+    setSelectedWord(null)
+    if (targetId) {
+      const escaped =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(targetId)
+          : targetId.replace(/["\\]/g, '\\$&')
+      window.requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(`[data-bank-word="${escaped}"]`)
+        el?.focus()
+      })
     }
-  }, [selectedWord])
+  }, [selectedWord?.wordId])
+
+  // Move focus into the drawer on open, handle Escape anywhere, and trap Tab when overlay veil is active.
+  useEffect(() => {
+    if (!selectedWord) return
+    const raf = window.requestAnimationFrame(() => {
+      drawerRef.current?.focus()
+    })
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeWordDrawer()
+        return
+      }
+      if (e.key === 'Tab' && isOverlayDrawer && drawerRef.current) {
+        const focusables = Array.from(drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)).filter(
+          (el) => !el.hidden && !el.closest('[hidden]') && getComputedStyle(el).display !== 'none',
+        )
+        if (focusables.length === 0) {
+          e.preventDefault()
+          drawerRef.current.focus()
+          return
+        }
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        const active = document.activeElement as HTMLElement | null
+        if (e.shiftKey) {
+          if (!active || active === drawerRef.current || active === first || !drawerRef.current.contains(active)) {
+            e.preventDefault()
+            last.focus()
+          }
+        } else if (!active || active === last || !drawerRef.current.contains(active)) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [selectedWord?.wordId, isOverlayDrawer, closeWordDrawer])
+
+  const bank = scopedBank && scopedBank.studentId === studentId ? scopedBank.data : null
+  const history =
+    scopedHistory &&
+    selectedWord &&
+    scopedHistory.studentId === studentId &&
+    scopedHistory.wordId === selectedWord.wordId
+      ? scopedHistory.data
+      : null
+  const currentPackWord = packWord && selectedWord && packWord.wordId === selectedWord.wordId ? packWord : null
 
   const bookNameMap = useMemo(() => {
     const m = new Map<string, string>()
@@ -210,11 +356,25 @@ export function WordBankTab({
   }
 
   const startPractice = (words: BankWord[], title: string, repeat: number) => {
-    if (!words.length) return
+    if (!words.length || !studentId) return
     const batch = words.slice(0, 6).map((w) => ({ unitId: w.unitId, wordId: w.wordId }))
-    saveBankPracticeQueue({ words: batch, title, repeat })
+    const sessionId = uuid()
+    saveBankPracticeQueue({
+      studentId,
+      sessionId,
+      words: batch,
+      title,
+      repeat,
+      cursor: 0,
+      missed: 0,
+      best: 0,
+      combo: 0,
+      basketWordIds: [],
+      phase: 'quiz',
+      relearnCursor: 0,
+    })
     navigate('/review?practice=bank&return=%2Fgrowth%3Ftab%3Dbank', {
-      state: { from: '/growth?tab=bank', practiceWords: batch, title, repeat },
+      state: { from: '/growth?tab=bank', studentId, sessionId, practiceWords: batch, title, repeat },
     })
   }
 
@@ -425,13 +585,14 @@ export function WordBankTab({
                   key={w.wordId}
                   data-bank-word={w.wordId}
                   data-bank-status={w.status}
-                  onClick={() => setSelectedWord(w)}
+                  onClick={() => openWordDrawer(w)}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
-                      setSelectedWord(w)
+                      openWordDrawer(w)
                     }
                   }}
                   className={`bank-wcard ${w.status === 'tricky' ? 'tricky' : ''} ${isSel ? 'selected' : ''}`}
@@ -446,6 +607,9 @@ export function WordBankTab({
                       onClick={(e) => {
                         e.stopPropagation()
                         void playWordAudio(w)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
                       }}
                       className="bank-spk-btn"
                     >
@@ -482,16 +646,24 @@ export function WordBankTab({
         <>
           <div
             className="bank-drawer-scrim lg:hidden"
-            onClick={() => setSelectedWord(null)}
+            onClick={closeWordDrawer}
             aria-hidden="true"
           />
-          <aside className="bank-drawer" aria-label={`${selectedWord.text} 的记录`} data-testid="word-history-drawer">
+          <aside
+            ref={drawerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal={isOverlayDrawer || undefined}
+            aria-label={`${selectedWord.text} 的记录`}
+            className="bank-drawer outline-none"
+            data-testid="word-history-drawer"
+          >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2.5">
                 <h2 className="leading-none" lang="en">
-                  {packWord ? (
-                    <JoinedWord word={packWord.word} size="sm" />
+                  {currentPackWord ? (
+                    <JoinedWord word={currentPackWord.word} size="sm" />
                   ) : (
                     <span className="font-word text-3xl font-bold text-ink">{selectedWord.text}</span>
                   )}
@@ -512,7 +684,7 @@ export function WordBankTab({
             </div>
             <button
               type="button"
-              onClick={() => setSelectedWord(null)}
+              onClick={closeWordDrawer}
               aria-label="关闭单词详情"
               className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-ink"
             >
@@ -521,9 +693,9 @@ export function WordBankTab({
           </div>
 
           <div className="mt-3.5 flex items-center gap-3 rounded-2xl border border-[#e7e0ce] bg-[#faf6ea] p-3">
-            {packWord?.word.image && (
+            {currentPackWord?.word.image && (
               <img
-                src={assetUrl(packWord.word.image)}
+                src={assetUrl(currentPackWord.word.image)}
                 alt=""
                 width={72}
                 height={72}
@@ -551,8 +723,8 @@ export function WordBankTab({
             </div>
           </div>
 
-          {packWord?.word.exampleSentenceId && (() => {
-            const sent = packWord.pack.texts.flatMap((t) => t.sentences).find((s) => s.id === packWord.word.exampleSentenceId)
+          {currentPackWord?.word.exampleSentenceId && (() => {
+            const sent = currentPackWord.pack.texts.flatMap((t) => t.sentences).find((s) => s.id === currentPackWord.word.exampleSentenceId)
             if (!sent) return null
             return (
               <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 py-2.5">
@@ -584,14 +756,21 @@ export function WordBankTab({
               )}
             </div>
 
-            {historyLoading ? (
+            {historyLoading && !history ? (
               <p role="status" className="py-3 text-xs text-[var(--ink-muted)]">
                 正在读取记录…
               </p>
             ) : historyError ? (
-              <p role="alert" className="py-2 text-xs text-[var(--terra-ink)]">
-                记录暂时没加载出来
-              </p>
+              <div role="alert" className="flex items-center justify-between gap-2 py-2 text-xs text-[var(--terra-ink)]">
+                <span>记录暂时没加载出来</span>
+                <button
+                  type="button"
+                  onClick={() => setHistoryReloadTick((n) => n + 1)}
+                  className="font-bold text-[var(--brand)] underline"
+                >
+                  再试一次
+                </button>
+              </div>
             ) : history && history.events.length > 0 ? (
               <ul className="max-h-[240px] divide-y divide-dashed divide-[#ece5d5] overflow-y-auto pr-1">
                 {history.events.slice(0, 12).map((ev, i) => (

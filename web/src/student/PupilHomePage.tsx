@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
@@ -134,11 +134,6 @@ export function PupilHomePage() {
     refresh: refreshHomeData,
   } = usePupilHomeData(student.id)
   const outbox = useOutboxSummary(student.id)
-  const previousPending = useRef(outbox.pendingCount)
-  useEffect(() => {
-    if (previousPending.current && !outbox.pendingCount) void refreshHomeData()
-    previousPending.current = outbox.pendingCount
-  }, [outbox.pendingCount, refreshHomeData])
   const board = tasksState.data
   const dictations = dictState.data
 

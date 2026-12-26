@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { lessonPoseUrl, type SproutKind } from '../lib/sprout'
 import type { TaskRanking, WeeklyRanking } from './pupilData'
 
 type BoardTab = 'unit' | 'weekly'
+const BOARD_TABS: readonly BoardTab[] = ['unit', 'weekly']
 
 /**
  * Prominent Home ranking card (Version B: two leaves to turn — 单元正确率 & 本周新词).
@@ -34,6 +35,7 @@ export function ClassRankingCard({
   const weeklyEnabled = Boolean(weeklyRanking && (weeklyRanking.rankEnabled ?? weeklyRanking.visible))
 
   const [picked, setPicked] = useState<BoardTab | null>(null)
+  const tabRefs = useRef<Record<BoardTab, HTMLButtonElement | null>>({ unit: null, weekly: null })
 
   if (!unitEnabled && !weeklyEnabled) return null
 
@@ -57,6 +59,20 @@ export function ClassRankingCard({
   const shortUnit = unitTitle.split(/\s+/).slice(0, 2).join(' ')
   const compact = variant === 'phone'
 
+  const onBoardTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, current: BoardTab) => {
+    const idx = BOARD_TABS.indexOf(current)
+    let nextIdx = -1
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % BOARD_TABS.length
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + BOARD_TABS.length) % BOARD_TABS.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = BOARD_TABS.length - 1
+    if (nextIdx === -1) return
+    e.preventDefault()
+    const next = BOARD_TABS[nextIdx]
+    setPicked(next)
+    tabRefs.current[next]?.focus()
+  }
+
   return (
     <section
       className={`rank-card-v2 ${compact ? 'is-phone' : ''}`}
@@ -78,20 +94,26 @@ export function ClassRankingCard({
         {bothEnabled && (
           <div className="rank-leaf-tabs" role="tablist" aria-label="榜单切换">
             <button
+              ref={(el) => { tabRefs.current.unit = el }}
               type="button"
               role="tab"
               aria-selected={activeTab === 'unit'}
+              tabIndex={activeTab === 'unit' ? 0 : -1}
               className={`rank-leaf-tab ${activeTab === 'unit' ? 'active' : ''}`}
               onClick={() => setPicked('unit')}
+              onKeyDown={(e) => onBoardTabKeyDown(e, 'unit')}
             >
               单元正确率
             </button>
             <button
+              ref={(el) => { tabRefs.current.weekly = el }}
               type="button"
               role="tab"
               aria-selected={activeTab === 'weekly'}
+              tabIndex={activeTab === 'weekly' ? 0 : -1}
               className={`rank-leaf-tab ${activeTab === 'weekly' ? 'active' : ''}`}
               onClick={() => setPicked('weekly')}
+              onKeyDown={(e) => onBoardTabKeyDown(e, 'weekly')}
             >
               本周新词
             </button>

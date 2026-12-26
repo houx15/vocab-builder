@@ -2,18 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
-import { useSession } from '../lib/session'
+import { flushOutbox, resetOutboxForTests, setQueueOwner, storeAttempt } from '../lib/outbox'
+import { forgetStudent, useSession } from '../lib/session'
 import { moodSubtitle, nextStageInfo } from '../lib/sprout'
-import { BANK_PRACTICE_CONTEXT } from './bankPractice'
+import { BANK_PRACTICE_CONTEXT, loadBankPracticeQueue, saveBankPracticeQueue } from './bankPractice'
 import { ClassRankingCard } from './ClassRankingCard'
 import { SproutAlbumSection } from './CollectionPage'
 import { GrowthPage } from './GrowthPage'
 import { PupilHomePage } from './PupilHomePage'
+import { ReviewPage } from './ReviewPage'
 import { StudyRecordTab } from './StudyRecordTab'
+import { WordBankTab } from './WordBankTab'
 
 vi.mock('../lib/audio', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/audio')>()),
   play: vi.fn().mockResolvedValue(undefined),
+  preload: vi.fn().mockResolvedValue(undefined),
   stopAudio: vi.fn(),
   sfx: vi.fn(),
   unlockAudio: vi.fn(),
@@ -47,6 +51,18 @@ vi.mock('../lib/content', async (importOriginal) => ({
         phonics: [{ text: 'bl', kind: 'consonant' }, { text: 'o', kind: 'vowel' }],
         readingChunks: ['blos', 'som'],
         exampleSentenceId: null,
+        reviewDistractors: {
+          wordOptions: [
+            { text: 'sunny', zh: '晴朗的', pos: 'adj.' },
+            { text: 'rainy', zh: '多雨的', pos: 'adj.' },
+            { text: 'windy', zh: '多风的', pos: 'adj.' },
+          ],
+          meaningOptions: [
+            { text: 'sunny', zh: '晴朗的', pos: 'adj.' },
+            { text: 'rainy', zh: '多雨的', pos: 'adj.' },
+            { text: 'windy', zh: '多风的', pos: 'adj.' },
+          ],
+        },
       },
     ],
     texts: [],
@@ -481,5 +497,414 @@ describe('GrowthPage (学习记录, 单词银行, 小芽相册)', () => {
       const svgs = document.querySelectorAll('[aria-labelledby="stickers-heading"] svg')
       expect(svgs.length).toBeGreaterThanOrEqual(2)
     })
+  })
+})
+
+describe('Review HOLD repairs 1–6 (pupil ownership, outbox sync, month race, album gate, drawer focus, resume & a11y)', () => {
+  it('Repair 1: practice queue and history state are pupil-scoped; un-owned or foreign queues are dropped', async () => {
+    // Legacy un-owned key is dropped immediately
+    sessionStorage.setItem('vb.practice.bank', JSON.stringify({ words: [{ unitId: 'u1', wordId: 'w-blossom' }], title: '旧队列', repeat: 2 }))
+    expect(loadBankPracticeQueue('stu2')).toBeNull()
+    expect(sessionStorage.getItem('vb.practice.bank')).toBeNull()
+
+    // Queue saved for stu1 is invisible to stu2
+    saveBankPracticeQueue({
+      studentId: 'stu1',
+      sessionId: 'sess-1',
+      words: [{ unitId: 'u1', wordId: 'w-blossom' }],
+      title: '哥哥的错词',
+      repeat: 2,
+    })
+    expect(loadBankPracticeQueue('stu2')).toBeNull()
+    expect(loadBankPracticeQueue('stu1')?.words).toHaveLength(1)
+
+    // Even if stu2 lands on a history entry carrying stu1's practiceWords in location.state, ReviewPage rejects it!
+    useSession.setState({
+      student: { id: 'stu2', displayName: '弟弟', studentNumber: '260302', userType: 'student' },
+    })
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/review',
+            search: '?practice=bank&return=%2Fgrowth%3Ftab%3Dbank',
+            state: {
+              studentId: 'stu1',
+              sessionId: 'sess-1',
+              practiceWords: [{ unitId: 'u1', wordId: 'w-blossom' }],
+              title: '哥哥的错词',
+              repeat: 2,
+            },
+          },
+        ]}
+      >
+        <Routes>
+          <Route path="/review" element={<ReviewPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('暂时没有要练的词')).toBeTruthy()
+    expect(screen.queryByText('哥哥的错词')).toBeNull()
+
+    // forgetStudent sweeps all practice queues
+    forgetStudent(false)
+    expect(loadBankPracticeQueue('stu1')).toBeNull()
+  })
+
+  it('Repair 2: late outbox delivery automatically refetches WordBankTab, StudyRecordTab, and PupilHomePage', async () => {
+    await resetOutboxForTests()
+    setQueueOwner('stu1')
+    let bankCalls = 0
+    let logCalls = 0
+    let homeCalls = 0
+
+    vi.spyOn(api, 'GET').mockImplementation((path: string) => {
+      if (path === '/me/word-bank') {
+        bankCalls++
+        const tricky = bankCalls >= 2 ? 0 : 1
+        return Promise.resolve({
+          data: {
+            summary: { total: 1, mastered: tricky === 0 ? 1 : 0, consolidating: 0, tricky },
+            items: [
+              {
+                wordId: 'w-blossom',
+                unitId: 'u1',
+                bookId: 'b1',
+                text: 'blossom',
+                pos: 'n.',
+                zh: '花朵',
+                status: tricky === 0 ? 'mastered' : 'tricky',
+                wrongCount: tricky,
+                totalCount: 2,
+                firstLearnedAt: '2026-12-20T09:00:00Z',
+                nextReviewAt: null,
+                hasLeaf: true,
+              },
+            ],
+          },
+          response: new Response(),
+        }) as never
+      }
+      if (path === '/me/study-log') {
+        logCalls++
+        return Promise.resolve({
+          data: { month: '2026-12', totalDays: logCalls, days: [{ date: '2026-12-26', level: 'normal', leavesEarned: logCalls }], events: [] },
+          response: new Response(),
+        }) as never
+      }
+      if (path === '/me/pupil-home') {
+        homeCalls++
+        return Promise.resolve({
+          data: {
+            home: useSession.getState().home,
+            garden: useSession.getState().garden,
+            tasks: { timezone: 'Asia/Shanghai', reviewCount: 0, checkedIn: [], inactive: [], weakWords: [], stats: { words: [], wrongWords: [], accuracy: null, responseMs: null, leaves: 0 }, tasks: [] },
+            dictations: [],
+          },
+          response: new Response(),
+        }) as never
+      }
+      return Promise.resolve({ data: {}, response: new Response() }) as never
+    })
+
+    vi.spyOn(api, 'POST').mockImplementation((path: string) => {
+      if (path === '/me/attempts:batch') {
+        return Promise.resolve({
+          data: { acceptedIds: ['att-late-1'], duplicateIds: [], rejected: [], wordStates: [] },
+          response: new Response(),
+        }) as never
+      }
+      return Promise.resolve({ data: {}, response: new Response() }) as never
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <WordBankTab index={null} />
+        <StudyRecordTab index={null} />
+        <PupilHomePage />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId('bank-tricky-count').textContent).toContain('错词 1'))
+    const beforeLog = logCalls
+    const beforeHome = homeCalls
+
+    // Simulate a queued late attempt being delivered when network returns
+    await storeAttempt('stu1', {
+      id: 'att-late-1',
+      wordId: 'w-blossom',
+      unitId: 'u1',
+      context: 'practice',
+      activity: 'MC_listen_spelling',
+      correct: true,
+      hintsUsed: 0,
+      answer: 'blossom',
+      responseMs: 600,
+      clientTs: new Date().toISOString(),
+    })
+    await act(async () => {
+      await flushOutbox('stu1')
+    })
+
+    await waitFor(() => expect(screen.getByTestId('bank-tricky-count').textContent).toContain('错词 0'))
+    await waitFor(() => expect(logCalls).toBeGreaterThan(beforeLog))
+    await waitFor(() => expect(homeCalls).toBeGreaterThan(beforeHome))
+    await resetOutboxForTests()
+  })
+
+  it('Repair 3: month change clears old figures at once and rapid double turn keeps the last requested month', async () => {
+    let resolveNov!: (v: unknown) => void
+    let resolveOct!: (v: unknown) => void
+    const novP = new Promise((r) => { resolveNov = r })
+    const octP = new Promise((r) => { resolveOct = r })
+    let failNext = false
+
+    vi.spyOn(api, 'GET').mockImplementation((path: string, opts?: { params?: { query?: { month?: string } } }) => {
+      if (path !== '/me/study-log') return Promise.resolve({ data: {}, response: new Response() }) as never
+      const m = opts?.params?.query?.month ?? ''
+      if (failNext) return Promise.reject(new Error('offline'))
+      if (m.endsWith('-12')) {
+        return Promise.resolve({
+          data: { month: m, totalDays: 30, days: Array.from({ length: 19 }, (_, k) => ({ date: `${m}-${String(k + 1).padStart(2, '0')}`, level: 'normal', leavesEarned: 1 })), events: [] },
+          response: new Response(),
+        }) as never
+      }
+      if (m.endsWith('-11')) return novP as never
+      if (m.endsWith('-10')) return octP as never
+      return Promise.resolve({ data: { month: m, totalDays: 30, days: [], events: [] }, response: new Response() }) as never
+    })
+
+    render(
+      <MemoryRouter>
+        <StudyRecordTab index={null} />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText(/12 月点亮/)).toBeTruthy()
+    expect(document.querySelector('[role="grid"] [role="row"] [role="gridcell"]')).toBeTruthy()
+
+    // Rapid double turn: Dec -> Nov -> Oct; old Dec figures vanish immediately
+    fireEvent.click(screen.getByRole('button', { name: '上个月' }))
+    expect(screen.queryByText(/点亮/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '上个月' }))
+
+    // Oct finishes first, then stale Nov resolves later -> Oct MUST win!
+    await act(async () => {
+      resolveOct({
+        data: { month: '2026-10', totalDays: 30, days: [{ date: '2026-10-05', level: 'normal', leavesEarned: 2 }], events: [{ date: '2026-10-05', type: 'read', unitId: 'u1' }] },
+        response: new Response(),
+      })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/10 月点亮/)).toBeTruthy()
+
+    await act(async () => {
+      resolveNov({
+        data: { month: '2026-11', totalDays: 30, days: Array.from({ length: 11 }, (_, k) => ({ date: `2026-11-${String(k + 1).padStart(2, '0')}`, level: 'normal', leavesEarned: 1 })), events: [] },
+        response: new Response(),
+      })
+      await Promise.resolve()
+    })
+    expect(screen.getByText(/10 月点亮/)).toBeTruthy()
+    expect(screen.queryByText(/11 月点亮/)).toBeNull()
+
+    // Turning offline to September clears October's banner and shows retry error (never "9 月点亮 1 天")
+    failNext = true
+    fireEvent.click(screen.getByRole('button', { name: '上个月' }))
+    expect(await screen.findByText('学习记录暂时没加载出来')).toBeTruthy()
+    expect(screen.queryByText(/点亮/)).toBeNull()
+  })
+
+  it('Repair 4: Album without garden data shows loading or retry error — never stage 0, 0 片, or 换一颗芽', () => {
+    vi.spyOn(api, 'GET').mockResolvedValue({ data: { items: [] }, response: new Response() } as never)
+
+    useSession.setState({ garden: null, gardenLoaded: false, gardenError: false })
+    const { rerender } = render(
+      <MemoryRouter>
+        <SproutAlbumSection />
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('sprout-album-loading')).toBeTruthy()
+    expect(screen.queryByText(/0 片/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /换一颗芽/ })).toBeNull()
+    expect(screen.queryByText(/1 \/ 6/)).toBeNull()
+
+    // Simulate 503 on /me/garden
+    useSession.setState({ garden: null, gardenLoaded: true, gardenError: true })
+    rerender(
+      <MemoryRouter>
+        <SproutAlbumSection />
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('sprout-album-error')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '再试一次' })).toBeTruthy()
+    expect(screen.queryByText(/0 片/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /换一颗芽/ })).toBeNull()
+  })
+
+  it('Repair 5: Word drawer manages focus, traps Tab under veil, closes on Esc back to card, and speaker handles Enter alone', async () => {
+    const origMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      media: '(max-width: 1023px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia
+
+    vi.spyOn(api, 'GET').mockImplementation((path: string) => {
+      if (path === '/me/word-bank') {
+        return Promise.resolve({
+          data: {
+            summary: { total: 1, mastered: 0, consolidating: 0, tricky: 1 },
+            items: [
+              {
+                wordId: 'w-blossom',
+                unitId: 'u1',
+                bookId: 'b1',
+                text: 'blossom',
+                pos: 'n.',
+                zh: '花朵',
+                status: 'tricky',
+                wrongCount: 1,
+                totalCount: 2,
+                firstLearnedAt: '2026-12-20T09:00:00Z',
+                nextReviewAt: null,
+                hasLeaf: true,
+              },
+            ],
+          },
+          response: new Response(),
+        }) as never
+      }
+      if (path === '/me/word-bank/{wordId}/history') {
+        return Promise.resolve({
+          data: { totalAttempts: 2, correctCount: 1, wrongCount: 1, firstLearnedAt: '2026-12-20T09:00:00Z', nextReviewAt: null, events: [] },
+          response: new Response(),
+        }) as never
+      }
+      return Promise.resolve({ data: {}, response: new Response() }) as never
+    })
+
+    try {
+      render(
+        <MemoryRouter>
+          <WordBankTab index={null} />
+        </MemoryRouter>,
+      )
+
+      const card = (await screen.findByText('blossom')).closest('[data-bank-word="w-blossom"]') as HTMLElement
+      const spk = card.querySelector('button[aria-label="听 blossom 读音"]') as HTMLButtonElement
+
+      // Pressing Enter on the loudspeaker button must NOT bubble to open the drawer
+      spk.focus()
+      fireEvent.keyDown(spk, { key: 'Enter' })
+      expect(screen.queryByTestId('word-history-drawer')).toBeNull()
+
+      // Pressing Enter on the card opens the dialog and moves focus into it
+      card.focus()
+      fireEvent.keyDown(card, { key: 'Enter' })
+      const drawer = await screen.findByRole('dialog')
+      await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true))
+
+      // Tab wraps strictly inside the dialog when overlay veil is active
+      const practiceBtn = screen.getByRole('button', { name: /现在练这个词/ })
+      practiceBtn.focus()
+      fireEvent.keyDown(document, { key: 'Tab' })
+      expect(drawer.contains(document.activeElement)).toBe(true)
+
+      // Escape closes the drawer and returns focus cleanly to the card
+      fireEvent.keyDown(document, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(card))
+    } finally {
+      window.matchMedia = origMatchMedia
+    }
+  })
+
+  it('Repair 6: /collection lets 学习记录 work, arrow keys switch Growth & Ranking tabs, and mid-practice reload resumes cursor', async () => {
+    vi.spyOn(api, 'GET').mockImplementation((path: string) => {
+      if (path === '/me/study-log') {
+        return Promise.resolve({ data: { month: '2026-12', totalDays: 0, days: [], events: [] }, response: new Response() }) as never
+      }
+      if (path === '/me/word-bank') {
+        return Promise.resolve({ data: { summary: { total: 0, mastered: 0, consolidating: 0, tricky: 0 }, items: [] }, response: new Response() }) as never
+      }
+      return Promise.resolve({ data: { items: [] }, response: new Response() }) as never
+    })
+
+    // 1. Old /collection route (<GrowthPage defaultTab="album" />) lets 学习记录 work + Arrow keys switch tabs
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/collection']}>
+        <Routes>
+          <Route path="/collection" element={<GrowthPage defaultTab="album" />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByTestId('sprout-album-tab')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: '学习记录' }))
+    expect(await screen.findByTestId('study-record-tab')).toBeTruthy()
+
+    // ArrowRight moves focus & selection from 学习记录 -> 单词银行
+    const recordTab = screen.getByRole('tab', { name: '学习记录' })
+    recordTab.focus()
+    fireEvent.keyDown(recordTab, { key: 'ArrowRight' })
+    expect(await screen.findByTestId('word-bank-empty')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: /单词银行/ }))
+    unmount()
+
+    // 2. Arrow keys on ClassRankingCard tabs
+    const { unmount: unmountRank } = render(
+      <ClassRankingCard
+        unitRanking={{ rankEnabled: true, threshold: 3, visible: false, top: [], place: null, accuracy: 90, change: null }}
+        unitTitle="Unit 1"
+        weeklyRanking={{ rankEnabled: true, threshold: 3, visible: false, top: [], myWords: 5, myPlace: null, deltaFromLastWeek: 0 }}
+        displayName="林知夏"
+        sproutKind="sprout2"
+      />,
+    )
+    const unitTab = screen.getByRole('tab', { name: '单元正确率' })
+    unitTab.focus()
+    fireEvent.keyDown(unitTab, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: '本周新词' }).getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: '本周新词' }))
+    unmountRank()
+
+    // 3. Reloading mid-practice resumes at cursor 1 (2 / 2) without re-asking item 1
+    saveBankPracticeQueue({
+      studentId: 'stu1',
+      sessionId: 'sess-resume',
+      words: [{ unitId: 'u1', wordId: 'w-blossom' }],
+      title: '错词练习',
+      repeat: 2,
+      cursor: 1,
+      missed: 0,
+      best: 1,
+      combo: 1,
+      basketWordIds: [],
+      phase: 'quiz',
+      relearnCursor: 0,
+    })
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/review',
+            search: '?practice=bank&return=%2Fgrowth%3Ftab%3Dbank',
+            state: {
+              studentId: 'stu1',
+              sessionId: 'sess-resume',
+              practiceWords: [{ unitId: 'u1', wordId: 'w-blossom' }],
+              title: '错词练习',
+              repeat: 2,
+            },
+          },
+        ]}
+      >
+        <Routes>
+          <Route path="/review" element={<ReviewPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('2 / 2')).toBeTruthy()
   })
 })

@@ -4,6 +4,8 @@ import {
   BANK_PRACTICE_CONTEXT,
   clearBankPracticeQueue,
   loadBankPracticeQueue,
+  saveBankPracticeQueue,
+  type BankPracticePhase,
   type BankPracticeQueue,
 } from './bankPractice'
 import { AnimatePresence, motion } from 'motion/react'
@@ -24,6 +26,16 @@ type Phase = 'quiz' | 'basket' | 'relearn' | 'done'
 type Entry = { w: Word; pack: Pack }
 type QuizItem = Entry & { mc: MCType }
 
+type LoadedData = {
+  studentId: string
+  items: QuizItem[]
+  carried: Entry[]
+  title: string
+  isBankPractice: boolean
+  bankQueue: BankPracticeQueue | null
+  initialBasket: Entry[]
+}
+
 /**
  * 每日复习 (spec 7.3–7.5). The list is generated, ordered and capped by the server
  * (GET /me/review/today); words still waiting to be relearned (GET /me/relearn) join the
@@ -33,40 +45,89 @@ export function ReviewPage() {
   const { back, to } = usePupilBack()
   const location = useLocation()
   const studentId = useSession((s) => s.student?.id)
-  const [data, setData] = useState<{ items: QuizItem[]; carried: Entry[]; title: string; isBankPractice: boolean } | null>(null)
+  const [data, setData] = useState<LoadedData | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const statePractice = location.state as { practiceWords?: BankPracticeQueue['words']; title?: string; repeat?: number } | null
+  const statePractice = location.state as {
+    studentId?: string
+    sessionId?: string
+    practiceWords?: BankPracticeQueue['words']
+    title?: string
+    repeat?: number
+  } | null
+  // History entries belong strictly to the pupil who started them; ignore foreign or un-owned state.
+  const ownedStatePractice =
+    studentId && statePractice?.studentId === studentId && statePractice.practiceWords?.length
+      ? statePractice
+      : null
   const isBankMode =
-    Boolean(statePractice?.practiceWords?.length) ||
+    Boolean(ownedStatePractice) ||
     new URLSearchParams(location.search).get('practice') === 'bank'
 
   useEffect(() => {
     if (!studentId) return
     let alive = true
+    setData(null)
+    setError(null)
     void (async () => {
       try {
         await flushAttempts() // so earlier answers are reflected in the list
         if (!alive) return
 
-        // Custom Word Bank practice (e.g. 练错词 or single word practice)
+        // Custom Word Bank practice (strictly scoped to THIS studentId; resumes cursor on reload!)
         if (isBankMode) {
-          const queue: BankPracticeQueue | null = statePractice?.practiceWords?.length
-            ? {
-                words: statePractice.practiceWords,
-                title: statePractice.title ?? '错词练习',
-                repeat: statePractice.repeat ?? 2,
+          const stored = loadBankPracticeQueue(studentId)
+          let queue: BankPracticeQueue | null = null
+          if (ownedStatePractice) {
+            if (stored && ownedStatePractice.sessionId && stored.sessionId === ownedStatePractice.sessionId) {
+              queue = stored
+            } else {
+              queue = {
+                studentId,
+                sessionId: ownedStatePractice.sessionId ?? `${Date.now()}`,
+                words: ownedStatePractice.practiceWords!,
+                title: ownedStatePractice.title ?? '错词练习',
+                repeat: ownedStatePractice.repeat ?? 2,
+                cursor: 0,
+                missed: 0,
+                best: 0,
+                combo: 0,
+                basketWordIds: [],
+                phase: 'quiz',
+                relearnCursor: 0,
               }
-            : loadBankPracticeQueue()
+              saveBankPracticeQueue(queue)
+            }
+          } else {
+            queue = stored
+          }
 
           if (!queue || queue.words.length === 0) {
-            if (alive) setData({ items: [], carried: [], title: '错词练习', isBankPractice: true })
+            if (alive) {
+              setData({
+                studentId,
+                items: [],
+                carried: [],
+                title: '错词练习',
+                isBankPractice: true,
+                bankQueue: null,
+                initialBasket: [],
+              })
+            }
             return
           }
 
           const unitIds = [...new Set(queue.words.map((x) => x.unitId))]
           const packs = new Map<string, Pack>()
-          await Promise.all(unitIds.map(async (u) => packs.set(u, await loadPack(u))))
+          const settled = await Promise.allSettled(
+            unitIds.map(async (u) => {
+              const p = await loadPack(u)
+              packs.set(u, p)
+            }),
+          )
+          if (packs.size === 0 && settled.some((s) => s.status === 'rejected')) {
+            throw new Error('这组词的教材内容暂时没加载出来，请返回单词银行重试。')
+          }
           await Promise.all([...packs.values()].flatMap((p) => [preload(packAudioUrls(p)), preloadImages(packImageUrls(p))]))
 
           const baseEntries = queue.words
@@ -84,7 +145,19 @@ export function ReviewPage() {
               items.push({ ...e, mc: MC_TYPES[(idx + pass) % 3] })
             })
           }
-          if (alive) setData({ items, carried: [], title: queue.title, isBankPractice: true })
+          const basketSet = new Set(queue.basketWordIds ?? [])
+          const initialBasket = baseEntries.filter((e) => basketSet.has(e.w.id))
+          if (alive) {
+            setData({
+              studentId,
+              items,
+              carried: [],
+              title: queue.title,
+              isBankPractice: true,
+              bankQueue: queue,
+              initialBasket,
+            })
+          }
           return
         }
 
@@ -107,7 +180,17 @@ export function ReviewPage() {
           })
           .filter((x): x is QuizItem => x !== null)
         const carried = relearn.items.map((x) => entry(x.unitId, x.wordId)).filter((x): x is Entry => x !== null)
-        if (alive) setData({ items, carried, title: '今日复习', isBankPractice: false })
+        if (alive) {
+          setData({
+            studentId,
+            items,
+            carried,
+            title: '今日复习',
+            isBankPractice: false,
+            bankQueue: null,
+            initialBasket: [],
+          })
+        }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : '加载失败')
       }
@@ -117,7 +200,7 @@ export function ReviewPage() {
       stopAudio()
       void flushAttempts()
     }
-  }, [studentId, isBankMode, statePractice])
+  }, [studentId, isBankMode, ownedStatePractice])
   if (error)
     return (
       <div className="paper h-full flex flex-col items-center justify-center gap-4">
@@ -126,7 +209,7 @@ export function ReviewPage() {
         <Button tone="white" onClick={back}>{to.startsWith('/growth') ? '回到成长' : '回到首页'}</Button>
       </div>
     )
-  if (!data)
+  if (!data || data.studentId !== studentId)
     return (
       <div className="paper h-full flex items-center justify-center">
         <Mascot size={140} mood="think" />
@@ -134,13 +217,16 @@ export function ReviewPage() {
     )
   return (
     <ReviewSession
+      key={`${data.studentId}-${data.bankQueue?.sessionId ?? 'review'}`}
       items={data.items}
       carried={data.carried}
       title={data.title}
       isBankPractice={data.isBankPractice}
+      bankQueue={data.bankQueue}
+      initialBasket={data.initialBasket}
       backLabel={data.isBankPractice ? '回到单词银行' : '回到首页'}
       onExit={() => {
-        if (data.isBankPractice) clearBankPracticeQueue()
+        if (data.isBankPractice) clearBankPracticeQueue(data.studentId)
         back()
       }}
     />
@@ -152,6 +238,8 @@ function ReviewSession({
   carried,
   title,
   isBankPractice,
+  bankQueue,
+  initialBasket,
   backLabel,
   onExit,
 }: {
@@ -159,19 +247,59 @@ function ReviewSession({
   carried: Entry[]
   title: string
   isBankPractice: boolean
+  bankQueue: BankPracticeQueue | null
+  initialBasket: Entry[]
   backLabel: string
   onExit: () => void
 }) {
   const record = useSession((s) => s.record)
   const allDone = useSession((s) => s.home?.review.allDone)
-  const [missed, setMissed] = useState(0)
-  const [i, setI] = useState(0)
-  const [combo, setCombo] = useState(0)
-  const [best, setBest] = useState(0)
-  const [basket, setBasket] = useState<Entry[]>([])
-  const [phase, setPhase] = useState<Phase>(items.length > 0 ? 'quiz' : carried.length > 0 ? 'basket' : 'done')
-  const [ri, setRi] = useState(0)
+  const resumeCursor = bankQueue ? Math.min(items.length, Math.max(0, bankQueue.cursor ?? 0)) : 0
+  const initialPhase: Phase = (() => {
+    if (bankQueue) {
+      if (bankQueue.phase === 'done') return 'done'
+      if (bankQueue.phase === 'relearn' && initialBasket.length > 0) return 'relearn'
+      if (bankQueue.phase === 'basket' && initialBasket.length > 0) return 'basket'
+      if (resumeCursor < items.length) return 'quiz'
+      return initialBasket.length > 0 ? 'basket' : 'done'
+    }
+    return items.length > 0 ? 'quiz' : carried.length > 0 ? 'basket' : 'done'
+  })()
+
+  const [missed, setMissed] = useState(bankQueue?.missed ?? 0)
+  const [i, setI] = useState(resumeCursor)
+  const [combo, setCombo] = useState(bankQueue?.combo ?? 0)
+  const [best, setBest] = useState(bankQueue?.best ?? 0)
+  const [basket, setBasket] = useState<Entry[]>(initialBasket)
+  const [phase, setPhase] = useState<Phase>(initialPhase)
+  const [ri, setRi] = useState(bankQueue ? Math.min(Math.max(0, initialBasket.length - 1), bankQueue.relearnCursor ?? 0) : 0)
   const [burst, setBurst] = useState(0)
+
+  const persistProgress = (patch: {
+    cursor: number
+    missed: number
+    best: number
+    combo: number
+    basketEntries: Entry[]
+    phase: BankPracticePhase
+    relearnCursor: number
+  }) => {
+    if (!isBankPractice || !bankQueue) return
+    if (patch.phase === 'done') {
+      clearBankPracticeQueue(bankQueue.studentId)
+      return
+    }
+    saveBankPracticeQueue({
+      ...bankQueue,
+      cursor: patch.cursor,
+      missed: patch.missed,
+      best: patch.best,
+      combo: patch.combo,
+      basketWordIds: patch.basketEntries.map((e) => e.w.id),
+      phase: patch.phase,
+      relearnCursor: patch.relearnCursor,
+    })
+  }
 
   const didReview = items.length > 0 || carried.length > 0 || (!isBankPractice && allDone === true)
   const item = items[i]
@@ -224,23 +352,45 @@ function ReviewSession({
                     answer,
                     responseMs: ms,
                   })
-                  if (ok) {
-                    setCombo((c) => {
-                      setBest((b) => Math.max(b, c + 1))
-                      return c + 1
-                    })
-                    setBurst(i + 1)
-                  } else {
-                    setCombo(0)
-                    setMissed((m) => m + 1)
-                    setBasket((b) => (b.some((x) => x.w.id === item.w.id) ? b : [...b, { w: item.w, pack: item.pack }]))
-                  }
-                  if (i + 1 >= items.length) {
+                  const nextCombo = ok ? combo + 1 : 0
+                  const nextBest = Math.max(best, nextCombo)
+                  const nextMissed = ok ? missed : missed + 1
+                  const nextBasket =
+                    ok || basket.some((x) => x.w.id === item.w.id) ? basket : [...basket, { w: item.w, pack: item.pack }]
+                  setCombo(nextCombo)
+                  setBest(nextBest)
+                  setMissed(nextMissed)
+                  setBasket(nextBasket)
+                  if (ok) setBurst(i + 1)
+
+                  const nextCursor = i + 1
+                  if (nextCursor >= items.length) {
                     void flushAttempts()
-                    const left = basket.length + (ok ? 0 : 1) + carried.length
-                    setPhase(left > 0 ? 'basket' : 'done')
+                    const left = nextBasket.length + carried.length
+                    const nextPhase: Phase = left > 0 ? 'basket' : 'done'
+                    setPhase(nextPhase)
+                    persistProgress({
+                      cursor: nextCursor,
+                      missed: nextMissed,
+                      best: nextBest,
+                      combo: nextCombo,
+                      basketEntries: nextBasket,
+                      phase: nextPhase,
+                      relearnCursor: 0,
+                    })
                     if (left === 0) sfx('win')
-                  } else setI(i + 1)
+                  } else {
+                    setI(nextCursor)
+                    persistProgress({
+                      cursor: nextCursor,
+                      missed: nextMissed,
+                      best: nextBest,
+                      combo: nextCombo,
+                      basketEntries: nextBasket,
+                      phase: 'quiz',
+                      relearnCursor: 0,
+                    })
+                  }
                 }}
               />
             </motion.div>
@@ -259,7 +409,22 @@ function ReviewSession({
               ))}
             </div>
             <p className="text-ink-soft inline-flex items-center gap-1"><Icon name="basket" size={20} />“再学一次”篮子</p>
-            <Button tone="grass" size="lg" onClick={() => setPhase('relearn')}>
+            <Button
+              tone="grass"
+              size="lg"
+              onClick={() => {
+                setPhase('relearn')
+                persistProgress({
+                  cursor: items.length,
+                  missed,
+                  best,
+                  combo,
+                  basketEntries: basket,
+                  phase: 'relearn',
+                  relearnCursor: 0,
+                })
+              }}
+            >
               开始 →
             </Button>
           </motion.div>
@@ -276,8 +441,28 @@ function ReviewSession({
                 void flushAttempts()
                 if (ri + 1 >= fullBasket.length) {
                   setPhase('done')
+                  persistProgress({
+                    cursor: items.length,
+                    missed,
+                    best,
+                    combo,
+                    basketEntries: basket,
+                    phase: 'done',
+                    relearnCursor: fullBasket.length,
+                  })
                   sfx('win')
-                } else setRi(ri + 1)
+                } else {
+                  setRi(ri + 1)
+                  persistProgress({
+                    cursor: items.length,
+                    missed,
+                    best,
+                    combo,
+                    basketEntries: basket,
+                    phase: 'relearn',
+                    relearnCursor: ri + 1,
+                  })
+                }
               }}
             />
           </div>

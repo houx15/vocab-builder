@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
@@ -10,6 +10,8 @@ import { StudyRecordTab } from './StudyRecordTab'
 import { WordBankTab } from './WordBankTab'
 
 export type GrowthTab = 'record' | 'bank' | 'album'
+
+const TAB_ORDER: readonly GrowthTab[] = ['record', 'bank', 'album']
 
 function parseTab(raw: string | null, fallback: GrowthTab): GrowthTab {
   if (raw === 'record' || raw === 'bank' || raw === 'album') return raw
@@ -25,9 +27,15 @@ function parseTab(raw: string | null, fallback: GrowthTab): GrowthTab {
 export function GrowthPage({ defaultTab = 'record' }: { defaultTab?: GrowthTab }) {
   const [params, setParams] = useSearchParams()
   const tab = parseTab(params.get('tab'), defaultTab)
+  const studentId = useSession((s) => s.student?.id)
   const garden = useSession((s) => s.garden)
   const [index, setIndex] = useState<ContentIndex | null>(null)
-  const [bankTotal, setBankTotal] = useState<number | null>(null)
+  const [bankSummary, setBankSummary] = useState<{ studentId: string; total: number } | null>(null)
+  const tabRefs = useRef<Record<GrowthTab, HTMLButtonElement | null>>({
+    record: null,
+    bank: null,
+    album: null,
+  })
 
   useEffect(() => {
     let live = true
@@ -41,11 +49,35 @@ export function GrowthPage({ defaultTab = 'record' }: { defaultTab?: GrowthTab }
     return () => {
       live = false
     }
-  }, [])
+  }, [studentId])
 
   const selectTab = (next: GrowthTab) => {
-    setParams(next === 'record' ? {} : { tab: next }, { replace: true })
+    setParams(next === 'record' && defaultTab === 'record' ? {} : { tab: next }, { replace: true })
   }
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, current: GrowthTab) => {
+    const idx = TAB_ORDER.indexOf(current)
+    let nextIdx = -1
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TAB_ORDER.length
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = TAB_ORDER.length - 1
+    if (nextIdx === -1) return
+    e.preventDefault()
+    const nextTab = TAB_ORDER[nextIdx]
+    selectTab(nextTab)
+    tabRefs.current[nextTab]?.focus()
+  }
+
+  const bankTotal = bankSummary && bankSummary.studentId === studentId ? bankSummary.total : null
+
+  const handleBankSummaryChange = useCallback(
+    (total: number) => {
+      if (!studentId) return
+      setBankSummary((prev) => (prev && prev.studentId === studentId && prev.total === total ? prev : { studentId, total }))
+    },
+    [studentId],
+  )
 
   return (
     <StudentShell>
@@ -65,20 +97,26 @@ export function GrowthPage({ defaultTab = 'record' }: { defaultTab?: GrowthTab }
 
           <div className="growth-tabs" role="tablist" aria-label="成长分区">
             <button
+              ref={(el) => { tabRefs.current.record = el }}
               type="button"
               role="tab"
               aria-selected={tab === 'record'}
+              tabIndex={tab === 'record' ? 0 : -1}
               onClick={() => selectTab('record')}
+              onKeyDown={(e) => onTabKeyDown(e, 'record')}
               className={`growth-tab ${tab === 'record' ? 'active' : ''}`}
             >
               <Icon name="calendar" size={15} />
               <span>学习记录</span>
             </button>
             <button
+              ref={(el) => { tabRefs.current.bank = el }}
               type="button"
               role="tab"
               aria-selected={tab === 'bank'}
+              tabIndex={tab === 'bank' ? 0 : -1}
               onClick={() => selectTab('bank')}
+              onKeyDown={(e) => onTabKeyDown(e, 'bank')}
               className={`growth-tab ${tab === 'bank' ? 'active' : ''}`}
             >
               <Icon name="bank" size={15} />
@@ -88,10 +126,13 @@ export function GrowthPage({ defaultTab = 'record' }: { defaultTab?: GrowthTab }
               )}
             </button>
             <button
+              ref={(el) => { tabRefs.current.album = el }}
               type="button"
               role="tab"
               aria-selected={tab === 'album'}
+              tabIndex={tab === 'album' ? 0 : -1}
               onClick={() => selectTab('album')}
+              onKeyDown={(e) => onTabKeyDown(e, 'album')}
               className={`growth-tab ${tab === 'album' ? 'active' : ''}`}
             >
               <Icon name="album" size={15} />
@@ -101,7 +142,7 @@ export function GrowthPage({ defaultTab = 'record' }: { defaultTab?: GrowthTab }
         </header>
 
         {tab === 'record' && <StudyRecordTab index={index} />}
-        {tab === 'bank' && <WordBankTab index={index} onSummaryChange={setBankTotal} />}
+        {tab === 'bank' && <WordBankTab index={index} onSummaryChange={handleBankSummaryChange} />}
         {tab === 'album' && <SproutAlbumSection />}
       </main>
     </StudentShell>

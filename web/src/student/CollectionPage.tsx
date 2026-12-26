@@ -7,6 +7,7 @@ import { ExceptionBuddy } from '../components/StudyArt'
 import { api, call } from '../lib/api'
 import { sfx } from '../lib/audio'
 import { assetUrl, loadIndex, loadPack, type Pack } from '../lib/content'
+import { onOutboxDelivered } from '../lib/outbox'
 import { collectionStore, useSession } from '../lib/session'
 import {
   isSproutKind,
@@ -91,8 +92,10 @@ export function CollectionPage() {
 }
 
 export function SproutAlbumSection({ standalone = false }: { standalone?: boolean }) {
+  const studentId = useSession((s) => s.student?.id)
   const home = useSession((s) => s.home)
   const garden = useSession((s) => s.garden)
+  const gardenError = useSession((s) => s.gardenError)
   const chooseSprout = useSession((s) => s.chooseSprout)
 
   const [packs, setPacks] = useState<Pack[]>([])
@@ -108,10 +111,25 @@ export function SproutAlbumSection({ standalone = false }: { standalone?: boolea
   useEffect(() => {
     void useSession.getState().loadGarden()
     void useSession.getState().loadHome()
-  }, [])
+  }, [studentId])
+
+  useEffect(() => {
+    if (!studentId) return
+    return onOutboxDelivered((sid) => {
+      if (sid === studentId) {
+        void useSession.getState().loadGarden()
+        void useSession.getState().loadHome()
+        setRetry((n) => n + 1)
+      }
+    })
+  }, [studentId])
 
   useEffect(() => {
     let active = true
+    setPacks([])
+    setMastered(new Set(collectionStore.load().exceptionWords))
+    setLoading(true)
+    setFailed(false)
     const fail = () => {
       if (active) setFailed(true)
     }
@@ -150,11 +168,38 @@ export function SproutAlbumSection({ standalone = false }: { standalone?: boolea
     return () => {
       active = false
     }
-  }, [retry])
+  }, [studentId, retry])
 
-  const kind: SproutKind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
+  // Never show stage 0, 0 leaves, or 换一颗芽 when /me/garden has not arrived!
+  if (!garden) {
+    if (gardenError) {
+      return (
+        <div role="alert" className="growth-empty-card" data-testid="sprout-album-error">
+          <div className="text-[15px] font-bold text-[var(--terra-ink)]">小芽相册暂时没加载出来</div>
+          <p className="mt-1 text-xs text-[var(--ink-soft)]">你的叶片和小芽都好好留在服务器上，不会少。</p>
+          <button
+            type="button"
+            onClick={() => {
+              void useSession.getState().loadGarden()
+              void useSession.getState().loadHome()
+            }}
+            className="pupil-note-btn primary mt-3"
+          >
+            再试一次
+          </button>
+        </div>
+      )
+    }
+    return (
+      <p role="status" className="py-6 text-sm text-[var(--ink-soft)]" data-testid="sprout-album-loading">
+        正在打开小芽相册…
+      </p>
+    )
+  }
+
+  const kind: SproutKind = isSproutKind(garden.sproutKind) ? garden.sproutKind : 'sprout2'
   const info = sproutInfo(kind)
-  const leaves = garden?.leaves ?? 0
+  const leaves = garden.leaves
   const currentStage = stageFromLeaves(leaves)
 
   const completedUnits = new Set([

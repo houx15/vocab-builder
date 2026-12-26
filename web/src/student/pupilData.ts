@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiFailure, call, type Schemas } from '../lib/api'
+import { onOutboxDelivered } from '../lib/outbox'
 import { useSession } from '../lib/session'
 
 export type TaskBoard = Schemas['TaskBoard']
@@ -68,6 +69,22 @@ export function usePupilHomeData(studentId: string | undefined) {
   const reqSeqRef = useRef(0)
   const tasksAppliedSeqRef = useRef(0)
   const dictAppliedSeqRef = useRef(0)
+  const activeStudentRef = useRef<string | undefined>(studentId)
+
+  // Reset pupil-scoped home state immediately whenever the signed-in pupil changes.
+  useEffect(() => {
+    if (activeStudentRef.current === studentId) return
+    activeStudentRef.current = studentId
+    inFlightRef.current = false
+    reqSeqRef.current++
+    tasksAppliedSeqRef.current = reqSeqRef.current
+    dictAppliedSeqRef.current = reqSeqRef.current
+    setTasksState({ status: 'loading', data: tasksCacheKey ? readCached<TaskBoard>(tasksCacheKey) : null })
+    setDictState({ status: 'loading', data: null })
+    setBundleRanking(null)
+    setWeeklyRanking(null)
+    setUsedSplitFallback(false)
+  }, [studentId, tasksCacheKey])
 
   const refresh = useCallback(
     async (opts: { force?: boolean } = {}) => {
@@ -75,6 +92,7 @@ export function usePupilHomeData(studentId: string | undefined) {
       // Codex 10: do not start a new background polling round while one is already running
       if (inFlightRef.current && !opts.force) return
 
+      const forStudent = studentId
       inFlightRef.current = true
       const seq = ++reqSeqRef.current
       setTasksState((prev) => ({ status: 'loading', data: prev.data }))
@@ -83,6 +101,7 @@ export function usePupilHomeData(studentId: string | undefined) {
       try {
         // Primary: 1 consolidated request instead of 4–5!
         const bundle = await call(api.GET('/me/pupil-home'))
+        if (activeStudentRef.current !== forStudent) return
         if (bundle && typeof bundle === 'object' && 'tasks' in bundle && 'dictations' in bundle && 'home' in bundle && 'garden' in bundle) {
           if (seq > tasksAppliedSeqRef.current) {
             tasksAppliedSeqRef.current = seq
@@ -110,6 +129,7 @@ export function usePupilHomeData(studentId: string | undefined) {
         // Unexpected shape (e.g. a unit test mock returning `{ items: [] }`): fall back cleanly
         throw new ApiFailure(404, { code: 'not_found', message: '' })
       } catch (err) {
+        if (activeStudentRef.current !== forStudent) return
         // Only fall back to split endpoints when /me/pupil-home is absent (404 / test mocks);
         // real network or 5xx errors stay discriminated error states!
         const useSplitFallback = err instanceof ApiFailure && err.status === 404
@@ -126,34 +146,33 @@ export function usePupilHomeData(studentId: string | undefined) {
 
         const tasksP = call(api.GET('/me/tasks')).then(
           (data) => {
-            // Codex 10: a slower answer is still used as long as nothing newer has landed!
-            if (seq <= tasksAppliedSeqRef.current) return
+            if (activeStudentRef.current !== forStudent || seq <= tasksAppliedSeqRef.current) return
             tasksAppliedSeqRef.current = seq
             if (tasksCacheKey) writeCached(tasksCacheKey, data)
             setTasksState({ status: 'ready', data })
           },
           () => {
-            if (seq <= tasksAppliedSeqRef.current) return
+            if (activeStudentRef.current !== forStudent || seq <= tasksAppliedSeqRef.current) return
             setTasksState((prev) => ({ status: 'error', data: prev.data }))
           },
         )
 
         const dictP = call(api.GET('/me/dictations')).then(
           (res) => {
-            if (seq <= dictAppliedSeqRef.current) return
+            if (activeStudentRef.current !== forStudent || seq <= dictAppliedSeqRef.current) return
             dictAppliedSeqRef.current = seq
             setDictState({ status: 'ready', data: res.items ?? [] })
           },
           () => {
-            if (seq <= dictAppliedSeqRef.current) return
+            if (activeStudentRef.current !== forStudent || seq <= dictAppliedSeqRef.current) return
             setDictState((prev) => ({ status: 'error', data: prev.data }))
           },
         )
 
         await Promise.all([tasksP, dictP])
-        setPollTick((n) => n + 1)
+        if (activeStudentRef.current === forStudent) setPollTick((n) => n + 1)
       } finally {
-        inFlightRef.current = false
+        if (activeStudentRef.current === forStudent) inFlightRef.current = false
       }
     },
     [studentId, tasksCacheKey],
@@ -165,15 +184,19 @@ export function usePupilHomeData(studentId: string | undefined) {
       if (document.hidden || !navigator.onLine) return
       void refresh()
     }
+    const offDelivered = onOutboxDelivered((sid) => {
+      if (sid === studentId) void refresh({ force: true })
+    })
     const timer = window.setInterval(onResume, 30_000)
     window.addEventListener('focus', onResume)
     window.addEventListener('online', onResume)
     return () => {
+      offDelivered()
       window.clearInterval(timer)
       window.removeEventListener('focus', onResume)
       window.removeEventListener('online', onResume)
     }
-  }, [refresh])
+  }, [refresh, studentId])
 
   const allReady = tasksState.status === 'ready' && dictState.status === 'ready'
   const anyLoading = tasksState.status === 'loading' || dictState.status === 'loading'

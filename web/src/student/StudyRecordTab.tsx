@@ -5,12 +5,19 @@ import { Icon } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
 import { api, call, type Schemas } from '../lib/api'
 import { useChinaToday } from '../lib/chinaDay'
+import { onOutboxDelivered } from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { effectiveMood, isSproutKind, lessonPoseUrl, sproutImageUrl, stageFromLeaves } from '../lib/sprout'
 
 type StudyLog = Schemas['StudyLog']
 type StudyDay = Schemas['StudyDay']
 type StudyEvent = Schemas['StudyEvent']
+
+interface ScopedStudyLog {
+  studentId: string
+  month: string
+  data: StudyLog
+}
 
 function shiftMonth(ym: string, delta: number): string {
   const [y, m] = ym.split('-').map(Number)
@@ -37,6 +44,7 @@ function formatDayHeading(ymd: string, todayYmd: string): string {
 }
 
 export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
+  const studentId = useSession((s) => s.student?.id)
   const garden = useSession((s) => s.garden)
   const todayYmd = useChinaToday()
   const maxMonth = todayYmd.slice(0, 7)
@@ -50,31 +58,55 @@ export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
     }
   }, [maxMonth, month])
   const [dir, setDir] = useState(0)
-  const [log, setLog] = useState<StudyLog | null>(null)
+  const [scopedLog, setScopedLog] = useState<ScopedStudyLog | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [reloadTick, setReloadTick] = useState(0)
+  const reqSeqRef = useRef(0)
+
+  // Refetch automatically whenever outbox delivers late answers for THIS pupil.
+  useEffect(() => {
+    if (!studentId) return
+    return onOutboxDelivered((sid) => {
+      if (sid === studentId) setReloadTick((n) => n + 1)
+    })
+  }, [studentId])
 
   useEffect(() => {
-    let live = true
+    if (!studentId) {
+      setScopedLog(null)
+      setLoading(false)
+      setError(false)
+      return
+    }
+    const seq = ++reqSeqRef.current
+    const forStudent = studentId
+    const forMonth = month
     setLoading(true)
     setError(false)
     setSelectedDate(null)
-    void call(api.GET('/me/study-log', { params: { query: { month } } }))
+    // Drop any response belonging to another pupil or another month immediately.
+    setScopedLog((cur) => (cur && cur.studentId === forStudent && cur.month === forMonth ? cur : null))
+
+    void call(api.GET('/me/study-log', { params: { query: { month: forMonth } } }))
       .then((res) => {
-        if (live) setLog(res)
+        if (seq !== reqSeqRef.current) return
+        setScopedLog({ studentId: forStudent, month: forMonth, data: res })
+        setError(false)
       })
       .catch(() => {
-        if (live) setError(true)
+        if (seq !== reqSeqRef.current) return
+        setScopedLog((cur) => (cur && cur.studentId === forStudent && cur.month === forMonth ? cur : null))
+        setError(true)
       })
       .finally(() => {
-        if (live) setLoading(false)
+        if (seq === reqSeqRef.current) setLoading(false)
       })
-    return () => {
-      live = false
-    }
-  }, [month, reloadTick])
+  }, [studentId, month, reloadTick])
+
+  // Only data that truly matches THIS pupil and THIS month may render.
+  const log = scopedLog && scopedLog.studentId === studentId && scopedLog.month === month ? scopedLog.data : null
 
   const unitTitleOf = (unitId?: string) => {
     if (!unitId) return ''
@@ -111,6 +143,17 @@ export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
   }, [log, dayMap, selectedDate])
 
   const meta = monthMeta(month)
+  const weeks = useMemo(() => {
+    const cells: (number | null)[] = [
+      ...Array.from({ length: meta.leadingBlanks }, () => null),
+      ...Array.from({ length: meta.totalDays }, (_, i) => i + 1),
+    ]
+    while (cells.length % 7 !== 0) cells.push(null)
+    const rows: (number | null)[][] = []
+    for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7))
+    return rows
+  }, [meta.leadingBlanks, meta.totalDays])
+
   const kind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
   const stage = stageFromLeaves(garden?.leaves ?? 0)
   const mood = garden ? effectiveMood(garden) : 'well'
@@ -123,7 +166,7 @@ export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
     setMonth(next)
   }
 
-  const hasMonthActivity = Boolean(log && log.days.length > 0)
+  const hasMonthActivity = Boolean(!error && log && log.days.length > 0)
 
   return (
     <div className="growth-record-grid" data-testid="study-record-tab">
@@ -197,35 +240,39 @@ export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
             role="grid"
             aria-label={`${meta.year}年${meta.month}月`}
           >
-            {Array.from({ length: meta.leadingBlanks }).map((_, i) => (
-              <span key={`blank-${i}`} aria-hidden="true" />
-            ))}
-            {Array.from({ length: meta.totalDays }).map((_, i) => {
-              const d = i + 1
-              const ymd = `${month}-${String(d).padStart(2, '0')}`
-              const info = dayMap.get(ymd)
-              const isToday = ymd === todayYmd
-              const isFuture = ymd > todayYmd
-              const isSelected = selectedDate === ymd
-              const clickable = Boolean(info)
+            {weeks.map((week, wi) => (
+              <div key={`w-${wi}`} role="row" className="contents">
+                {week.map((d, di) => {
+                  if (d === null) {
+                    return <span key={`blank-${wi}-${di}`} role="gridcell" aria-hidden="true" />
+                  }
+                  const ymd = `${month}-${String(d).padStart(2, '0')}`
+                  const info = dayMap.get(ymd)
+                  const isToday = ymd === todayYmd
+                  const isFuture = ymd > todayYmd
+                  const isSelected = selectedDate === ymd
+                  const clickable = Boolean(info)
 
-              return (
-                <button
-                  key={ymd}
-                  type="button"
-                  disabled={!clickable}
-                  data-cal-date={ymd}
-                  data-cal-level={info?.level ?? 'empty'}
-                  aria-pressed={isSelected}
-                  aria-label={`${meta.month}月${d}日${info ? `，学习日，获得${info.leavesEarned}片叶子` : ''}`}
-                  onClick={() => setSelectedDate((cur) => (cur === ymd ? null : ymd))}
-                  className={`growth-cal-day ${info ? info.level : ''} ${isToday ? 'today' : ''} ${isFuture ? 'future' : ''} ${isSelected ? 'selected' : ''}`}
-                >
-                  <span className="tabular-nums">{d}</span>
-                  {info && <span className="growth-cal-dot" aria-hidden="true" />}
-                </button>
-              )
-            })}
+                  return (
+                    <div key={ymd} role="gridcell" className="contents">
+                      <button
+                        type="button"
+                        disabled={!clickable}
+                        data-cal-date={ymd}
+                        data-cal-level={info?.level ?? 'empty'}
+                        aria-pressed={isSelected}
+                        aria-label={`${meta.month}月${d}日${info ? `，学习日，获得${info.leavesEarned}片叶子` : ''}`}
+                        onClick={() => setSelectedDate((cur) => (cur === ymd ? null : ymd))}
+                        className={`growth-cal-day ${info ? info.level : ''} ${isToday ? 'today' : ''} ${isFuture ? 'future' : ''} ${isSelected ? 'selected' : ''}`}
+                      >
+                        <span className="tabular-nums">{d}</span>
+                        {info && <span className="growth-cal-dot" aria-hidden="true" />}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
           </motion.div>
         </AnimatePresence>
 
