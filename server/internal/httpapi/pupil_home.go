@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"sort"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -42,11 +41,16 @@ func (s *Server) GetPupilHome(ctx context.Context, _ api.GetPupilHomeRequestObje
 		dictations = []api.Dictation{}
 	}
 
+	weekly, err := s.GetWeeklyRanking(ctx, api.GetWeeklyRankingRequestObject{})
+	if err != nil {
+		return nil, err
+	}
 	bundle := api.PupilHomeBundle{
-		Home:       home,
-		Garden:     garden,
-		Tasks:      tasks,
-		Dictations: dictations,
+		WeeklyRanking: api.WeeklyRanking(weekly.(api.GetWeeklyRanking200JSONResponse)),
+		Home:          home,
+		Garden:        garden,
+		Tasks:         tasks,
+		Dictations:    dictations,
 	}
 
 	// Pick the same rank target as the client: active rank-enabled task (unfinished first, earliest due first).
@@ -55,12 +59,13 @@ func (s *Server) GetPupilHome(ctx context.Context, _ api.GetPupilHomeRequestObje
 			Id:     targetTask,
 			UnitId: targetUnit,
 		})
-		if err == nil {
-			r := api.TaskRanking(rankResp.(api.GetTaskRanking200JSONResponse))
-			bundle.RankingTaskId = &targetTask
-			bundle.RankingUnitId = &targetUnit
-			bundle.Ranking = &r
+		if err != nil {
+			return nil, err
 		}
+		r := api.TaskRanking(rankResp.(api.GetTaskRanking200JSONResponse))
+		bundle.RankingTaskId = &targetTask
+		bundle.RankingUnitId = &targetUnit
+		bundle.Ranking = &r
 	}
 
 	return api.GetPupilHome200JSONResponse(bundle), nil
@@ -109,6 +114,5 @@ func pickRankingTarget(tasks []api.LearningTask) (uuid.UUID, string, bool) {
 		}
 
 	}
-	_ = time.Second
 	return uuid.Nil, "", false
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from '../components/Icon'
 import type { ContentIndex } from '../gen/content.zod'
@@ -15,6 +15,7 @@ import {
   writeGardenSnapshot,
 } from '../lib/sprout'
 import { hasTextbookPreview } from '../preview/available'
+import { useChinaToday } from '../lib/chinaDay'
 import { dateInTz } from '../teacher/taskFormat'
 import {
   startOrResumeUnitDictation,
@@ -22,8 +23,8 @@ import {
   useUnitRanking,
   type DictationItem,
   type LearningTask,
-  type TaskRanking,
 } from './pupilData'
+import { ClassRankingCard } from './ClassRankingCard'
 import { SproutHabitat, type HabitatMoment } from './SproutHabitat'
 import { StudentShell } from './StudentShell'
 
@@ -120,14 +121,19 @@ export function PupilHomePage() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  const { tasksState, dictState, bundleRanking, pollTick, allReady, anyLoading, anyError, refresh: refreshHomeData } =
-    usePupilHomeData(student.id)
+  const {
+    tasksState,
+    dictState,
+    bundleRanking,
+    weeklyRanking,
+    usedSplitFallback,
+    pollTick,
+    allReady,
+    anyLoading,
+    anyError,
+    refresh: refreshHomeData,
+  } = usePupilHomeData(student.id)
   const outbox = useOutboxSummary(student.id)
-  const previousPending = useRef(outbox.pendingCount)
-  useEffect(() => {
-    if (previousPending.current && !outbox.pendingCount) void refreshHomeData()
-    previousPending.current = outbox.pendingCount
-  }, [outbox.pendingCount, refreshHomeData])
   const board = tasksState.data
   const dictations = dictState.data
 
@@ -135,6 +141,8 @@ export function PupilHomePage() {
   const [startingId, setStartingId] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
   const [moment, setMoment] = useState<HabitatMoment>(null)
+  // Subscribe to China midnight rollover so 今天截止/明天截止/已过 update while the page stays open.
+  useChinaToday()
 
   // Note: usePupilHomeData loads home + garden + tasks + dictations + ranking in ONE request (/me/pupil-home).
 
@@ -276,7 +284,13 @@ export function PupilHomePage() {
     return null
   }, [activeTasks])
 
-  const ranking = useUnitRanking(rankTarget?.taskId ?? null, rankTarget?.unitId ?? null, bundleRanking, pollTick)
+  const ranking = useUnitRanking(
+    rankTarget?.taskId ?? null,
+    rankTarget?.unitId ?? null,
+    bundleRanking,
+    pollTick,
+    usedSplitFallback,
+  )
 
   const stickerCount = useMemo(() => {
     const set = new Set<string>([
@@ -287,7 +301,6 @@ export function PupilHomePage() {
   }, [home])
 
   const reviewCount = Math.max(board?.reviewCount ?? 0, (home?.review.remainingCount ?? 0) + relearnCount)
-  const reviewMinutes = Math.max(1, home?.review.estimatedMinutes ?? Math.ceil(reviewCount / 4))
 
   const hasBooks = (home?.books.length ?? 0) > 0
   const totalTaskNotes = openEntries.length + doneEntries.length
@@ -338,6 +351,18 @@ export function PupilHomePage() {
   }
 
   const rankUnitTitle = rankTarget ? unitMetaOf(index, rankTarget.unitId).title : ''
+  const sproutKind = isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'
+  const showRanking = Boolean(
+    (ranking && (ranking.rankEnabled ?? ranking.visible)) ||
+      (weeklyRanking && (weeklyRanking.rankEnabled ?? weeklyRanking.visible)),
+  )
+  const rankTaskObj = rankTarget ? activeTasks.find((t) => t.id === rankTarget.taskId) : undefined
+  const openRankUnit = rankTaskObj && rankTarget
+    ? () => {
+        const it = rankTaskObj.recipients[0]?.items.find((x) => x.unitId === rankTarget.unitId && x.module === 'learn')
+        void openTaskModule(rankTaskObj, it)
+      }
+    : undefined
 
   const renderEntry = (entry: HomeEntry) => {
     if (entry.kind === 'dictation') {
@@ -413,8 +438,8 @@ export function PupilHomePage() {
   return (
     <StudentShell>
       <main className="pupil-home" aria-label="学习首页">
-        <div className="pupil-home-grid">
-          {/* Left column (tablet/desktop): Solo Sprout Habitat + Desktop Ranking */}
+        <div className={`pupil-home-grid ${showRanking ? 'has-ranking' : ''}`}>
+          {/* Left column: Solo Sprout Habitat + Tablet Ranking (below habitat on 768..1279px) */}
           <div className="pupil-home-left">
             <SproutHabitat
               garden={garden}
@@ -424,15 +449,39 @@ export function PupilHomePage() {
               moment={moment}
             />
 
-            {/* Tablet / Desktop ranking sits directly below habitat */}
-            {ranking?.visible && (
-              <div className="hidden md:block">
-                <UnitRankingCard ranking={ranking} unitTitle={rankUnitTitle} displayName={student.displayName} />
+            {garden && garden.days > 0 && (
+              <Link to="/growth" className="pupil-growth-shortcut hidden xl:flex">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-[#e8f3e3] text-[#2f6c2a]">
+                  <Icon name="calendar" size={16} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-bold text-ink tabular-nums">累计学习 {garden.days} 天</span>
+                  {garden.streak > 1 && (
+                    <span className="block text-[11.5px] text-[var(--ink-soft)] tabular-nums">连续 {garden.streak} 天</span>
+                  )}
+                </span>
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand)]">
+                  看成长 <Icon name="arrow-right" size={12} />
+                </span>
+              </Link>
+            )}
+
+            {/* Tablet (768..1279px) ranking sits directly below habitat in the left column */}
+            {showRanking && (
+              <div className="hidden md:block xl:hidden">
+                <ClassRankingCard
+                  unitRanking={ranking}
+                  unitTitle={rankUnitTitle}
+                  weeklyRanking={weeklyRanking}
+                  displayName={student.displayName}
+                  sproutKind={sproutKind}
+                  onOpenUnitTask={openRankUnit}
+                />
               </div>
             )}
           </div>
 
-          {/* Right column: Open tasks by due date -> Sprout's daily review -> Quiet folded completed line */}
+          {/* Center/Right column: Open tasks -> (Phone ranking right after first two tasks!) -> Review -> Folded Done */}
           <div className="pupil-home-right">
             <section aria-labelledby="pupil-tasks-heading">
               <div className="pupil-tasks-head">
@@ -490,8 +539,26 @@ export function PupilHomePage() {
               )}
 
               <div className="pupil-note-list">
-                {/* 1. ALL open items first, strictly sorted by due day ascending */}
-                {openEntries.map(renderEntry)}
+                {/* 1. First two open tasks stay right at the top on phone & desktop */}
+                {openEntries.slice(0, 2).map(renderEntry)}
+
+                {/* Phone ranking sits right after the first two tasks — NEVER at the bottom! */}
+                {showRanking && (
+                  <div className="md:hidden">
+                    <ClassRankingCard
+                      unitRanking={ranking}
+                      unitTitle={rankUnitTitle}
+                      weeklyRanking={weeklyRanking}
+                      displayName={student.displayName}
+                      sproutKind={sproutKind}
+                      variant="phone"
+                      onOpenUnitTask={openRankUnit}
+                    />
+                  </div>
+                )}
+
+                {/* Remaining open tasks (if more than 2) */}
+                {openEntries.slice(2).map(renderEntry)}
 
                 {/* 2. Empty state ONLY when BOTH tasks AND dictations succeeded and there are no open items */}
                 {allReady && openEntries.length === 0 && (
@@ -518,12 +585,11 @@ export function PupilHomePage() {
                 )}
               </div>
 
-              {/* 3. Sprout's own daily review line — directly below open tasks (visible above fold on phone with <= 2 open tasks!) */}
+              {/* 3. Sprout's own daily review line */}
               {reviewCount > 0 && (
                 <div className="pupil-review-line mt-2.5">
                   <div className="min-w-0">
                     <div className="text-[14px] font-bold text-ink">芽芽的今日复习 · {reviewCount} 词</div>
-                    <div className="text-xs text-[var(--ink-soft)]">约 {reviewMinutes} 分钟</div>
                   </div>
                   <Link state={{ from: '/home' }} to="/review" className="pupil-note-btn soft shrink-0">
                     去浇水
@@ -546,13 +612,6 @@ export function PupilHomePage() {
               )}
             </section>
 
-            {/* Phone ranking stands UNDER the tasks (never pushing first task below the fold!) */}
-            {ranking?.visible && (
-              <div className="mt-3 md:hidden">
-                <UnitRankingCard ranking={ranking} unitTitle={rankUnitTitle} displayName={student.displayName} />
-              </div>
-            )}
-
             {/* Quiet phone account footer at the bottom of scroll (zero chrome above fold) */}
             <div className="mt-5 flex items-center justify-between border-t border-[var(--line)] pt-3 text-xs text-[var(--ink-muted)] md:hidden">
               <span>
@@ -560,13 +619,27 @@ export function PupilHomePage() {
               </span>
               <button
                 type="button"
-                onClick={() => void logout().then(() => navigate('/login'))}
+                onClick={() => void logout().then(() => navigate('/login', { replace: true }))}
                 className="font-semibold text-[var(--ink-soft)] hover:text-ink"
               >
                 退出登录
               </button>
             </div>
           </div>
+
+          {/* Computer (>= 1280px, 1440): dedicated third column for the sunlit ranking! */}
+          {showRanking && (
+            <div className="pupil-home-rank hidden xl:block">
+              <ClassRankingCard
+                unitRanking={ranking}
+                unitTitle={rankUnitTitle}
+                weeklyRanking={weeklyRanking}
+                displayName={student.displayName}
+                sproutKind={sproutKind}
+                onOpenUnitTask={openRankUnit}
+              />
+            </div>
+          )}
         </div>
       </main>
     </StudentShell>
@@ -629,60 +702,5 @@ function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string
         {done ? '看卷面' : '开始'}
       </Link>
     </article>
-  )
-}
-
-function UnitRankingCard({
-  ranking,
-  unitTitle,
-  displayName,
-}: {
-  ranking: TaskRanking
-  unitTitle: string
-  displayName: string
-}) {
-  if (!ranking.visible) return null
-  const inTop = ranking.place != null && ranking.top.some((t) => t.place === ranking.place && t.nickname === displayName)
-  const shortUnit = unitTitle.split(/\s+/).slice(0, 2).join(' ')
-
-  return (
-    <section className="ranking-card" aria-label="单元正确率榜">
-      <div className="ranking-head">
-        <span className="inline-flex items-center gap-1.5 font-bold text-ink">
-          <Icon name="laurel" size={16} className="text-[var(--brand)]" />
-          单元正确率榜
-        </span>
-        {shortUnit && <span className="text-xs text-[var(--ink-muted)]">{shortUnit}</span>}
-      </div>
-
-      <ol className="ranking-list">
-        {ranking.top.slice(0, 3).map((row) => {
-          const isMe = ranking.place === row.place && row.nickname === displayName
-          return (
-            <li key={`${row.place}-${row.nickname}`} className={`ranking-row ${isMe ? 'me' : ''}`}>
-              <span className={`ranking-medal place-${row.place}`}>{row.place}</span>
-              <span className="min-w-0 flex-1 truncate font-semibold text-ink">
-                {isMe ? `你（${row.nickname}）` : row.nickname}
-              </span>
-              {isMe && ranking.change != null && ranking.change > 0 && (
-                <span className="text-xs font-bold text-[var(--brand)] tabular-nums">+{Math.round(ranking.change)}%</span>
-              )}
-              <span className="font-bold text-ink tabular-nums">{Math.round(row.accuracy)}%</span>
-            </li>
-          )
-        })}
-      </ol>
-
-      {!inTop && ranking.place != null && ranking.accuracy != null && (
-        <div className="ranking-me-row">
-          <span className="ranking-medal place-me">{ranking.place}</span>
-          <span className="min-w-0 flex-1 truncate font-bold text-ink">你（{displayName}）</span>
-          {ranking.change != null && ranking.change > 0 && (
-            <span className="text-xs font-bold text-[var(--brand)] tabular-nums">+{Math.round(ranking.change)}%</span>
-          )}
-          <span className="font-bold text-ink tabular-nums">{Math.round(ranking.accuracy)}%</span>
-        </div>
-      )}
-    </section>
   )
 }

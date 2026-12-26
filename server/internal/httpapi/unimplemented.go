@@ -318,3 +318,18 @@ func (Unimplemented) TaskWordGrid(context.Context, api.TaskWordGridRequestObject
 func (Unimplemented) MarkingQueue(context.Context, api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+func (Unimplemented) GetStudyLog(context.Context, api.GetStudyLogRequestObject) (api.GetStudyLogResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetWordBank(context.Context, api.GetWordBankRequestObject) (api.GetWordBankResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetWordHistory(context.Context, api.GetWordHistoryRequestObject) (api.GetWordHistoryResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (Unimplemented) GetWeeklyRanking(context.Context, api.GetWeeklyRankingRequestObject) (api.GetWeeklyRankingResponseObject, error) {
+	return nil, ErrNotImplemented
+}

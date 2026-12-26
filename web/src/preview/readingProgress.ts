@@ -67,10 +67,19 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
     let alive = true
     setReady(false)
     const restore = async () => {
-      const remote = taskId
-        ? (await call(api.GET('/me/tasks')).catch(() => null))?.tasks.find(t => t.id === taskId)
+      let remoteLoaded = false
+      let remote: unknown
+      if (taskId) {
+        const board = await call(api.GET('/me/tasks')).catch(() => null)
+        remoteLoaded = board !== null
+        remote = board?.tasks
+          .find(t => t.id === taskId)
           ?.recipients[0]?.items.find(it => it.unitId === unit && it.module === 'read')?.position?.reading
-        : useSession.getState().home?.units.find(u => u.unitId === unit)?.position?.reading
+      } else {
+        const home = useSession.getState().home
+        remoteLoaded = home !== null
+        remote = home?.units.find(u => u.unitId === unit)?.position?.reading
+      }
       const state = readingState(student, unit, ids, remote, taskId)
       const entries = await listOutbox(student)
       let pending = false
@@ -91,7 +100,7 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
       setReady(true)
       if (pending) setError('跟读进度还没同步。')
       else if (state.complete) setError('')
-      else if (auto && state.done.size === ids.length && remote !== undefined && !state.synced) void save(state.done, true)
+      else if (auto && state.done.size === ids.length && remoteLoaded && !state.synced) void save(state.done, true)
     }
     void restore()
     function retry() {

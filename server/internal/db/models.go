@@ -147,11 +147,13 @@ type DictationPhotoDeletion struct {
 }
 
 type LeafAward struct {
-	StudentID uuid.UUID
-	UnitID    string
-	Spelling  string
-	Meaning   string
-	EarnedAt  time.Time
+	StudentID   uuid.UUID
+	UnitID      string
+	Spelling    string
+	Meaning     string
+	EarnedAt    time.Time
+	SelfChecked bool
+	ProvenAt    *time.Time
 }
 
 type LearningEvent struct {

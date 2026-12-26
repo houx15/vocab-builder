@@ -202,6 +202,46 @@ paths:
         required: true
         content: {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingReceipt"}}}
       responses: {"204": {"description": "Saved"}, "default": {"$ref": "#/components/responses/DefaultError"}}
+  /me/study-log:
+    get:
+      tags: ["student"]
+      operationId: "getStudyLog"
+      parameters: [{in: query, name: month, schema: {type: string}}]
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/StudyLog"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /me/word-bank:
+    get:
+      tags: ["student"]
+      operationId: "getWordBank"
+      parameters: []
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/WordBank"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /me/word-bank/{wordId}/history:
+    get:
+      tags: ["student"]
+      operationId: "getWordHistory"
+      parameters: [{in: path, name: wordId, required: true, schema: {type: string}}]
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/WordHistory"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
+  /me/weekly-ranking:
+    get:
+      tags: ["student"]
+      operationId: "getWeeklyRanking"
+      parameters: []
+      responses:
+        '200':
+          description: "OK"
+          content: {"application/json": {"schema": {"$ref": "#/components/schemas/WeeklyRanking"}}}
+        default: {"$ref": "#/components/responses/DefaultError"}
   /me/garden:
     get:
       tags: ["student"]
@@ -1895,20 +1935,132 @@ components:
     TopScore:
       type: "object"
       properties:
+        isMe: {type: boolean}
         nickname: {"type": "string"}
         place: {"type": "integer"}
         accuracy: {"type": "number", "format": "double"}
-      required: ["nickname", "place", "accuracy"]
+      required: ["nickname", "place", "accuracy", "isMe"]
       additionalProperties: false
+    StudyDay:
+      type: object
+      required: [date, level, leavesEarned]
+      additionalProperties: false
+      properties:
+        date: {type: string}
+        level: {type: string, enum: [normal, milestone]}
+        leavesEarned: {type: integer}
+    StudyEvent:
+      type: object
+      required: [date, type]
+      additionalProperties: false
+      properties:
+        date: {type: string}
+        type: {type: string, enum: [read, learn, review, dictation, book_test]}
+        unitId: {type: string}
+        bookId: {type: string}
+        dictationId: {type: string}
+        testId: {type: string}
+        status: {type: string}
+        wordsLearned: {type: integer}
+        quizCorrect: {type: integer}
+        quizTotal: {type: integer}
+        correctCount: {type: integer}
+        totalCount: {type: integer}
+        wrongWords: {type: array, items: {type: string}}
+    StudyLog:
+      type: object
+      required: [month, days, totalDays, events]
+      additionalProperties: false
+      properties:
+        month: {type: string}
+        days: {type: array, items: {$ref: "#/components/schemas/StudyDay"}}
+        totalDays: {type: integer}
+        events: {type: array, items: {$ref: "#/components/schemas/StudyEvent"}}
+    BankSummary:
+      type: object
+      required: [total, mastered, consolidating, tricky]
+      additionalProperties: false
+      properties:
+        total: {type: integer}
+        mastered: {type: integer}
+        consolidating: {type: integer}
+        tricky: {type: integer}
+    BankWord:
+      type: object
+      required: [wordId, unitId, bookId, text, pos, zh, status, wrongCount, totalCount, firstLearnedAt, nextReviewAt, hasLeaf]
+      additionalProperties: false
+      properties:
+        wordId: {type: string}
+        unitId: {type: string}
+        bookId: {type: string}
+        text: {type: string}
+        pos: {type: string}
+        zh: {type: string}
+        status: {type: string, enum: [tricky, mastered, consolidating]}
+        wrongCount: {type: integer}
+        totalCount: {type: integer}
+        firstLearnedAt: {type: string, format: date-time}
+        nextReviewAt: {type: string, format: date-time, nullable: true}
+        hasLeaf: {type: boolean}
+    WordBank:
+      type: object
+      required: [summary, items]
+      additionalProperties: false
+      properties:
+        summary: {$ref: "#/components/schemas/BankSummary"}
+        items: {type: array, items: {$ref: "#/components/schemas/BankWord"}}
+    WordEvent:
+      type: object
+      required: [occurredAt, kind, correct]
+      additionalProperties: false
+      properties:
+        occurredAt: {type: string, format: date-time}
+        kind: {type: string, enum: [learn, quiz, review, book_test, dictation, practice]}
+        correct: {type: boolean}
+        typedAnswer: {type: string}
+    WordHistory:
+      type: object
+      required: [totalAttempts, correctCount, wrongCount, firstLearnedAt, nextReviewAt, events]
+      additionalProperties: false
+      properties:
+        totalAttempts: {type: integer}
+        correctCount: {type: integer}
+        wrongCount: {type: integer}
+        firstLearnedAt: {type: string, format: date-time}
+        nextReviewAt: {type: string, format: date-time, nullable: true}
+        events: {type: array, items: {$ref: "#/components/schemas/WordEvent"}}
+    WeeklyScore:
+      type: object
+      required: [nickname, words, place, isMe]
+      additionalProperties: false
+      properties:
+        isMe: {type: boolean}
+        nickname: {type: string}
+        words: {type: integer}
+        place: {type: integer}
+    WeeklyRanking:
+      type: object
+      required: [rankEnabled, threshold, visible, top, myWords, myPlace, deltaFromLastWeek]
+      additionalProperties: false
+      properties:
+        rankEnabled: {type: boolean}
+        threshold: {type: integer}
+        visible: {type: boolean}
+        top: {type: array, items: {$ref: "#/components/schemas/WeeklyScore"}}
+        myWords: {type: integer}
+        myPlace: {type: integer, nullable: true}
+        deltaFromLastWeek: {type: integer}
     TaskRanking:
       type: "object"
       properties:
+        rankEnabled: {type: boolean}
+        threshold: {type: integer}
         visible: {"type": "boolean"}
         top: {"type": "array", "items": {"$ref": "#/components/schemas/TopScore"}}
         place: {"type": "integer", "nullable": true}
         accuracy: {"type": "number", "format": "double", "nullable": true}
         change: {"type": "number", "format": "double", "nullable": true}
-      required: ["visible", "top", "place", "accuracy", "change"]
+      required: ["visible", "top", "place", "accuracy", "change", "rankEnabled", "threshold"]
       additionalProperties: false
     PupilHomeBundle:
       type: "object"
@@ -1917,10 +2069,11 @@ components:
         garden: {"$ref": "#/components/schemas/Garden"}
         tasks: {"$ref": "#/components/schemas/TaskBoard"}
         dictations: {"type": "array", "items": {"$ref": "#/components/schemas/Dictation"}}
+        weeklyRanking: {$ref: "#/components/schemas/WeeklyRanking"}
         rankingTaskId: {"type": "string", "format": "uuid", "nullable": true}
         rankingUnitId: {"type": "string", "nullable": true}
         ranking: {"$ref": "#/components/schemas/TaskRanking", "nullable": true}
-      required: ["home", "garden", "tasks", "dictations"]
+      required: ["home", "garden", "tasks", "dictations", "weeklyRanking"]
       additionalProperties: false
     MarkingPaper:
       type: object
@@ -2429,7 +2582,7 @@ components:
     # ------------------------------------------------------------ attempts
     AttemptContext:
       type: string
-      enum: [learn, group_quiz, unit_quiz, review, relearn, book_test, dictation]
+      enum: [learn, group_quiz, unit_quiz, review, relearn, book_test, dictation, practice]
 
     AttemptActivity:
       type: string

@@ -15,7 +15,7 @@ import (
 
 // Keep the same lexical identity as the book progress bar, across all editions.
 // A lapse, a later hint or loss of access never reverses an award.
-func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID, unit, word string, earned time.Time) error {
+func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID, unit, word string, earned time.Time, selfChecked bool) error {
 	u, ok := s.content.Unit(unit)
 	if !ok {
 		return nil
@@ -24,7 +24,7 @@ func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID
 	if !ok {
 		return nil
 	}
-	return q.AwardLeaf(ctx, db.AwardLeafParams{StudentID: student, UnitID: unit, Spelling: spelling.Normalize(w.Text), Meaning: w.Zh, EarnedAt: earned})
+	return q.AwardLeaf(ctx, db.AwardLeafParams{StudentID: student, UnitID: unit, Spelling: spelling.Normalize(w.Text), Meaning: w.Zh, EarnedAt: earned, SelfChecked: selfChecked})
 }
 
 func (s *Server) backfillLeaves(ctx context.Context) error {
@@ -44,8 +44,8 @@ func (s *Server) backfillLeaves(ctx context.Context) error {
 			}
 		}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
- SELECT w.student_id,w.unit_id,c.spelling,c.meaning,coalesce(w.first_mastered_at,w.updated_at)
+	_, err := s.pool.Exec(ctx, `INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at,proven_at)
+ SELECT w.student_id,w.unit_id,c.spelling,c.meaning,coalesce(w.first_mastered_at,w.updated_at),coalesce(w.first_mastered_at,w.updated_at)
  FROM word_states w JOIN unnest($1::text[],$2::text[],$3::text[],$4::text[]) AS c(unit_id,word_id,spelling,meaning)
  USING(unit_id,word_id)
  WHERE w.has_mastered_once AND NOT EXISTS (SELECT 1 FROM leaf_awards l

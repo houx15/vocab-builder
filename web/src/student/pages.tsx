@@ -56,11 +56,14 @@ export function RequireStudent({ children }: { children: ReactNode }) {
 
 export function LoginPage() {
   const nav = useNavigate()
+  const student = useSession((s) => s.student)
+  const garden = useSession((s) => s.garden)
   const login = useSession((s) => s.login)
   const [num, setNum] = useState('')
   const [pw, setPw] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  if (student && !busy) return <Navigate to={garden?.sproutKind ? '/home' : '/start'} replace />
   const submit = async () => {
     if (!num.trim() || !pw.trim()) {
       setErr('请输入学号和密码哦～')
@@ -70,10 +73,9 @@ export function LoginPage() {
     setErr('')
     try {
       await login(num.trim(), pw)
-      nav('/start')
+      nav('/start', { replace: true })
     } catch (e) {
       setErr(e instanceof ApiFailure ? e.message : '登录失败，请再试一次。')
-    } finally {
       setBusy(false)
     }
   }
@@ -186,11 +188,12 @@ function StickerArt({ pack, size }: { pack: Pack; size: number }) {
 }
 
 export function UnitCompletePage() {
-  const { back, to } = usePupilBack()
   const location = useLocation()
   const { unitId = '' } = useParams()
   const nav = useNavigate()
   const [pack, setPack] = useState<Pack | null>(null)
+  const taskId = new URLSearchParams(location.search).get('task')
+  const { back, to } = usePupilBack(!taskId && pack ? `/books/${pack.book.id}/units/${unitId}` : '/home')
   const home = useSession((s) => s.home)
   const completed =
     home?.units.some((u) => u.unitId === unitId && u.status === 'completed') ||

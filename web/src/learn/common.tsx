@@ -23,7 +23,11 @@ export interface StageProps {
   context?: AttemptContext
 }
 
+// Relearning has one scored response per stage (S3 uses one blank).
+export const AcceptStageAttempt = createContext<(() => boolean) | undefined>(undefined)
+
 export function useRecorder(pack: Pack, context: AttemptContext = 'learn') {
+  const accept = useContext(AcceptStageAttempt)
   const readOnly = useReadOnlyLearn()
   const record = useSession((s) => s.record)
   const started = useRef(performance.now())
@@ -32,7 +36,7 @@ export function useRecorder(pack: Pack, context: AttemptContext = 'learn') {
   }, [])
   const rec = useCallback(
     (activity: Activity, wordId: string | null, correct: boolean, extra: Partial<Omit<Attempt, 'id' | 'clientTs'>> = {}) => {
-      if (readOnly) return
+      if (readOnly || (accept && !accept())) return
       record({
         unitId: pack.unit.id,
         context,
@@ -46,7 +50,7 @@ export function useRecorder(pack: Pack, context: AttemptContext = 'learn') {
       // the next answer is timed from this one (sequential questions on one screen: flashcards, cloze)
       started.current = performance.now()
     },
-    [readOnly, record, pack.unit.id, context],
+    [accept, readOnly, record, pack.unit.id, context],
   )
   return { rec, resetTimer: reset }
 }

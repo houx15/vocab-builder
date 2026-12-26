@@ -8,7 +8,7 @@ import type { AttemptContext } from '../../lib/types'
 import { JoinedWord } from '../../components/Block'
 import { Button, Prompt, SpeakerButton } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
-import { useOnce, useRecorder } from '../common'
+import { AcceptStageAttempt, useOnce, useRecorder } from '../common'
 import { confusablePairs, learnedWhole } from '../plan'
 import { FlashCard } from './FlashCard'
 import { MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType, PosTag } from './MCQuestion'
@@ -175,20 +175,34 @@ export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => voi
  * 缩短版重新学习 (spec 7.5): stages from config.relearnStages (default S2 → S3 ×1 → S5).
  * Used after review misses (context 'relearn') and unit-quiz misses (context 'unit_quiz').
  */
-export function Relearn({ pack, word, context, onDone }: { pack: Pack; word: Word; context: AttemptContext; onDone: () => void }) {
+export function Relearn({ pack, word, context, onDone, initialStage = 0, onStage, acceptAttempt }: {
+  pack: Pack
+  word: Word
+  context: AttemptContext
+  onDone: () => void
+  initialStage?: number
+  onStage?: (stage: number) => void
+  acceptAttempt?: () => boolean
+}) {
   // sight words are relearned as a whole word: only the spelling stage applies
   const stages = useSession((s) => s.config.relearnStages).filter((s) => s === 'S5' || !learnedWhole(word))
-  const [i, setI] = useState(0)
-  const next = () => (i + 1 >= stages.length ? onDone() : setI(i + 1))
+  const [i, setI] = useState(Math.min(initialStage, stages.length - 1))
+  const next = () => {
+    if (i + 1 >= stages.length) return onDone()
+    onStage?.(i + 1)
+    setI(i + 1)
+  }
   const stage = stages[i]
   return (
     <div className="w-full flex flex-col items-center">
       <div className="mb-2 rounded-full bg-sun/40 px-4 py-1 font-display text-lg" data-stage={`relearn-${stage}`}>再学一次：{word.text}</div>
       <AnimatePresence mode="wait">
         <motion.div key={stage + i} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="w-full">
-          {stage === 'S2' && <S2Phonics pack={pack} word={word} onDone={next} context={context} />}
-          {stage === 'S3' && <S3Blank pack={pack} word={word} round={1} onDone={next} context={context} />}
-          {stage === 'S5' && <S5Spell pack={pack} word={word} onDone={next} context={context} />}
+          <AcceptStageAttempt.Provider value={acceptAttempt}>
+            {stage === 'S2' && <S2Phonics pack={pack} word={word} onDone={next} context={context} />}
+            {stage === 'S3' && <S3Blank pack={pack} word={word} round={1} onDone={next} context={context} />}
+            {stage === 'S5' && <S5Spell pack={pack} word={word} onDone={next} context={context} />}
+          </AcceptStageAttempt.Provider>
         </motion.div>
       </AnimatePresence>
     </div>

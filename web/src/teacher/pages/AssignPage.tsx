@@ -884,7 +884,7 @@ function UnitTaskComposer({
               {selectedUnitMetas.map((u) => (
                 <div
                   key={u.unit.id}
-                  className="rounded-[14px] border border-[var(--line-strong)] border-l-[3.5px] border-l-[var(--brand)] bg-[#fffdf8] px-3.5 py-3"
+                  className="rounded-[14px] border border-[var(--line-strong)] bg-[#fffdf8] px-3.5 py-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 font-word text-[14.5px] font-bold leading-snug text-ink">{u.unit.title}</div>

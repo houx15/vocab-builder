@@ -180,6 +180,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/study-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getStudyLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/word-bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWordBank"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/word-bank/{wordId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWordHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/weekly-ranking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWeeklyRanking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/garden": {
         parameters: {
             query?: never;
@@ -1402,12 +1466,103 @@ export interface components {
             mood: string;
         };
         TopScore: {
+            isMe: boolean;
             nickname: string;
             place: number;
             /** Format: double */
             accuracy: number;
         };
+        StudyDay: {
+            date: string;
+            /** @enum {string} */
+            level: "normal" | "milestone";
+            leavesEarned: number;
+        };
+        StudyEvent: {
+            date: string;
+            /** @enum {string} */
+            type: "read" | "learn" | "review" | "dictation" | "book_test";
+            unitId?: string;
+            bookId?: string;
+            dictationId?: string;
+            testId?: string;
+            status?: string;
+            wordsLearned?: number;
+            quizCorrect?: number;
+            quizTotal?: number;
+            correctCount?: number;
+            totalCount?: number;
+            wrongWords?: string[];
+        };
+        StudyLog: {
+            month: string;
+            days: components["schemas"]["StudyDay"][];
+            totalDays: number;
+            events: components["schemas"]["StudyEvent"][];
+        };
+        BankSummary: {
+            total: number;
+            mastered: number;
+            consolidating: number;
+            tricky: number;
+        };
+        BankWord: {
+            wordId: string;
+            unitId: string;
+            bookId: string;
+            text: string;
+            pos: string;
+            zh: string;
+            /** @enum {string} */
+            status: "tricky" | "mastered" | "consolidating";
+            wrongCount: number;
+            totalCount: number;
+            /** Format: date-time */
+            firstLearnedAt: string;
+            /** Format: date-time */
+            nextReviewAt: string | null;
+            hasLeaf: boolean;
+        };
+        WordBank: {
+            summary: components["schemas"]["BankSummary"];
+            items: components["schemas"]["BankWord"][];
+        };
+        WordEvent: {
+            /** Format: date-time */
+            occurredAt: string;
+            /** @enum {string} */
+            kind: "learn" | "quiz" | "review" | "book_test" | "dictation" | "practice";
+            correct: boolean;
+            typedAnswer?: string;
+        };
+        WordHistory: {
+            totalAttempts: number;
+            correctCount: number;
+            wrongCount: number;
+            /** Format: date-time */
+            firstLearnedAt: string;
+            /** Format: date-time */
+            nextReviewAt: string | null;
+            events: components["schemas"]["WordEvent"][];
+        };
+        WeeklyScore: {
+            isMe: boolean;
+            nickname: string;
+            words: number;
+            place: number;
+        };
+        WeeklyRanking: {
+            rankEnabled: boolean;
+            threshold: number;
+            visible: boolean;
+            top: components["schemas"]["WeeklyScore"][];
+            myWords: number;
+            myPlace: number | null;
+            deltaFromLastWeek: number;
+        };
         TaskRanking: {
+            rankEnabled: boolean;
+            threshold: number;
             visible: boolean;
             top: components["schemas"]["TopScore"][];
             place: number | null;
@@ -1421,6 +1576,7 @@ export interface components {
             garden: components["schemas"]["Garden"];
             tasks: components["schemas"]["TaskBoard"];
             dictations: components["schemas"]["Dictation"][];
+            weeklyRanking: components["schemas"]["WeeklyRanking"];
             /** Format: uuid */
             rankingTaskId?: string | null;
             rankingUnitId?: string | null;
@@ -1777,7 +1933,7 @@ export interface components {
             graduated: number;
         };
         /** @enum {string} */
-        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn" | "book_test" | "dictation";
+        AttemptContext: "learn" | "group_quiz" | "unit_quiz" | "review" | "relearn" | "book_test" | "dictation" | "practice";
         /**
          * @description 作答类型（SPEC 10.7）。另加三个只记录浏览/完成、不影响对错统计的类型：
          *     `S1_view`（完成 S1，使单词从 not_started 进入 learning）、`T2_view`、`T3_complete`。
@@ -3040,6 +3196,94 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getStudyLog: {
+        parameters: {
+            query?: {
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyLog"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getWordBank: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordBank"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getWordHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordHistory"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    getWeeklyRanking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyRanking"];
+                };
             };
             default: components["responses"]["DefaultError"];
         };

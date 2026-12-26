@@ -112,7 +112,7 @@ func TestUnitPracticePromotionAndLateGrade(t *testing.T) {
 		t.Fatal("practice in queue")
 	}
 	g := st.get(v1 + "me/garden")
-	if g.body["days"] != float64(1) || g.body["leaves"] != float64(12) {
+	if g.body["days"] != float64(1) || g.body["leaves"] != float64(0) {
 		t.Fatal(g.body)
 	}
 	e.setNow(e.clock().Add(time.Hour))

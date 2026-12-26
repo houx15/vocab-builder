@@ -8,7 +8,7 @@ import { readingsFor } from './practice'
 import type { Activity } from './assignment'
 
 /** Same numbered answer key for self-check and teacher feedback. A self-check has no score. */
-export function AnswerList({ d }: { d: Activity }) {
+export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) {
   const [mistakesOnly, setMistakesOnly] = useState(false)
   const [audioError, setAudioError] = useState(false)
   const request = useRef(0)
@@ -87,7 +87,7 @@ export function AnswerList({ d }: { d: Activity }) {
           )
         })}
       </ol>
-      <ReturnLink className="btn bg-white self-center inline-flex items-center px-6">返回</ReturnLink>
+      <ReturnLink fallback={fallback} className="btn bg-white self-center inline-flex items-center px-6">返回</ReturnLink>
     </section>
   )
 }

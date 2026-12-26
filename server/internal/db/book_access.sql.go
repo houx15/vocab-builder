@@ -28,16 +28,21 @@ func (q *Queries) AddBookTestTaker(ctx context.Context, arg AddBookTestTakerPara
 }
 
 const awardLeaf = `-- name: AwardLeaf :exec
-INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at)
-VALUES ($1,$2,$3,$4,$5) ON CONFLICT (student_id,spelling,meaning) DO NOTHING
+INSERT INTO leaf_awards(student_id,unit_id,spelling,meaning,earned_at,self_checked,proven_at)
+VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6::boolean THEN NULL ELSE $5::timestamptz END)
+ON CONFLICT (student_id,spelling,meaning) DO UPDATE
+SET proven_at=excluded.proven_at
+WHERE excluded.proven_at IS NOT NULL AND
+ (leaf_awards.proven_at IS NULL OR excluded.proven_at<leaf_awards.proven_at)
 `
 
 type AwardLeafParams struct {
-	StudentID uuid.UUID
-	UnitID    string
-	Spelling  string
-	Meaning   string
-	EarnedAt  time.Time
+	StudentID   uuid.UUID
+	UnitID      string
+	Spelling    string
+	Meaning     string
+	EarnedAt    time.Time
+	SelfChecked bool
 }
 
 func (q *Queries) AwardLeaf(ctx context.Context, arg AwardLeafParams) error {
@@ -47,6 +52,7 @@ func (q *Queries) AwardLeaf(ctx context.Context, arg AwardLeafParams) error {
 		arg.Spelling,
 		arg.Meaning,
 		arg.EarnedAt,
+		arg.SelfChecked,
 	)
 	return err
 }

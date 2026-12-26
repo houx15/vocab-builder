@@ -176,7 +176,7 @@ export function SelfCheckStep({
           稍后再批
         </Button>
         <Button tone="grass" size="lg" disabled={busy} onClick={() => void submit()}>
-          {busy ? '正在提交…' : '完成自查并收叶子'}
+          {busy ? '正在提交…' : '完成自查'}
         </Button>
       </div>
     </section>

@@ -9,13 +9,19 @@ const NAV_ITEMS: readonly { to: string; icon: IconName; label: string; match: (p
     to: '/home',
     icon: 'tasks',
     label: '任务',
-    match: (p) => p === '/home' || p.startsWith('/collection') || p.startsWith('/review'),
+    match: (p) => p === '/home' || p.startsWith('/review'),
   },
   {
     to: '/books',
     icon: 'selfstudy',
     label: '自学',
     match: (p) => p.startsWith('/books') || p.startsWith('/preview') || p.startsWith('/print'),
+  },
+  {
+    to: '/growth',
+    icon: 'growth',
+    label: '成长',
+    match: (p) => p.startsWith('/growth') || p.startsWith('/collection'),
   },
 ]
 
@@ -27,7 +33,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="student-shell-v2">
-      {/* Desktop / Tablet left rail (2 entries only: 任务, 自学) */}
+      {/* Desktop / Tablet left rail (3 entries: 任务, 自学, 成长) */}
       <aside className="student-rail-v2" aria-label="学习导航">
         <div className="px-2">
           <Brand />
@@ -61,7 +67,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
             className="student-logout-btn"
             aria-label="退出登录"
             title="退出登录"
-            onClick={() => void logout().then(() => nav('/login'))}
+            onClick={() => void logout().then(() => nav('/login', { replace: true }))}
           >
             <Icon name="logout" size={18} />
           </button>
@@ -71,7 +77,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
       {/* Main page content */}
       <div className="student-main-v2">{children}</div>
 
-      {/* Phone bottom 2-tab bar */}
+      {/* Phone bottom 3-tab bar */}
       <nav className="student-tabbar-v2" aria-label="底部导航">
         {NAV_ITEMS.map((item) => {
           const active = item.match(pathname)

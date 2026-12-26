@@ -8,10 +8,11 @@ export type IconName =
   | 'home' | 'skip' | 'review' | 'book' | 'pin' | 'map' | 'star' | 'bulb' | 'check' | 'arrow-right' | 'arrow-left'
   | 'basket' | 'fire' | 'ear' | 'search' | 'mic' | 'stop' | 'headphones' | 'chat' | 'printer'
   | 'sparkle' | 'user' | 'logout' | 'think' | 'yes' | 'no' | 'play' | 'replay' | 'gift' | 'lock' | 'camera'
-  | 'overview' | 'assign' | 'textbook' | 'students' | 'tasks' | 'selfstudy'
+  | 'overview' | 'assign' | 'textbook' | 'students' | 'tasks' | 'selfstudy' | 'growth' | 'bank' | 'album'
   | 'mod-read' | 'mod-learn' | 'mod-dictate'
   | 'check-circle' | 'prog-circle' | 'empty-circle' | 'alert-dot' | 'photo-check'
   | 'leaf' | 'calendar' | 'share' | 'plus' | 'key' | 'speaker' | 'laurel' | 'trend-up' | 'upload' | 'clock' | 'lock-open'
+  | 'bolt' | 'grad' | 'water' | 'close' | 'help'
 
 const P: Record<IconName, ReactElement> = {
   home: <><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M10 20v-5h4v5" /></>,
@@ -53,6 +54,14 @@ const P: Record<IconName, ReactElement> = {
   students: <><circle cx="9.5" cy="8.5" r="3" fill="currentColor" fillOpacity=".12" /><path d="M4.5 18.5c.6-3 2.5-4.5 5-4.5s4.4 1.5 5 4.5" /><circle cx="16.5" cy="9.5" r="2.2" /><path d="M16.5 14c2 0 3.3 1.1 3.8 3.5" /></>,
   tasks: <><path d="M6.5 4.5h11a2 2 0 0 1 2 2v13l-7.5-3.5L4.5 19.5v-13a2 2 0 0 1 2-2Z" fill="currentColor" fillOpacity=".12" /><path d="M9.5 10.5l1.8 1.8 3.5-3.8" /></>,
   selfstudy: <><circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity=".1" /><path d="M14.8 9.2l-1.5 4.3-4.1 1.3 1.5-4.3 4.1-1.3Z" fill="currentColor" fillOpacity=".22" /></>,
+  growth: <><path d="M5 19.5h14" /><path d="M12 19.5v-8.5" /><path d="M12 13.5c-4.5 0-7-2.8-7-6.5 4.2 0 7 2.2 7 6.5Z" fill="currentColor" fillOpacity=".18" /><path d="M12 11c0-4 2.8-6.5 7-6.5 0 3.7-2.5 6.5-7 6.5Z" fill="currentColor" fillOpacity=".28" /></>,
+  bank: <><rect x="4" y="6" width="16" height="13.5" rx="3" fill="currentColor" fillOpacity=".12" /><path d="M4 10.5h16" /><path d="M9.5 14.5h5" /><path d="M8.5 6V4.5a3.5 3.5 0 0 1 7 0V6" /></>,
+  album: <><rect x="4.5" y="5" width="15" height="14" rx="2.8" fill="currentColor" fillOpacity=".1" /><circle cx="9.2" cy="10" r="1.4" fill="currentColor" stroke="none" /><path d="M5.5 16.5l4-3.8 2.8 2.6 2.2-2.1 4 3.3" /></>,
+  bolt: <path d="M13 3.5L6.5 13h5l-1 7.5L17.5 11h-5l.5-7.5Z" fill="currentColor" fillOpacity=".2" />,
+  grad: <><path d="M3.5 9.5L12 5l8.5 4.5L12 14 3.5 9.5Z" fill="currentColor" fillOpacity=".16" /><path d="M6.5 11.5v4.2c0 1.4 2.5 2.8 5.5 2.8s5.5-1.4 5.5-2.8v-4.2" /></>,
+  water: <path d="M12 4.5s5.5 6 5.5 9.8a5.5 5.5 0 1 1-11 0c0-3.8 5.5-9.8 5.5-9.8Z" fill="currentColor" fillOpacity=".2" />,
+  close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  help: <><circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity=".08" /><path d="M9.6 9.4a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1 .8-1 1.6" /><circle cx="12" cy="16.2" r=".9" fill="currentColor" stroke="none" /></>,
   'mod-read': <><path d="M12 7.5C9.8 6.2 7.2 6 5 6.6v11c2.2-.6 4.8-.4 7 .9 2.2-1.3 4.8-1.5 7-.9v-11c-2.2-.6-4.8-.4-7 .9Z" fill="currentColor" fillOpacity=".12" /><path d="M12 7.5v11" /><path d="M16.5 3.5c1.5.8 2.5 2 3 3.5" /></>,
   'mod-learn': <><rect x="4.5" y="6" width="12.5" height="14" rx="2.5" fill="currentColor" fillOpacity=".12" /><path d="M8.5 6V4.8A1.8 1.8 0 0 1 10.3 3h7.4a1.8 1.8 0 0 1 1.8 1.8v11.4a1.8 1.8 0 0 1-1.8 1.8H17" /><path d="M8 11.5h5.5M8 15h3.5" /></>,
   'mod-dictate': <><path d="M5 13v-1a7 7 0 0 1 14 0v1" /><rect x="4" y="13" width="3.5" height="5.5" rx="1.6" fill="currentColor" fillOpacity=".16" /><rect x="16.5" y="13" width="3.5" height="5.5" rx="1.6" fill="currentColor" fillOpacity=".16" /><path d="M10.5 18.5h3" /></>,

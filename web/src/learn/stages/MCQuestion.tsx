@@ -123,12 +123,14 @@ export function MCQuestion({
   word,
   type,
   preferIds = [],
+  onChoose,
   onAnswer,
 }: {
   pack: Pack
   word: Word
   type: MCType
   preferIds?: string[]
+  onChoose?: (correct: boolean, answer: string, responseMs: number) => void
   onAnswer: (correct: boolean, answer: string, responseMs: number) => void
 }) {
   const audio = assetUrl(word.audio)
@@ -174,6 +176,7 @@ export function MCQuestion({
     if (picked) return
     setPicked(o.key)
     const ms = Math.round(performance.now() - t0.current)
+    onChoose?.(o.correct, o.key, ms)
     if (o.correct) {
       sfx('good')
       mascotHappy()

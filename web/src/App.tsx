@@ -6,7 +6,7 @@ import { ACCOUNT_EVENT_KEY, api, ApiFailure, call, parseAccountEvent, setAccount
 import { isAudioUnlocked, unlockAudio } from './lib/audio'
 import { forgetStudent, useSession } from './lib/session'
 import { LoginPage, RequireStudent, StartPage, UnitCompletePage } from './student/pages'
-import { CollectionPage } from './student/CollectionPage'
+import { GrowthPage } from './student/GrowthPage'
 import { PupilHomePage } from './student/PupilHomePage'
 import { SelfStudyPage, UnitHubPage } from './student/SelfStudyPage'
 import { BookWordsPage, StudentPrintPage } from './student/books'
@@ -120,7 +120,8 @@ export function App() {
             <Route path="/unit/:unitId/complete" element={<RequireStudent><UnitCompletePage /></RequireStudent>} />
             <Route path="/dictation/sheet" element={<DictationSheetPage />} />
             <Route path="/dictation/:attemptId" element={<RequireStudent><DictationPage /></RequireStudent>} />
-            <Route path="/collection" element={<RequireStudent><CollectionPage /></RequireStudent>} />
+            <Route path="/growth" element={<RequireStudent><GrowthPage /></RequireStudent>} />
+            <Route path="/collection" element={<RequireStudent><GrowthPage defaultTab="album" /></RequireStudent>} />
             <Route path="/books" element={<RequireStudent><SelfStudyPage /></RequireStudent>} />
             <Route path="/books/:bookId/units/:unitId" element={<RequireStudent><UnitHubPage /></RequireStudent>} />
             <Route path="/preview" element={<RequireStudent><PreviewPage /></RequireStudent>} />

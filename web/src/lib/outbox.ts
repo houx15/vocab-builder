@@ -35,7 +35,12 @@ const waiting = new Map<string, Result>()
 const memory = new Map<string, OutboxEntry>()
 const drafts = new Map<string, Draft>()
 const listeners = new Set<() => void>()
+const deliveryListeners = new Set<(studentId: string, kinds: ReadonlySet<OutboxEntry['kind']>) => void>()
 const notify = () => listeners.forEach(fn => fn())
+export function onOutboxDelivered(fn: (studentId: string, kinds: ReadonlySet<OutboxEntry['kind']>) => void) {
+  deliveryListeners.add(fn)
+  return () => { deliveryListeners.delete(fn) }
+}
 const owner = () => useSession.getState().student?.id
 const round = () => new URLSearchParams(location.search).get('task') ?? undefined
 let connection: Promise<IDBPDatabase | null> | undefined
@@ -223,7 +228,7 @@ let batchMax = 200
 export function setBatchMax(n: number) { batchMax = n }
 const currentOwner = () => owner() ?? attemptOwner
 
-async function send(e: OutboxEntry, batch: OutboxEntry[]) {
+async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' | 'rejected' | 'retry'> {
   const headers = { 'X-Pupil-ID': e.studentId }
   const result = waiting.get(e.version) ?? {}
   try {
@@ -232,13 +237,15 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]) {
         const attempts = batch.flatMap(x => x.kind === 'attempt' ? [x.attempt] : [])
         const r = await call(api.POST('/me/attempts:batch', { headers, body: { attempts } }))
         const ok = new Set([...r.acceptedIds, ...r.duplicateIds])
+        let acceptedAny = false
         for (const x of batch) {
           const rejection = r.rejected.find(v => v.id === x.id)
-          if (!ok.has(x.id) && !rejection) return false
+          if (!ok.has(x.id) && !rejection) return 'retry'
+          if (ok.has(x.id)) acceptedAny = true
           await settle(x, rejection ? new ApiFailure(400, rejection) : undefined)
         }
         if (currentOwner() === e.studentId && r.wordStates.length) wordListeners.forEach(fn => fn(r.wordStates))
-        return true
+        return acceptedAny ? 'delivered' : 'rejected'
       }
       case 'reading':
         await call(api.POST('/me/readings', { headers, body: { id: e.id, unitId: e.unitId, clientTs: e.clientTs } }))
@@ -261,16 +268,16 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]) {
         break
     }
     if ('dictationId' in e && (!result.paper || result.paper.id !== e.dictationId ||
-      result.paper.studentId !== e.studentId || result.paper.status === 'assigned')) return false
+      result.paper.studentId !== e.studentId || result.paper.status === 'assigned')) return 'retry'
     await settle(e)
     result.confirmed = true
-    return true
+    return 'delivered'
   } catch (err) {
     if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 ||
-      [401,403,408,429].includes(err.status) || err.code === 'account_changed') return false
+      [401,403,408,429].includes(err.status) || err.code === 'account_changed') return 'retry'
     result.error = err
     await settle(e, err)
-    return true
+    return 'rejected'
   }
 }
 
@@ -280,6 +287,7 @@ export async function flushOutbox(studentId = currentOwner()): Promise<boolean> 
   if (active) { again.add(studentId); return active }
   const run = async () => {
     let refresh = false
+    const deliveredKinds = new Set<OutboxEntry['kind']>()
     try {
       do {
         again.delete(studentId)
@@ -291,16 +299,23 @@ export async function flushOutbox(studentId = currentOwner()): Promise<boolean> 
           if (e.kind === 'attempt') {
             while (batch.length < batchMax && pending[0]?.kind === 'attempt') batch.push(pending.shift()!)
           }
-          if (!await send(e, batch)) return false
-          if (e.kind !== 'attempt' && (e.kind !== 'progress' || e.body.readingComplete)) refresh = true
+          const outcome = await send(e, batch)
+          if (outcome === 'retry') return false
+          if (outcome === 'delivered') {
+            deliveredKinds.add(e.kind)
+            if (e.kind !== 'attempt' && (e.kind !== 'progress' || e.body.readingComplete)) refresh = true
+          }
         }
       } while (again.has(studentId))
       return true
     } finally {
       running.delete(studentId)
-      if (refresh && owner() === studentId) {
-        void useSession.getState().loadGarden()
-        void useSession.getState().loadHome()
+      if (deliveredKinds.size > 0 && currentOwner() === studentId) {
+        if (refresh && owner() === studentId) {
+          void useSession.getState().loadGarden()
+          void useSession.getState().loadHome()
+        }
+        deliveryListeners.forEach(fn => fn(studentId, deliveredKinds))
       }
     }
   }
