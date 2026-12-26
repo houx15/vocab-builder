@@ -538,6 +538,7 @@ export function WordBankTab({
                 <button
                   type="button"
                   onClick={() => {
+                    if (bookFilter === 'all') return
                     setBookFilter('all')
                     setUnitFilter('all')
                   }}
@@ -550,6 +551,7 @@ export function WordBankTab({
                     key={b.id}
                     type="button"
                     onClick={() => {
+                      if (bookFilter === b.id) return
                       setBookFilter(b.id)
                       setUnitFilter('all')
                     }}

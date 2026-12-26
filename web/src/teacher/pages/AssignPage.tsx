@@ -164,6 +164,16 @@ export function AssignPage() {
   )
 }
 
+function refreshRoster() {
+  invalidate('students:all', 'groups')
+}
+
+function rosterError(studentsError: string | null, groupsError: string | null) {
+  if (!studentsError && !groupsError) return null
+  const source = studentsError ? '学生名单' : '班级列表'
+  return <ErrorState message={`${source}加载失败，${studentsError || groupsError}`} onRetry={refreshRoster} />
+}
+
 function UnitTaskComposer({
   requestId,
   setRequestId,
@@ -248,12 +258,24 @@ function UnitTaskComposer({
   }, [groups, chosenGroupId])
 
   const activeGroup = groups.find((g) => g.id === activeGroupId)
+  const membersByGroup = useMemo(() => {
+    const members = new Map<string, Student[]>()
+    for (const student of students) {
+      for (const id of student.groupIds) {
+        const list = members.get(id)
+        if (list) list.push(student)
+        else members.set(id, [student])
+      }
+    }
+    return members
+  }, [students])
   const targetStudents = useMemo(() => {
     if (effectiveTargetMode === 'class') {
-      return activeGroupId ? students.filter((s) => s.groupIds.includes(activeGroupId)) : []
+      return membersByGroup.get(activeGroupId) ?? []
     }
     return students.filter((s) => chosenStudentIds.has(s.id))
-  }, [effectiveTargetMode, activeGroupId, students, chosenStudentIds])
+  }, [effectiveTargetMode, activeGroupId, students, chosenStudentIds, membersByGroup])
+  const rosterMismatch = effectiveTargetMode === 'class' && activeGroup && activeGroup.memberCount !== targetStudents.length
 
   const targetBookRec = useMemo(
     () => recommendBooksForStudents(targetStudents, books),
@@ -374,6 +396,9 @@ function UnitTaskComposer({
   }
 
   const canPublish =
+    studentsQ.fresh &&
+    groupsQ.fresh &&
+    !rosterMismatch &&
     !act.busy &&
     targetStudents.length > 0 &&
     selectedUnitIds.length > 0 &&
@@ -435,10 +460,12 @@ function UnitTaskComposer({
     void submitWithRequestId(freshId, true)
   }
 
+  const error = rosterError(studentsQ.error, groupsQ.error)
+  if (error) return error
   if (idxQ.error && !idx) return <ErrorState message={idxQ.error} />
   if (!idx || !studentsQ.data || !groupsQ.data) return <LoadingState label="正在加载教材与班级…" />
 
-  if (students.length === 0) {
+  if (students.length === 0 && !rosterMismatch) {
     return (
       <div className="y-card p-6">
         <EmptyState
@@ -553,6 +580,12 @@ function UnitTaskComposer({
             )}
           </div>
 
+          {rosterMismatch && studentsQ.fresh && groupsQ.fresh && (
+            <div role="alert" className="y-error mb-3">
+              <span className="min-w-0 flex-1">班级人数与名单不一致，请刷新后核对发布对象。</span>
+              <ActionButton size="sm" onClick={refreshRoster}>刷新名单</ActionButton>
+            </div>
+          )}
           {effectiveTargetMode === 'class' ? (
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="选择班级">
               {groups.map((g: Group) => {
@@ -575,7 +608,7 @@ function UnitTaskComposer({
                   >
                     {active && <Icon name="check-circle" size={16} className="shrink-0" />}
                     <span className="min-w-0 truncate">{g.name}</span>
-                    <span className="shrink-0 text-xs font-normal text-[var(--ink-soft)] tabular-nums">{g.memberCount} 人</span>
+                    <span className="shrink-0 text-xs font-normal text-[var(--ink-soft)] tabular-nums">{membersByGroup.get(g.id)?.length ?? 0} 人</span>
                   </button>
                 )
               })}
@@ -1072,6 +1105,8 @@ function WordDictationComposer() {
     }
   }
 
+  const error = rosterError(studentsQ.error, groupsQ.error)
+  if (error) return error
   if (!studentsQ.data) return <LoadingState label="正在加载学生名单…" />
   if (students.length === 0) {
     return (
@@ -1290,6 +1325,8 @@ function BookTestComposer() {
     }
   }
 
+  const error = rosterError(studentsQ.error, groupsQ.error)
+  if (error) return error
   if (!idx || !studentsQ.data || !testsQ.data) return <LoadingState label="正在加载毕业测试…" />
 
   return (

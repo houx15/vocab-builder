@@ -26,6 +26,7 @@ import { EmbeddedPreviewReader } from '../../preview/PreviewPage'
 import {
   booksOf,
   changeBookAccess,
+  invalidate,
   useAction,
   useBookAccess,
   useContentIndex,
@@ -62,7 +63,7 @@ export function ContentPage() {
   const packQ = usePack(unitId)
 
   const [tab, setTab] = useState<ModuleKey>('read')
-  const [authOpen, setAuthOpen] = useState(false)
+  const [authBook, setAuthBook] = useState<{ id: string; name: string } | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const audio = useSharedAudio()
 
@@ -85,8 +86,12 @@ export function ContentPage() {
               打印词表
             </Link>
           )}
-          {bookId && (
-            <ActionButton variant="secondary" onClick={() => setAuthOpen(true)}>
+          {currentBook && (
+            <ActionButton
+              variant="secondary"
+              disabled={!studentsQ.fresh}
+              onClick={() => setAuthBook({ id: currentBook.id, name: currentBook.name })}
+            >
               <Icon name="lock-open" size={16} />
               授权给班级
             </ActionButton>
@@ -99,6 +104,9 @@ export function ContentPage() {
           )}
         </div>
       </header>
+      {studentsQ.error && !authBook && (
+        <ErrorState message={`学生名单加载失败，${studentsQ.error}`} onRetry={() => invalidate('students:all')} />
+      )}
 
       {flash && (
         <div className="mb-4 flex items-center justify-between rounded-xl bg-[var(--brand-soft)] px-4 py-2.5 text-sm font-medium text-[var(--brand)]">
@@ -326,11 +334,11 @@ export function ContentPage() {
         </div>
       )}
 
-      {authOpen && bookId && currentBook && (
+      {authBook && (
         <BookAccessDrawer
-          bookId={bookId}
-          bookName={currentBook.name}
-          onClose={() => setAuthOpen(false)}
+          bookId={authBook.id}
+          bookName={authBook.name}
+          onClose={() => setAuthBook(null)}
           onChanged={(msg) => setFlash(msg)}
         />
       )}
@@ -695,7 +703,12 @@ function BookAccessDrawer({
             {act.error}
           </div>
         )}
-        {!groupsQ.data || !accessQ.data ? (
+        {groupsQ.error || studentsQ.error || accessQ.error ? (
+          <ErrorState
+            message={`授权名单加载失败，${groupsQ.error || studentsQ.error || accessQ.error}`}
+            onRetry={() => invalidate('students:all', 'groups', 'bookAccess')}
+          />
+        ) : !groupsQ.fresh || !studentsQ.fresh || !accessQ.fresh ? (
           <LoadingState label="正在加载授权状态…" />
         ) : groups.length === 0 ? (
           <EmptyState icon="students" title="还没有班级" />

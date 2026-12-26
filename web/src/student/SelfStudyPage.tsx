@@ -71,6 +71,7 @@ export function SelfStudyPage() {
   )
 
   const selectBook = async (bookId: string) => {
+    if (bookId === activeBookId) return
     setSelectedBookId(bookId)
     if (bookId === home?.currentBookId) return
     setSwitchingBook(bookId)
@@ -79,6 +80,7 @@ export function SelfStudyPage() {
       await call(api.PUT('/me/current-book', { body: { bookId } }))
       await useSession.getState().loadHome()
     } catch (e) {
+      setSelectedBookId(null)
       setSwitchErr(e instanceof ApiFailure ? e.message : '换书没有成功，请再试一次。')
     } finally {
       setSwitchingBook(null)

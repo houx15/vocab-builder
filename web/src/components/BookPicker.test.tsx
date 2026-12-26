@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BookPicker, groupBooksByGrade, parseBookLabel, recommendBooksForStudents } from './BookPicker'
@@ -12,11 +12,17 @@ vi.mock('../teacher/data', async (importOriginal) => {
     useStudents: vi.fn(),
     useContentIndex: vi.fn(),
     createTask: vi.fn(),
+    invalidate: vi.fn(),
+    usePack: vi.fn(() => ({ data: null })),
+    useBookAccess: vi.fn(() => ok({ students: [] })),
+    changeBookAccess: vi.fn(async () => ({ students: [] })),
     useTeacherBase: () => '/teacher',
   }
 })
 
 import * as data from '../teacher/data'
+import type { Student } from '../teacher/types'
+import { ContentPage } from '../teacher/pages/ContentPage'
 import { AssignPage } from '../teacher/pages/AssignPage'
 
 const GRADES = ['一', '二', '三', '四', '五', '六', '七', '八', '九'] as const
@@ -63,6 +69,32 @@ describe('BookPicker helpers & keyboard navigation', () => {
     expect(rec.bookIds.slice(0, 3)).toEqual(['b-3a', 'b-3b', 'b-1a'])
   })
 
+  it('ignores repeated choices in compact, shortcut, term and all-books controls', () => {
+    const change = vi.fn()
+    const picker = (value: string, books = BOOKS_18) => (
+      <BookPicker books={books} value={value} onChange={change} preferredBookIds={['b-1a']} allOptionLabel="全部教材" />
+    )
+    const { rerender } = render(picker('b-1a', BOOKS_18.slice(0, 2)))
+    fireEvent.click(screen.getByRole('button', { pressed: true }))
+    rerender(picker('b-1a'))
+    fireEvent.click(screen.getByRole('button', { pressed: true }))
+    fireEvent.click(screen.getByRole('button', { name: /全部 18 册/ }))
+    fireEvent.click(within(screen.getByRole('group', { name: '一年级册别' })).getByRole('button', { pressed: true }))
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    rerender(picker(''))
+    fireEvent.click(screen.getByRole('button', { name: '全部教材' }))
+    expect(change).not.toHaveBeenCalled()
+  })
+
+  it('returns keyboard focus to the opener when a term is chosen', () => {
+    render(<BookPicker books={BOOKS_18} value="b-1a" onChange={vi.fn()} defaultOpen />)
+    const toggle = screen.getByRole('button', { name: /收起册别/ })
+    const term = screen.getByRole('button', { name: '一年级下册' })
+    term.focus()
+    fireEvent.click(term)
+    expect(document.activeElement).toBe(toggle)
+  })
+
   it('shows preferred class books first and lets mouse & keyboard reach all 18 books', () => {
     const onChange = vi.fn()
     render(
@@ -96,39 +128,38 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
     vi.mocked(data.useGroups).mockReturnValue(
       ok({
         items: [
-          { id: 'g3', name: '三年级演示班', memberCount: 2, createdAt: '' },
+          { id: 'g3', name: '三年级演示班', memberCount: 1, createdAt: '' },
           { id: 'g4', name: '四年级提高班', memberCount: 1, createdAt: '' },
         ],
       }),
     )
-    vi.mocked(data.useStudents).mockReturnValue(
-      ok({
-        items: [
-          {
-            id: 's3a',
-            studentNumber: '301',
-            displayName: '林小禾',
-            textbookId: 'tb1',
-            groupIds: ['g3'],
-            books: [{ bookId: 'b-3a', bookName: '三年级上册', grantedAt: '', source: 'teacher', undoable: false, wordCounts: { total: 10, notStarted: 10, learning: 0, mastered: 0, dormant: 0, graduated: 0 } }],
-            currentBookId: 'b-3a',
-            lastActiveAt: null,
-            createdAt: '',
-          },
-          {
-            id: 's4a',
-            studentNumber: '401',
-            displayName: '张思远',
-            textbookId: 'tb1',
-            groupIds: ['g4'],
-            books: [{ bookId: 'b-4a', bookName: '四年级上册', grantedAt: '', source: 'teacher', undoable: false, wordCounts: { total: 10, notStarted: 10, learning: 0, mastered: 0, dormant: 0, graduated: 0 } }],
-            currentBookId: 'b-4a',
-            lastActiveAt: null,
-            createdAt: '',
-          },
-        ],
-      }),
-    )
+    const roster = ok<{ items: Student[] }>({
+      items: [
+        {
+          id: 's3a',
+          studentNumber: '301',
+          displayName: '林小禾',
+          textbookId: 'tb1',
+          groupIds: ['g3'],
+          books: [{ bookId: 'b-3a', grantedAt: '', source: 'teacher' }],
+          currentBookId: 'b-3a',
+          lastActiveAt: null,
+          createdAt: '',
+        },
+        {
+          id: 's4a',
+          studentNumber: '401',
+          displayName: '张思远',
+          textbookId: 'tb1',
+          groupIds: ['g4'],
+          books: [{ bookId: 'b-4a', grantedAt: '', source: 'teacher' }],
+          currentBookId: 'b-4a',
+          lastActiveAt: null,
+          createdAt: '',
+        },
+      ],
+    })
+    vi.mocked(data.useStudents).mockReturnValue(roster)
     vi.mocked(data.useTasks).mockReturnValue(
       ok({ rankThreshold: 3, timezone: 'Asia/Shanghai', pendingMark: 0, checkedIn: [], inactive: [], weakWords: [], tasks: [] }),
     )
@@ -142,7 +173,53 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
         ]),
       }),
     )
+    return roster.data.items
   }
+
+  it('waits for the roster before offering the default book for authorisation', () => {
+    setup18BookAssign()
+    vi.mocked(data.useStudents).mockReturnValue({ ...ok(null), fresh: false, loading: true })
+    render(<MemoryRouter><ContentPage /></MemoryRouter>)
+    expect(screen.getByRole('button', { name: /授权给班级/ }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('pins both the drawer title and the submitted grant through a recommendation change', () => {
+    const pupils = setup18BookAssign()
+    const { rerender } = render(<MemoryRouter><ContentPage /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: /授权给班级/ }))
+    vi.mocked(data.useStudents).mockReturnValue(ok({ items: pupils.slice(1) }))
+    rerender(<MemoryRouter><ContentPage /></MemoryRouter>)
+    expect(screen.getByRole('dialog', { name: '授权《三年级上册》给班级' })).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: '全班开通' })[1])
+    expect(data.changeBookAccess).toHaveBeenCalledWith({ action: 'grant', bookIds: ['b-3a'], groupId: 'g4' })
+  })
+
+  it('uses the preview roster for the chip and blocks publishing until both reads agree', () => {
+    setup18BookAssign()
+    vi.mocked(data.useGroups).mockReturnValue(ok({ items: [{ id: 'g3', name: '三年级演示班', memberCount: 2, createdAt: '' }] }))
+    const { rerender } = render(<MemoryRouter><AssignPage /></MemoryRouter>)
+    expect(screen.getByRole('radio', { name: /三年级演示班.*1 人/ })).toBeTruthy()
+    const publish = () => screen.getByRole('button', { name: /发布给三年级演示班（1 人）/ })
+    expect(publish().hasAttribute('disabled')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '刷新名单' }))
+    expect(data.invalidate).toHaveBeenCalledWith('students:all', 'groups')
+    expect(data.createTask).not.toHaveBeenCalled()
+    setup18BookAssign()
+    rerender(<MemoryRouter><AssignPage /></MemoryRouter>)
+    expect(publish().hasAttribute('disabled')).toBe(false)
+    vi.mocked(data.createTask).mockReturnValueOnce(new Promise(() => {}))
+    fireEvent.click(publish())
+    expect(data.createTask).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'g3', studentIds: ['s3a'] }))
+  })
+
+  it.each(['useStudents', 'useGroups'] as const)('offers retry on %s failure', (hook) => {
+    setup18BookAssign()
+    vi.mocked(data[hook]).mockReturnValue({ ...ok(null), fresh: false, error: '网络错误', errorStatus: 500 })
+    render(<MemoryRouter><AssignPage /></MemoryRouter>)
+    expect(screen.getByRole('alert').textContent).toContain('网络错误')
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(data.invalidate).toHaveBeenCalledWith('students:all', 'groups')
+  })
 
   it('opens on the active class book (三年级上册) instead of books[0] (一年级上册), and follows class switch before manual edits', () => {
     setup18BookAssign()
@@ -190,6 +267,9 @@ describe('AssignPage smart class/pupil book defaults and non-destructive class s
 
     // Teacher manually ticks 三年级上册 Unit 2
     fireEvent.click(screen.getByRole('checkbox', { name: /三年级上册 Unit 2/ }))
+    expect(screen.getByRole('checkbox', { name: /三年级上册 Unit 2/ }).getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: '三年级上册', pressed: true }))
     expect(screen.getByRole('checkbox', { name: /三年级上册 Unit 2/ }).getAttribute('aria-checked')).toBe('true')
 
     // Switch to 四年级提高班 -> MUST keep 三年级上册 Unit 2 AND tell the teacher explicitly

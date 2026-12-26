@@ -300,6 +300,15 @@ export function BookPicker({
 
   if (books.length === 0) return null
 
+  const pickBook = (bookId: string) => {
+    if (books.length > compactThreshold && collapsible && isOpen) {
+      setBrowsedGrade(null)
+      setUserOpen(false)
+      toggleBtnRef.current?.focus()
+    }
+    if (bookId !== value) onChange(bookId)
+  }
+
   // Small catalog (<= 4 books): clean wrapped pills with zero extra clicks
   if (books.length <= compactThreshold) {
     const ordered = [
@@ -314,7 +323,7 @@ export function BookPicker({
               type="button"
               disabled={disabled}
               aria-pressed={value === ''}
-              onClick={() => onChange('')}
+              onClick={() => pickBook('')}
               className={`inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
                 value === ''
                   ? 'border-[var(--brand)] bg-[var(--brand)] text-[#fffdf8]'
@@ -333,7 +342,7 @@ export function BookPicker({
                 type="button"
                 disabled={disabled}
                 aria-pressed={active}
-                onClick={() => onChange(b.id)}
+                onClick={() => pickBook(b.id)}
                 className={`inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
                   active
                     ? 'border-[var(--brand)] bg-[var(--brand)] text-[#fffdf8]'
@@ -356,14 +365,6 @@ export function BookPicker({
         </div>
       </div>
     )
-  }
-
-  const pickBook = (bookId: string) => {
-    setBrowsedGrade(null)
-    onChange(bookId)
-    if (collapsible) {
-      setUserOpen(false)
-    }
   }
 
   const onGradeKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
@@ -409,11 +410,7 @@ export function BookPicker({
             type="button"
             disabled={disabled}
             aria-pressed={value === ''}
-            onClick={() => {
-              setBrowsedGrade(null)
-              onChange('')
-              if (collapsible) setUserOpen(false)
-            }}
+            onClick={() => pickBook('')}
             className={`inline-flex h-8 max-w-full items-center gap-1 rounded-full border px-3 text-xs font-semibold transition-colors ${
               value === ''
                 ? 'border-[var(--brand)] bg-[var(--brand)] text-[#fffdf8]'
@@ -463,10 +460,11 @@ export function BookPicker({
           <button
             ref={toggleBtnRef}
             type="button"
-            disabled={disabled}
+            aria-disabled={disabled}
             aria-expanded={isOpen}
             aria-controls={panelId}
             onClick={() => {
+              if (disabled) return
               setBrowsedGrade(null)
               setUserOpen(!isOpen)
             }}

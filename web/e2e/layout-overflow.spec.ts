@@ -61,14 +61,14 @@ const CATALOG_BOOKS = BOOKS.map((b) => ({
 }))
 
 const LONG_GROUPS = [
-  { id: 'g-demo3', name: '三年级演示班', memberCount: 4, createdAt: '2026-09-01T08:00:00Z', bookId: 'b-3a' },
-  { id: 'g-3b', name: '三年级上学期英语启蒙演示班二班', memberCount: 3, createdAt: '2026-09-02T08:00:00Z', bookId: 'b-3b' },
-  { id: 'g-4a', name: '四年级秋季自然拼读提高班A组', memberCount: 2, createdAt: '2026-09-03T08:00:00Z', bookId: 'b-4a' },
-  { id: 'g-5a', name: '五年级周末核心词汇精讲强化班', memberCount: 2, createdAt: '2026-09-04T08:00:00Z', bookId: 'b-5a' },
-  { id: 'g-6b', name: '六年级毕业衔接语法词汇冲刺班', memberCount: 2, createdAt: '2026-09-05T08:00:00Z', bookId: 'b-6b' },
-  { id: 'g-7a', name: '七年级初一新生英语预备同步班', memberCount: 2, createdAt: '2026-09-06T08:00:00Z', bookId: 'b-7a' },
-  { id: 'g-8a', name: '八年级阅读与听写专项提升实验班', memberCount: 2, createdAt: '2026-09-07T08:00:00Z', bookId: 'b-8a' },
-  { id: 'g-9b', name: '九年级中考高频词总复习冲刺特训班', memberCount: 2, createdAt: '2026-09-08T08:00:00Z', bookId: 'b-9b' },
+  { id: 'g-demo3', name: '三年级演示班', createdAt: '2026-09-01T08:00:00Z', bookId: 'b-3a' },
+  { id: 'g-3b', name: '三年级上学期英语启蒙演示班二班', createdAt: '2026-09-02T08:00:00Z', bookId: 'b-3b' },
+  { id: 'g-4a', name: '四年级秋季自然拼读提高班A组', createdAt: '2026-09-03T08:00:00Z', bookId: 'b-4a' },
+  { id: 'g-5a', name: '五年级周末核心词汇精讲强化班', createdAt: '2026-09-04T08:00:00Z', bookId: 'b-5a' },
+  { id: 'g-6b', name: '六年级毕业衔接语法词汇冲刺班', createdAt: '2026-09-05T08:00:00Z', bookId: 'b-6b' },
+  { id: 'g-7a', name: '七年级初一新生英语预备同步班', createdAt: '2026-09-06T08:00:00Z', bookId: 'b-7a' },
+  { id: 'g-8a', name: '八年级阅读与听写专项提升实验班', createdAt: '2026-09-07T08:00:00Z', bookId: 'b-8a' },
+  { id: 'g-9b', name: '九年级中考高频词总复习冲刺特训班', createdAt: '2026-09-08T08:00:00Z', bookId: 'b-9b' },
 ]
 
 const STUDENTS = [
@@ -261,7 +261,10 @@ async function setupTeacherMocks(page: Page) {
       return json({ unitId: manMatch[1], packUrl: `/content/packs/${manMatch[1]}.json`, version: '1' })
     }
     if (p === '/groups') {
-      return json({ items: LONG_GROUPS.map(({ bookId: _b, ...g }) => g) })
+      return json({ items: LONG_GROUPS.map(({ bookId: _b, ...g }) => ({
+        ...g,
+        memberCount: STUDENTS.filter((s) => s.groupIds.includes(g.id)).length,
+      })) })
     }
     if (p === '/students') {
       const gid = url.searchParams.get('groupId')
@@ -520,6 +523,8 @@ test.describe('18-book / 12-unit / 8-long-class layout overflow & containment', 
       await expect(page.getByRole('heading', { name: '选择单元' })).toBeVisible()
       // 三年级演示班 uses 三年级上册, so it must open on 三年级上册 (not 一年级上册!)
       await expect(page.getByRole('button', { name: '三年级上册', pressed: true })).toBeVisible()
+      await expect(page.getByRole('radio', { name: /三年级演示班.*3 人/ })).toBeChecked()
+      await expect(page.getByRole('button', { name: /发布给三年级演示班（3 人）|发布任务/ }).first()).toBeEnabled()
       await assertNoHorizontalOverflow(page, `assign-unit@${vp.tag}`)
 
       // Expand the 18-book picker and assert it STILL stays strictly inside Step 2's card!
@@ -556,6 +561,7 @@ test.describe('18-book / 12-unit / 8-long-class layout overflow & containment', 
       await page.getByRole('radio', { name: '九年级', exact: true }).click()
       await page.getByRole('button', { name: '九年级下册', exact: true }).click()
       await expect(page.getByText('九年级下册').first()).toBeVisible()
+      await expect(page.getByRole('button', { name: /全部 18 册/ })).toBeFocused()
       await assertNoHorizontalOverflow(page, `assign-unit-g9b@${vp.tag}`)
 
       // Also verify 按词听写 & 整册毕业测试 tabs on AssignPage
