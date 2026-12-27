@@ -1,7 +1,7 @@
 import { serverNow } from '../lib/serverClock'
 import type { ContentIndex } from '../gen/content.zod'
 import type { ModuleKey } from '../components/DesignPrimitives'
-import type { TaskUnitInput } from './types'
+import type { TaskRecipient, TaskUnitInput } from './types'
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
@@ -83,4 +83,21 @@ export function fmtMinutes(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return '—'
   if (ms < 60_000) return '<1 分'
   return `${Math.round(ms / 60_000)} 分`
+}
+
+export function hasAnyActivity(r: TaskRecipient): boolean {
+  if (r.items.every(i => i.started != null) && r.items.length) return r.items.some(i => i.started)
+  if (r.summary?.readings?.some(a => a.heard)) return true
+  if (r.stats.accuracy != null) return true
+  if ((r.summary?.seconds ?? 0) > 0 || (r.summary?.newWords?.length ?? 0) > 0 || (r.summary?.reviewed ?? 0) > 0 || (r.summary?.readUnits ?? 0) > 0 || (r.summary?.dictationTotal ?? 0) > 0) {
+    return true
+  }
+  return r.items.some((i) => !!i.completedAt || i.done > 0 || !!i.quizDone || (i.pendingMark?.length ?? 0) > 0)
+}
+
+export function elapsed(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  if (!minutes) return rest + ' 秒'
+  return rest ? minutes + '分' + rest + '秒' : minutes + ' 分钟'
 }

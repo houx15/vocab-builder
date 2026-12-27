@@ -8,6 +8,8 @@ import (
 )
 
 type readingCursor struct {
+	Voiced []int  `json:"voiced,omitempty"`
+	Marked []int  `json:"marked,omitempty"`
 	Key    string `json:"key"`
 	Total  int    `json:"total"`
 	Read   []int  `json:"read"`
@@ -57,6 +59,8 @@ func mergePosition(prior []byte, stamp *time.Time, body *api.UnitProgressUpdate)
 		if cur.Key != "" && cur.Key == prev.Key && cur.Total == prev.Total {
 			cur.Read = unionIndices(cur.Total, prev.Read, cur.Read)
 			cur.Silent = unionIndices(cur.Total, prev.Silent, cur.Silent)
+			cur.Voiced = unionIndices(cur.Total, prev.Voiced, cur.Voiced)
+			cur.Marked = unionIndices(cur.Total, prev.Marked, cur.Marked)
 			old["reading"] = cur
 		} else if !stale || prev.Key == "" {
 			old["reading"] = v

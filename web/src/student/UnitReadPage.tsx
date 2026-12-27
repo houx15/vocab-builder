@@ -1,3 +1,4 @@
+import { ReadAlong, ReadingCount } from '../preview/ReadAlong'
 import { usePupilBack } from './pupilBack'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
@@ -41,6 +42,8 @@ export interface UnitReadViewProps {
 export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', onBack }: UnitReadViewProps) {
   const isTeacher = mode === 'teacher'
   const [failures, setFailures] = useState<Record<string, number>>({})
+  const [micActive, setMicActive] = useState(false)
+  const [repeat, setRepeat] = useState('')
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(false)
   const [completed, setCompleted] = useState(false)
@@ -88,6 +91,8 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
   const remaining = Math.max(0, items.length - listened.size)
 
   const hear = async (item: ReadItem) => {
+    if (micActive) return
+    setRepeat('')
     stopAudio()
     setPlayingId(item.id)
     setEarlyPrompt(null)
@@ -97,7 +102,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
     else {
       try {
         await play(assetUrl(item.audio), {
-          onStart: isTeacher ? undefined : () => progress.markDone([item.id]),
+          onStart: isTeacher ? undefined : () => { progress.markDone([item.id]); setRepeat(item.id) },
           onFailure,
         })
       } catch {
@@ -227,7 +232,8 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
           </span>
         ) : (
           <div className="text-xs font-semibold text-[var(--ink-soft)] tabular-nums">
-            {progress.silent.size ? '已读' : '已听'} {listened.size} / {items.length}
+            <ReadingCount heard={listened.size} total={items.length} silent={!!progress.silent.size}
+              marks={items.map(i => progress.mark(i.id))} />
           </div>
         )}
       </header>
@@ -235,6 +241,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
       <ol className="flex flex-col gap-2.5">
         {items.map((item, idx) => {
           const heard = !isTeacher && listened.has(item.id)
+          const mark = heard && progress.mark(item.id)
           const active = playingId === item.id
           const highlighted = highlightId === item.id
           return (
@@ -279,7 +286,14 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
                   </div>
                   <div className="mt-0.5 pl-5 text-xs text-[var(--ink-soft)]">{item.zh}</div>
                 </div>
+                {mark && <span className="read-mark" aria-label={mark === 'voice' ? '已跟读' : '已标记'}>
+                  <Icon name={mark === 'voice' ? 'mic' : 'check-circle'} size={16} />
+                </span>}
               </button>
+              {!isTeacher && heard && repeat === item.id && !playingId && <div className="px-4 pb-3 sm:pl-[68px]">
+                <ReadAlong mark={progress.mark(item.id)} text={item.en} onBeforeRecord={stopAudio} onRecording={setMicActive}
+                  onDone={ms => progress.aloud(item.id, items.length, ms)} />
+              </div>}
               {!heard && failures[item.id] > 0 && (
                 <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-[var(--ink-soft)] sm:pl-[68px]">
                   <span>音频暂时无法播放。</span>

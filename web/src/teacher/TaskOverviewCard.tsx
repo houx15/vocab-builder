@@ -88,7 +88,7 @@ export function TaskOverviewCard({
   const rightStatusText = isSinglePupil
     ? allDone
       ? '已打卡'
-      : (own ? own.done : task.inProgress) > 0
+      : (own ? own.started ?? own.done > 0 : task.inProgress > 0)
         ? '进行中'
         : '未开始'
     : `${task.done}/${task.total} 已打卡`

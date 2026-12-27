@@ -168,6 +168,82 @@ it('keeps timing invisible and batches refused slices without a notice', async (
   expect(post).not.toHaveBeenCalled()
   post.mockClear().mockResolvedValue({ error: { code: 'invalid', message: 'invalid' }, response: new Response(null, { status: 400 }) } as never)
   await flushOutbox('s-a')
-  expect(post).toHaveBeenCalledTimes(1)
+  // One batch, then two isolated refusals, each tried on both wire formats.
+  expect(post).toHaveBeenCalledTimes(6)
   expect(await listOutbox('s-a')).toHaveLength(0)
+})
+
+const makeSlice = (unitId: string) => ({
+  part: 'read' as const, unitId, start: new Date(Date.now()-2000).toISOString(), end: new Date().toISOString(),
+})
+const invalidSlice = { error: { code: 'validation_failed', message: 'invalid' }, response: new Response(null, { status: 400 }) }
+const acceptedSlice = { data: { accepted: true }, response: new Response() }
+
+it('retries a rollback with identical slices except for endedAt', async () => {
+  const { enqueueStudyTime } = await import('./outbox')
+  const post = vi.spyOn(api, 'POST').mockResolvedValueOnce(invalidSlice as never).mockResolvedValueOnce(acceptedSlice as never)
+  await enqueueStudyTime('s-a', makeSlice('one'))
+  await enqueueStudyTime('s-a', makeSlice('two'))
+  await flushOutbox()
+  expect(post).toHaveBeenCalledTimes(2)
+  const [first, second] = post.mock.calls.map(c => (c[1] as {body:{slices:Record<string,unknown>[]}}).body.slices)
+  expect(first[0].endedAt).toBeTruthy()
+  expect(second).toEqual(first.map(s => ({ ...s, endedAt: undefined })))
+  expect(second[0]).not.toHaveProperty('endedAt')
+  expect(await listOutbox('s-a')).toHaveLength(0)
+})
+
+it('isolates a refused timing slice from its neighbours', async () => {
+  const { enqueueStudyTime } = await import('./outbox')
+  const saved: string[] = []
+  vi.spyOn(api, 'POST').mockImplementation((async (_path: string, {body}: {body:{slices:{unitId:string}[]}}) => {
+    const units = body.slices.map(x => x.unitId)
+    if (units.includes('bad')) return invalidSlice
+    saved.push(...units)
+    return acceptedSlice
+  }) as never)
+  for (const u of ['first','bad','last']) await enqueueStudyTime('s-a', makeSlice(u))
+  await flushOutbox()
+  expect(saved.sort()).toEqual(['first','last'])
+  expect(await listOutbox('s-a')).toHaveLength(0)
+})
+
+it('journals immediately but does not post time with every sentence', async () => {
+  const { enqueueStudyTime, savePosition } = await import('./outbox')
+  vi.useFakeTimers()
+  try {
+    const post = vi.spyOn(api,'POST').mockResolvedValue(acceptedSlice as never)
+    vi.spyOn(api,'PUT').mockResolvedValue({ data: {}, response: new Response() } as never)
+    for (let i=0;i<10;i++) {
+      await enqueueStudyTime('s-a', makeSlice('one'))
+      await savePosition('s-a','one',{ position: {}, timeSpentDeltaMs:0, completed:false, clientTs:new Date().toISOString() })
+      await vi.advanceTimersByTimeAsync(2000)
+    }
+    expect(await listOutbox('s-a')).toHaveLength(10)
+    expect(post).not.toHaveBeenCalled()
+    for (let i=0;i<3;i++) {
+      await enqueueStudyTime('s-a', makeSlice('one'))
+      await vi.advanceTimersByTimeAsync(2000)
+    }
+    expect(post).toHaveBeenCalledTimes(1)
+    await enqueueStudyTime('s-a', makeSlice('two'))
+    await savePosition('s-a','two',{ position: {}, timeSpentDeltaMs:0, completed:true, clientTs:new Date().toISOString() })
+    expect(post).toHaveBeenCalledTimes(2)
+  } finally { vi.useRealTimers() }
+})
+
+it('does not spend the server clock budget halfway through a quiet card', async () => {
+  const { enqueueStudyTime } = await import('./outbox')
+  vi.useFakeTimers()
+  try {
+    const post = vi.spyOn(api,'POST').mockResolvedValue(acceptedSlice as never)
+    await enqueueStudyTime('s-a', makeSlice('one'))
+    await vi.advanceTimersByTimeAsync(15000)
+    await enqueueStudyTime('s-a', makeSlice('one'))
+    await vi.advanceTimersByTimeAsync(12000)
+    expect(post).not.toHaveBeenCalled()
+    await enqueueStudyTime('s-a', makeSlice('one'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(post).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
 })

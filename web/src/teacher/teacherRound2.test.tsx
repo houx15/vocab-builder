@@ -175,6 +175,9 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     vi.mocked(data.usePupilOverview).mockReturnValue(
       ok({
         daysLearned: 3,
+        selfReadings: Array.from({ length: 6 }, (_, i) => ({
+          day: `2026-12-2${i + 1}`, unitId: 'u1', heard: 2, total: 10, manual: 1, aloud: 0,
+        })),
         calendar: [
           { day: d1, learned: true, completed: ['t1'] },
           { day: d2, learned: true, completed: [] },
@@ -226,6 +229,13 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       </MemoryRouter>,
     )
 
+    const self = within(screen.getByRole('region', { name: '自学' }))
+    expect(self.getAllByText(/12月/).map(el => el.textContent)).toEqual(['12月26日','12月25日','12月24日','12月23日','12月22日'])
+    expect(self.getAllByText('学生自己标记 1 句')).toHaveLength(5)
+    fireEvent.click(self.getByText('展开全部 6 条'))
+    expect(self.getByText('12月21日')).toBeTruthy()
+    fireEvent.click(self.getByText('收起'))
+    expect(self.queryByText('12月21日')).toBeNull()
     expect(data.useRecordingPacks).toHaveBeenLastCalledWith(null)
     expect(screen.getByRole('heading', { name: '任务' })).toBeTruthy()
     expect(screen.queryByText('ta 的任务')).toBeNull()
@@ -268,7 +278,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       studentId: 's', nickname: name, items: [],
       summary: { weakWords: words(weak, 'weak'), newWords: words(mastered, 'new'), seconds,
         wordDetails: scenario === 'normal' ? [{ text: 'sample', meaning: '示例', status: 'consolidating' }] : [],
-        readings: scenario === 'normal' ? [{ heard: 10 }] : [],
+        readings: scenario === 'normal' ? [{ heard: 10, aloud: 4, manual: 2 }] : [],
         reviewed: 3, readUnits: 1, dictationAccuracy: 82.5, dictationTotal: 10 },
     }
     vi.mocked(data.useTaskReport).mockReturnValue(ok({ id: 't', recipients: [recipient] }) as unknown as ReturnType<typeof data.useTaskReport>)
@@ -291,6 +301,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       expect(card.textContent).toContain(name)
       expect(card.textContent).toContain('83%')
       expect(card.textContent).toContain(scenario === 'normal' ? '点读10 句' : '点读1 个单元')
+      expect(card.textContent?.includes('跟读4 句')).toBe(scenario === 'normal')
       expect(card.textContent?.includes('巩固中')).toBe(scenario === 'normal')
       expect(card.textContent?.includes('分钟')).toBe(seconds !== null)
       expect(card.textContent?.includes('需加强')).toBe(weak > 0)

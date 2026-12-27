@@ -23,7 +23,8 @@ export async function enqueueAttempt(a: Attempt) {
   if ((await pendingCount()) >= flushCount) void flushAttempts()
 }
 export async function flushAttempts() {
-  if (owner) await flushOutbox(owner)
+  // A stage may end after a single answer. The part clock has its own cadence.
+  if (owner) await flushOutbox(owner, false)
 }
 
 async function migrate(sid: string) {

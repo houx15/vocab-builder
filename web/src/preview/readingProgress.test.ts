@@ -5,7 +5,7 @@ import { consumePendingHomeWatering } from '../lib/watering'
 import { api } from '../lib/api'
 import * as outbox from '../lib/outbox'
 import { useSession } from '../lib/session'
-import { hasSpeech } from './speech'
+import { voiced, requiredVoiceMs } from './speech'
 import { hasFinishedReading, readingKey, readingState, taskSentences, useReadingProgress } from './readingProgress'
 import { bookSpreads } from './spreads'
 import type { PreviewUnit } from './content'
@@ -50,11 +50,11 @@ it('merges only this child’s matching sentences, and requires a complete serve
 
 it('does not count a silent clip or a short mic pop as reading', () => {
   const pcm = new Float32Array(16000)
-  expect(hasSpeech(pcm, 16000)).toBe(false)
+  expect(voiced(pcm, 16000)).toBe(false)
   pcm[8] = 1
-  expect(hasSpeech(pcm, 16000)).toBe(false)
-  pcm.fill(.08, 2500, 5000)
-  expect(hasSpeech(pcm, 16000)).toBe(true)
+  expect(voiced(pcm, 16000)).toBe(false)
+  pcm.fill(.08)
+  expect(voiced(pcm, 16000)).toBe(false)
 })
 
 it('shows a completion label only after all the unit’s lines are present', () => {
@@ -163,4 +163,10 @@ it('sends one played turn for grouped fragments and none for silent completion',
   expect(save.mock.calls[0][2].playedTurn).toEqual({ id: 'a', total: 2, page: 4 })
   expect(save.mock.calls[1][2].playedTurn).toBeUndefined()
   expect(save.mock.calls[1][2].readingComplete).toBe(true)
+})
+
+it('requires more voiced frames for longer sentences', () => {
+  expect(requiredVoiceMs('one')).toBeGreaterThan(250)
+  expect(requiredVoiceMs('one two three four five six')).toBeGreaterThan(500)
+  expect(voiced(Float32Array.from({length:640}, (_,i) => Math.sin(i*.08)*.1),16000)).toBe(true)
 })

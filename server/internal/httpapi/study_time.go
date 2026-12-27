@@ -54,6 +54,8 @@ func (s *Server) receiveTime(ctx context.Context, items []api.TimedActivity, leg
 		budget := now.Sub(available)
 		accepted := time.Duration(0)
 		oldest := time.Duration(0)
+		var latest time.Time
+		aligned := true
 		for _, x := range items {
 			switch x.Part {
 			case "read", "learn", "dictate", "test", "review":
@@ -69,6 +71,19 @@ func (s *Server) receiveTime(ctx context.Context, items []api.TimedActivity, leg
 			}
 			age := time.Duration(x.AgeMs) * time.Millisecond
 			end := now.Add(-age)
+			// Preserve adjacent boundaries across varying network delays. A skewed
+			// device falls back to relative ages and cannot move work into the future.
+			if x.EndedAt != nil && x.EndedAt.Sub(end).Abs() <= 5*time.Second {
+				end = *x.EndedAt
+				if end.After(now) {
+					end = now
+				}
+			} else {
+				aligned = false
+			}
+			if end.After(latest) {
+				latest = end
+			}
 			start := end.Add(-time.Duration(x.DurationMs) * time.Millisecond)
 			if x.TaskId != nil {
 				var assigned time.Time
@@ -122,6 +137,10 @@ func (s *Server) receiveTime(ctx context.Context, items []api.TimedActivity, leg
 		// Otherwise a series of backdated single slices could spend idle time.
 		if len(items) < 256 {
 			oldest = 0
+			// Retain only measured transit lag, never a bank of idle minutes.
+			if aligned && now.Sub(latest) <= 5*time.Second {
+				oldest = now.Sub(latest)
+			}
 		}
 		next := available.Add(accepted)
 		if limit := now.Add(-oldest); next.Before(limit) {
@@ -132,11 +151,19 @@ func (s *Server) receiveTime(ctx context.Context, items []api.TimedActivity, leg
 	})
 }
 
-func (s *Server) durations(ctx context.Context, id uuid.UUID) ([]api.StudyDuration, error) {
-	rows, err := s.pool.Query(ctx, `SELECT to_char(d,'YYYY-MM-DD'),part,task_id,
- floor(sum(extract(epoch from least(end_at,(d+interval '1 day') AT TIME ZONE 'Asia/Shanghai')-greatest(start_at,d AT TIME ZONE 'Asia/Shanghai'))))::int
+// Split at China midnight. Carry sub-second fractions forward within the
+// same unit and part only, so days add to the rounded lifetime of that part.
+const dailyStudy = `WITH raw_days AS (
+ SELECT d::date AS day,part,task_id,unit_id,
+ sum(extract(epoch from least(end_at,(d+interval '1 day') AT TIME ZONE 'Asia/Shanghai')-greatest(start_at,d AT TIME ZONE 'Asia/Shanghai'))) elapsed
  FROM study_intervals CROSS JOIN LATERAL generate_series(date_trunc('day',start_at AT TIME ZONE 'Asia/Shanghai'),date_trunc('day',(end_at-interval '1 microsecond') AT TIME ZONE 'Asia/Shanghai'),interval '1 day') d
- WHERE student_id=$1 GROUP BY d,part,task_id ORDER BY d,part,task_id`, id)
+ WHERE student_id=$1 GROUP BY d,part,task_id,unit_id),
+ running AS (SELECT *,sum(elapsed) OVER(PARTITION BY part,task_id,unit_id ORDER BY day) accumulated FROM raw_days),
+ daily AS (SELECT day,part,task_id,unit_id,(round(accumulated)-round(accumulated-elapsed))::int seconds FROM running)`
+
+func (s *Server) durations(ctx context.Context, id uuid.UUID) ([]api.StudyDuration, error) {
+	rows, err := s.pool.Query(ctx, dailyStudy+` SELECT to_char(day,'YYYY-MM-DD'),part,task_id,sum(seconds)::int
+ FROM daily GROUP BY day,part,task_id ORDER BY day,part,task_id`, id)
 	if err != nil {
 		return nil, err
 	}

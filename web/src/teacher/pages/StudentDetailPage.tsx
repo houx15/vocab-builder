@@ -17,7 +17,7 @@ import {
   useTeacherBase,
 } from '../data'
 import { fmtDateTime, fmtSeconds, zhLabel } from '../format'
-import { dateInTz } from '../taskFormat'
+import { dateInTz, elapsed, unitLabel } from '../taskFormat'
 import { TaskOverviewCard } from '../TaskOverviewCard'
 import type { Recording, StudentProgressDetail } from '../types'
 import { Empty, LoadError, Notice, Panel, TButton } from '../ui'
@@ -143,7 +143,7 @@ export function StudentDetailPage() {
         </Link>
       </header>
 
-      <StudentBody
+      <StudentBody key={student.id}
         detail={detail}
         overview={overview}
         idx={idx}
@@ -223,6 +223,8 @@ function StudentBody({
   const consPct = Math.min(100 - masteredPct, Math.round((wordSummary.consolidating / denom) * 100))
 
   // Recordings (lazy-loaded only when teacher expands 教材与跟读录音)
+  const [expanded, setExpanded] = useState(false)
+  const readings = [...(overview.selfReadings ?? [])].sort((a, b) => b.day.localeCompare(a.day))
   const recordingsQ = useRecordings(showMore ? detail.student.id : undefined)
   const recordingsByUnit = useMemo(() => {
     const m = new Map<string, Recording[]>()
@@ -232,7 +234,7 @@ function StudentBody({
     return m
   }, [recordingsQ.data])
 
-  const packsQ = useRecordingPacks(showMore ? detail.units.map(u => u.unitId) : null)
+  const packsQ = useRecordingPacks(showMore && recordingsByUnit.size ? detail.units.map(u => u.unitId).filter(id => recordingsByUnit.has(id)) : null)
   const bookIds = detail.books.map((b) => b.bookId)
   const currentBookId =
     detail.student.currentBookId && bookIds.includes(detail.student.currentBookId)
@@ -365,7 +367,23 @@ function StudentBody({
         </div>
       </section>
 
-      {/* Tasks — heading is simply `任务` (picture-notes.md #5) */}
+      {readings.length > 0 && <section aria-labelledby="pupil-self-heading">
+        <h2 id="pupil-self-heading" className="mb-2.5 text-[15.5px] font-bold text-ink">自学</h2>
+        <div className="y-card divide-y divide-[var(--line)] px-4">
+          {(expanded ? readings : readings.slice(0, 5)).map(row => <div key={row.day + row.unitId} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+            <time dateTime={row.day} className="text-ink-soft">{Number(row.day.slice(5, 7))}月{Number(row.day.slice(8, 10))}日</time>
+            <strong>{unitLabel(idx, row.unitId).title}</strong>
+            <span>点读 {row.heard}/{row.total} 句</span>
+            {!!row.aloud && <span>跟读 {row.aloud} 句</span>}
+            {!!row.manual && <span>学生自己标记 {row.manual} 句</span>}
+            {!!row.seconds && <span>{elapsed(row.seconds)}</span>}
+          </div>)}
+          {readings.length > 5 && <button type="button" aria-expanded={expanded}
+            className="w-full py-3 text-sm font-semibold text-[var(--brand)]" onClick={() => setExpanded(!expanded)}>
+            {expanded ? '收起' : `展开全部 ${readings.length} 条`}
+          </button>}
+        </div>
+      </section>}
       <section aria-labelledby="pupil-tasks-heading">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <h2 id="pupil-tasks-heading" className="text-[15.5px] font-bold text-ink">
@@ -404,7 +422,7 @@ function StudentBody({
           onClick={() => setShowMore(!showMore)}
           className="text-xs font-semibold text-[var(--brand)] hover:underline"
         >
-          {showMore ? '收起教材与跟读录音' : '查看教材授权与跟读录音 →'}
+          {showMore ? '收起教材授权' : '教材授权'}
         </button>
 
         {showMore && (
@@ -415,6 +433,7 @@ function StudentBody({
               tests={detail.bookTests}
               currentBookId={currentBookId}
             />
+            {recordingsQ.error && <ErrorState message={recordingsQ.error} onRetry={() => invalidate('recordings:')} />}
             {packsQ.error && <ErrorState message={packsQ.error} onRetry={() => invalidate('packs:')} />}
             {packsQ.loading && <LoadingState rows={2} label="正在加载单元…" />}
             {packsQ.data?.map((p) => (
@@ -479,7 +498,7 @@ function RecordingsPanel({
   }
 
   return (
-    <Panel title={`跟读录音 · ${pack.unit.title}`}>
+    <Panel title={`历史录音 · ${pack.unit.title}`}>
       <audio
         ref={audioRef}
         preload="none"

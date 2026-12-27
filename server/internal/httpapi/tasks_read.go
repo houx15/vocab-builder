@@ -64,9 +64,21 @@ const creditedPapers = ` FROM task_papers own
  WHERE b.module='dictate' AND own.task_id=b.id AND own.student_id=b.student_id AND own.unit_id=b.unit_id
 `
 
+// Both list and detail include partial listening and active time, even
+// before the first graded answer or completion receipt.
+const partialEvidence = `
+ (SELECT count(*) FROM task_sentence_plays x WHERE b.module='read' AND x.task_id=b.id AND x.student_id=b.student_id AND x.unit_id=b.unit_id AND (b.until IS NULL OR x.played_at<b.until)),
+ (SELECT max(total) FROM task_sentence_plays x WHERE b.module='read' AND x.task_id=b.id AND x.student_id=b.student_id AND x.unit_id=b.unit_id AND (b.until IS NULL OR x.played_at<b.until)),
+ EXISTS(SELECT FROM study_intervals i WHERE i.task_id=b.id AND i.student_id=b.student_id AND i.part=b.module AND (i.unit_id=b.unit_id OR i.unit_id IS NULL OR (b.module='dictate' AND EXISTS(SELECT FROM task_papers tp WHERE tp.task_id=b.id AND tp.student_id=b.student_id AND tp.unit_id=b.unit_id AND tp.dictation_id::text=i.unit_id))) AND (b.until IS NULL OR i.start_at<b.until))
+ OR EXISTS(SELECT FROM attempts a WHERE b.module='learn' AND a.student_id=b.student_id AND a.unit_id=b.unit_id AND a.word_id=ANY(b.word_ids) AND a.context IN ('learn','unit_quiz','group_quiz','relearn') AND a.client_ts>=b.received AND (b.until IS NULL OR a.client_ts<b.until))`
+
+func moduleStarted(finished *time.Time, submitted, answers, heard int, active bool) bool {
+	return finished != nil || submitted > 0 || answers > 0 || heard > 0 || active
+}
+
 var boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,b.pace,b.shuffle,b.note,b.pupil_note,
  b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
- b.word_ids,up.completed_at,rr.at,rp.position,
+ ` + partialEvidence + `, b.word_ids,up.completed_at,rr.at,rp.position,
  a.spelled,a.answered,a.correct,a.finished,a.answers,a.spelled_words,a.quizzed_words,
  p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,p.next_paper,
  (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
@@ -175,6 +187,8 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 		item := api.ModuleResult{PendingMark: []uuid.UUID{}, DictationIds: []uuid.UUID{}}
 		var legacy bool
 		var wordIDs, spelledWords, quizzedWords []string
+		var heard int
+		var active bool
 		var spell, answered, correct, submitted, marked int
 		var prior, read, learned, handed *time.Time
 		var answers []answerEvent
@@ -183,7 +197,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 		var papers, pending []uuid.UUID
 		var nextPaper *uuid.UUID
 		err = rows.Scan(&task.Id, &task.GroupId, &task.GroupName, &task.AssignedAt, &task.DueAt, &task.CancelledAt, &task.RankEnabled, &task.WeakWordCount, &task.Pace, &task.Shuffle, &task.Note, &who.Note,
-			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &wordIDs, &prior, &read, &item.Position,
+			&who.StudentId, &who.AssignedAt, &who.Nickname, &item.UnitId, &item.Module, &legacy, &heard, &item.TurnTotal, &active, &wordIDs, &prior, &read, &item.Position,
 			&spell, &answered, &correct, &learned, &answers, &spelledWords, &quizzedWords, &papers, &submitted, &marked, &handed, &pending, &paperAnswers, &nextPaper, &leaves)
 		size := len(wordIDs)
 		if err != nil {
@@ -285,6 +299,11 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 		if item.Module == "dictate" && item.Marked {
 			item.Accuracy = item.Stats.Accuracy
 		}
+		if heard > 0 {
+			item.Heard = &heard
+		}
+		started := moduleStarted(item.CompletedAt, submitted, len(answers), heard, active)
+		item.Started = &started
 		r.Items = append(r.Items, item)
 	}
 	if err = rows.Err(); err != nil {

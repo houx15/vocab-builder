@@ -227,7 +227,7 @@ paths:
     get:
       tags: ["student"]
       operationId: "getStudyLog"
-      parameters: [{in: query, name: month, schema: {type: string}}]
+      parameters: [{in: query, name: month, schema: {type: string}}, {in: query, name: includePartial, schema: {type: boolean}}]
       responses:
         '200':
           description: "OK"
@@ -1734,7 +1734,7 @@ components:
 
   schemas:
     ActivityBatch: {"type": "object", "additionalProperties": false, "properties": {"slices": {"type": "array", "items": {"$ref": "#/components/schemas/TimedActivity"}, "minItems": 1, "maxItems": 256}}, "required": ["slices"]}
-    TimedActivity: {"type": "object", "additionalProperties": false, "properties": {"id": {"type": "string", "format": "uuid"}, "part": {"type": "string"}, "ageMs": {"type": "integer", "minimum": 0, "maximum": 2592000000}, "durationMs": {"type": "integer", "minimum": 1, "maximum": 20000}, "taskId": {"type": "string", "format": "uuid"}, "unitId": {"type": "string"}}, "required": ["id", "part", "ageMs", "durationMs"]}
+    TimedActivity: {"type": "object", "additionalProperties": false, "properties": {"endedAt":{"type":"string","format":"date-time"}, "id": {"type": "string", "format": "uuid"}, "part": {"type": "string"}, "ageMs": {"type": "integer", "minimum": 0, "maximum": 2592000000}, "durationMs": {"type": "integer", "minimum": 1, "maximum": 20000}, "taskId": {"type": "string", "format": "uuid"}, "unitId": {"type": "string"}}, "required": ["id", "part", "ageMs", "durationMs"]}
     ClassScore: {"type": "object", "additionalProperties": false, "properties": {"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "place": {"type": "integer"}, "accuracy": {"type": "number"}}, "required": ["studentId", "name", "place", "accuracy"]}
     PersonalResult: {"type": "object", "additionalProperties": false, "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/PersonalPaper"}}, "previewToken": {"type": "string"}, "taskId": {"type": "string", "format": "uuid"}}, "required": ["items", "previewToken"]}
     PersonalPaper: {"type": "object", "additionalProperties": false, "properties": {"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "words": {"type": "array", "items": {"$ref": "#/components/schemas/DictationItem"}}}, "required": ["studentId", "name", "words"]}
@@ -1749,6 +1749,17 @@ components:
         status: { type: string }
         correct: { type: integer }
         wrong: { type: integer }
+    SelfReading:
+      type: object
+      required: [unitId, day, heard, total, aloud, manual]
+      properties:
+        day: { type: string }
+        unitId: { type: string }
+        heard: { type: integer }
+        total: { type: integer }
+        aloud: { type: integer }
+        manual: { type: integer }
+        seconds: { type: integer }
     TaskReading:
       type: object
       required: [unitId, total, heard, pages]
@@ -1756,6 +1767,8 @@ components:
         unitId: { type: string }
         total: { type: integer }
         heard: { type: integer }
+        aloud: { type: integer }
+        manual: { type: integer }
         pages:
           type: array
           items:
@@ -1778,8 +1791,10 @@ components:
         id: { type: string, minLength: 1, maxLength: 256 }
         total: { type: integer, minimum: 1, maximum: 8192 }
         page: { type: integer, minimum: 1, maximum: 10000 }
+        voiceMs: { type: integer, minimum: 280, maximum: 60000 }
+        selfReported: { type: boolean }
     ReportWord: {"type": "object", "additionalProperties": false, "properties": {"text": {"type": "string"}, "meaning": {"type": "string"}}, "required": ["text", "meaning"]}
-    PupilOverview: {"type": "object", "additionalProperties": false, "properties": {"calendar": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarMark"}}, "daysLearned": {"type": "integer"}, "words": {"$ref": "#/components/schemas/BankSummary"}, "time": {"type": "array", "items": {"$ref": "#/components/schemas/StudyDuration"}}, "tasks": {"type": "array", "items": {"$ref": "#/components/schemas/TaskCard"}}, "weakWords": {"type": "array", "items": {"$ref": "#/components/schemas/BankWord"}}, "sproutKind": {"type": "string"}, "sproutStage": {"type": "integer"}}, "required": ["calendar", "daysLearned", "words", "time", "tasks"]}
+    PupilOverview: {"type": "object", "additionalProperties": false, "properties": {"selfReadings":{"type":"array","items":{"$ref":"#/components/schemas/SelfReading"}}, "calendar": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarMark"}}, "daysLearned": {"type": "integer"}, "words": {"$ref": "#/components/schemas/BankSummary"}, "time": {"type": "array", "items": {"$ref": "#/components/schemas/StudyDuration"}}, "tasks": {"type": "array", "items": {"$ref": "#/components/schemas/TaskCard"}}, "weakWords": {"type": "array", "items": {"$ref": "#/components/schemas/BankWord"}}, "sproutKind": {"type": "string"}, "sproutStage": {"type": "integer"}}, "required": ["calendar", "daysLearned", "words", "time", "tasks"]}
     StudyDuration: {"type": "object", "required": ["day", "part", "seconds"], "properties": {"day": {"type": "string"}, "part": {"type": "string"}, "seconds": {"type": "integer"}, "taskId": {"type": "string", "format": "uuid"}}}
     CalendarMark: {"type": "object", "additionalProperties": false, "properties": {"day": {"type": "string"}, "learned": {"type": "boolean"}, "completed": {"type": "array", "items": {"type": "string", "format": "uuid"}}}, "required": ["day", "learned", "completed"]}
     Recorded: {"type": "object", "additionalProperties": false, "properties": {"accepted": {"type": "boolean"}}, "required": ["accepted"]}
@@ -1789,7 +1804,7 @@ components:
     CommonResult: {"type": "object", "additionalProperties": false, "properties": {"bookIds": {"type": "array", "items": {"type": "string"}}, "missing": {"type": "array", "items": {"$ref": "#/components/schemas/BookGap"}}}, "required": ["bookIds", "missing"]}
     BookGap: {"type": "object", "additionalProperties": false, "properties": {"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "bookIds": {"type": "array", "items": {"type": "string"}}}, "required": ["studentId", "name", "bookIds"]}
     CommonSelection: {"type": "object", "additionalProperties": false, "properties": {"studentIds": {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1, "uniqueItems": true}}, "required": ["studentIds"]}
-    DeskPupil: {"type": "object", "additionalProperties": false, "properties": {"completedAt": {"type": "string", "format": "date-time"}, "studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "done": {"type": "integer"}, "total": {"type": "integer"}, "accuracy": {"type": "number"}}, "required": ["studentId", "name", "done", "total"]}
+    DeskPupil: {"type": "object", "additionalProperties": false, "properties": {"started":{"type":"boolean"}, "completedAt": {"type": "string", "format": "date-time"}, "studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "done": {"type": "integer"}, "total": {"type": "integer"}, "accuracy": {"type": "number"}}, "required": ["studentId", "name", "done", "total"]}
     TaskUnitInput:
       type: "object"
       properties:
@@ -1849,6 +1864,9 @@ components:
     ModuleResult:
       type: "object"
       properties:
+        started: { type: boolean }
+        heard: { type: integer }
+        turnTotal: { type: integer }
         position: { $ref: '#/components/schemas/UnitPosition' }
         unitId: {"type": "string"}
         module: {"type": "string"}

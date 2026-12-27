@@ -682,21 +682,38 @@ func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressR
 		pos, at = prior, stamp
 	}
 	p := db.UpsertUnitProgressParams{StudentID: st.ID, UnitID: u.ID, Status: "in_progress", Position: pos, PositionClientTs: at, StartedAt: &now}
-	if body.TaskId != nil {
-		if play := body.PlayedTurn; fresh && play != nil {
-			c := cursor(body.Position["reading"])
-			if c.Total < play.Total || len(c.Read) == 0 || body.EventId == nil {
-				return nil, errBadRequest("点读记录无效。")
-			}
-			_, err = tx.Exec(ctx, `INSERT INTO task_sentence_plays(task_id,student_id,unit_id,turn_id,page_number,total,played_at)
-            SELECT r.task_id,r.student_id,$3,$4,$5,$6,least($7::timestamptz,$8::timestamptz)
-            FROM task_recipients r JOIN learning_tasks t ON t.id=r.task_id
-            WHERE r.task_id=$1 AND r.student_id=$2 AND (t.cancelled_at IS NULL OR $7<t.cancelled_at)
-            ON CONFLICT DO NOTHING`, body.TaskId, st.ID, u.ID, play.Id, play.Page, play.Total, body.ClientTs, now)
-			if err != nil {
-				return nil, err
-			}
+	if play := body.PlayedTurn; fresh && play != nil {
+		c := cursor(body.Position["reading"])
+		manual := play.SelfReported != nil && *play.SelfReported
+		if c.Total < play.Total || len(c.Read) == 0 || body.EventId == nil || manual && play.VoiceMs != nil {
+			return nil, errBadRequest("点读记录无效。")
 		}
+		when := body.ClientTs
+		if when.After(now) {
+			when = now
+		}
+		var voice, declared *time.Time
+		if play.VoiceMs != nil {
+			voice = &when
+		}
+		if manual {
+			declared = &when
+		}
+		if body.TaskId != nil {
+			_, err = tx.Exec(ctx, `INSERT INTO task_sentence_plays AS old(task_id,student_id,unit_id,turn_id,page_number,total,played_at,voice_ms,voiced_at,declared_at)
+ SELECT r.task_id,r.student_id,$3,$4,$5,$6,$7,$8,$9,$10 FROM task_recipients r JOIN learning_tasks t ON t.id=r.task_id
+ WHERE r.task_id=$1 AND r.student_id=$2 AND (t.cancelled_at IS NULL OR $7<t.cancelled_at)
+ ON CONFLICT(task_id,student_id,unit_id,turn_id) DO UPDATE SET voice_ms=coalesce(old.voice_ms,excluded.voice_ms),voiced_at=coalesce(old.voiced_at,excluded.voiced_at),declared_at=coalesce(old.declared_at,excluded.declared_at)`, body.TaskId, st.ID, u.ID, play.Id, play.Page, play.Total, when, play.VoiceMs, voice, declared)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO self_sentence_plays AS old(student_id,day,unit_id,turn_id,total,played_at,voice_ms,voiced_at,declared_at)
+ VALUES($1,($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,$3,$4,$5,$2,$6,$7,$8)
+ ON CONFLICT(student_id,day,unit_id,turn_id) DO UPDATE SET voice_ms=coalesce(old.voice_ms,excluded.voice_ms),voiced_at=coalesce(old.voiced_at,excluded.voiced_at),declared_at=coalesce(old.declared_at,excluded.declared_at)`, st.ID, when, u.ID, play.Id, play.Total, play.VoiceMs, voice, declared)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if body.TaskId != nil {
 		if fresh {
 			_, err = tx.Exec(ctx, `INSERT INTO task_positions VALUES($1,$2,$3,$4,$5)
             ON CONFLICT(task_id,student_id,unit_id) DO UPDATE SET position=excluded.position,client_ts=excluded.client_ts`, body.TaskId, st.ID, u.ID, pos, at)

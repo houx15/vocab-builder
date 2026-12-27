@@ -3,12 +3,13 @@ import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { stopAudio } from '../lib/audio'
+import { savePosition } from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { hasTextbookPreview } from './available'
 import { matchingUnit, type Edition } from './intro'
 import { ReturnLink } from '../student/pupilBack'
-import { ReadAlong } from './ReadAlong'
-import { taskSentences, useReadingProgress } from './readingProgress'
+import { ReadAlong, ReadingCount } from './ReadAlong'
+import { readingKey, taskSentences, useReadingProgress } from './readingProgress'
 import {
   loadPreview,
   type PreviewBox, type PreviewUnit,
@@ -87,7 +88,7 @@ function PreviewBook({ bookId, target, taskId, returnTo, books }: {
   const intro = target && matchingUnit(edition.book, bookId, target.unitId, target.unitTitle ?? '')
   if (target && !intro) return <main className="preview-status" role="alert">这节课暂无对应的点读内容。<ReturnLink fallback={returnTo}>返回</ReturnLink></main>
   const task = intro && target ? { unit: intro, id: target.unitId, taskId } : undefined
-  return <PreviewReader mode="pupil" edition={edition} task={task} returnTo={returnTo} books={books} />
+  return <PreviewReader mode="pupil" bookId={bookId} edition={edition} task={task} returnTo={returnTo} books={books} />
 }
 
 function boxStyle([x, y, width, height]: PreviewBox): CSSProperties {
@@ -101,6 +102,7 @@ type Assignment = { unit: PreviewUnit; id: string; taskId?: string | null }
 export interface PreviewReaderProps {
   mode?: 'pupil' | 'teacher'
   edition: Edition
+  bookId?: string
   task?: Assignment
   /** Unit scope for teacher read-only preview (no progress, no bookmarks, no recording). */
   unit?: PreviewUnit
@@ -112,7 +114,7 @@ export interface PreviewReaderProps {
  * Shared textbook page reader used directly by BOTH pupil (`PreviewPage`) and teacher (`ContentPage`).
  * In `mode="teacher"`, keeps zero session/bookmark/progress/recording/receipt writes and marks only `预览`.
  */
-export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, unit: teacherUnit, returnTo = '/home', books = null }: PreviewReaderProps) {
+export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, bookId, unit: teacherUnit, returnTo = '/home', books = null }: PreviewReaderProps) {
   const isTeacher = mode === 'teacher'
   const assigned = isTeacher ? teacherUnit : task?.unit
   const readOnly = isTeacher
@@ -147,6 +149,8 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
   const nextUnfinished = numbers.findIndex(n => entries.get(n)?.some(p => !turnDone(p.sentence, done)))
   const focused = pickedIndex ?? (task ? (nextUnfinished < 0 ? numbers.length - 1 : nextUnfinished) : 0)
   const [direction, setDirection] = useState(0)
+  const [bookMarks, setBookMarks] = useState(new Map<ReadingTurn, 'voice' | 'manual'>())
+  const markFor = (sentence: ReadingTurn) => task ? progress.mark(sentence.partIds[0]) : bookMarks.get(sentence)
   const [card, setCard] = useState<Card>()
   const [contents, setContents] = useState(false)
   const [large, setLarge] = useState(false)
@@ -242,7 +246,31 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
       failClip()
     })
   }
+  // In the whole-book viewer the unit follows the selected bubble. The
+  // server unions these sparse indices with the regular self-study cursor.
+  function bookTurn(passage: Passage) {
+    if (!student || task || !bookId) return
+    const unitId = bookId + '-' + passage.unit.id
+    const meta = useSession.getState().home?.units.find(u => u.unitId === unitId)
+    if (!meta || matchingUnit(book, bookId, unitId, meta.unitTitle ?? '') !== passage.unit) return
+    const lines = taskSentences(passage.unit)
+    const read = lines.flatMap((line,i) => passage.sentence.partIds.includes(line.id) ? [i] : [])
+    if (!read.length) return
+    return { unitId, total: readingTurns(lines).length, reading: { key: readingKey(lines.map(line => line.id)), read, total: lines.length } }
+  }
+  function saveBookTurn(passage: Passage, attempt?: { voiceMs?: number; selfReported?: boolean }) {
+    const turn = bookTurn(passage)
+    if (!turn || !student) return
+    void savePosition(student, turn.unitId, {
+      clientTs: new Date().toISOString(), timeSpentDeltaMs: 0, completed: false,
+      position: { reading: { ...turn.reading,
+        voiced: attempt?.voiceMs ? [turn.reading.read[0]] : [],
+        marked: attempt?.selfReported ? [turn.reading.read[0]] : [] } },
+      playedTurn: { id: passage.sentence.partIds[0], total: turn.total, ...attempt },
+    })
+  }
   function read(passage: Passage, y: number) {
+    if (!readOnly && !task) document.dispatchEvent(new CustomEvent('study-unit', { detail: bookTurn(passage)?.unitId }))
     setContents(false)
     setIndex(numbers.indexOf(passage.sentence.pdfPage))
     setCard({ ...passage, above: y > window.innerHeight / 2 })
@@ -330,10 +358,11 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
           const partIds = pending.current?.partIds
           if (turn) {
             setHeard(turn)
+            if (!readOnly && !task && card) saveBookTurn(card)
             if (!readOnly && task && partIds?.length) {
               const turn = turns.find(t => t.id === partIds[0])
               progress.markDone(partIds, false, {
-                total: turns.length, page: turn ? book.pages[turn.pdfPage]?.printedPage ?? turn.pdfPage : undefined,
+                total: turns.length, page: turn ? (book.pages[turn.pdfPage]?.printedPage || turn.pdfPage || undefined) : undefined,
               })
             }
           }
@@ -357,7 +386,8 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
         {!readOnly && !task && <button aria-expanded={contents} onClick={() => { close(); setContents(!contents) }}><Icon name="book" size={19} />目录</button>}
         <h1>{title}</h1>
         {readOnly && <span className="rounded-full bg-[#f0ece0] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ink-muted)]">预览</span>}
-        {!readOnly && task && <small className="preview-count" aria-label="单元点读进度">{turns.filter(t => turnDone(t, done)).length} / {turns.length}</small>}
+        {!readOnly && task && <small className="preview-count" aria-label="单元点读进度"><ReadingCount
+          heard={turns.filter(t => turnDone(t, done)).length} total={turns.length} silent={!!progress.silent.size} marks={turns.map(markFor)} /></small>}
         <button onClick={() => { close(); setIndex(index); setLarge(!large); scan.current?.scrollTo(0, 0) }}><Icon name="search" size={18} />{large ? '整页' : '放大'}</button>
       </header>
       <section className="preview-scan" ref={scan} aria-label="教材原页" data-page={number} data-index={index}
@@ -378,6 +408,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
                 {entries.get(n)?.map(passage => {
                   const { sentence } = passage
                   const completed = turnDone(sentence, done)
+                  const mark = !readOnly && markFor(sentence)
                   return sentence.boxes.map((box, i) => (
                     <button type="button" key={sentence.id + ':' + i} style={boxStyle(box)}
                       className="preview-hotspot" data-sentence-id={sentence.id}
@@ -385,7 +416,9 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
                       data-guided={!!task && current === passage}
                       data-first={i === 0} data-done={completed} data-active={card?.sentence === sentence}
                       aria-label={`原页朗读 ${sentence.text}`} tabIndex={i === 0 ? 0 : -1}
-                      onClick={e => read(passage, e.clientY || e.currentTarget.getBoundingClientRect().top)} />
+                      onClick={e => read(passage, e.clientY || e.currentTarget.getBoundingClientRect().top)}>
+                      {i === 0 && mark && <span className="read-mark" aria-hidden><Icon name={mark === 'voice' ? 'mic' : 'check-circle'} size={14} /></span>}
+                    </button>
                   ))
                 })}
               </div>
@@ -439,16 +472,22 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
         <div className="preview-card" ref={note} data-opposite={double ? (card.sentence.pdfPage === numbers[left] ? "right" : "left") : undefined} key={card.sentence.id} data-above={card.above} data-large={large}>
           <button className="preview-close" aria-label="关闭卡片" onClick={close}>×</button>
           {!readOnly && !heardTurn && failures[card.sentence.id] > 0 && <>
-            <button className="btn" onClick={() => play(card.sentence.audio, card.sentence.id)}>重试</button>
+            <button className="btn" onClick={() => play(card.sentence.audio, card.sentence.id, card.sentence.partIds)}>重试</button>
             {failures[card.sentence.id] >= 2 && <button className="btn" onClick={() => {
               progress.markDone(card.sentence.partIds, true)
               close()
             }}>无声读完</button>}
           </>}
-          {!readOnly && heardTurn && <ReadAlong key={heard} onBeforeRecord={stopClip}
-            onRecording={setRecording} onDone={close} />}
+          {!readOnly && heardTurn && !playing && <ReadAlong mark={markFor(card.sentence)} text={card.sentence.text} key={heard} onBeforeRecord={stopClip}
+            onRecording={setRecording} onDone={ms => {
+              if (task) progress.aloud(card.sentence.partIds[0], turns.length, ms)
+              else {
+                setBookMarks(old => new Map(old).set(card.sentence, ms ? 'voice' : 'manual'))
+                saveBookTurn(card, ms ? { voiceMs: ms } : { selfReported: true })
+              }
+            }} />}
           <section aria-label="句子解析" inert={recording}>
-            <button className="preview-sentence" lang="en" onClick={() => play(card.sentence.audio, card.sentence.id)}>
+            <button className="preview-sentence" lang="en" onClick={() => play(card.sentence.audio, card.sentence.id, card.sentence.partIds)}>
               <Icon name="play" size={17} /> {card.sentence.text}
             </button>
             <p>{card.sentence.zh}</p>

@@ -73,10 +73,15 @@ func (s *Server) SetSprout(ctx context.Context, req api.SetSproutRequestObject) 
 }
 
 // Both dashboards use the same event filter and complete calendar-day boundary.
+const heardEvents = `
+ SELECT student_id,unit_id,played_at AS occurred_at FROM task_sentence_plays
+ UNION ALL SELECT student_id,unit_id,played_at FROM self_sentence_plays`
+
 const learningCalendar = `
 WITH days AS (
  SELECT DISTINCT student_id,(occurred_at AT TIME ZONE 'Asia/Shanghai')::date AS d
- FROM learning_events WHERE occurred_at<=$2 AND `
+ FROM (SELECT student_id,occurred_at FROM learning_events
+ UNION ALL SELECT student_id,occurred_at FROM (` + heardEvents + `) heard) events WHERE occurred_at<=$2 AND `
 const missedDays = `greatest(0,($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date-
  coalesce(max(d),(s.created_at AT TIME ZONE 'Asia/Shanghai')::date)-1)`
 

@@ -146,6 +146,7 @@ function BookTestSession({ testId }: { testId: string }) {
   const allDone = !!test && !test.result && items.length > 0 && idx < 0
   useEffect(() => {
     if (!allDone) return
+    document.dispatchEvent(new Event('study-finish'))
     let live = true
     const finish = async () => {
       await sendAnswer(testId, null)

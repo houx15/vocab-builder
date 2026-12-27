@@ -25,7 +25,7 @@ import {
   useTaskWordGrid,
   useTeacherBase,
 } from '../data'
-import { fmtDue, fmtPct, rankingLabel, unitLabel } from '../taskFormat'
+import { hasAnyActivity, fmtDue, fmtPct, rankingLabel, unitLabel } from '../taskFormat'
 import type { ModuleResult, TaskRecipient, WordGrid, WordStatus } from '../types'
 import { ConfirmDialog, Notice } from '../ui'
 
@@ -34,14 +34,6 @@ type ViewMode = 'students' | 'words'
 
 function pendingIdsOf(items: ModuleResult[]): string[] {
   return items.flatMap((i) => i.pendingMark ?? [])
-}
-
-function hasAnyActivity(r: TaskRecipient): boolean {
-  if (r.stats.accuracy != null) return true
-  if ((r.summary?.seconds ?? 0) > 0 || (r.summary?.newWords?.length ?? 0) > 0 || (r.summary?.reviewed ?? 0) > 0 || (r.summary?.readUnits ?? 0) > 0 || (r.summary?.dictationTotal ?? 0) > 0) {
-    return true
-  }
-  return r.items.some((i) => !!i.completedAt || i.done > 0 || !!i.quizDone || (i.pendingMark?.length ?? 0) > 0)
 }
 
 export function TaskDetailPage() {
@@ -573,7 +565,9 @@ function QuietModuleCell({ items, base }: { items: ModuleResult[]; base: string 
     )
   }
 
-  if (doneCount > 0 || items.some((i) => i.quizDone)) {
+  const turns = items.filter(i => i.heard && !i.completedAt)
+  if (turns.length) return <span className="font-semibold text-[var(--brand)]">{turns.map(i => i.heard + '/' + i.turnTotal).join(' · ')}</span>
+  if (doneCount > 0 || items.some((i) => i.started || i.quizDone)) {
     const label = totalCount > 0 && doneCount > 0 ? `进行中 ${doneCount}/${totalCount}` : '进行中'
     return (
       <StatusChip tone="prog" className="tabular-nums">

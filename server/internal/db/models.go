@@ -223,6 +223,18 @@ type Recording struct {
 	ServerTs   time.Time
 }
 
+type SelfSentencePlay struct {
+	StudentID  uuid.UUID
+	Day        pgtype.Date
+	UnitID     string
+	TurnID     string
+	Total      int32
+	PlayedAt   time.Time
+	VoiceMs    *int32
+	VoicedAt   *time.Time
+	DeclaredAt *time.Time
+}
+
 type Session struct {
 	IDHash     []byte
 	UserType   string
@@ -336,6 +348,19 @@ type TaskRecipient struct {
 	StudentID  uuid.UUID
 	AssignedAt time.Time
 	Note       string
+}
+
+type TaskSentencePlay struct {
+	TaskID     uuid.UUID
+	StudentID  uuid.UUID
+	UnitID     string
+	TurnID     string
+	PageNumber *int32
+	Total      int32
+	PlayedAt   time.Time
+	VoiceMs    *int32
+	VoicedAt   *time.Time
+	DeclaredAt *time.Time
 }
 
 type Teacher struct {
