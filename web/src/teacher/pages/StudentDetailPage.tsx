@@ -17,7 +17,7 @@ import {
   useTeacherBase,
 } from '../data'
 import { fmtDateTime, fmtSeconds, zhLabel } from '../format'
-import { dateInTz, unitLabel } from '../taskFormat'
+import { dateInTz, elapsed, unitLabel } from '../taskFormat'
 import { TaskOverviewCard } from '../TaskOverviewCard'
 import type { Recording, StudentProgressDetail } from '../types'
 import { Empty, LoadError, Notice, Panel, TButton } from '../ui'
@@ -373,7 +373,7 @@ function StudentBody({
           <span>点读 {row.heard}/{row.total} 句</span>
           {!!row.aloud && <span>跟读 {row.aloud} 句</span>}
           {!!row.manual && <span>自报 {row.manual} 句</span>}
-          {!!row.seconds && <span>{row.seconds < 60 ? row.seconds + ' 秒' : fmtTotalSeconds(row.seconds)}</span>}
+          {!!row.seconds && <span>{elapsed(row.seconds)}</span>}
         </div>)}
       </section>}
       <section aria-labelledby="pupil-tasks-heading">

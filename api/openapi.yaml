@@ -227,7 +227,7 @@ paths:
     get:
       tags: ["student"]
       operationId: "getStudyLog"
-      parameters: [{in: query, name: month, schema: {type: string}}]
+      parameters: [{in: query, name: month, schema: {type: string}}, {in: query, name: includePartial, schema: {type: boolean}}]
       responses:
         '200':
           description: "OK"

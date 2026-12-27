@@ -4,20 +4,14 @@ import { Icon } from '../../components/Icon'
 import { ErrorState, LoadingState } from '../../components/DesignPrimitives'
 import { api, call, type Schemas } from '../../lib/api'
 import { useTaskReport, useContentIndex, useTeacherBase } from '../data'
-import { hasAnyActivity, fmtDue, fmtPct, unitLabel } from '../taskFormat'
+import { elapsed, hasAnyActivity, fmtDue, fmtPct, unitLabel } from '../taskFormat'
 import { Modal } from '../ui'
 import { Photos } from './DictationReviewPage'
-
-function elapsed(seconds?: number) {
-  if (!seconds) return null
-  const s = seconds % 60
-  return (seconds >= 60 ? Math.floor(seconds / 60) + ' 分钟' : '') + (s ? ' ' + s + ' 秒' : '')
-}
 
 function Part({ title, seconds, children }: { title: string; seconds: number; children: ReactNode }) {
   return <section className="y-card mt-4 p-4 sm:p-5">
     <h2 className="mb-3 flex items-center justify-between text-lg font-bold">{title}
-      <span className="text-sm font-medium text-ink-soft">{elapsed(seconds)}</span>
+      <span className="text-sm font-medium text-ink-soft">{seconds > 0 && elapsed(seconds)}</span>
     </h2>
     {children}
   </section>

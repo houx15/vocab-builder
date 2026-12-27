@@ -94,3 +94,10 @@ export function hasAnyActivity(r: TaskRecipient): boolean {
   }
   return r.items.some((i) => !!i.completedAt || i.done > 0 || !!i.quizDone || (i.pendingMark?.length ?? 0) > 0)
 }
+
+export function elapsed(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  if (!minutes) return rest + ' 秒'
+  return rest ? minutes + '分' + rest + '秒' : minutes + ' 分钟'
+}

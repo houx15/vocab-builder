@@ -89,7 +89,7 @@ export function StudyRecordTab({ index }: { index: ContentIndex | null }) {
     // Drop any response belonging to another pupil or another month immediately.
     setScopedLog((cur) => (cur && cur.studentId === forStudent && cur.month === forMonth ? cur : null))
 
-    void call(api.GET('/me/study-log', { params: { query: { month: forMonth } } }))
+    void call(api.GET('/me/study-log', { params: { query: { month: forMonth, includePartial: true } } }))
       .then((res) => {
         if (seq !== reqSeqRef.current) return
         setScopedLog({ studentId: forStudent, month: forMonth, data: res })
@@ -392,7 +392,7 @@ function StudyEventRow({
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px] font-bold text-ink">点读 · {unitTitle || '课本点读'}</div>
         </div>
-        <span className="rounded-full bg-[#e8f3e3] px-2.5 py-0.5 text-xs font-bold text-[#2f6c2a]">完成</span>
+        <span className="rounded-full bg-[#e8f3e3] px-2.5 py-0.5 text-xs font-bold text-[#2f6c2a]">{ev.status === 'in_progress' ? '进行中' : '完成'}</span>
       </div>
     )
   }

@@ -769,6 +769,13 @@ func TestPartialReadingEvidence(t *testing.T) {
 	if a["heard"] != float64(33) || a["aloud"] != float64(1) || a["manual"] != float64(1) {
 		t.Fatal(a)
 	}
+	log := p.get(v1 + "me/study-log?includePartial=true").body
+	if log["totalDays"] != float64(1) || lenOrZero(log["events"]) != 1 || objAt(log, "events", 0)["status"] != "in_progress" {
+		t.Fatal(log)
+	}
+	if lenOrZero(p.get(v1 + "me/study-log").body["events"]) != 0 {
+		t.Fatal("old client would call partial reading complete")
+	}
 	if objAt(w.t1.get(v1+"students/"+w.s1id+"/overview").body, "selfReadings", 0)["heard"] != float64(1) {
 		t.Fatal("self")
 	}

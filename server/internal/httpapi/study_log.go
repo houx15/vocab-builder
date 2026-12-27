@@ -36,9 +36,12 @@ WITH answers AS (
  ORDER BY unit_id,word_id,client_ts,server_ts,id) firsts
  GROUP BY unit_id HAVING max(client_ts)>=$2
 ), events AS (
- SELECT DISTINCT (occurred_at AT TIME ZONE 'Asia/Shanghai')::date d,
- jsonb_build_object('type','read','unitId',unit_id) event FROM reading_receipts
- WHERE student_id=$1 AND occurred_at>=$2 AND occurred_at<$3 AND occurred_at<=$4
+ SELECT (occurred_at AT TIME ZONE 'Asia/Shanghai')::date d,
+ jsonb_build_object('type','read','unitId',unit_id) ||
+ CASE WHEN bool_or(complete) THEN '{}'::jsonb ELSE '{"status":"in_progress"}'::jsonb END event
+ FROM (SELECT student_id,unit_id,occurred_at,true complete FROM reading_receipts
+ UNION ALL SELECT student_id,unit_id,occurred_at,false FROM (` + heardEvents + `) h WHERE $5::boolean) readings
+ WHERE student_id=$1 AND occurred_at>=$2 AND occurred_at<$3 AND occurred_at<=$4 GROUP BY 1,unit_id
  UNION ALL
  SELECT d,jsonb_build_object('type','learn','unitId',unit_id,'wordsLearned',count(distinct word_id),
  'quizTotal',count(*) FILTER(WHERE context='unit_quiz' AND seq=1 AND word_id IS NOT NULL),
@@ -84,7 +87,7 @@ func (s *Server) GetStudyLog(ctx context.Context, req api.GetStudyLogRequestObje
 	if err := s.pool.QueryRow(ctx, calendarSQL, st.ID, now, start, end).Scan(&out.TotalDays, &out.Days); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, logSQL, st.ID, start, end, now)
+	rows, err := s.pool.Query(ctx, logSQL, st.ID, start, end, now, req.Params.IncludePartial != nil && *req.Params.IncludePartial)
 	if err != nil {
 		return nil, err
 	}

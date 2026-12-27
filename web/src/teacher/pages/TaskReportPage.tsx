@@ -5,7 +5,7 @@ import { ActionButton, Drawer, EmptyState, ErrorState, LoadingState } from '../.
 import { isSproutKind, sproutImageUrl } from '../../lib/sprout'
 import { Icon } from '../../components/Icon'
 import { invalidate, useContentIndex, useStudents, useTaskReport, useTeacherBase } from '../data'
-import { dateInTz, unitLabel } from '../taskFormat'
+import { dateInTz, elapsed, unitLabel } from '../taskFormat'
 import type { TaskRecipient } from '../types'
 
 interface SummaryStat {
@@ -27,7 +27,7 @@ function buildSummaryStats(recipient: TaskRecipient): SummaryStat[] {
   const stats: SummaryStat[] = []
   if (s) {
     if (s.seconds != null && s.seconds > 0) {
-      stats.push({ label: '学习', value: s.seconds < 60 ? `${s.seconds} 秒` : `${Math.round(s.seconds / 60)} 分钟` })
+      stats.push({ label: '学习', value: elapsed(s.seconds) })
     }
     if (s.newWords.length > 0) {
       stats.push({ label: '新掌握', value: `${s.newWords.length} 词` })

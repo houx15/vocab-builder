@@ -3662,6 +3662,7 @@ export interface operations {
         parameters: {
             query?: {
                 month?: string;
+                includePartial?: boolean;
             };
             header?: never;
             path?: never;
