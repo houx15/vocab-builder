@@ -221,12 +221,12 @@ test('an assigned reading resumes at its first unfinished sentence and leaves vo
     for (const key of Object.keys(localStorage)) if (key.startsWith('vb.reading.')) localStorage.removeItem(key)
   })
   await page.reload()
-  await expect(count).toHaveText('1 / ' + total, media)
+  await expect(count).toHaveText('已听 1/' + total, media)
   await expect(scan.locator('[data-current=true]')).not.toHaveAttribute('data-sentence-id', first!)
   for (let done = 1; done < total; done++) {
     await page.locator('.preview-pages [data-unheard=true]').first().click()
     await read.click()
-    await expect(count).toHaveText((done + 1) + ' / ' + total)
+    await expect(count).toHaveText('已听 ' + (done + 1) + '/' + total)
     await page.keyboard.press('Escape')
   }
   await expect(page.locator('.preview-pages [data-unheard=true]')).toHaveCount(0)
@@ -243,7 +243,7 @@ test('an assigned reading resumes at its first unfinished sentence and leaves vo
   await expect(page).toHaveURL('/login')
   await studentLogin(page, number + 'b', 'pass1')
   await intro.click()
-  await expect(count).toHaveText('0 / ' + total, media)
+  await expect(count).toHaveText('已听 0/' + total, media)
 })
 
 test('a words-only task leaves self-study reading free, with one-step returns', async ({ page, request }, info) => {
@@ -328,16 +328,18 @@ test('Hi and name play the same whole bubble, then the word is available below',
     expect(await tap(.80, .263)).toEqual(clip) // second printed line
     await name.click()
     await heard(page, clip)
+    const start = page.getByRole('button', { name: '跟读', exact: true })
+    if (await start.isVisible()) await start.click()
     await expect(confirm).toBeVisible()
     await expect(card.locator('.preview-sentence')).toHaveText(turn.text)
   }
   await page.goto(`/books/${books[0]}/preview?unit=${unitId}`)
-  await expect(count).toHaveText('0 / 56', media)
+  await expect(count).toHaveText('已听 0/56', media)
   const saving = save()
   await check()
   await confirm.click()
   expect((await (await saving).json()).position.reading.read).toEqual([2, 3])
-  await expect(count).toHaveText('1 / 56')
+  await expect(count).toHaveText('已听 1/56 · 已标记 1')
   await page.getByRole('link', { name: '返回', exact: true }).click()
   await page.goto('/preview')
   await page.getByRole('button', { name: '目录', exact: true }).click(media)

@@ -81,7 +81,11 @@ export function TaskPupilPage() {
         const record = s.readings?.find(a => a.unitId === item.unitId)
         return <div key={item.unitId} className="flex flex-wrap items-center justify-between gap-2 py-1">
           {reading.length > 1 && <span>{unitLabel(idx, item.unitId).title}</span>}
-          <strong className="text-[var(--brand)]">{record ? `听了 ${record.heard}/${record.total} 句${record.aloud ? ' · 跟读 ' + record.aloud + ' 句' : ''}${record.manual ? ' · 自报 ' + record.manual + ' 句' : ''}` : item.completedAt ? '已读完' : item.started || s.activity?.some(a => a.unitId === item.unitId && a.part === 'read') ? '进行中' : '未开始'}</strong>
+          <strong className="text-[var(--brand)]">{record ? <>
+            听了 {record.heard}/{record.total} 句
+            {!!record.aloud && <span className="whitespace-nowrap"> · 跟读 {record.aloud} 句</span>}
+            {!!record.manual && <span className="block whitespace-nowrap sm:inline"><span className="hidden sm:inline"> · </span>学生自己标记 {record.manual} 句</span>}
+          </> : item.completedAt ? '已读完' : item.started || s.activity?.some(a => a.unitId === item.unitId && a.part === 'read') ? '进行中' : '未开始'}</strong>
           <div className="flex flex-wrap gap-2">{record?.pages.map(page => <span key={page.number} className="rounded-lg bg-[#e5f1d9] px-2.5 py-1 text-sm text-[#315648]">第 {page.number} 页　{page.heard} 句</span>)}</div>
         </div>
       })}

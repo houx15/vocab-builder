@@ -2,9 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { requiredVoiceMs, voiced } from './speech'
 
+import './readAlong.css'
+
+type Mark = 'voice' | 'manual'
+export function ReadingCount({ heard, total, silent, marks }: {
+  heard: number; total: number; silent: boolean; marks: (Mark | undefined)[]
+}) {
+  const voices = marks.filter(m => m === 'voice').length
+  const manual = marks.filter(m => m === 'manual').length
+  return <>{silent ? '已读' : '已听'} {heard}/{total}{voices > 0 && ` · 跟读 ${voices}`}{manual > 0 && ` · 已标记 ${manual}`}</>
+}
+
 let refused = false
-export function ReadAlong({ onDone, onBeforeRecord, onRecording, text }: {
-  onDone: (voiceMs?: number) => void; onBeforeRecord: () => void; onRecording: (active: boolean) => void; text: string
+export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark }: {
+  onDone: (voiceMs?: number) => void; onBeforeRecord: () => void; onRecording: (active: boolean) => void; text: string; mark?: Mark
 }) {
   const [hint, setHint] = useState('')
   const [manual, setManual] = useState(() => refused || !navigator.mediaDevices?.getUserMedia || !window.AudioContext)
@@ -74,18 +85,22 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text }: {
       if (stopped) return
       cancel.current()
       if (error instanceof DOMException && ['NotAllowedError', 'NotFoundError'].includes(error.name)) refused = true
+      setStatus('idle')
       setManual(true)
     }
   }
-  if (manual) return <div className="flex items-center gap-2">
-    <button className="btn bg-sun" onClick={() => onDone()}>我已跟读</button>
-    <small>自报 · 未用麦克风</small>
-  </div>
   const listening = status === 'listening'
-  return <div className="flex items-center gap-2">
-    <button className="btn bg-sun" disabled={status === 'asking'} onClick={() => listening ? finish.current() : void start()}>
-      <Icon name={listening ? 'stop' : 'mic'} size={16} />{listening ? '读好了' : '跟我读'}
+  const done = mark === 'voice' || (manual && mark === 'manual')
+  if (done) return <span className="read-pill read-pill-done" role="status">
+    <Icon name="check" size={18} />{mark === 'voice' ? '已跟读' : '已标记'}
+  </span>
+  return <div className="read-along">
+    <button type="button" className="read-pill" disabled={status === 'asking'}
+      onClick={() => manual ? onDone() : listening ? finish.current() : void start()}>
+      <Icon name={manual ? 'check' : listening ? 'stop' : 'mic'} size={18} />
+      {manual ? '我已跟读' : listening ? '读好了' : '跟读'}
     </button>
-    <small role="status">{listening ? '正在听你读…' : hint || '仅本机检测声音'}</small>
+    {listening && <span className="reading-pulse" role="status" aria-label="正在听"><i /><i /><i /><i /><i /></span>}
+    {!manual && !listening && hint && <small role="status">{hint}</small>}
   </div>
 }

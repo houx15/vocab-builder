@@ -15,7 +15,7 @@ it('asks only on demand, then keeps a refusal and a manual response separate fro
   const props = { text: 'one', onDone: done, onBeforeRecord: vi.fn(), onRecording: vi.fn() }
   const view = render(<ReadAlong {...props} />)
   expect(getUserMedia).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText('跟我读'))
+  fireEvent.click(screen.getByText('跟读'))
   fireEvent.click(await screen.findByText('我已跟读'))
   expect(done.mock.calls).toEqual([[]])
   view.rerender(<ReadAlong key="next" {...props} text="two" />)

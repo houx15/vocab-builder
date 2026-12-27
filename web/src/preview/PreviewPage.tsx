@@ -8,7 +8,7 @@ import { useSession } from '../lib/session'
 import { hasTextbookPreview } from './available'
 import { matchingUnit, type Edition } from './intro'
 import { ReturnLink } from '../student/pupilBack'
-import { ReadAlong } from './ReadAlong'
+import { ReadAlong, ReadingCount } from './ReadAlong'
 import { readingKey, taskSentences, useReadingProgress } from './readingProgress'
 import {
   loadPreview,
@@ -149,6 +149,8 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
   const nextUnfinished = numbers.findIndex(n => entries.get(n)?.some(p => !turnDone(p.sentence, done)))
   const focused = pickedIndex ?? (task ? (nextUnfinished < 0 ? numbers.length - 1 : nextUnfinished) : 0)
   const [direction, setDirection] = useState(0)
+  const [bookMarks, setBookMarks] = useState(new Map<ReadingTurn, 'voice' | 'manual'>())
+  const markFor = (sentence: ReadingTurn) => task ? progress.mark(sentence.partIds[0]) : bookMarks.get(sentence)
   const [card, setCard] = useState<Card>()
   const [contents, setContents] = useState(false)
   const [large, setLarge] = useState(false)
@@ -261,7 +263,9 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
     if (!turn || !student) return
     void savePosition(student, turn.unitId, {
       clientTs: new Date().toISOString(), timeSpentDeltaMs: 0, completed: false,
-      position: { reading: turn.reading },
+      position: { reading: { ...turn.reading,
+        voiced: attempt?.voiceMs ? [turn.reading.read[0]] : [],
+        marked: attempt?.selfReported ? [turn.reading.read[0]] : [] } },
       playedTurn: { id: passage.sentence.partIds[0], total: turn.total, ...attempt },
     })
   }
@@ -382,7 +386,8 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
         {!readOnly && !task && <button aria-expanded={contents} onClick={() => { close(); setContents(!contents) }}><Icon name="book" size={19} />目录</button>}
         <h1>{title}</h1>
         {readOnly && <span className="rounded-full bg-[#f0ece0] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--ink-muted)]">预览</span>}
-        {!readOnly && task && <small className="preview-count" aria-label="单元点读进度">{turns.filter(t => turnDone(t, done)).length} / {turns.length}</small>}
+        {!readOnly && task && <small className="preview-count" aria-label="单元点读进度"><ReadingCount
+          heard={turns.filter(t => turnDone(t, done)).length} total={turns.length} silent={!!progress.silent.size} marks={turns.map(markFor)} /></small>}
         <button onClick={() => { close(); setIndex(index); setLarge(!large); scan.current?.scrollTo(0, 0) }}><Icon name="search" size={18} />{large ? '整页' : '放大'}</button>
       </header>
       <section className="preview-scan" ref={scan} aria-label="教材原页" data-page={number} data-index={index}
@@ -403,6 +408,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
                 {entries.get(n)?.map(passage => {
                   const { sentence } = passage
                   const completed = turnDone(sentence, done)
+                  const mark = !readOnly && markFor(sentence)
                   return sentence.boxes.map((box, i) => (
                     <button type="button" key={sentence.id + ':' + i} style={boxStyle(box)}
                       className="preview-hotspot" data-sentence-id={sentence.id}
@@ -410,7 +416,9 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
                       data-guided={!!task && current === passage}
                       data-first={i === 0} data-done={completed} data-active={card?.sentence === sentence}
                       aria-label={`原页朗读 ${sentence.text}`} tabIndex={i === 0 ? 0 : -1}
-                      onClick={e => read(passage, e.clientY || e.currentTarget.getBoundingClientRect().top)} />
+                      onClick={e => read(passage, e.clientY || e.currentTarget.getBoundingClientRect().top)}>
+                      {i === 0 && mark && <span className="read-mark" aria-hidden><Icon name={mark === 'voice' ? 'mic' : 'check-circle'} size={14} /></span>}
+                    </button>
                   ))
                 })}
               </div>
@@ -470,11 +478,13 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
               close()
             }}>无声读完</button>}
           </>}
-          {!readOnly && heardTurn && !playing && <ReadAlong text={card.sentence.text} key={heard} onBeforeRecord={stopClip}
+          {!readOnly && heardTurn && !playing && <ReadAlong mark={markFor(card.sentence)} text={card.sentence.text} key={heard} onBeforeRecord={stopClip}
             onRecording={setRecording} onDone={ms => {
               if (task) progress.aloud(card.sentence.partIds[0], turns.length, ms)
-              else saveBookTurn(card, ms ? { voiceMs: ms } : { selfReported: true })
-              close()
+              else {
+                setBookMarks(old => new Map(old).set(card.sentence, ms ? 'voice' : 'manual'))
+                saveBookTurn(card, ms ? { voiceMs: ms } : { selfReported: true })
+              }
             }} />}
           <section aria-label="句子解析" inert={recording}>
             <button className="preview-sentence" lang="en" onClick={() => play(card.sentence.audio, card.sentence.id, card.sentence.partIds)}>

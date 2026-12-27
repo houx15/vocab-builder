@@ -20,7 +20,7 @@ export function readingKey(ids: string[]) {
   return ids.length + '-' + (hash >>> 0).toString(36)
 }
 
-type Reading = { silent?: number[]; key: string; read: number[]; total: number }
+type Reading = { voiced?: number[]; marked?: number[]; silent?: number[]; key: string; read: number[]; total: number }
 function valid(value: unknown, key: string): value is Reading {
   const it = value as Reading | undefined
   return it?.key === key && Array.isArray(it.read)
@@ -42,8 +42,12 @@ export function readingState(student: string, unit: string, ids: string[], remot
     ? item.read.filter(i => Number.isInteger(i) && i >= 0 && i < ids.length) : []
   const server = new Set(read(remote))
   const all = new Set([...server, ...read(local)])
+  const marks = (keyName: 'voiced' | 'marked') => new Set([remote, local]
+    .flatMap(item => valid(item, key) ? item[keyName] ?? [] : [])
+    .filter(i => all.has(i)).map(i => ids[i]))
   const silent = [remote, local].flatMap(item => valid(item, key) ? item.silent ?? [] : [])
   return {
+    voiced: marks('voiced'), marked: marks('marked'),
     silent: new Set(silent.map(i => ids[i])),
     done: new Set([...all].map(i => ids[i])),
     synced: server.size === all.size,
@@ -54,6 +58,7 @@ export function readingState(student: string, unit: string, ids: string[], remot
 export function useReadingProgress(unit: string | null, ids: string[], taskId?: string | null, auto = true, waterOnReturn = false) {
   const student = useSession(s => s.student?.id) ?? ''
   const [done, setDone] = useState(new Set<string>())
+  const [marks, setMarks] = useState({ voiced: new Set<string>(), marked: new Set<string>() })
   const [saved, setSaved] = useState(false)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
@@ -90,18 +95,21 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
         if (!valid(r, key)) continue
         for (const i of r.read) if (ids[i]) state.done.add(ids[i])
         for (const i of r.silent ?? []) if (ids[i]) state.silent.add(ids[i])
+        for (const i of r.voiced ?? []) if (ids[i]) state.voiced.add(ids[i])
+        for (const i of r.marked ?? []) if (ids[i]) state.marked.add(ids[i])
         pending ||= !!e.body.readingComplete
       }
       if (!alive) return
       completion.current = null
       latest.current = state.done
       silent.current = state.silent
+      setMarks({ voiced: state.voiced, marked: state.marked })
       setDone(state.done)
       setSaved(state.complete)
       setReady(true)
       if (pending) setError('点读进度还没同步。')
       else if (state.complete) setError('')
-      else if (auto && state.done.size === ids.length && remoteLoaded && !state.synced) void save(state.done, true)
+      else if (auto && state.done.size === ids.length && remoteLoaded && !state.synced) void save(state.done, true, undefined, state)
     }
     void restore()
     function retry() {
@@ -111,10 +119,10 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
     return () => { alive = false; window.removeEventListener('online', retry) }
   }, [student, unit, taskId, key, homeReady, revision])
 
-  async function save(next: Set<string>, finish: boolean, playedTurn?: Schemas['PlayedTurn']) {
+  async function save(next: Set<string>, finish: boolean, playedTurn?: Schemas['PlayedTurn'], current = marks) {
     if (!unit || !student || !ids.length) return
     const indices = (parts: Set<string>) => ids.flatMap((id, i) => parts.has(id) ? [i] : [])
-    const reading = { key, total: ids.length, read: indices(next), silent: indices(silent.current) }
+    const reading = { key, total: ids.length, read: indices(next), silent: indices(silent.current), voiced: indices(current.voiced), marked: indices(current.marked) }
     const delivery = savePosition(student, unit, {
       taskId: taskId ?? undefined, playedTurn, clientTs: new Date().toISOString(), position: { reading },
       completed: false, readingComplete: finish, timeSpentDeltaMs: 0, // Measured by the activity clock.
@@ -155,9 +163,13 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
   }
   function aloud(id: string, total: number, voiceMs?: number) {
     if (!latest.current.has(id)) return
-    void save(latest.current, false, { id, total, ...(voiceMs ? { voiceMs } : { selfReported: true }) })
+    const next = voiceMs ? { ...marks, voiced: new Set(marks.voiced).add(id) }
+      : { ...marks, marked: new Set(marks.marked).add(id) }
+    setMarks(next)
+    void save(latest.current, false, { id, total, ...(voiceMs ? { voiceMs } : { selfReported: true }) }, next)
   }
-  return { done, markDone, aloud, ready, saved, error, silent: silent.current,
+  const mark = (id: string) => !done.has(id) ? undefined : marks.voiced.has(id) ? 'voice' as const : marks.marked.has(id) ? 'manual' as const : undefined
+  return { done, mark, markDone, aloud, ready, saved, error, silent: silent.current,
     restart: () => { completion.current = null; latest.current = new Set(); silent.current = new Set(); setDone(latest.current); setSaved(false) },
     finish: async () => {
       const result = await completion.current
