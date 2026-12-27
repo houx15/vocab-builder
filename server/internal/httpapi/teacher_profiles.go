@@ -133,20 +133,18 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 	if t.CancelledAt != nil && !t.CancelledAt.After(end) {
 		end = t.CancelledAt.Add(-time.Microsecond)
 	}
-	marked := true
 	for _, m := range r.Items {
 		if m.Module == "read" && m.CompletedAt != nil {
 			x.ReadUnits++
 		}
 		if m.Module == "dictate" {
-			marked = marked && m.Marked
 			for _, w := range m.Stats.Words {
 				x.DictationTotal += w.Attempts
 				x.DictationCorrect += w.Attempts - w.Errors
 			}
 		}
 	}
-	if marked && x.DictationTotal > 0 {
+	if x.DictationTotal > 0 {
 		a := 100 * float64(x.DictationCorrect) / float64(x.DictationTotal)
 		x.DictationAccuracy = &a
 	}

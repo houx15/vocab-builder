@@ -1486,7 +1486,7 @@ paths:
     post:
       tags: [teacher]
       operationId: publishDictation
-      summary: 教师确认并发布整份听写的人工批改结果
+      summary: 教师批改听写。改判需带上读取时的 revision，未看清的拼写不计分。
       parameters:
         - name: id
           in: path
@@ -2341,6 +2341,16 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/DictationSuggestion' } }
 
+    PaperBox:
+      type: object
+      required: [page, x, y, width, height]
+      properties:
+        page: { type: integer }
+        x: { type: integer }
+        y: { type: integer }
+        width: { type: integer }
+        height: { type: integer }
+
     DictationSuggestion:
       type: object
       required: [en, zh, pos, unclear]
@@ -2349,6 +2359,7 @@ components:
         zh: { type: string }
         pos: { type: string }
         unclear: { type: boolean }
+        box: { $ref: '#/components/schemas/PaperBox' }
         spelling: { type: string, enum: [correct, wrong, blank] }
         meaning: { type: string, enum: [correct, close, wrong, blank] }
         wordClass: { type: string, enum: [correct, wrong, blank] }
@@ -2367,9 +2378,9 @@ components:
       type: object
       required: [spelling, meaning, pos]
       properties:
-        spelling: { type: string, enum: [correct, wrong, blank] }
-        meaning: { type: string, enum: [correct, close, wrong, blank] }
-        pos: { type: string, enum: [correct, wrong, blank] }
+        spelling: { type: string, enum: [correct, wrong, blank, unclear] }
+        meaning: { type: string, enum: [correct, close, wrong, blank, unclear] }
+        pos: { type: string, enum: [correct, wrong, blank, unclear] }
 
     Dictation:
       type: object
@@ -2388,6 +2399,11 @@ components:
         words:
           type: array
           items: { $ref: '#/components/schemas/DictationItem' }
+        boxes:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/PaperBox' }
+        revision: { type: string }
+        automatic: { type: boolean }
         suggestionsEnabled: { type: boolean }
         selfCheck: {type: boolean}
         photoCount: { type: integer }
@@ -2439,6 +2455,7 @@ components:
       type: object
       required: [verdicts, comment]
       properties:
+        revision: { type: string }
         verdicts:
           type: array
           minItems: 1
@@ -2526,6 +2543,7 @@ components:
       required: [id, userType, displayName]
       properties:
         id: { type: string, format: uuid }
+        automaticDictation: { type: boolean, description: 仅教师，交卷后由百炼识别 }
         userType: { $ref: '#/components/schemas/UserType' }
         displayName: { type: string }
         username:

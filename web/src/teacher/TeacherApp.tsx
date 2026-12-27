@@ -7,7 +7,7 @@ import { ACCOUNT_EVENT_KEY, api, ApiFailure, call, parseAccountEvent, setAccount
 import { useTeacherAuth } from './auth'
 import { errMessage, TEACHER_PASSWORD_MIN_LENGTH, TeacherBaseContext, useGroups, useStudents, useTasks, useTeacherBase } from './data'
 import { OverviewPage } from './pages/OverviewPage'
-import { Field, Spinner, TButton, TextInput } from './ui'
+import { Field, Modal, Spinner, TButton, TextInput } from './ui'
 import './teacher.css'
 
 const AssignPage = lazy(() => import('./pages/AssignPage').then((m) => ({ default: m.AssignPage })))
@@ -252,7 +252,7 @@ function TeacherLayout() {
                 <Icon name={s.icon} size={19} />
                 <span>{s.label}</span>
                 {s.key === 'data' && pendingCount > 0 && (
-                  <span className="t-nav-badge tabular-nums" aria-label={`${pendingCount} 份待复核`}>
+                  <span className="t-nav-badge tabular-nums" aria-label={`${pendingCount} 份待批改`}>
                     {pendingCount}
                   </span>
                 )}
@@ -301,10 +301,19 @@ function UserBox({ studentCount, groupCount, compact = false }: { studentCount?:
   const logout = useTeacherAuth((s) => s.logout)
   const name = session?.user.displayName ?? ''
   const initial = [...name][0] ?? '师'
+  const [open, setOpen] = useState(false)
+  const settings = <>
+    <button type="button" className="min-h-11 min-w-11 shrink-0 text-xs font-semibold text-ink-soft" onClick={() => setOpen(true)}>设置</button>
+    <Modal open={open} onClose={() => setOpen(false)} title="听写设置">
+      {session?.user.automaticDictation ? <p>自动批改已开启。交卷后，听写照片会发送到阿里云百炼识别。请只拍答题区，避开姓名、学号和人脸。</p> :
+        <p>自动批改未开启。听写照片由老师批改，不会自动发送到阿里云百炼。</p>}
+    </Modal>
+  </>
   if (compact) {
     return (
       <div className="flex items-center gap-2">
         <span className="max-w-28 truncate text-xs font-semibold text-ink">{name}</span>
+        {settings}
         <button type="button" onClick={() => void logout()} className="rounded-lg px-2 py-1 text-xs font-semibold text-[var(--ink-soft)] hover:bg-[var(--bg-deep)]">
           退出
         </button>
@@ -326,6 +335,7 @@ function UserBox({ studentCount, groupCount, compact = false }: { studentCount?:
           )}
         </div>
       </div>
+      {settings}
       <button type="button" onClick={() => void logout()} className="shrink-0 rounded-lg px-2 py-1.5 text-xs font-semibold text-[var(--ink-muted)] hover:bg-[var(--bg-deep)] hover:text-ink">
         退出
       </button>

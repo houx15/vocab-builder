@@ -30,7 +30,7 @@ func Suggest(words []api.DictationItem, lines ...[]dictationreader.Line) api.Dic
 	for i := range out.Items {
 		out.Items[i].Unclear = true
 	}
-	for _, page := range lines {
+	for pageNo, page := range lines {
 		for _, line := range page {
 			i := line.N - 1
 			if i < 0 || i >= len(words) {
@@ -46,6 +46,9 @@ func Suggest(words []api.DictationItem, lines ...[]dictationreader.Line) api.Dic
 			}
 			seen[i] = true
 			out.Items[i] = suggestLine(line, words[i])
+			if b := line.Box; len(b) == 4 && b[0] >= 0 && b[1] >= 0 && b[2] > 0 && b[3] > 0 && b[0] <= 1000-b[2] && b[1] <= 1000-b[3] {
+				out.Items[i].Box = &api.PaperBox{Page: pageNo, X: b[0], Y: b[1], Width: b[2], Height: b[3]}
+			}
 		}
 	}
 	return out

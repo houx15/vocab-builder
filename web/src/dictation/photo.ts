@@ -19,10 +19,11 @@ export interface PreparedPhoto {
   problem: 'dark' | 'blurry' | null
 }
 
-export async function preparePhoto(file: File): Promise<PreparedPhoto> {
+export async function preparePhoto(file: Blob, trim = 0): Promise<PreparedPhoto> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const top = Math.floor(bitmap.height * trim / 100)
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
-  const width = Math.max(1, Math.round(bitmap.width * scale)), height = Math.max(1, Math.round(bitmap.height * scale))
+  const width = Math.max(1, Math.round(bitmap.width * scale)), height = Math.max(1, Math.round((bitmap.height - top) * scale))
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -30,7 +31,7 @@ export async function preparePhoto(file: File): Promise<PreparedPhoto> {
   try {
     g.fillStyle = '#fff'
     g.fillRect(0, 0, width, height)
-    g.drawImage(bitmap, 0, 0, width, height)
+    g.drawImage(bitmap, 0, top, bitmap.width, bitmap.height - top, 0, 0, width, height)
   } finally {
     bitmap.close()
   }

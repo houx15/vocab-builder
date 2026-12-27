@@ -191,7 +191,7 @@ export function TaskDetailPage() {
   const onCancel = async () => {
     const res = await act.run(() => changeTask(task.id, { cancel: true }))
     setCancelConfirm(false)
-    if (res) setFlash('任务已撤回，已交卷的听写仍可复核')
+    if (res) setFlash('任务已撤回，已交卷的听写仍可批改')
   }
 
   return (
@@ -228,7 +228,7 @@ export function TaskDetailPage() {
           {pendingPaperIds.length > 0 && (
             <ActionButton variant="secondary" onClick={() => nav(`${base}/dictation/review/${pendingPaperIds[0]}`)}>
               <Icon name="photo-check" size={16} />
-              复核听写 ({pendingPaperIds.length})
+              批改听写 ({pendingPaperIds.length})
             </ActionButton>
           )}
           {!task.cancelledAt && (
@@ -417,7 +417,7 @@ export function TaskDetailPage() {
                       </div>
                       {pendingIds[0] ? (
                         <Link to={`${base}/dictation/review/${pendingIds[0]}`} className="y-btn y-btn-primary y-btn-sm shrink-0">
-                          去复核
+                          去批改
                         </Link>
                       ) : active ? (
                         <Link to={`${base}/reports/${task.id}?student=${r.studentId}`} className="y-btn y-btn-secondary y-btn-sm shrink-0">
@@ -487,7 +487,7 @@ export function TaskDetailPage() {
                         <td className="text-right">
                           {pendingIds[0] ? (
                             <Link to={`${base}/dictation/review/${pendingIds[0]}`} className="y-btn y-btn-primary y-btn-sm">
-                              去复核{pendingIds.length > 1 ? ` (${pendingIds.length})` : ''}
+                              去批改{pendingIds.length > 1 ? ` (${pendingIds.length})` : ''}
                             </Link>
                           ) : active ? (
                             <Link to={`${base}/reports/${task.id}?student=${r.studentId}`} className="y-btn y-btn-secondary y-btn-sm">
@@ -538,7 +538,7 @@ export function TaskDetailPage() {
  * Quiet per-part cell per picture-notes.md #3:
  * - Finished = green tick icon (no word badge)
  * - Not started = quiet dash `—`
- * - Only in-progress carries words (`进行中 10/14` / `进行中` / `待复核`)
+ * - Only in-progress carries words (`进行中 10/14` / `进行中` / `待批改`)
  */
 function QuietModuleCell({ items, base }: { items: ModuleResult[]; base: string }) {
   if (items.length === 0) return <span className="text-xs text-[var(--ink-muted)]">—</span>
@@ -547,16 +547,22 @@ function QuietModuleCell({ items, base }: { items: ModuleResult[]; base: string 
   const allComplete = items.every((i) => !!i.completedAt)
   const pendingIds = pendingIdsOf(items)
 
+  const graded = items[0].module === 'dictate' ? items.flatMap(i => i.stats?.words ?? []) : []
+  const n = graded.reduce((sum,w) => sum+w.attempts,0)
+  const hits = n-graded.reduce((sum,w) => sum+w.errors,0)
+  const rate = n ? <span className="block text-xs font-bold text-[var(--brand)]">{Math.round(hits*100/n)}% · {hits}/{n}</span> : null
   if (pendingIds.length > 0) {
     return (
       <Link to={`${base}/dictation/review/${pendingIds[0]}`}>
         <StatusChip tone="prog" icon="photo-check">
-          {pendingIds.length > 1 ? `待复核 (${pendingIds.length})` : '待复核'}
+          {pendingIds.length > 1 ? `待批改 (${pendingIds.length})` : '待批改'}
         </StatusChip>
+        {rate}
       </Link>
     )
   }
 
+  if (rate && allComplete) return <Link to={`${base}/dictation/review/${items[0].dictationIds[0]}`}>{rate}</Link>
   if (allComplete) {
     return (
       <span className="inline-flex items-center text-[#2b6427]" aria-label="已完成" title="已完成">

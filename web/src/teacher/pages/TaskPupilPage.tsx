@@ -1,12 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../../components/Icon'
 import { ErrorState, LoadingState } from '../../components/DesignPrimitives'
-import { api, call, type Schemas } from '../../lib/api'
 import { useTaskReport, useContentIndex, useTeacherBase } from '../data'
 import { elapsed, hasAnyActivity, fmtDue, fmtPct, unitLabel } from '../taskFormat'
-import { Modal } from '../ui'
-import { Photos } from './DictationReviewPage'
+import { Paper } from './DictationReviewPage'
 
 function Part({ title, seconds, children }: { title: string; seconds: number; children: ReactNode }) {
   return <section className="y-card mt-4 p-4 sm:p-5">
@@ -39,7 +37,7 @@ export function TaskPupilPage() {
   const pupil = t?.recipients.find(r => r.studentId === studentId)
   const s = pupil?.summary
   if (q.error) return <ErrorState message={q.error} />
-  if (!t || q.loading) return <LoadingState rows={3} />
+  if (!t) return <LoadingState rows={3} />
   if (!pupil || !s) return <ErrorState message="找不到该学生的任务" />
   const units = [...new Set(pupil.items.map(m => m.unitId))]
   const heading = t.weakWordCount ? '个性化听写' : unitLabel(idx, units[0]).title + (units.length > 1 ? ` 等 ${units.length} 单元` : '')
@@ -121,49 +119,5 @@ export function TaskPupilPage() {
       {!paperIds.length && <p>{papers.some(i => i.started) || duration('dictate') ? '进行中' : '未开始'}</p>}
       {paperIds.map((id, i) => <Paper key={id} id={id} label={originals.has(id) ? originals.size > 1 ? `第 ${i+1} 份` : '' : '再次听写'} />)}
     </Part>}
-  </div>
-}
-
-function Paper({ id, label }: { id: string; label: string }) {
-  const [paper, setPaper] = useState<Schemas['Dictation']>()
-  const [failed, setFailed] = useState(false)
-  const [photo, setPhoto] = useState<number>()
-  useEffect(() => {
-    const controller = new AbortController()
-    call(api.GET('/dictations/{id}', { params: { path: { id } }, signal: controller.signal, cache: 'no-store' })).then(
-      d => { if (!controller.signal.aborted) setPaper(d) },
-      () => { if (!controller.signal.aborted) setFailed(true) },
-    )
-    return () => controller.abort()
-  }, [id])
-  if (failed) return <ErrorState message="听写暂时无法加载" />
-  if (!paper) return <LoadingState rows={2} />
-  const photos = paper.photos ?? []
-  return <div className="mb-4 last:mb-0">
-    {label && <h3 className="my-2 font-semibold">{label}</h3>}
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <div>
-        <div className="grid grid-cols-2 gap-3">
-          {photos.map((src, i) => <button key={i} onClick={() => setPhoto(i)} className="aspect-[3/4] overflow-hidden rounded-lg border border-[#e4ddcc] bg-[#f8f6ee]">
-            <img className="size-full object-contain" src={`data:image/jpeg;base64,${src}`} alt={`听写照片 ${i + 1}`} />
-          </button>)}
-        </div>
-        {!photos.length && <p className="text-sm text-ink-soft">照片已过 90 天保存期</p>}
-        {paper.comment && <p className="mt-3 whitespace-pre-wrap"><span className="block text-sm text-ink-soft">老师评语</span>{paper.comment}</p>}
-      </div>
-      {paper.status === 'submitted' ? <p>待复核</p> : <ul className="grid gap-x-5 lg:grid-cols-2">
-        {paper.words.map((w,i) => {
-          const v = paper.verdicts[i]
-          const errors = v ? [v.spelling !== 'correct' && '拼写', v.meaning !== 'correct' && '释义', v.pos !== 'correct' && '词性'].filter(Boolean) : []
-          return <li key={i} className="flex items-center justify-between gap-2 border-b border-[#e4ddcc] py-2.5">
-            <span className="font-word">{w.text}</span>
-            {!v ? '待复核' : errors.length ? <b className="rounded-md bg-[#fcece7] px-2 py-1 text-sm text-[#963f29]">{errors.join('、')}{v.meaning === 'close' && errors.length === 1 ? '接近' : '有误'}</b> : <span aria-label="正确" role="img" className="text-[#478043]"><Icon name="check" size={17} /></span>}
-          </li>
-        })}
-      </ul>}
-    </div>
-    <Modal wide open={photo !== undefined} title="听写照片" onClose={() => setPhoto(undefined)}>
-      {photo !== undefined && <Photos photos={photos} initial={photo} />}
-    </Modal>
   </div>
 }

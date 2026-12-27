@@ -38,3 +38,12 @@ it('shows no scores, teacher comments or photo controls during self-check', () =
   expect(container.querySelector('.result-score, .result-grade, input[type=file]')).toBeNull()
   expect(container.querySelectorAll('[data-state=practice]')).toHaveLength(4)
 })
+
+it('excludes unreadable lines from marks, grade bands and mistakes', () => {
+  const verdicts = task.verdicts.map((v,i) => i ? v : { ...v, spelling: 'unclear' as const })
+  render(<MemoryRouter><AnswerList d={{ ...task, automatic: true, verdicts }} /></MemoryRouter>)
+  expect(screen.getByLabelText('拼写 2 / 3')).toBeTruthy()
+  expect(screen.getByText('待复核 1 词')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /只看拼错/ }))
+  expect(screen.queryByText(task.words[0].text)).toBeNull()
+})

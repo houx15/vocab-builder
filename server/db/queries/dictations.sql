@@ -81,3 +81,13 @@ INSERT INTO photo_receipts(dictation_id,digest) VALUES ($1,$2);
 
 -- name: SamePhotos :one
 SELECT EXISTS(SELECT 1 FROM photo_receipts WHERE dictation_id=$1 AND digest=$2);
+
+-- name: CorrectDictationAttempt :one
+-- Older papers have no stored attempt id. Only match an unambiguous original.
+WITH candidate AS (
+ SELECT a.id FROM attempts a WHERE a.student_id = @student_id AND a.unit_id = @unit_id
+ AND a.word_id = @word_id AND a.context='dictation'
+ AND (a.id=sqlc.narg(attempt_id)::uuid OR (sqlc.narg(attempt_id)::uuid IS NULL AND a.client_ts IN (@handed::timestamptz,@graded::timestamptz)))
+)
+UPDATE attempts SET correct = @correct WHERE id IN (SELECT id FROM candidate)
+ AND (SELECT count(*) FROM candidate)=1 RETURNING id;

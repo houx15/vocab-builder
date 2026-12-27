@@ -23,8 +23,10 @@ export function PhotoStep({
   const [warning, setWarning] = useState('')
   const [error, setError] = useState('')
   const preview = useRef<HTMLDialogElement>(null)
+  const [trim, setTrim] = useState(0)
   const [selected, setSelected] = useState<PreparedPhoto>()
   const camera = useRef<HTMLInputElement>(null)
+  const replace = useRef<string | null>(null)
   const album = useRef<HTMLInputElement>(null)
   const urls = useRef(new Set<string>())
   const active = useRef(false)
@@ -61,6 +63,8 @@ export function PhotoStep({
   }
 
   const add = async (e: ChangeEvent<HTMLInputElement>) => {
+    const old = replace.current
+    replace.current = null
     const files = Array.from(e.target.files ?? [])
     e.target.value = ''
     if (busy || !files.length) return
@@ -72,7 +76,7 @@ export function PhotoStep({
     let unreadable = false
     let tooMany = false
     for (const file of files) {
-      if (photos.length + ready.length >= MAX_PHOTOS) {
+      if (!old && photos.length + ready.length >= MAX_PHOTOS) {
         tooMany = true
         break
       }
@@ -97,13 +101,36 @@ export function PhotoStep({
         .filter(Boolean)
         .join(''),
     )
-    const next = [...photos, ...ready]
+    const next = old && ready.length ? photos.map(p => {
+      if (p.id !== old) return p
+      URL.revokeObjectURL(p.url)
+      urls.current.delete(p.url)
+      return ready[0]
+    }) : [...photos, ...ready]
     setPhotos(next)
     if (ready.length) {
       sfx('pop')
       await persistDraft(next)
     }
     setBusy(null)
+  }
+
+  const crop = async (p: PreparedPhoto) => {
+    setBusy('processing')
+    try {
+      const photo = await preparePhoto(p.blob, trim)
+      if (!active.current) { URL.revokeObjectURL(photo.url); return }
+      urls.current.add(photo.url)
+      const next = photos.map(item => item.id === p.id ? photo : item)
+      setPhotos(next)
+      preview.current?.close()
+      URL.revokeObjectURL(p.url)
+      urls.current.delete(p.url)
+      await persistDraft(next)
+    } catch {
+      preview.current?.close()
+      setError('裁剪失败，原照片还在。')
+    } finally { setBusy(null) }
   }
 
   const remove = (photo: PreparedPhoto) => {
@@ -145,9 +172,9 @@ export function PhotoStep({
         </div>
       </div>
       <ul className="photo-tips">
-        <li>纸放平，光线亮一点</li>
+        <li>只拍答题区，避开姓名、学号和人脸</li>
         <li>拍清每个编号和字</li>
-        <li>只拍作业，避开人脸</li>
+        <li>纸放平，光线亮一点</li>
       </ul>
       <div className="photo-grid">
         {photos.map((p, i) => (
@@ -157,6 +184,7 @@ export function PhotoStep({
               className="photo-open"
               aria-label={`放大第 ${i + 1} 张照片`}
               onClick={() => {
+                setTrim(0)
                 setSelected(p)
                 preview.current?.showModal()
               }}
@@ -178,16 +206,17 @@ export function PhotoStep({
             {p.problem && (
               <figcaption className="photo-problem">
                 {p.problem === 'dark' ? '照片有点暗，最好再拍一张' : '照片有点模糊，最好再拍一张'}
+                <button type="button" className="btn bg-white px-4" disabled={!!busy} onClick={() => { replace.current = p.id; camera.current?.click() }}>重拍</button>
               </figcaption>
             )}
           </figure>
         ))}
         {photos.length < MAX_PHOTOS && (
           <div className="photo-add">
-            <button type="button" className="btn bg-white" disabled={!!busy} onClick={() => camera.current?.click()}>
+            <button type="button" className="btn bg-white" disabled={!!busy} onClick={() => { replace.current = null; camera.current?.click() }}>
               <Icon name="camera" size={22} /> 拍照
             </button>
-            <button type="button" className="entry-link" disabled={!!busy} onClick={() => album.current?.click()}>
+            <button type="button" className="entry-link" disabled={!!busy} onClick={() => { replace.current = null; album.current?.click() }}>
               从相册选
             </button>
           </div>
@@ -200,11 +229,15 @@ export function PhotoStep({
             关闭
           </button>
         </div>
-        {selected && <img src={selected.url} alt="放大的听写纸" />}
+        {selected && <>
+          <img src={selected.url} alt="放大的听写纸" style={{ clipPath: `inset(${trim}% 0 0)` }} />
+          <label className="flex min-h-11 items-center gap-3">裁去页眉<input type="range" min={0} max={40} value={trim} onChange={e => setTrim(Number(e.target.value))} /></label>
+          {trim > 0 && <button className="btn bg-grass px-4 text-white" type="button" disabled={!!busy} onClick={() => void crop(selected)}>确认裁剪</button>}
+        </>}
       </dialog>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e)} />
       <input ref={album} type="file" accept="image/*" multiple hidden onChange={(e) => void add(e)} />
-      <p className="text-ink-soft">提交后老师会核对听写结果，照片保存 90 天。</p>
+      <p className="text-ink-soft">照片保存 90 天。</p>
       {warning && (
         <p role="alert" className="entry-error">
           {warning}

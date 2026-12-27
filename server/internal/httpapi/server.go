@@ -28,6 +28,7 @@ type Server struct {
 	q             *db.Queries
 	content       *content.Store
 	recordings    blob.Store // private storage for read-along recordings
+	reader        pageReader
 	photos        blob.Store // private dictations/ objects, never exposed via signed URLs
 	mp            mastery.Params
 	log           *slog.Logger
@@ -41,7 +42,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, store *content.Store, recordings
 	if err != nil {
 		return nil, err
 	}
-	return &Server{cfg: cfg, pool: pool, q: db.New(pool), content: store, recordings: recordings, photos: photos, mp: mp, log: log, now: time.Now}, nil
+	return &Server{reader: automaticReader(), cfg: cfg, pool: pool, q: db.New(pool), content: store, recordings: recordings, photos: photos, mp: mp, log: log, now: time.Now}, nil
 }
 
 // SetClock overrides the server clock (tests only).

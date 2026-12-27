@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image/jpeg"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,8 +36,24 @@ func dictationDTO(row db.GetDictationRow) (api.Dictation, error) {
 	if err := json.Unmarshal(d.Words, &out.Words); err != nil {
 		return out, err
 	}
-	if err := json.Unmarshal(d.Verdicts, &out.Verdicts); err != nil {
+	out.Revision = new(fmt.Sprintf("%x", sha256.Sum256(d.Verdicts)))
+	var marks []storedMark
+	if err := json.Unmarshal(d.Verdicts, &marks); err != nil {
 		return out, err
+	}
+	if len(marks) > 0 && marks[0].Automatic {
+		out.Automatic = new(true)
+	}
+	out.Verdicts = make([]api.DictationVerdict, len(marks))
+	boxes := map[string]api.PaperBox{}
+	for i, m := range marks {
+		out.Verdicts[i] = m.DictationVerdict
+		if m.Box != nil {
+			boxes[strconv.Itoa(i)] = *m.Box
+		}
+	}
+	if len(boxes) > 0 {
+		out.Boxes = &boxes
 	}
 	return out, nil
 }
@@ -192,6 +209,7 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 	if err != nil {
 		return nil, err
 	}
+	fresh := false
 	err = s.tx(ctx, func(q *db.Queries) error {
 		n, err := q.ClaimDictationPhotoKeys(ctx, keys)
 		if err != nil {
@@ -222,6 +240,7 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 		if err := q.SavePhotoReceipt(ctx, db.SavePhotoReceiptParams{DictationID: req.Id, Digest: digest}); err != nil {
 			return err
 		}
+		fresh = true
 		out.Status = api.Submitted
 		out.PhotoCount = len(keys)
 		return q.SubmitDictation(ctx, db.SubmitDictationParams{ID: d.Id, SubmittedAt: &now})
@@ -238,17 +257,61 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 		}
 		return nil, err
 	}
+	if fresh && s.reader != nil {
+		// Work on the committed hand-in. A concurrent human grade always wins.
+		auto, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		defer cancel()
+		if draft, e := readPages(auto, s.reader, pages, out.Words, true); e == nil {
+			grade := api.DictationGrade{Revision: out.Revision}
+			for _, item := range draft.Items {
+				v := api.DictationVerdict{Spelling: "unclear", Meaning: "unclear", Pos: "unclear"}
+				if item.Spelling != nil {
+					v.Spelling = api.DictationVerdictSpelling(*item.Spelling)
+					if item.Meaning != nil {
+						v.Meaning = "correct"
+					}
+					if item.WordClass != nil {
+						v.Pos = "correct"
+					}
+				}
+				grade.Verdicts = append(grade.Verdicts, v)
+			}
+			// A provider timeout must not consume the time reserved for saving.
+			persist, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer done()
+			if result, e := s.markPaper(persist, req.Id, grade, draft.Items); e == nil {
+				out = result
+			} else if current, err := s.dictation(persist, s.q, req.Id); err == nil {
+				out = current
+			}
+		}
+	}
 	return api.SubmitDictation200JSONResponse(out), nil
 }
 
+// Metadata lives inside the existing verdict snapshot. Only the public decision
+// and optional image coordinates leave the server.
+type storedMark struct {
+	Automatic bool `json:"automatic,omitempty"`
+	api.DictationVerdict
+	Box     *api.PaperBox  `json:"box,omitempty"`
+	Attempt *uuid.UUID     `json:"attempt,omitempty"`
+	Before  *mastery.State `json:"before,omitempty"`
+	Version string         `json:"version,omitempty"`
+}
+
 func (s *Server) PublishDictation(ctx context.Context, req api.PublishDictationRequestObject) (api.PublishDictationResponseObject, error) {
+	out, err := s.markPaper(ctx, req.Id, *req.Body, nil)
+	return api.PublishDictation200JSONResponse(out), err
+}
+
+func (s *Server) markPaper(ctx context.Context, id uuid.UUID, grade api.DictationGrade, auto []api.DictationSuggestion) (api.Dictation, error) {
 	var out api.Dictation
-	grade := req.Body
 	if strings.ContainsRune(grade.Comment, 0) {
-		return nil, errBadRequest("评语中有无效字符。")
+		return out, errBadRequest("评语中有无效字符。")
 	}
 	err := s.tx(ctx, func(q *db.Queries) error {
-		row, err := s.paperRow(ctx, q, req.Id)
+		row, err := s.paperRow(ctx, q, id)
 		if err != nil {
 			return err
 		}
@@ -256,35 +319,67 @@ func (s *Server) PublishDictation(ctx context.Context, req api.PublishDictationR
 		if err != nil {
 			return err
 		}
-		switch d.Status {
-		case api.Assigned:
+		if d.Status == api.Assigned {
 			return errConflict("not_submitted", "学生还没有交卷。")
-		case api.Published:
-			if slices.Equal(grade.Verdicts, d.Verdicts) && d.Comment == grade.Comment {
-				out = d
-				return nil
-			}
+		}
+		if d.Status == api.Published && slices.Equal(grade.Verdicts, d.Verdicts) && grade.Comment == d.Comment {
+			out = d
+			return nil
+		}
+		if grade.Revision == nil && d.Status == api.Published {
 			return errConflict("already_published", "这份听写已经批改并发布了。")
+		}
+		if grade.Revision != nil && *grade.Revision != *d.Revision {
+			return errConflict("grade_changed", "批改结果已更新，请重新核对。")
 		}
 		if len(grade.Verdicts) != len(d.Words) {
 			return errBadRequest("请逐题完成批改。")
 		}
-		verdicts, err := json.Marshal(grade.Verdicts)
+		marks := make([]storedMark, len(d.Words))
+		if d.Status == api.Published {
+			if err = json.Unmarshal(row.Dictation.Verdicts, &marks); err != nil {
+				return err
+			}
+		}
+		for i, v := range grade.Verdicts {
+			if v.Spelling == "unclear" && (grade.Revision == nil || (marks[i].Spelling != "" && marks[i].Spelling != "unclear")) {
+				return errBadRequest("已批改的题目不能改为待批改。")
+			}
+			if auto != nil {
+				marks[0].Automatic = true
+				marks[i].Box = auto[i].Box
+			}
+		}
+		old := d.Verdicts
+		d.Verdicts = grade.Verdicts
+		now := s.now()
+		if row.Dictation.PublishedAt != nil {
+			now = *row.Dictation.PublishedAt
+		}
+		if err = s.applyMarks(ctx, q, d, *row.Dictation.SubmittedAt, now, marks, old); err != nil {
+			return err
+		}
+		for i, v := range grade.Verdicts {
+			marks[i].DictationVerdict = v
+		}
+		marks[0].Version = uuid.NewString()
+		raw, err := json.Marshal(marks)
 		if err != nil {
 			return err
 		}
-		now := s.now()
-		d.Verdicts, d.Comment, d.Status = grade.Verdicts, grade.Comment, api.Published
-		if err := s.recordDictation(ctx, q, d, *row.Dictation.SubmittedAt); err != nil {
+		if err = q.PublishDictation(ctx, db.PublishDictationParams{ID: id, PublishedAt: &now, Verdicts: raw, Comment: grade.Comment}); err != nil {
 			return err
 		}
-		out = d
-		return q.PublishDictation(ctx, db.PublishDictationParams{ID: d.Id, PublishedAt: &now, Verdicts: verdicts, Comment: grade.Comment})
+		out, err = s.dictation(ctx, q, id)
+		return err
 	})
-	return api.PublishDictation200JSONResponse(out), err
+	return out, err
 }
 
 func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dictation, submitted time.Time) error {
+	return s.applyMarks(ctx, q, d, submitted, submitted, make([]storedMark, len(d.Words)), nil)
+}
+func (s *Server) applyMarks(ctx context.Context, q *db.Queries, d api.Dictation, submitted, graded time.Time, marks []storedMark, old []api.DictationVerdict) error {
 	ids := make([]string, len(d.Words))
 	for i, w := range d.Words {
 		ids[i] = w.WordId
@@ -297,11 +392,29 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 	self := d.SelfCheck != nil && *d.SelfCheck
 	for i, w := range d.Words {
 		correct := d.Verdicts[i].Spelling == api.DictationVerdictSpellingCorrect
-		if _, err := q.InsertAttempt(ctx, db.InsertAttemptParams{ID: uuid.New(), StudentID: d.StudentId, WordID: &w.WordId, UnitID: w.UnitId,
-			Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: correct, ClientTs: submitted}); err != nil {
-			return err
+		if d.Verdicts[i].Spelling == "unclear" {
+			continue
 		}
+		m := &marks[i]
 		row := index[w.WordId]
+		revising := len(old) > 0 && old[i].Spelling != "unclear"
+		if revising {
+			if (old[i].Spelling == "correct") == correct {
+				continue
+			}
+			id, err := q.CorrectDictationAttempt(ctx, db.CorrectDictationAttemptParams{StudentID: d.StudentId, WordID: &w.WordId, UnitID: w.UnitId, AttemptID: m.Attempt, Handed: submitted, Graded: graded, Correct: correct})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if err == nil {
+				m.Attempt = &id
+			}
+		} else {
+			m.Attempt = new(uuid.New())
+			if _, err := q.InsertAttempt(ctx, db.InsertAttemptParams{ID: *m.Attempt, StudentID: d.StudentId, WordID: &w.WordId, UnitID: w.UnitId, Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: correct, ClientTs: submitted}); err != nil {
+				return err
+			}
+		}
 		// A view alone is not a spelling lesson. Keep the verdict in history,
 		// but only self-check words that have already entered the review schedule.
 		if self && (row == nil || row.ReviewStage == nil) {
@@ -315,9 +428,22 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 		}
 		if row != nil && (row.LastCorrectAt == nil || !row.LastCorrectAt.After(submitted)) {
 			before := toMastery(*row)
+			if !revising {
+				m.Before = new(before)
+			} else if m.Before != nil {
+				prior, _ := mastery.Apply(m.Before, mastery.Attempt{Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: !correct, At: submitted}, s.mp)
+				// Do not roll back later study or another paper.
+				if !sameState(prior, before) {
+					continue
+				}
+				before = *m.Before
+			} else if correct && before.NeedsRelearn {
+				before.NeedsRelearn = false
+				before.LapseCount = max(0, before.LapseCount-1)
+			}
 			next, changed := mastery.Apply(&before, mastery.Attempt{WordID: w.WordId, UnitID: w.UnitId, Context: mastery.ContextDictation,
 				Activity: mastery.ActivityDictation, Correct: correct, At: submitted}, s.mp)
-			if changed {
+			if changed || revising {
 				if _, err := q.UpsertWordState(ctx, upsertParams(d.StudentId, next)); err != nil {
 					return err
 				}
@@ -330,6 +456,11 @@ func (s *Server) recordDictation(ctx context.Context, q *db.Queries, d api.Dicta
 		}
 	}
 	return nil
+}
+
+func sameState(a, b mastery.State) bool {
+	equal := func(x, y *time.Time) bool { return x == y || x != nil && y != nil && x.Equal(*y) }
+	return a.LapseCount == b.LapseCount && a.NeedsRelearn == b.NeedsRelearn && equal(a.LastCorrectAt, b.LastCorrectAt) && equal(a.NextReviewAt, b.NextReviewAt) && equal(a.GraduatedAt, b.GraduatedAt)
 }
 
 func (s *Server) RedoDictation(ctx context.Context, req api.RedoDictationRequestObject) (api.RedoDictationResponseObject, error) {
@@ -351,7 +482,7 @@ func (s *Server) RedoDictation(ctx context.Context, req api.RedoDictationRequest
 		}
 		var words []api.DictationItem
 		for i, v := range d.Verdicts {
-			if v.Spelling != api.DictationVerdictSpellingCorrect {
+			if v.Spelling != "unclear" && v.Spelling != api.DictationVerdictSpellingCorrect {
 				words = append(words, d.Words[i])
 			}
 		}
@@ -374,11 +505,13 @@ const teacherPapers = ` FROM dictations d JOIN students s ON s.id=d.student_id A
  WHERE d.teacher_id=$1 AND s.deleted_at IS NULL AND d.submitted_at IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) `
 
+const pendingPaper = ` AND (d.published_at IS NULL OR d.verdicts @> '[{"spelling":"unclear"}]')`
+
 func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {
 	published := req.Params.Status != nil && *req.Params.Status == "published"
 	rows, err := s.pool.Query(ctx, `SELECT d.id,d.student_id,s.display_name,d.title,d.submitted_at,d.published_at,d.redo_of,
  ARRAY(SELECT DISTINCT p.task_id FROM task_papers p JOIN learning_tasks t ON t.id=p.task_id WHERE p.dictation_id=d.id AND t.teacher_id=$1 ORDER BY p.task_id)`+teacherPapers+`
- AND (d.published_at IS NOT NULL)=$2 ORDER BY d.published_at DESC,d.submitted_at,d.id`, mustTeacher(ctx), published)
+ AND (d.published_at IS NOT NULL AND NOT d.verdicts @> '[{"spelling":"unclear"}]')=$2 ORDER BY d.published_at DESC,d.submitted_at,d.id`, mustTeacher(ctx), published)
 	if err != nil {
 		return nil, err
 	}

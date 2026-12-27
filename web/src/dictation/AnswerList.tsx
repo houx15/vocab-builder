@@ -17,6 +17,11 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
   const verdicts = d.status === 'published' ? d.verdicts : null
   if (verdicts && verdicts.length !== d.words.length) return <p role="alert">听写结果没有加载完整，请刷新页面再试。</p>
   const score = verdicts && scoreDictation(verdicts.map((v) => v.spelling))
+  const graded = score ? score.total - score.pending : 0
+  const extras = verdicts ? (['meaning','pos'] as const).flatMap(field => {
+    const known = verdicts.filter(v => v.spelling !== 'unclear' && v[field] !== 'unclear')
+    return known.length ? [`${field === 'meaning' ? '中文意思' : '词性'}写对了 ${known.filter(v => v[field] === 'correct').length} 个`] : []
+  }) : []
   const listen = async (i: number) => {
     setAudioError(false)
     stopAudio()
@@ -36,8 +41,9 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
           <h1 className="text-2xl font-display font-semibold">{score ? '听写结果' : '对照答案，自己检查'}</h1>
           {score && verdicts ? (
             <>
-              <p className="result-score font-display" aria-label={`拼写 ${score.correct} / ${score.total}`}>拼写 <strong>{score.correct}</strong> / {score.total}</p>
-              <p className="result-sub">中文意思写对了 {verdicts.filter((v) => v.meaning === 'correct').length} 个 · 词性写对了 {verdicts.filter((v) => v.pos === 'correct').length} 个</p>
+              {graded > 0 && <p className="result-score font-display" aria-label={`拼写 ${score.correct} / ${graded}`}>拼写 <strong>{score.correct}</strong> / {graded}</p>}
+              {!!score.pending && <p>{d.status === 'published' && d.automatic ? '待复核' : '待批改'} {score.pending} 词</p>}
+              {!!extras.length && <p className="result-sub">{extras.join(' · ')}</p>}
             </>
           ) : <p className="result-sub">按编号核对英文、中文和词性。点播放，再听一遍。自练不会交给老师。</p>}
         </div>
@@ -56,10 +62,10 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
       )}
       {score && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="result-legend">只有拼写计分。{verdicts?.some((v) => v.meaning !== 'correct' || v.pos !== 'correct') && '圈起来的地方，照着书上的写法再看一遍。'}</p>
-          {score.correct < score.total && (
+          <p className="result-legend">只有拼写计分。{verdicts?.some((v) => v.spelling !== 'unclear' && (v.meaning !== 'unclear' && v.meaning !== 'correct' || v.pos !== 'unclear' && v.pos !== 'correct')) && '圈起来的地方，照着书上的写法再看一遍。'}</p>
+          {score.correct < graded && (
             <button type="button" className="btn bg-white px-4" aria-pressed={mistakesOnly} onClick={() => setMistakesOnly(!mistakesOnly)}>
-              {mistakesOnly ? '查看所有词' : `只看拼错或没写的词（${score.total - score.correct}）`}
+              {mistakesOnly ? '查看所有词' : `只看拼错或没写的词（${graded - score.correct}）`}
             </button>
           )}
         </div>
@@ -67,20 +73,22 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
       {audioError && <p role="alert" className="entry-error">读音没有加载成功，请检查网络后再听。</p>}
       <ol className="result-list" aria-label="听写答案">
         {d.words.map((w, i) => {
-          const v = verdicts?.[i]
+          const pending = verdicts?.[i]?.spelling === 'unclear'
+          const v = pending ? undefined : verdicts?.[i]
           const right = v?.spelling === 'correct'
-          if (mistakesOnly && right) return null
+          if (mistakesOnly && (right || pending)) return null
           return (
             <li key={w.wordId} className="result-row" data-state={v ? (right ? 'right' : 'wrong') : 'practice'} value={i + 1}>
               <span className="result-n">{i + 1}</span>
               {v && <span className="result-mark" aria-label={right ? '拼写对' : v.spelling === 'blank' ? '没写' : '拼写错'}>{right ? '✓' : '✗'}</span>}
               <span className="result-word">
+                {pending && <span className="text-base text-ink-soft">{d.status === 'published' && d.automatic ? '待复核' : '待批改'}</span>}
                 {v && !right && <span className="text-base text-ink-soft">{v.spelling === 'blank' ? '没写' : '正确拼法'}</span>}
                 <strong className="font-word" lang="en">{w.text}</strong>
               </span>
               <span className="result-extra">
-                <Answer value={w.zh} label="中文" revisit={!!v && v.meaning !== 'correct'} />
-                <Answer value={w.pos} label="词性" revisit={!!v && v.pos !== 'correct'} />
+                <Answer value={w.zh} label="中文" revisit={!!v && v.meaning !== 'unclear' && v.meaning !== 'correct'} />
+                <Answer value={w.pos} label="词性" revisit={!!v && v.pos !== 'unclear' && v.pos !== 'correct'} />
               </span>
               <button type="button" className="result-play" aria-label={`听 ${w.text}`} onClick={() => void listen(i)}><Icon name="play" size={16} /></button>
             </li>

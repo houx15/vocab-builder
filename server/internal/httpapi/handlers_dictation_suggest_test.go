@@ -21,6 +21,7 @@ func (r fakeReader) Read(_ context.Context, photo []byte) ([]dictationreader.Lin
 }
 
 func TestDictationReaderOptIn(t *testing.T) {
+	t.Setenv("DICTATION_TRANSFER_ALLOWED", "true")
 	for _, tc := range []struct {
 		model, key string
 		enabled    bool
@@ -74,3 +75,48 @@ func TestDictationSuggestions(t *testing.T) {
 		t.Fatal("partial or sensitive response exposed")
 	}
 }
+
+func TestAutomaticConsentAndDisagreement(t *testing.T) {
+	t.Setenv("DASHSCOPE_API_KEY", "fake")
+	t.Setenv("DICTATION_READER_A", "qwen-a")
+	t.Setenv("DICTATION_READER_B", "qwen-b")
+	t.Setenv("DICTATION_AUTO_MARK", "true")
+	t.Setenv("DICTATION_TRANSFER_ALLOWED", "")
+	if automaticReader() != nil {
+		t.Fatal("no transfer permission")
+	}
+	t.Setenv("DICTATION_TRANSFER_ALLOWED", "true")
+	if automaticReader() == nil {
+		t.Fatal("missing paired reader")
+	}
+	t.Setenv("DICTATION_READER_B", "qwen-a")
+	if automaticReader() != nil {
+		t.Fatal("same model is not a second opinion")
+	}
+	a := fakeReader{"p": {{N: 1, EN: "one"}, {N: 2, EN: "two"}, {N: 3, EN: "three"}, {N: 4}}}
+	b := fakeReader{"p": {{N: 1, EN: "One"}, {N: 2, EN: "twa"}, {N: 3, EN: "three", Unclear: true}}}
+	got, _, err := (pairedReader{a, b}).Read(t.Context(), []byte("p"))
+	if err != nil || len(got) != 4 {
+		t.Fatal(err)
+	}
+	for _, line := range got {
+		if (line.N == 1) == line.Unclear {
+			t.Fatal(line)
+		}
+	}
+	blank := []dictationreader.Line{{N: 1}}
+	if !agreedLines(blank, blank)[0].Unclear {
+		t.Fatal("empty image was counted wrong")
+	}
+}
+
+func TestMarkReadablePageEvenIfAnotherFails(t *testing.T) {
+	r := fakeReader{"ok": {{N: 1, EN: "sample"}}}
+	draft, err := readPages(t.Context(), r, [][]byte{[]byte("failed"), []byte("ok")}, []api.DictationItem{{Text: "sample"}, {Text: "example"}}, true)
+	if err != nil || draft.Items[0].Spelling == nil || *draft.Items[0].Spelling != "correct" || !draft.Items[1].Unclear {
+		t.Fatal(err, draft)
+	}
+}
+
+// Only tests can inject a stand-in. Production always goes through both gates.
+func (s *Server) SetPaperReader(r pageReader) { s.reader = r }

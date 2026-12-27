@@ -32,6 +32,11 @@ func TestDictationSuggestionGate(t *testing.T) {
 		t.Fatal("enabled without key")
 	}
 	t.Setenv("DASHSCOPE_API_KEY", "placeholder-never-used")
+	t.Setenv("DICTATION_TRANSFER_ALLOWED", "false")
+	if w.t1.get(path).body["suggestionsEnabled"] != false {
+		t.Fatal("legacy reader enabled without transfer permission")
+	}
+	t.Setenv("DICTATION_TRANSFER_ALLOWED", "true")
 	detail := w.t1.get(path)
 	if detail.body["suggestionsEnabled"] != true || detail.body["status"] != "submitted" || strings.Contains(string(detail.raw), "placeholder-never-used") {
 		t.Fatal("unexpected teacher detail")

@@ -26,6 +26,42 @@ func (q *Queries) ClaimDictationPhotoKeys(ctx context.Context, keys []string) (i
 	return result.RowsAffected(), nil
 }
 
+const correctDictationAttempt = `-- name: CorrectDictationAttempt :one
+WITH candidate AS (
+ SELECT a.id FROM attempts a WHERE a.student_id = $2 AND a.unit_id = $3
+ AND a.word_id = $4 AND a.context='dictation'
+ AND (a.id=$5::uuid OR ($5::uuid IS NULL AND a.client_ts IN ($6::timestamptz,$7::timestamptz)))
+)
+UPDATE attempts SET correct = $1 WHERE id IN (SELECT id FROM candidate)
+ AND (SELECT count(*) FROM candidate)=1 RETURNING id
+`
+
+type CorrectDictationAttemptParams struct {
+	Correct   bool
+	StudentID uuid.UUID
+	UnitID    string
+	WordID    *string
+	AttemptID *uuid.UUID
+	Handed    time.Time
+	Graded    time.Time
+}
+
+// Older papers have no stored attempt id. Only match an unambiguous original.
+func (q *Queries) CorrectDictationAttempt(ctx context.Context, arg CorrectDictationAttemptParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, correctDictationAttempt,
+		arg.Correct,
+		arg.StudentID,
+		arg.UnitID,
+		arg.WordID,
+		arg.AttemptID,
+		arg.Handed,
+		arg.Graded,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createDictation = `-- name: CreateDictation :exec
 INSERT INTO dictations (id, teacher_id, student_id, title, pace, words, created_at, due_at, redo_of)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)

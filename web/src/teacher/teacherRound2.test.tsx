@@ -271,15 +271,17 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     ['weak only', 7, 0, 600, '模拟同学'],
     ['no minutes', 1, 1, null, '模拟同学'],
     ['long name', 2, 2, 60, '模拟同学'.repeat(8)],
+    ['waiting', 1, 0, 120, '模拟同学'],
+    ['partial', 1, 0, 120, '模拟同学'],
     ['failed export', 1, 1, 60, '模拟同学'],
   ] as const)('report %s renders text before a single explicit export', async (scenario, weak, mastered, seconds, name) => {
     const words = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({ text: prefix + i, meaning: '示例' + i }))
     const recipient = {
-      studentId: 's', nickname: name, items: [],
+      studentId: 's', nickname: name, items: ['partial','waiting'].includes(scenario) ? [{module:'dictate',pendingMark:['one']}] : [],
       summary: { weakWords: words(weak, 'weak'), newWords: words(mastered, 'new'), seconds,
         wordDetails: scenario === 'normal' ? [{ text: 'sample', meaning: '示例', status: 'consolidating' }] : [],
         readings: scenario === 'normal' ? [{ heard: 10, aloud: 4, manual: 2 }] : [],
-        reviewed: 3, readUnits: 1, dictationAccuracy: 82.5, dictationTotal: 10 },
+        reviewed: 3, readUnits: 1, dictationAccuracy: scenario === 'waiting' ? undefined : 82.5, dictationTotal: scenario === 'waiting' ? 0 : 40 },
     }
     vi.mocked(data.useTaskReport).mockReturnValue(ok({ id: 't', recipients: [recipient] }) as unknown as ReturnType<typeof data.useTaskReport>)
     vi.mocked(data.useStudents).mockReturnValue(ok({ items: [] }))
@@ -299,7 +301,9 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       </Routes></MemoryRouter>)
       const card = screen.getByTestId('report-card-preview')
       expect(card.textContent).toContain(name)
-      expect(card.textContent).toContain('83%')
+      if (scenario === 'waiting') expect(card.textContent).toContain('听写待批改')
+      else expect(card.textContent).toContain('听写正确率 · 已判 40 词83%')
+      if (scenario === 'partial') expect(card.textContent).toContain('部分待批改')
       expect(card.textContent).toContain(scenario === 'normal' ? '点读10 句' : '点读1 个单元')
       expect(card.textContent?.includes('跟读4 句')).toBe(scenario === 'normal')
       expect(card.textContent?.includes('巩固中')).toBe(scenario === 'normal')

@@ -52,10 +52,11 @@ WITH answers AS (
  FROM answers WHERE context IN ('review','practice') GROUP BY d
  UNION ALL
  SELECT (submitted_at AT TIME ZONE 'Asia/Shanghai')::date,jsonb_build_object(
- 'type','dictation','dictationId',id,'unitId',u.unit_id,'totalCount',jsonb_array_length(words),
+ 'type','dictation','dictationId',id,'unitId',u.unit_id,'totalCount',CASE WHEN published_at IS NULL THEN jsonb_array_length(words)
+ ELSE (SELECT count(*) FROM jsonb_array_elements(verdicts) v WHERE v->>'spelling'<>'unclear') END,
  'status',CASE WHEN published_at IS NULL THEN 'submitted' ELSE 'published' END,
  'correctCount',CASE WHEN published_at IS NOT NULL THEN (SELECT count(*) FROM jsonb_array_elements(verdicts) v WHERE v->>'spelling'='correct') END,
- 'wrongWords',CASE WHEN published_at IS NOT NULL THEN ARRAY(SELECT words->(i::int-1)->>'text' FROM jsonb_array_elements(verdicts) WITH ORDINALITY v(value,i) WHERE value->>'spelling'<>'correct') END)
+ 'wrongWords',CASE WHEN published_at IS NOT NULL THEN ARRAY(SELECT words->(i::int-1)->>'text' FROM jsonb_array_elements(verdicts) WITH ORDINALITY v(value,i) WHERE value->>'spelling' IN ('wrong','blank')) END)
  FROM dictations d LEFT JOIN unit_papers u ON u.dictation_id=d.id
  WHERE d.student_id=$1 AND submitted_at>=$2 AND submitted_at<$3 AND submitted_at<=$4
  UNION ALL

@@ -67,26 +67,18 @@ test.describe('Teacher 4-tab redesign walks', () => {
 
   test('Walk 3: mark a dictation photo from 学情 marking queue drawer', async ({ page }) => {
     await loginTeacher(page, TEACHER_USER)
-    const reviewBtn = page.getByRole('button', { name: /听写待复核/ })
+    const reviewBtn = page.getByRole('button', { name: /待批改/ })
     await expect(reviewBtn).toBeVisible()
     await reviewBtn.click()
     // Opens global marking queue drawer
     await expect(page.getByRole('dialog', { name: '听写批改队列' })).toBeVisible()
-    await page.getByRole('dialog', { name: '听写批改队列' }).getByRole('link', { name: '去复核' }).first().click()
+    await page.getByRole('dialog', { name: '听写批改队列' }).getByRole('link', { name: '去批改' }).first().click()
     await page.waitForURL(/\/teacher\/dictation\/review\//)
 
-    // Mark every pending word select cleanly and publish
-    const selects = page.locator('select[data-pending]')
-    const count = await selects.count()
-    for (let i = 0; i < count; i++) {
-      await selects.nth(0).selectOption('correct')
-    }
-    const publishBtn = page.getByRole('button', { name: /发布复核结果|发布/ }).first()
-    if (await publishBtn.isEnabled()) {
-      await publishBtn.click()
-      const confirm = page.getByRole('button', { name: /确认发布|发布/ }).last()
-      if (await confirm.isVisible()) await confirm.click()
-    }
+    await page.getByRole('button', { name: /整卷全对|其余全对/ }).click()
+    await expect(page.getByRole('status').filter({hasText:'拼写'})).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('status').filter({hasText:'拼写'})).toBeVisible()
     await expect(page.getByRole('link', { name: /返回学情/ })).toBeVisible()
   })
 
