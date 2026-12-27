@@ -137,7 +137,7 @@ func (s *Server) TeacherLogin(ctx context.Context, req api.TeacherLoginRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return api.TeacherLogin200JSONResponse{Body: api.SessionInfo{CsrfToken: csrf, ExpiresAt: exp, User: teacherUser(t)}}, nil
+	return api.TeacherLogin200JSONResponse{Body: api.SessionInfo{CsrfToken: csrf, ExpiresAt: exp, User: s.teacherUser(t)}}, nil
 }
 
 func (s *Server) StudentLogin(ctx context.Context, req api.StudentLoginRequestObject) (api.StudentLoginResponseObject, error) {
@@ -190,7 +190,7 @@ func (s *Server) GetCurrentUser(ctx context.Context, _ api.GetCurrentUserRequest
 		if err != nil {
 			return nil, notFoundIfNoRows(err, "账号")
 		}
-		info.User = teacherUser(t)
+		info.User = s.teacherUser(t)
 	} else {
 		st, err := s.q.GetActiveStudentByID(ctx, p.ID)
 		if err != nil {
@@ -203,8 +203,8 @@ func (s *Server) GetCurrentUser(ctx context.Context, _ api.GetCurrentUserRequest
 	return api.GetCurrentUser200JSONResponse(info), nil
 }
 
-func teacherUser(t db.Teacher) api.CurrentUser {
-	return api.CurrentUser{Id: t.ID, UserType: api.UserTypeTeacher, DisplayName: t.DisplayName, Username: &t.Username}
+func (s *Server) teacherUser(t db.Teacher) api.CurrentUser {
+	return api.CurrentUser{AutomaticDictation: new(s.reader != nil), Id: t.ID, UserType: api.UserTypeTeacher, DisplayName: t.DisplayName, Username: &t.Username}
 }
 
 func (s *Server) studentUser(ctx context.Context, st db.Student) (api.CurrentUser, error) {

@@ -56,10 +56,10 @@ const creditedPapers = ` FROM task_papers own
  CROSS JOIN LATERAL (
   SELECT paper.id,
    CASE WHEN b.until IS NULL OR paper.submitted_at<b.until THEN paper.submitted_at END submitted_at,
-   CASE WHEN $5::timestamptz IS NULL OR paper.published_at<$5 THEN paper.published_at END published_at,
-   CASE WHEN paper.published_at IS NOT NULL AND ($5::timestamptz IS NULL OR paper.published_at<$5)
+   CASE WHEN ($5::timestamptz IS NULL OR paper.published_at<$5) AND NOT paper.verdicts @> '[{"spelling":"unclear"}]' THEN paper.published_at END published_at,
+   CASE WHEN (paper.published_at IS NOT NULL OR paper.partial_marks IS NOT NULL) AND ($5::timestamptz IS NULL OR paper.published_at<$5)
     AND (b.until IS NULL OR paper.submitted_at<b.until)
-   THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'unit',paper.words->(n::int-1)->>'unitId','word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(paper.verdicts) WITH ORDINALITY AS v(value,n)) END answers
+   THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'unit',paper.words->(n::int-1)->>'unitId','word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(CASE WHEN paper.published_at IS NULL THEN paper.partial_marks ELSE paper.verdicts END) WITH ORDINALITY AS v(value,n) WHERE v.value->>'spelling'<>'unclear') END answers
  ) d
  WHERE b.module='dictate' AND own.task_id=b.id AND own.student_id=b.student_id AND own.unit_id=b.unit_id
 `
@@ -296,7 +296,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 			}
 		}
 		item.Stats = totals.summary()
-		if item.Module == "dictate" && item.Marked {
+		if item.Module == "dictate" {
 			item.Accuracy = item.Stats.Accuracy
 		}
 		if heard > 0 {
@@ -352,13 +352,19 @@ func (s *Server) ListTasks(ctx context.Context, req api.ListTasksRequestObject) 
 			return nil, err
 		}
 	}
+	var board api.TaskOverview
+	var err error
 	if p.View != nil || p.Limit != nil || p.Cursor != nil || p.StudentId != nil || p.AssignedFrom != nil || p.AssignedTo != nil || p.DueFrom != nil || p.DueTo != nil || p.Incomplete != nil {
-		board, err := s.desk(ctx, p)
-		return api.ListTasks200JSONResponse(board), err
+		board, err = s.desk(ctx, p)
+	} else {
+		board, err = s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), group: p.GroupId, from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
+		if err == nil {
+			err = s.attendance(ctx, &board)
+		}
 	}
-	board, err := s.taskOverview(ctx, taskFilter{teacher: mustTeacher(ctx), group: p.GroupId, from: p.From, to: p.To, active: p.From == nil && p.To == nil && (p.Scope == nil || *p.Scope == "active")})
+	// Count the global queue once, including when the selected page has no tasks.
 	if err == nil {
-		err = s.attendance(ctx, &board)
+		err = s.pool.QueryRow(ctx, "SELECT count(*)"+teacherPapers+pendingPaper, mustTeacher(ctx)).Scan(&board.PendingMark)
 	}
 	return api.ListTasks200JSONResponse(board), err
 }

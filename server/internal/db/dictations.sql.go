@@ -26,6 +26,42 @@ func (q *Queries) ClaimDictationPhotoKeys(ctx context.Context, keys []string) (i
 	return result.RowsAffected(), nil
 }
 
+const correctDictationAttempt = `-- name: CorrectDictationAttempt :one
+WITH candidate AS (
+ SELECT a.id FROM attempts a WHERE a.student_id = $2 AND a.unit_id = $3
+ AND a.word_id = $4 AND a.context='dictation'
+ AND (a.id=$5::uuid OR ($5::uuid IS NULL AND a.client_ts IN ($6::timestamptz,$7::timestamptz)))
+)
+UPDATE attempts SET correct = $1 WHERE id IN (SELECT id FROM candidate)
+ AND (SELECT count(*) FROM candidate)=1 RETURNING id
+`
+
+type CorrectDictationAttemptParams struct {
+	Correct   bool
+	StudentID uuid.UUID
+	UnitID    string
+	WordID    *string
+	AttemptID *uuid.UUID
+	Handed    time.Time
+	Graded    time.Time
+}
+
+// Older papers have no stored attempt id. Only match an unambiguous original.
+func (q *Queries) CorrectDictationAttempt(ctx context.Context, arg CorrectDictationAttemptParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, correctDictationAttempt,
+		arg.Correct,
+		arg.StudentID,
+		arg.UnitID,
+		arg.WordID,
+		arg.AttemptID,
+		arg.Handed,
+		arg.Graded,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createDictation = `-- name: CreateDictation :exec
 INSERT INTO dictations (id, teacher_id, student_id, title, pace, words, created_at, due_at, redo_of)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -177,7 +213,7 @@ func (q *Queries) DictationRedoID(ctx context.Context, redoOf *uuid.UUID) (uuid.
 }
 
 const getDictation = `-- name: GetDictation :one
-SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
+SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, d.partial_marks, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE d.id = $2 AND s.deleted_at IS NULL AND
@@ -228,6 +264,7 @@ func (q *Queries) GetDictation(ctx context.Context, arg GetDictationParams) (Get
 		&i.Dictation.PublishedAt,
 		&i.Dictation.Verdicts,
 		&i.Dictation.Comment,
+		&i.Dictation.PartialMarks,
 		&i.DisplayName,
 		&i.StudentNumber,
 		&i.SelfCheck,
@@ -258,7 +295,7 @@ func (q *Queries) InsertDictationPhoto(ctx context.Context, arg InsertDictationP
 }
 
 const listDictations = `-- name: ListDictations :many
-SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
+SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, d.partial_marks, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE s.deleted_at IS NULL AND
@@ -308,6 +345,7 @@ func (q *Queries) ListDictations(ctx context.Context, arg ListDictationsParams) 
 			&i.Dictation.PublishedAt,
 			&i.Dictation.Verdicts,
 			&i.Dictation.Comment,
+			&i.Dictation.PartialMarks,
 			&i.DisplayName,
 			&i.StudentNumber,
 			&i.SelfCheck,
@@ -356,7 +394,7 @@ func (q *Queries) PendingDictationPhotoDeletes(ctx context.Context, arg PendingD
 }
 
 const publishDictation = `-- name: PublishDictation :exec
-UPDATE dictations SET published_at = $1, verdicts = $2, comment = $3 WHERE id = $4
+UPDATE dictations SET partial_marks=NULL, published_at = $1, verdicts = $2, comment = $3 WHERE id = $4
 `
 
 type PublishDictationParams struct {
@@ -392,6 +430,36 @@ func (q *Queries) ReserveDictationPhotoKeys(ctx context.Context, arg ReserveDict
 	return err
 }
 
+const retractPaperLeaf = `-- name: RetractPaperLeaf :exec
+DELETE FROM leaf_awards l WHERE l.student_id = $1 AND spelling = $2 AND meaning = $3
+ AND earned_at = $4::timestamptz AND l.unit_id = $5 AND NOT self_checked
+ AND NOT EXISTS(SELECT 1 FROM word_states w WHERE w.student_id=l.student_id AND w.has_mastered_once AND w.word_id=ANY($6::text[]))
+ AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.student_id=l.student_id AND a.context='dictation' AND a.correct AND a.word_id=ANY($6::text[]))
+`
+
+type RetractPaperLeafParams struct {
+	StudentID uuid.UUID
+	Spelling  string
+	Meaning   string
+	Submitted time.Time
+	UnitID    string
+	Ids       []string
+}
+
+// Only retract a leaf earned by this exact hand-in. Check all editions and
+// other graded papers after updating the attempt and restoring the prior state.
+func (q *Queries) RetractPaperLeaf(ctx context.Context, arg RetractPaperLeafParams) error {
+	_, err := q.db.Exec(ctx, retractPaperLeaf,
+		arg.StudentID,
+		arg.Spelling,
+		arg.Meaning,
+		arg.Submitted,
+		arg.UnitID,
+		arg.Ids,
+	)
+	return err
+}
+
 const samePhotos = `-- name: SamePhotos :one
 SELECT EXISTS(SELECT 1 FROM photo_receipts WHERE dictation_id=$1 AND digest=$2)
 `
@@ -406,6 +474,21 @@ func (q *Queries) SamePhotos(ctx context.Context, arg SamePhotosParams) (bool, e
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const savePartialMarks = `-- name: SavePartialMarks :exec
+UPDATE dictations SET partial_marks = $1::jsonb,comment = $2 WHERE id = $3 AND published_at IS NULL
+`
+
+type SavePartialMarksParams struct {
+	Marks   json.RawMessage
+	Comment string
+	ID      uuid.UUID
+}
+
+func (q *Queries) SavePartialMarks(ctx context.Context, arg SavePartialMarksParams) error {
+	_, err := q.db.Exec(ctx, savePartialMarks, arg.Marks, arg.Comment, arg.ID)
+	return err
 }
 
 const savePhotoReceipt = `-- name: SavePhotoReceipt :exec

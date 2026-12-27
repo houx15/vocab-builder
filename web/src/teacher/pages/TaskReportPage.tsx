@@ -44,7 +44,10 @@ function buildSummaryStats(recipient: TaskRecipient): SummaryStat[] {
       stats.push({ label: '复习', value: `${s.reviewed} 词` })
     }
     if (s.dictationAccuracy != null && s.dictationTotal > 0) {
-      stats.push({ label: '听写正确率', value: `${Math.round(s.dictationAccuracy)}%` })
+      stats.push({ label: `听写正确率 · 已判 ${s.dictationTotal} 词`, value: `${Math.round(s.dictationAccuracy)}%` })
+    }
+    if (recipient.items.some(i => i.module === 'dictate' && i.pendingMark?.length)) {
+      stats.push({ label: '听写', value: s.dictationTotal ? '部分待批改' : '待批改' })
     }
     return stats
   }
@@ -366,7 +369,8 @@ async function renderCheckinReportPng({ displayName, subtitle, sproutSrc, stats:
   const leftHeight = columns.length === 3 ? columns[0].height + GAP + columns[1].height : 0
   const wordBlockH = Math.max(leftHeight, ...columns.map(c => c.height))
   const HEADER_H = 264
-  const KPI_H = summaryStats.length > 0 ? 128 : 0
+  const perRow = summaryStats.length > 4 ? Math.ceil(summaryStats.length / 2) : summaryStats.length
+  const KPI_H = summaryStats.length > 0 ? Math.ceil(summaryStats.length / perRow) * 128 : 0
   const SHEET_H = INNER_PAD * 2 + KPI_H + (KPI_H > 0 && wordBlockH > 0 ? 28 : 0) + wordBlockH
   const FOOTER_H = 112
   const H = Math.max(760, HEADER_H + SHEET_H + FOOTER_H)
@@ -427,15 +431,16 @@ async function renderCheckinReportPng({ displayName, subtitle, sproutSrc, stats:
 
   // Summary KPI row (only existing numbers)
   if (summaryStats.length > 0) {
-    const colW = INNER_W / summaryStats.length
+    const colW = INNER_W / perRow
     summaryStats.forEach((st, i) => {
-      const x = INNER_X + i * colW
+      const x = INNER_X + (i % perRow) * colW
+      const y = curY + Math.floor(i / perRow) * 128
       ctx.fillStyle = '#76857d'
       ctx.font = `600 24px ${sans}`
-      ctx.fillText(st.label, x, curY + 22, colW - 12)
+      ctx.fillText(st.label, x, y + 22, colW - 12)
       ctx.fillStyle = '#315648'
       ctx.font = `700 38px ${sans}`
-      ctx.fillText(st.value, x, curY + 72, colW - 12)
+      ctx.fillText(st.value, x, y + 72, colW - 12)
     })
     curY += KPI_H
     if (wordBlockH > 0) {

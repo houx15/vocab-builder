@@ -63,3 +63,10 @@ func TestBlindRead(t *testing.T) {
 		t.Error("provider error not sanitized")
 	}
 }
+
+func TestFencedTranscriptWithOptionalPositions(t *testing.T) {
+	lines, err := ParseTranscript("```json\n" + `{"lines":[{"n":1,"en":"sample","unclear":false,"box":[2,5,120,30]},{"n":2,"en":"two","box":"missing"}]}` + "\n```")
+	if err != nil || len(lines) != 2 || len(lines[0].Box) != 4 || lines[1].Box != nil {
+		t.Fatal(lines, err)
+	}
+}

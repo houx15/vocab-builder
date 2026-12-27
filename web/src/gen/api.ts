@@ -1267,7 +1267,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 教师确认并发布整份听写的人工批改结果 */
+        /** 教师批改听写。改判需带上读取时的 revision，未看清的拼写不计分。 */
         post: operations["publishDictation"];
         delete?: never;
         options?: never;
@@ -2008,11 +2008,19 @@ export interface components {
         DictationSuggestions: {
             items: components["schemas"]["DictationSuggestion"][];
         };
+        PaperBox: {
+            page: number;
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+        };
         DictationSuggestion: {
             en: string;
             zh: string;
             pos: string;
             unclear: boolean;
+            box?: components["schemas"]["PaperBox"];
             /** @enum {string} */
             spelling?: "correct" | "wrong" | "blank";
             /** @enum {string} */
@@ -2029,11 +2037,11 @@ export interface components {
         };
         DictationVerdict: {
             /** @enum {string} */
-            spelling: "correct" | "wrong" | "blank";
+            spelling: "correct" | "wrong" | "blank" | "unclear";
             /** @enum {string} */
-            meaning: "correct" | "close" | "wrong" | "blank";
+            meaning: "correct" | "close" | "wrong" | "blank" | "unclear";
             /** @enum {string} */
-            pos: "correct" | "wrong" | "blank";
+            pos: "correct" | "wrong" | "blank" | "unclear";
         };
         /** @description 每条对应一名学生。词表顺序固定，只有教师详情含照片。未发布时 verdicts 为空数组。 */
         Dictation: {
@@ -2051,6 +2059,11 @@ export interface components {
             dueAt?: string;
             status: components["schemas"]["DictationStatus"];
             words: components["schemas"]["DictationItem"][];
+            boxes?: {
+                [key: string]: components["schemas"]["PaperBox"];
+            };
+            revision?: string;
+            automatic?: boolean;
             suggestionsEnabled?: boolean;
             selfCheck?: boolean;
             photoCount: number;
@@ -2077,6 +2090,7 @@ export interface components {
             photos: string[];
         };
         DictationGrade: {
+            revision?: string;
             verdicts: components["schemas"]["DictationVerdict"][];
             comment: string;
         };
@@ -2128,6 +2142,8 @@ export interface components {
         CurrentUser: {
             /** Format: uuid */
             id: string;
+            /** @description 仅教师，交卷后由百炼识别 */
+            automaticDictation?: boolean;
             userType: components["schemas"]["UserType"];
             displayName: string;
             /** @description 仅老师。 */

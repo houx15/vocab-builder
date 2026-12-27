@@ -150,6 +150,11 @@ func (s *Server) CheckUnitDictation(ctx context.Context, req api.CheckUnitDictat
 			out = d
 			return nil
 		}
+		for _, v := range req.Body.Verdicts {
+			if v.Spelling == "unclear" || v.Meaning == "unclear" || v.Pos == "unclear" {
+				return errBadRequest("请逐题核对。")
+			}
+		}
 		if len(req.Body.Verdicts) != len(d.Words) {
 			return errBadRequest("请逐题核对。")
 		}

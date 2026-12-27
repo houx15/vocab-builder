@@ -94,11 +94,15 @@ AUTO_MIGRATE=true
 COOKIE_SECURE=${COOKIE_SECURE:-false}
 APP_TIMEZONE=${APP_TIMEZONE:-America/New_York}
 ENV
-# Teacher-initiated review only. Do not expose a benchmark key to the web
+# Do not expose a benchmark key to the web
 # service unless the operator explicitly selects a reader for this deployment.
-if [ -n "${DICTATION_READER_A:-}" ]; then
+if [ "${DICTATION_TRANSFER_ALLOWED:-}" = true ] && [ -n "${DICTATION_READER_A:-}" ]; then
   : "${DASHSCOPE_API_KEY:?Set DASHSCOPE_API_KEY to enable dictation review}"
-  printf 'DICTATION_READER_A=%s\nDASHSCOPE_API_KEY=%s\n' "$DICTATION_READER_A" "$DASHSCOPE_API_KEY" >> api.env.new
+  printf 'DICTATION_TRANSFER_ALLOWED=true\nDICTATION_READER_A=%s\nDASHSCOPE_API_KEY=%s\n' "$DICTATION_READER_A" "$DASHSCOPE_API_KEY" >> api.env.new
+  if [ "${DICTATION_AUTO_MARK:-}" = true ]; then
+    : "${DICTATION_READER_B:?Set a second reader for automatic marking}"
+    printf 'DICTATION_AUTO_MARK=true\nDICTATION_READER_B=%s\n' "$DICTATION_READER_B" >> api.env.new
+  fi
 fi
 chmod 600 api.env.new
 umask 022

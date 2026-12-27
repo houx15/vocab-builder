@@ -138,7 +138,7 @@ WITH recent AS (
   -- D_spell is written at publication, which may be days after the child
   -- submitted the paper. Use the submission day and only score reviewed work.
   SELECT d.student_id, d.words -> n.i ->> 'unitId', d.words -> n.i ->> 'wordId',
-         (d.verdicts -> n.i ->> 'spelling') = 'correct', d.submitted_at, d.published_at IS NOT NULL
+         ((CASE WHEN d.published_at IS NULL THEN d.partial_marks ELSE d.verdicts END) -> n.i ->> 'spelling') = 'correct', d.submitted_at, (d.published_at IS NOT NULL OR d.partial_marks IS NOT NULL) AND (CASE WHEN d.published_at IS NULL THEN d.partial_marks ELSE d.verdicts END) -> n.i ->> 'spelling' <> 'unclear'
   FROM dictations d JOIN students s ON s.id=d.student_id AND s.teacher_id=d.teacher_id
   CROSS JOIN LATERAL generate_series(0, jsonb_array_length(d.words)-1) n(i)
   WHERE d.teacher_id = $2 AND s.deleted_at IS NULL
@@ -316,7 +316,7 @@ JOIN students s ON s.id=k.student_id AND s.teacher_id=t.teacher_id
 WHERE s.teacher_id = $1 AND s.deleted_at IS NULL
 UNION ALL
 SELECT d.student_id, 'dictation', d.id::text, d.title, d.created_at, d.due_at, d.submitted_at,
-       d.submitted_at IS NOT NULL, d.submitted_at IS NOT NULL AND d.published_at IS NULL
+       d.submitted_at IS NOT NULL, d.submitted_at IS NOT NULL AND (d.published_at IS NULL OR d.verdicts @> '[{"spelling":"unclear"}]')
 FROM dictations d
 JOIN students s ON s.id=d.student_id AND s.teacher_id=d.teacher_id
 WHERE s.teacher_id = $1 AND s.deleted_at IS NULL

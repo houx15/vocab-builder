@@ -79,18 +79,16 @@ export function OverviewPage() {
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
         <h1 className="font-display text-[26px] font-bold leading-tight tracking-tight text-ink">学情</h1>
         <div className="flex flex-wrap items-center gap-2">
-          {pendingMark > 0 && (
-            <ActionButton
+          <ActionButton
               variant="secondary"
               onClick={() => {
-                setQueueTab('submitted')
+                setQueueTab(pendingMark ? 'submitted' : 'published')
                 setQueueOpen(true)
               }}
             >
               <Icon name="photo-check" size={16} />
-              待复核 ({pendingMark})
-            </ActionButton>
-          )}
+              {pendingMark ? `待批改 (${pendingMark})` : '听写批改'}
+          </ActionButton>
           <Link to={`${base}/history`} className="y-btn y-btn-secondary">
             历史任务
             <Icon name="arrow-right" size={15} />
@@ -250,7 +248,7 @@ export function OverviewPage() {
                   onClick={() => setQueueOpen(false)}
                   className={`y-btn y-btn-sm shrink-0 ${queueTab === 'submitted' ? 'y-btn-primary' : 'y-btn-secondary'}`}
                 >
-                  {queueTab === 'submitted' ? '去复核' : '看结果'}
+                  {queueTab === 'submitted' ? '去批改' : '看结果'}
                 </Link>
               </li>
             ))}

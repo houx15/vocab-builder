@@ -216,10 +216,6 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 	}
 	finishPupil()
 	finishTask()
-	// The global inbox is independent of the selected task period and class.
-	if err := s.pool.QueryRow(ctx, "SELECT count(*)"+teacherPapers+" AND d.published_at IS NULL", f.teacher).Scan(&out.PendingMark); err != nil {
-		return out, err
-	}
 	for _, w := range board.summary().WrongWords {
 		out.WeakWords = append(out.WeakWords, api.TaskWeakWord{UnitId: w.UnitId, WordId: w.WordId, Word: w.Word, Meaning: w.Meaning, Attempts: w.Attempts, Errors: w.Errors})
 		if len(out.WeakWords) == 10 {

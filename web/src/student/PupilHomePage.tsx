@@ -73,7 +73,7 @@ function moduleChipState(
       return {
         state: 'done',
         icon: 'check-circle',
-        label: item.marked ? '听写 · 已批改' : '听写 · 已交卷',
+        label: item.accuracy != null ? `听写 · ${Math.round(item.accuracy)}%` : item.marked ? '听写 · 已批改' : '听写 · 已交卷',
       }
     }
     return { state: 'done', icon: 'check-circle', label: base }

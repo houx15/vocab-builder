@@ -137,7 +137,7 @@ export function TaskOverviewCard({
 
             {task.pendingMark > 0 && (
               <StatusChip tone="prog" icon="photo-check" className="tabular-nums">
-                {task.pendingMark} 待复核
+                {task.pendingMark} 待批改
               </StatusChip>
             )}
             {task.cancelledAt && <StatusChip tone="idle">已撤回</StatusChip>}

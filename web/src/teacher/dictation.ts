@@ -8,7 +8,7 @@ export type Mark = Partial<Verdict>
 export const paceLabel = { slow: '慢', normal: '中', fast: '快' }
 
 export function graded(mark: Mark): mark is Verdict {
-  return !!(mark.spelling && mark.meaning && mark.pos)
+  return !!(mark.spelling && mark.spelling !== 'unclear' && mark.meaning && mark.pos)
 }
 
 /** Fill only undecided fields. In particular, blank is a decision, not a missing value. */
@@ -21,6 +21,6 @@ export function completeMark(mark: Mark): Verdict {
 }
 
 export function scoreText(verdicts: Verdict[]) {
-  const { correct, total, grade } = scoreDictation(verdicts.map((v) => v.spelling))
-  return `拼写 ${correct} / ${total} · ${grade ? [grade.letter, grade.label].filter(Boolean).join(' ') : '待评'}`
+  const { correct, total, pending, grade } = scoreDictation(verdicts.map((v) => v.spelling))
+  return `拼写 ${correct} / ${total - pending} · ${grade ? [grade.letter, grade.label].filter(Boolean).join(' ') : '待评'}`
 }

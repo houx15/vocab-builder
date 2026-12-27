@@ -119,19 +119,20 @@ type DataBackfill struct {
 }
 
 type Dictation struct {
-	ID          uuid.UUID
-	TeacherID   uuid.UUID
-	StudentID   uuid.UUID
-	RedoOf      *uuid.UUID
-	Title       string
-	Pace        string
-	Words       json.RawMessage
-	CreatedAt   time.Time
-	DueAt       *time.Time
-	SubmittedAt *time.Time
-	PublishedAt *time.Time
-	Verdicts    json.RawMessage
-	Comment     string
+	ID           uuid.UUID
+	TeacherID    uuid.UUID
+	StudentID    uuid.UUID
+	RedoOf       *uuid.UUID
+	Title        string
+	Pace         string
+	Words        json.RawMessage
+	CreatedAt    time.Time
+	DueAt        *time.Time
+	SubmittedAt  *time.Time
+	PublishedAt  *time.Time
+	Verdicts     json.RawMessage
+	Comment      string
+	PartialMarks json.RawMessage
 }
 
 type DictationPhoto struct {

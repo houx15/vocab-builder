@@ -259,7 +259,7 @@ describe('OverviewPage round-2 desk behavior', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /待复核/ }))
+    fireEvent.click(screen.getByRole('button', { name: /待批改/ }))
     expect(screen.getByRole('alert').textContent).toContain('刷新失败（服务暂时不可用），以下为上次数据')
     expect(screen.getByText('林小禾')).toBeTruthy()
   })

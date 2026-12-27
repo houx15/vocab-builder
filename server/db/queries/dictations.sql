@@ -62,7 +62,7 @@ ORDER BY storage_key LIMIT 200;
 UPDATE dictations SET submitted_at = @submitted_at WHERE id = @id;
 
 -- name: PublishDictation :exec
-UPDATE dictations SET published_at = @published_at, verdicts = @verdicts, comment = @comment WHERE id = @id;
+UPDATE dictations SET partial_marks=NULL, published_at = @published_at, verdicts = @verdicts, comment = @comment WHERE id = @id;
 
 -- name: DictationCandidates :many
 -- Gather each student's learning history in one pass, including the recent
@@ -81,3 +81,24 @@ INSERT INTO photo_receipts(dictation_id,digest) VALUES ($1,$2);
 
 -- name: SamePhotos :one
 SELECT EXISTS(SELECT 1 FROM photo_receipts WHERE dictation_id=$1 AND digest=$2);
+
+-- name: CorrectDictationAttempt :one
+-- Older papers have no stored attempt id. Only match an unambiguous original.
+WITH candidate AS (
+ SELECT a.id FROM attempts a WHERE a.student_id = @student_id AND a.unit_id = @unit_id
+ AND a.word_id = @word_id AND a.context='dictation'
+ AND (a.id=sqlc.narg(attempt_id)::uuid OR (sqlc.narg(attempt_id)::uuid IS NULL AND a.client_ts IN (@handed::timestamptz,@graded::timestamptz)))
+)
+UPDATE attempts SET correct = @correct WHERE id IN (SELECT id FROM candidate)
+ AND (SELECT count(*) FROM candidate)=1 RETURNING id;
+
+-- name: SavePartialMarks :exec
+UPDATE dictations SET partial_marks = @marks::jsonb,comment = @comment WHERE id = @id AND published_at IS NULL;
+
+-- name: RetractPaperLeaf :exec
+-- Only retract a leaf earned by this exact hand-in. Check all editions and
+-- other graded papers after updating the attempt and restoring the prior state.
+DELETE FROM leaf_awards l WHERE l.student_id = @student_id AND spelling = @spelling AND meaning = @meaning
+ AND earned_at = @submitted::timestamptz AND l.unit_id = @unit_id AND NOT self_checked
+ AND NOT EXISTS(SELECT 1 FROM word_states w WHERE w.student_id=l.student_id AND w.has_mastered_once AND w.word_id=ANY(@ids::text[]))
+ AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.student_id=l.student_id AND a.context='dictation' AND a.correct AND a.word_id=ANY(@ids::text[]));
