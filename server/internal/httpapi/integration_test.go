@@ -1078,7 +1078,7 @@ func TestCompanionAndEraseStudent(t *testing.T) {
 // Only the throwaway test schema is rewound to seed historical fixtures.
 // Production migrations from v15 onward deliberately have no destructive Down.
 func fixtureDownTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
-	if _, err := pool.Exec(ctx, `DROP TABLE study_intervals,study_clock,study_receipts; ALTER TABLE learning_tasks DROP COLUMN timed, DROP COLUMN weak_word_count;
+	if _, err := pool.Exec(ctx, `DROP TABLE task_sentence_plays,study_intervals,study_clock,study_receipts; ALTER TABLE learning_tasks DROP COLUMN timed, DROP COLUMN weak_word_count;
  CREATE OR REPLACE VIEW paper_access AS SELECT u.dictation_id,u.practice,
  EXISTS(SELECT FROM task_papers p JOIN learning_tasks t ON t.id=p.task_id
  WHERE p.dictation_id=u.dictation_id AND t.cancelled_at IS NULL) AS assigned FROM unit_papers u`); err != nil {

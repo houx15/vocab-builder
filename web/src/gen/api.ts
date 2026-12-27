@@ -1437,6 +1437,36 @@ export interface components {
             sproutKind?: string;
             sproutStage?: number;
             weakWords?: components["schemas"]["ReportWord"][];
+            wordDetails?: components["schemas"]["TaskWordDetail"][];
+            readings?: components["schemas"]["TaskReading"][];
+            activity?: components["schemas"]["TaskActivity"][];
+            paperIds?: string[];
+        };
+        TaskWordDetail: {
+            text: string;
+            meaning: string;
+            status: string;
+            correct: number;
+            wrong: number;
+        };
+        TaskReading: {
+            unitId: string;
+            total: number;
+            heard: number;
+            pages: {
+                number: number;
+                heard: number;
+            }[];
+        };
+        TaskActivity: {
+            part: string;
+            unitId?: string;
+            seconds: number;
+        };
+        PlayedTurn: {
+            id: string;
+            total: number;
+            page?: number;
         };
         ReportWord: {
             text: string;
@@ -2253,6 +2283,7 @@ export interface components {
         UnitProgressUpdate: {
             /** Format: uuid */
             taskId?: string;
+            playedTurn?: components["schemas"]["PlayedTurn"];
             /** Format: uuid */
             eventId?: string;
             readingComplete?: boolean;

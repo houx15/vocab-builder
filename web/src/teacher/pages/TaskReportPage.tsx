@@ -1,17 +1,12 @@
 import { serverNow } from '../../lib/serverClock'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ActionButton, EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
+import { ActionButton, Drawer, EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
 import { isSproutKind, sproutImageUrl } from '../../lib/sprout'
 import { Icon } from '../../components/Icon'
 import { invalidate, useContentIndex, useStudents, useTaskReport, useTeacherBase } from '../data'
 import { dateInTz, unitLabel } from '../taskFormat'
 import type { TaskRecipient } from '../types'
-
-interface WordRow {
-  text: string
-  meaning: string
-}
 
 interface SummaryStat {
   label: string
@@ -32,13 +27,15 @@ function buildSummaryStats(recipient: TaskRecipient): SummaryStat[] {
   const stats: SummaryStat[] = []
   if (s) {
     if (s.seconds != null && s.seconds > 0) {
-      const mins = Math.max(1, Math.round(s.seconds / 60))
-      stats.push({ label: '学习', value: `${mins} 分钟` })
+      stats.push({ label: '学习', value: s.seconds < 60 ? `${s.seconds} 秒` : `${Math.round(s.seconds / 60)} 分钟` })
     }
     if (s.newWords.length > 0) {
       stats.push({ label: '新掌握', value: `${s.newWords.length} 词` })
     }
-    if (s.readUnits > 0) {
+    const heard = s.readings?.reduce((sum, item) => sum + item.heard, 0)
+    if (heard) {
+      stats.push({ label: '点读', value: `${heard} 句` })
+    } else if (s.readUnits > 0) {
       stats.push({ label: '点读', value: `${s.readUnits} 个单元` })
     }
     if (s.reviewed > 0) {
@@ -53,19 +50,24 @@ function buildSummaryStats(recipient: TaskRecipient): SummaryStat[] {
   return stats
 }
 
-function buildWordColumns(recipient: TaskRecipient): { weak: WordRow[]; mastered: WordRow[] } {
-  const weak: WordRow[] = recipient.summary?.weakWords ?? []
-  const mastered = recipient.summary?.newWords ?? []
-  return { weak, mastered }
+const title = '今日打卡报告'
+const footer = ['每天进步一点点', '芽芽单词']
+function wordGroups(s: TaskRecipient['summary']) {
+  const groups = [
+    { label: '需加强', words: s?.weakWords ?? [], ink: '#963f29', bg: '#fcece7', line: '#efc9bc', tint: '#f8d9ce' },
+    { label: '巩固中', words: s?.wordDetails?.filter(w => w.status === 'consolidating') ?? [], ink: '#81510a', bg: '#fff5df', line: '#eedcb4', tint: '#ffe7b2' },
+    { label: '新掌握', words: s?.newWords ?? [], ink: '#315648', bg: '#f8f6ee', line: '#e4ddcc', tint: '#e1efd4' },
+  ]
+  return groups.filter(g => g.words.length).map(g => ({ ...g, count: `${g.words.length} 词`, split: g.label === '新掌握' && g.words.length > 12 }))
+}
+type Report = {
+  displayName: string
+  subtitle: string
+  sproutSrc: string
+  stats: SummaryStat[]
+  groups: ReturnType<typeof wordGroups>
 }
 
-/**
- * 分享报告 / 今日打卡报告 (`/teacher/reports/:taskId?student=...`).
- * - Generates the actual portrait PNG directly using Canvas (`renderCheckinReportPng`).
- * - Shows the generated image on screen with a single `下载图片` button (and student switcher when needed).
- * - Uses pupil's real sprout image, short labels without hedging words, omits missing numbers completely,
- *   and renders 需加强 + 新掌握 in 2 columns (equal width for few words, wider 2-subcolumn right for many).
- */
 export function TaskReportPage() {
   const { taskId } = useParams()
   const [params, setParams] = useSearchParams()
@@ -96,11 +98,6 @@ export function TaskReportPage() {
     : initial
 
   const [now] = useState(serverNow)
-  // An in-flight image for a previous selection must never be shown or downloaded.
-  const [image, setImage] = useState<{ recipient: TaskRecipient; url: string } | null>(null)
-  const pngUrl = image && image.recipient === recipient ? image.url : null
-  const [pngError, setPngError] = useState<string | null>(null)
-
   const unitIds = useMemo(() => {
     if (!task) return [] as string[]
     const set = new Set<string>()
@@ -115,12 +112,15 @@ export function TaskReportPage() {
       ? (units[0]?.title ?? '学习任务')
       : `${units[0].title} 等 ${unitIds.length} 单元`
 
+  const needsFirst = !requestedStudentId && !!initial
+  const reportError = reportQ.error || (needsFirst && firstReport.error)
   const namesReady =
+    (!needsFirst || (!!firstReport.data && !firstReport.loading && firstReport.fresh !== false)) &&
     !reportQ.loading &&
     !studentsQ.loading &&
     reportQ.fresh !== false &&
     studentsQ.fresh !== false &&
-    !reportQ.error &&
+    !reportError &&
     !studentsQ.error &&
     !!studentsQ.data
 
@@ -143,49 +143,13 @@ export function TaskReportPage() {
     })
   }, [recipient?.summary?.completedAt, now])
 
-  const summaryStats = useMemo(() => (recipient ? buildSummaryStats(recipient) : []), [recipient])
-  const { weak, mastered } = useMemo(
-    () => (recipient ? buildWordColumns(recipient) : { weak: [], mastered: [] }),
-    [recipient],
-  )
-
-  useEffect(() => {
-    if (!recipient || !namesReady || missingRequestedStudent) {
-      setImage(null)
-      return
-    }
-    let cancelled = false
-    let objectUrl: string | null = null
-    setPngError(null)
-    renderCheckinReportPng({
-      displayName,
-      dateText,
-      heading,
-      sproutSrc,
-      summaryStats,
-      weak,
-      mastered,
-    }).then(
-      (url) => {
-        if (cancelled) {
-          URL.revokeObjectURL(url)
-          return
-        }
-        objectUrl = url
-        setImage({ recipient, url })
-      },
-      (err: unknown) => {
-        if (!cancelled) {
-          setImage(null)
-          setPngError(err instanceof Error ? err.message : '图片生成失败')
-        }
-      },
-    )
-    return () => {
-      cancelled = true
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [recipient, namesReady, missingRequestedStudent, displayName, dateText, heading, sproutSrc, summaryStats, weak, mastered])
+  const report: Report = {
+    displayName, subtitle: `${dateText} · ${heading}`, sproutSrc,
+    stats: recipient ? buildSummaryStats(recipient) : [], groups: wordGroups(recipient?.summary),
+  }
+  const back = requestedStudentId && !missingRequestedStudent
+    ? `${base}/tasks/${taskId}/students/${requestedStudentId}`
+    : `${base}/tasks/${taskId}`
 
   if (reportQ.error && !task) {
     return (
@@ -203,48 +167,20 @@ export function TaskReportPage() {
   }
   if (!task) return <LoadingState rows={3} />
 
-  const downloadPng = async () => {
-    if (!recipient || !namesReady) return
-    const url =
-      pngUrl ??
-      (await renderCheckinReportPng({
-        displayName,
-        dateText,
-        heading,
-        sproutSrc,
-        summaryStats,
-        weak,
-        mastered,
-      }))
-    const safeHeading = heading.replace(/[/\\:*?"<>|]/g, '-').slice(0, 32)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `今日打卡报告-${safeHeading}-${dateInTz(now)}.png`
-    a.click()
-    if (url !== pngUrl) URL.revokeObjectURL(url)
-  }
-
   return (
-    <div className="mx-auto max-w-[720px]">
-      <Link
-        to={`${base}/tasks/${task.id}`}
-        className="mb-2 inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--brand)] hover:underline"
-      >
-        <Icon name="arrow-left" size={15} />
-        返回 {heading}
-      </Link>
-
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-[24px] font-bold text-ink">今日打卡报告</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="mx-auto max-w-[660px]">
+      <header className="mb-4 flex items-center justify-between gap-2">
+        <Link to={back} className="inline-flex min-h-10 min-w-0 items-center gap-1.5 text-sm font-semibold text-[var(--brand)]">
+          <Icon name="arrow-left" size={16} />
+          <span className="truncate">返回 {requestedStudentId ? displayName : heading}</span>
+        </Link>
+        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
           {task.recipients.length > 1 && !missingRequestedStudent && (
             <select
               aria-label="选择学生"
               value={recipient?.studentId ?? ''}
               onChange={(e) => setParams({ student: e.target.value }, { replace: true })}
-              className="h-10 rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
+              className="h-10 max-w-[28vw] rounded-xl border border-[var(--line-strong)] bg-card px-3 text-sm font-semibold text-ink"
             >
               {task.recipients.map((r) => (
                 <option key={r.studentId} value={r.studentId}>
@@ -254,15 +190,13 @@ export function TaskReportPage() {
             </select>
           )}
           {recipient && !missingRequestedStudent && (
-            <ActionButton variant="primary" disabled={!namesReady} onClick={() => void downloadPng()}>
-              <Icon name="share" size={16} />
-              下载图片
-            </ActionButton>
+            <ExportButton key={task.id + recipient.studentId} disabled={!namesReady} report={report}
+              filename={`${title}-${heading.replace(/[/\\:*?"<>|]/g, '-').slice(0, 32)}-${dateInTz(now)}.png`} />
           )}
         </div>
       </header>
 
-      {(reportQ.error || studentsQ.error) && (
+      {(reportError || studentsQ.error) && (
         <div
           role="alert"
           className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e8c6ba] bg-[var(--terra-soft)] px-4 py-2.5 text-xs font-semibold text-[var(--terra-ink)]"
@@ -270,7 +204,7 @@ export function TaskReportPage() {
           <span>
             {studentsQ.error
               ? `学生名册刷新失败（${studentsQ.error}），暂不可导出报告`
-              : `刷新失败（${reportQ.error}），请重试`}
+              : `刷新失败（${reportError}），请重试`}
           </span>
           <ActionButton size="sm" variant="secondary" onClick={() => invalidate(`taskReport:${task.id}`, 'students:')}>
             重试
@@ -280,7 +214,7 @@ export function TaskReportPage() {
 
       {!namesReady ? (
         <div className="y-card p-6">
-          <LoadingState rows={2} label="正在生成打卡报告…" />
+          <LoadingState rows={2} label="正在加载打卡报告…" />
         </div>
       ) : missingRequestedStudent ? (
         <div className="y-card p-6">
@@ -296,36 +230,7 @@ export function TaskReportPage() {
           />
         </div>
       ) : recipient ? (
-        <div className="flex flex-col items-center gap-3">
-          {/* Generated portrait PNG image preview (exact file that downloads) */}
-          {pngUrl ? (
-            <div className="w-full max-w-[540px] overflow-hidden rounded-[26px] border border-[#d7e2cb] bg-[var(--meadow)] shadow-sm">
-              <img
-                src={pngUrl}
-                alt={`${displayName} 今日打卡报告`}
-                data-testid="report-png-preview"
-                className="block h-auto w-full"
-              />
-            </div>
-          ) : (
-            /* Accessible live fallback preview (also used in headless environments without full canvas blob support) */
-            <ReportPreviewFallback
-              displayName={displayName}
-              dateText={dateText}
-              heading={heading}
-              sproutSrc={sproutSrc}
-              summaryStats={summaryStats}
-              weak={weak}
-              mastered={mastered}
-            />
-          )}
-
-          {pngError && (
-            <p role="status" className="text-xs text-[var(--ink-muted)]">
-              当前为页面预览（{pngError}）
-            </p>
-          )}
-        </div>
+        <ReportCard {...report} />
       ) : (
         <div className="y-card p-6">
           <EmptyState title="暂无可导出的学生报告" />
@@ -335,135 +240,109 @@ export function TaskReportPage() {
   )
 }
 
-function ReportPreviewFallback({
-  displayName,
-  dateText,
-  heading,
-  sproutSrc,
-  summaryStats,
-  weak,
-  mastered,
-}: {
-  displayName: string
-  dateText: string
-  heading: string
-  sproutSrc: string
-  summaryStats: SummaryStat[]
-  weak: WordRow[]
-  mastered: WordRow[]
-}) {
-  const manyMastered = mastered.length > 12
+function ExportButton({ report, disabled, filename }: { report: Report; disabled: boolean; filename: string }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [file, setFile] = useState<{ url: string; image: File }>()
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  useEffect(() => () => { if (file) URL.revokeObjectURL(file.url) }, [file])
+
+  async function generate() {
+    if (disabled || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const blob = await renderCheckinReportPng(report)
+      if (!mounted.current) return
+      const image = new File([blob], filename, { type: 'image/png' })
+      const url = URL.createObjectURL(blob)
+      if (window.matchMedia?.('(max-width: 639px), (pointer: coarse)').matches) {
+        setFile({ url, image })
+      } else {
+        const a = document.createElement('a')
+        a.href = url
+        a.download = filename
+        a.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+      }
+    } catch {
+      setError('图片导出失败，请重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <article
-      data-testid="report-card-preview"
-      className="w-full max-w-[540px] rounded-[26px] border border-[#d7e2cb] bg-[var(--meadow)] p-5 shadow-sm"
-    >
-      <div className="mb-3.5 flex items-center justify-between gap-3">
+    <div className="relative">
+      <ActionButton variant="primary" disabled={disabled || busy} aria-busy={busy} onClick={() => void generate()}>
+        <Icon name="share" size={16} />{busy ? '正在导出…' : '导出图片'}
+      </ActionButton>
+      {error && !file && <p role="alert" className="absolute right-0 z-10 w-48 rounded-lg bg-card p-2 text-sm text-[var(--terra-ink)] shadow">{error}</p>}
+      <Drawer open={!!file} title="报告图片" onClose={() => { setFile(undefined); setError('') }}>
+        {file && <>
+          <div className="mb-3 flex gap-3">
+            <a className="y-btn y-btn-primary" href={file.url} download={file.image.name}>保存图片</a>
+            {navigator.canShare?.({ files: [file.image] }) && <ActionButton onClick={() => {
+              void navigator.share({ files: [file.image] }).catch(e => {
+                if (e.name !== 'AbortError') setError('分享失败，可以先保存图片。')
+              })
+            }}>分享</ActionButton>}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <img src={file.url} alt="已导出的报告" className="w-full" />
+        </>}
+      </Drawer>
+    </div>
+  )
+}
+
+function ReportCard({ displayName, subtitle, sproutSrc, stats, groups }: Report) {
+  return (
+    <article data-testid="report-card-preview" className="mx-auto w-full max-w-[560px] rounded-[26px] border border-[#d7e2cb] bg-[#edf2e2] p-3 text-[#315648] shadow-sm [overflow-wrap:anywhere] sm:p-6">
+      <header className="mb-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <span className="inline-block rounded-full bg-[var(--sun)] px-3 py-0.5 text-xs font-bold text-[var(--brand)]">
-            今日打卡报告
-          </span>
-          <div className="mt-2 truncate text-[22px] font-bold leading-snug text-[var(--brand)]">{displayName}</div>
-          <div className="mt-0.5 text-xs text-[var(--ink-soft)] tabular-nums">
-            {dateText} · {heading}
-          </div>
+          <h1 className="inline-block rounded-full bg-[#f2cf74] px-4 py-1 text-[13px] font-bold">{title}</h1>
+          <div className="mt-2 text-[23px] font-bold leading-snug sm:text-[27px]">{displayName}</div>
+          <div className="mt-1 text-[13px] text-[#5b6b62]">{subtitle}</div>
         </div>
-        <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#f9f6e8]">
-          {sproutSrc && <img src={sproutSrc} alt="" className="h-14 w-14 object-contain" />}
+        {sproutSrc && <img src={sproutSrc} alt="" className="size-16 shrink-0 rounded-full bg-[#f9f6e8] object-contain p-1.5 sm:size-[76px]" />}
+      </header>
+      {!!(stats.length || groups.length) && <div className="rounded-[17px] border border-[#e4ddcc] bg-[#fffdf8] p-2.5 sm:p-[18px]">
+        {!!stats.length && <dl className={`flex flex-wrap gap-y-3 tabular-nums ${groups.length ? 'mb-3.5 border-b border-[#e4ddcc] pb-4' : ''}`}>
+          {stats.map(st => <div key={st.label} className="min-w-[33%] flex-1 sm:min-w-0">
+            <dt className="text-[13px] font-semibold text-[#64756b]">{st.label}</dt>
+            <dd className="mt-1 text-base font-bold sm:text-[18px]">{st.value}</dd>
+          </div>)}
+        </dl>}
+        <div className={`grid gap-2 sm:gap-3 ${groups.length < 2 ? '' : groups.at(-1)?.split ? 'grid-cols-2 sm:grid-cols-[35fr_65fr]' : 'grid-cols-2'}`}>
+          {groups.map((g, i) => (
+            <section key={g.label} style={{ color: g.ink, background: g.bg, borderColor: g.line }}
+              className={`min-w-0 rounded-xl border p-2 sm:p-3 ${groups.length === 3 && i === 2 ? 'col-start-2 row-start-1 row-span-2' : ''}`}>
+              <h2 className="mb-2 flex flex-wrap justify-between gap-1 text-sm font-bold"><span>{g.label}</span><span>{g.count}</span></h2>
+              <dl className={g.split ? 'grid gap-x-3 sm:grid-cols-2' : ''}>
+                {g.words.map((w, index) => (
+                  <div key={index} className="flex flex-wrap items-baseline justify-between gap-x-1 border-b border-black/5 py-1 text-sm last:border-0">
+                    <dt className="rounded-md px-1 font-word font-bold" style={{ background: g.tint }}>{w.text}</dt>
+                    <dd className="text-[13px] text-[#5b6b62]">{w.meaning}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
         </div>
-      </div>
-
-      <div className="rounded-[20px] bg-card p-4">
-        {summaryStats.length > 0 && (
-          <div className="mb-4 flex flex-wrap gap-3 border-b border-[var(--line)] pb-3.5 tabular-nums">
-            {summaryStats.map((st) => (
-              <div key={st.label} className="min-w-[84px] flex-1">
-                <div className="text-[11px] text-[var(--ink-muted)]">{st.label}</div>
-                <div className="mt-0.5 text-[16px] font-bold text-[var(--brand)]">{st.value}</div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {(weak.length > 0 || mastered.length > 0) && (
-          <div className={`grid gap-3 ${manyMastered ? 'sm:grid-cols-[1fr_1.9fr]' : 'sm:grid-cols-2'}`}>
-            {weak.length > 0 && (
-              <div className="rounded-[14px] border border-[#efc9bc] bg-[var(--terra-soft)] p-3">
-                <div className="mb-2 flex items-center justify-between text-xs font-bold text-[var(--terra-ink)] tabular-nums">
-                  <span>需加强</span>
-                  <span>{weak.length} 词</span>
-                </div>
-                <table className="w-full border-collapse text-xs">
-                  <tbody>
-                    {weak.map((w, i) => (
-                      <tr key={i} className="border-b border-[#963f29]/10 last:border-0">
-                        <td className="py-1 pr-2 font-word font-bold text-[var(--terra-ink)]">{w.text}</td>
-                        <td className="py-1 text-right text-[var(--ink-soft)]">{w.meaning}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {mastered.length > 0 && (
-              <div className="rounded-[14px] border border-[var(--line)] bg-[#f8f6ee] p-3">
-                <div className="mb-2 flex items-center justify-between text-xs font-bold text-[var(--brand)] tabular-nums">
-                  <span>新掌握</span>
-                  <span>{mastered.length} 词</span>
-                </div>
-                <div className={manyMastered ? 'grid grid-cols-2 gap-x-3 gap-y-1' : 'flex flex-col gap-1'}>
-                  {mastered.map((w, i) => (
-                    <div key={i} className="flex items-baseline justify-between gap-2 border-b border-[var(--line)]/60 py-1 text-xs last:border-0">
-                      <span className="truncate font-word font-bold text-ink">{w.text}</span>
-                      <span className="shrink-0 text-[11px] text-[var(--ink-soft)]">{w.meaning}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="mt-3.5 flex items-center justify-between px-1">
-        <div>
-          <div className="text-[13px] font-bold text-[var(--brand)]">每天进步一点点</div>
-          <div className="text-[11px] text-[var(--ink-muted)]">芽芽单词</div>
-        </div>
-      </div>
+      </div>}
+      <footer className="mt-4 px-1 font-bold">{footer[0]}<div className="text-xs font-normal text-[#64756b]">{footer[1]}</div></footer>
     </article>
   )
 }
 
-/**
- * Generates the portrait PNG report card matching the approved design (`04-report-card-portrait.png`)
- * and all `picture-notes.md` + `decisions.md` rules:
- * - Uses the pupil's own sprout WebP asset
- * - Short labels only, omitting any missing stat row
- * - 需加强 (left soft-red table) + 新掌握 (right table): equal width for <= 12 new words,
- *   wider 2-subcolumn right when > 12 new words (e.g. 40 words)
- * - No bubbles, no left accent bar, clean portrait ratio, footer `每天进步一点点`.
- */
-export async function renderCheckinReportPng({
-  displayName,
-  dateText,
-  heading,
-  sproutSrc,
-  summaryStats,
-  weak,
-  mastered,
-}: {
-  displayName: string
-  dateText: string
-  heading: string
-  sproutSrc: string
-  summaryStats: SummaryStat[]
-  weak: WordRow[]
-  mastered: WordRow[]
-}): Promise<string> {
-  const sprout = sproutSrc ? await loadImage(sproutSrc).catch(() => null) : null
-
+async function renderCheckinReportPng({ displayName, subtitle, sproutSrc, stats: summaryStats, groups }: Report): Promise<Blob> {
+  const sprout = sproutSrc ? await loadImage(sproutSrc) : null
+  await document.fonts?.ready
   const W = 1080
   const PAD = 48
   const SHEET_X = PAD
@@ -473,34 +352,17 @@ export async function renderCheckinReportPng({
   const INNER_W = SHEET_W - INNER_PAD * 2
   const GAP = 24
 
-  const hasWeak = weak.length > 0
-  const hasMastered = mastered.length > 0
-  const useTwoSubCols = mastered.length > 12
-
-  let weakW = 0
-  let masteredW = 0
-  if (hasWeak && hasMastered) {
-    if (useTwoSubCols) {
-      weakW = Math.round((INNER_W - GAP) * 0.35)
-      masteredW = INNER_W - GAP - weakW
-    } else {
-      weakW = Math.floor((INNER_W - GAP) / 2)
-      masteredW = INNER_W - GAP - weakW
-    }
-  } else if (hasWeak) {
-    weakW = INNER_W
-  } else if (hasMastered) {
-    masteredW = INNER_W
-  }
-
-  const ROW_H = 44
-  const COL_HEAD_H = 56
-  const COL_PAD_V = 24
-  const weakRows = weak.length
-  const masteredRows = useTwoSubCols ? Math.ceil(mastered.length / 2) : mastered.length
-  const tableContentRows = Math.max(weakRows, masteredRows)
-  const wordBlockH = hasWeak || hasMastered ? COL_HEAD_H + tableContentRows * ROW_H + COL_PAD_V * 2 : 0
-
+  const ROW_H = 54
+  const columns = groups.map((group, i) => {
+    const right = i === groups.length - 1 && i > 0
+    const leftWidth = groups.length === 1 ? INNER_W : Math.round((INNER_W - GAP) * (groups.at(-1)?.split ? 0.35 : 0.5))
+    const x = right ? INNER_X + leftWidth + GAP : INNER_X
+    const width = right ? INNER_W - leftWidth - GAP : leftWidth
+    const height = 104 + Math.ceil(group.words.length / (group.split ? 2 : 1)) * ROW_H
+    return { group, x, width, height }
+  })
+  const leftHeight = columns.length === 3 ? columns[0].height + GAP + columns[1].height : 0
+  const wordBlockH = Math.max(leftHeight, ...columns.map(c => c.height))
   const HEADER_H = 264
   const KPI_H = summaryStats.length > 0 ? 128 : 0
   const SHEET_H = INNER_PAD * 2 + KPI_H + (KPI_H > 0 && wordBlockH > 0 ? 28 : 0) + wordBlockH
@@ -536,7 +398,7 @@ export async function renderCheckinReportPng({
   ctx.fillStyle = '#315648'
   ctx.font = `700 26px ${sans}`
   ctx.textBaseline = 'middle'
-  ctx.fillText('今日打卡报告', PAD + 34, 70)
+  ctx.fillText(title, PAD + 34, 70)
 
   // Pupil name + subtitle
   ctx.fillStyle = '#315648'
@@ -545,7 +407,7 @@ export async function renderCheckinReportPng({
 
   ctx.fillStyle = '#5b6b62'
   ctx.font = `500 26px ${wordFont}`
-  ctx.fillText(`${dateText} · ${heading}`, PAD, 206, W - PAD * 2 - 190)
+  ctx.fillText(subtitle, PAD, 206, W - PAD * 2 - 190)
 
   // Real pupil sprout circle
   const circleSize = 152
@@ -585,111 +447,49 @@ export async function renderCheckinReportPng({
     }
   }
 
-  // 2-column word tables (no bubbles, no left accent bar)
-  if (hasWeak) {
-    const colX = INNER_X
-    const colH = COL_HEAD_H + tableContentRows * ROW_H + COL_PAD_V * 2
-    rr(colX, curY, weakW, colH, 24, '#fcece7', '#efc9bc')
-
-    ctx.fillStyle = '#963f29'
+  columns.forEach(({ group: g, x, width, height }, i) => {
+    const stacked = columns.length === 3 && i < 2
+    const y = curY + (stacked && i === 1 ? columns[0].height + GAP : 0)
+    rr(x, y, width, stacked ? height : wordBlockH, 24, g.bg, g.line)
+    ctx.fillStyle = g.ink
     ctx.font = `700 26px ${sans}`
-    ctx.fillText('需加强', colX + 24, curY + COL_PAD_V + 18)
+    ctx.fillText(g.label, x + 24, y + 42)
     ctx.textAlign = 'right'
-    ctx.fillText(`${weak.length} 词`, colX + weakW - 24, curY + COL_PAD_V + 18)
+    ctx.fillText(g.count, x + width - 24, y + 42)
     ctx.textAlign = 'left'
-
-    weak.forEach((w, i) => {
-      const ry = curY + COL_PAD_V + COL_HEAD_H + i * ROW_H
-      if (i > 0) {
-        ctx.strokeStyle = 'rgba(150, 63, 41, 0.14)'
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.moveTo(colX + 24, ry)
-        ctx.lineTo(colX + weakW - 24, ry)
-        ctx.stroke()
+    const cell = g.split ? (width - 48 - 28) / 2 : width - 48
+    g.words.forEach((w, index) => {
+      const sx = x + 24 + (g.split ? index % 2 * (cell + 28) : 0)
+      const row = Math.floor(index / (g.split ? 2 : 1))
+      const ry = y + 80 + row * ROW_H
+      if (row) {
+        ctx.fillStyle = g.line
+        ctx.fillRect(sx, ry, cell, 1.5)
       }
-      ctx.fillStyle = '#963f29'
       ctx.font = `700 25px ${wordFont}`
-      ctx.fillText(w.text, colX + 24, ry + ROW_H / 2, weakW * 0.54)
+      const textWidth = Math.min(ctx.measureText(w.text).width, cell * 0.52)
+      rr(sx, ry + 6, textWidth + 16, ROW_H - 12, 10, g.tint)
+      ctx.fillStyle = g.ink
+      ctx.fillText(w.text, sx + 8, ry + ROW_H / 2, textWidth)
       ctx.fillStyle = '#5b6b62'
       ctx.font = `500 22px ${sans}`
       ctx.textAlign = 'right'
-      ctx.fillText(w.meaning, colX + weakW - 24, ry + ROW_H / 2, weakW * 0.4)
+      ctx.fillText(w.meaning, sx + cell, ry + ROW_H / 2, cell - textWidth - 24)
       ctx.textAlign = 'left'
     })
-  }
-
-  if (hasMastered) {
-    const colX = hasWeak ? INNER_X + weakW + GAP : INNER_X
-    const colH = COL_HEAD_H + tableContentRows * ROW_H + COL_PAD_V * 2
-    rr(colX, curY, masteredW, colH, 24, '#f8f6ee', '#e4ddcc')
-
-    ctx.fillStyle = '#315648'
-    ctx.font = `700 26px ${sans}`
-    ctx.fillText('新掌握', colX + 24, curY + COL_PAD_V + 18)
-    ctx.textAlign = 'right'
-    ctx.fillText(`${mastered.length} 词`, colX + masteredW - 24, curY + COL_PAD_V + 18)
-    ctx.textAlign = 'left'
-
-    if (useTwoSubCols) {
-      const subGap = 28
-      const subW = (masteredW - 48 - subGap) / 2
-      mastered.forEach((w, i) => {
-        const subCol = i % 2
-        const row = Math.floor(i / 2)
-        const sx = colX + 24 + subCol * (subW + subGap)
-        const ry = curY + COL_PAD_V + COL_HEAD_H + row * ROW_H
-        if (row > 0) {
-          ctx.strokeStyle = 'rgba(228, 221, 204, 0.85)'
-          ctx.lineWidth = 1.5
-          ctx.beginPath()
-          ctx.moveTo(sx, ry)
-          ctx.lineTo(sx + subW, ry)
-          ctx.stroke()
-        }
-        ctx.fillStyle = '#24342c'
-        ctx.font = `700 24px ${wordFont}`
-        ctx.fillText(w.text, sx, ry + ROW_H / 2, subW * 0.56)
-        ctx.fillStyle = '#5b6b62'
-        ctx.font = `500 21px ${sans}`
-        ctx.textAlign = 'right'
-        ctx.fillText(w.meaning, sx + subW, ry + ROW_H / 2, subW * 0.42)
-        ctx.textAlign = 'left'
-      })
-    } else {
-      mastered.forEach((w, i) => {
-        const ry = curY + COL_PAD_V + COL_HEAD_H + i * ROW_H
-        if (i > 0) {
-          ctx.strokeStyle = 'rgba(228, 221, 204, 0.85)'
-          ctx.lineWidth = 1.5
-          ctx.beginPath()
-          ctx.moveTo(colX + 24, ry)
-          ctx.lineTo(colX + masteredW - 24, ry)
-          ctx.stroke()
-        }
-        ctx.fillStyle = '#24342c'
-        ctx.font = `700 25px ${wordFont}`
-        ctx.fillText(w.text, colX + 24, ry + ROW_H / 2, masteredW * 0.54)
-        ctx.fillStyle = '#5b6b62'
-        ctx.font = `500 22px ${sans}`
-        ctx.textAlign = 'right'
-        ctx.fillText(w.meaning, colX + masteredW - 24, ry + ROW_H / 2, masteredW * 0.4)
-        ctx.textAlign = 'left'
-      })
-    }
-  }
+  })
 
   // Footer
   const footY = HEADER_H + SHEET_H + 40
   ctx.fillStyle = '#315648'
   ctx.font = `700 30px ${sans}`
-  ctx.fillText('每天进步一点点', PAD + 8, footY)
+  ctx.fillText(footer[0], PAD + 8, footY)
   ctx.fillStyle = '#76857d'
   ctx.font = `500 22px ${sans}`
-  ctx.fillText('芽芽单词', PAD + 8, footY + 36)
+  ctx.fillText(footer[1], PAD + 8, footY + 36)
 
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('导出失败'))), 'image/png'),
   )
-  return URL.createObjectURL(blob)
+  return blob
 }

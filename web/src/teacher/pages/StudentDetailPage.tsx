@@ -391,7 +391,7 @@ function StudentBody({
         ) : (
           <div className="flex flex-col gap-3">
             {tasks.map((t) => (
-              <TaskOverviewCard key={t.id} task={t} idx={idx} base={base} hideTarget pupilMode />
+              <TaskOverviewCard key={t.id} task={t} idx={idx} base={base} hideTarget pupilMode studentId={detail.student.id} />
             ))}
           </div>
         )}
