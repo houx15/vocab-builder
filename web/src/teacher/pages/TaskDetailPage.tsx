@@ -416,7 +416,7 @@ export function TaskDetailPage() {
                   <li key={r.studentId} className={`px-4 py-3 ${unfinished ? 'bg-[#fff9f6]' : ''}`}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <Link to={`${base}/students/${r.studentId}`} className="font-bold text-[var(--brand)] hover:underline">
+                        <Link to={`${base}/tasks/${task.id}/students/${r.studentId}`} className="font-bold text-[var(--brand)] hover:underline">
                           {r.nickname}
                         </Link>
                         <span className="ml-2 text-xs text-[var(--ink-soft)] tabular-nums">
@@ -468,7 +468,7 @@ export function TaskDetailPage() {
                     return (
                       <tr key={r.studentId} className={warnRow ? 'row-warn' : ''}>
                         <td>
-                          <Link to={`${base}/students/${r.studentId}`} className="font-bold text-[var(--brand)] hover:underline">
+                          <Link to={`${base}/tasks/${task.id}/students/${r.studentId}`} className="font-bold text-[var(--brand)] hover:underline">
                             {r.nickname}
                           </Link>
                           {studentNumMap.get(r.studentId) && (
@@ -606,6 +606,7 @@ function TaskWordGridPanel({
   query: ReturnType<typeof useTaskWordGrid>
   base: string
 }) {
+  const { taskId } = useParams()
   if (query.error && !query.data) return <div className="p-4"><ErrorState message={query.error} /></div>
   if (!query.data) return <div className="p-4"><LoadingState rows={3} /></div>
   const grid: WordGrid = query.data
@@ -653,7 +654,7 @@ function TaskWordGridPanel({
             {grid.rows.map((row) => (
               <tr key={row.studentId} className="hover:bg-[#faf7ef]/60">
                 <td className="sticky left-0 z-10 bg-card px-3 py-2 font-semibold text-ink">
-                  <Link to={`${base}/students/${row.studentId}`} className="block max-w-[120px] truncate hover:text-[var(--brand)]">
+                  <Link to={`${base}/tasks/${taskId}/students/${row.studentId}`} className="block max-w-[120px] truncate hover:text-[var(--brand)]">
                     {row.displayName}
                   </Link>
                 </td>

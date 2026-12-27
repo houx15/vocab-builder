@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, call } from '../lib/api'
+import { api, call, type Schemas } from '../lib/api'
 import { flushOutbox, listOutbox, savePosition } from '../lib/outbox'
 import { markPendingHomeWatering } from '../lib/watering'
 import { effectiveMood } from '../lib/sprout'
@@ -112,14 +112,14 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
     return () => { alive = false; window.removeEventListener('online', retry) }
   }, [student, unit, taskId, key, homeReady, revision])
 
-  async function save(next: Set<string>, finish: boolean) {
+  async function save(next: Set<string>, finish: boolean, playedTurn?: Schemas['PlayedTurn']) {
     if (!unit || !student || !ids.length) return
     const indices = (parts: Set<string>) => ids.flatMap((id, i) => parts.has(id) ? [i] : [])
     const reading = { key, total: ids.length, read: indices(next), silent: indices(silent.current) }
     const elapsed = Math.max(0, Math.min(Date.now() - started.current, 300000))
     started.current = Date.now()
     const delivery = savePosition(student, unit, {
-      taskId: taskId ?? undefined, clientTs: new Date().toISOString(), position: { reading },
+      taskId: taskId ?? undefined, playedTurn, clientTs: new Date().toISOString(), position: { reading },
       completed: false, readingComplete: finish, timeSpentDeltaMs: elapsed,
     })
     try { localStorage.setItem(storageKey(student, unit, taskId), JSON.stringify(reading)) } catch { /* outbox owns delivery */ }
@@ -130,15 +130,20 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
     }
     return result
   }
-  function markDone(parts: string[], withoutAudio = false) {
+  function markDone(parts: string[], withoutAudio = false, turn?: { total: number; page?: number }) {
     if (parts.some(id => !ids.includes(id))) return
     const next = new Set([...latest.current, ...parts])
-    if (next.size === latest.current.size) return
+    const played = taskId && !withoutAudio ? { id: parts[0], total: turn?.total ?? ids.length, page: turn?.page } : undefined
+    if (next.size === latest.current.size) {
+      // A previously silent turn may eventually play. Never turn a replay into a second completion.
+      if (played) void save(latest.current, false, played)
+      return
+    }
     if (withoutAudio) parts.forEach(id => silent.current.add(id))
     latest.current = next
     setDone(next)
     if (auto && next.size === ids.length) {
-      completion.current = save(next, true)
+      completion.current = save(next, true, played)
       // Only an actual last turn can trigger the home animation. Restore/replay never does.
       if (waterOnReturn && unit && student) {
         const garden = useSession.getState().garden
@@ -149,7 +154,7 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
         })
       }
     }
-    else void save(next, false)
+    else void save(next, false, played)
   }
   return { done, markDone, ready, saved, error, silent: silent.current,
     restart: () => { completion.current = null; latest.current = new Set(); silent.current = new Set(); setDone(latest.current); setSaved(false) },

@@ -683,6 +683,20 @@ func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressR
 	}
 	p := db.UpsertUnitProgressParams{StudentID: st.ID, UnitID: u.ID, Status: "in_progress", Position: pos, PositionClientTs: at, StartedAt: &now}
 	if body.TaskId != nil {
+		if play := body.PlayedTurn; fresh && play != nil {
+			c := cursor(body.Position["reading"])
+			if c.Total < play.Total || len(c.Read) == 0 || body.EventId == nil {
+				return nil, errBadRequest("点读记录无效。")
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO task_sentence_plays(task_id,student_id,unit_id,turn_id,page_number,total,played_at)
+            SELECT r.task_id,r.student_id,$3,$4,$5,$6,least($7::timestamptz,$8::timestamptz)
+            FROM task_recipients r JOIN learning_tasks t ON t.id=r.task_id
+            WHERE r.task_id=$1 AND r.student_id=$2 AND (t.cancelled_at IS NULL OR $7<t.cancelled_at)
+            ON CONFLICT DO NOTHING`, body.TaskId, st.ID, u.ID, play.Id, play.Page, play.Total, body.ClientTs, now)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if fresh {
 			_, err = tx.Exec(ctx, `INSERT INTO task_positions VALUES($1,$2,$3,$4,$5)
             ON CONFLICT(task_id,student_id,unit_id) DO UPDATE SET position=excluded.position,client_ts=excluded.client_ts`, body.TaskId, st.ID, u.ID, pos, at)

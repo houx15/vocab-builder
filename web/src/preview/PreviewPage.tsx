@@ -330,7 +330,12 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, u
           const partIds = pending.current?.partIds
           if (turn) {
             setHeard(turn)
-            if (!readOnly && task && partIds?.length) progress.markDone(partIds)
+            if (!readOnly && task && partIds?.length) {
+              const turn = turns.find(t => t.id === partIds[0])
+              progress.markDone(partIds, false, {
+                total: turns.length, page: turn ? book.pages[turn.pdfPage]?.printedPage ?? turn.pdfPage : undefined,
+              })
+            }
           }
         }}
         onError={e => {

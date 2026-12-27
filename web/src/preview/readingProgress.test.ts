@@ -141,3 +141,26 @@ it.each([true, false])('queues one watering on the final turn (confirmed=%s)', a
   await Promise.resolve()
   expect(consumePendingHomeWatering('demo')).toBeNull()
 })
+
+it('sends one played turn for grouped fragments and none for silent completion', async () => {
+  const ids = ['a', 'b', 'c']
+  useSession.setState({ student: { id: 'demo', displayName: '模拟', studentNumber: '101', userType: 'student' } })
+  vi.spyOn(api, 'GET').mockResolvedValue({ data: { tasks: [] }, response: new Response() } as never)
+  vi.spyOn(outbox, 'listOutbox').mockResolvedValue([])
+  const save = vi.spyOn(outbox, 'savePosition').mockResolvedValue({ confirmed: true, volatile: false })
+  function Probe() {
+    const p = useReadingProgress('unit', ids, 'task')
+    return createElement('button', { disabled: !p.ready, onClick: () => {
+      if (!p.done.size) p.markDone(['a', 'b'], false, { total: 2, page: 4 })
+      else p.markDone(['c'], true)
+    } }, '模拟')
+  }
+  const { getByRole } = render(createElement(Probe))
+  const button = getByRole('button') as HTMLButtonElement
+  await waitFor(() => expect(button.disabled).toBe(false))
+  fireEvent.click(button)
+  fireEvent.click(button)
+  expect(save.mock.calls[0][2].playedTurn).toEqual({ id: 'a', total: 2, page: 4 })
+  expect(save.mock.calls[1][2].playedTurn).toBeUndefined()
+  expect(save.mock.calls[1][2].readingComplete).toBe(true)
+})

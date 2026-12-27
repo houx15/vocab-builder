@@ -138,8 +138,8 @@ func TestFixBatchSelfStudy(t *testing.T) {
 	}
 	want(t, p.post(v1+"me/readings", map[string]any{"id": uuid.NewString(), "unitId": unitID, "clientTs": start.Add(30 * time.Second)}), 204, "reading")
 	r := w.t1.get(v1 + "tasks/" + id + "/report?studentId=" + w.s1id)
-	if objAt(r.body, "recipients", 0)["summary"].(map[string]any)["seconds"] != float64(30) {
-		t.Fatal("missing or repeated self study")
+	if objAt(r.body, "recipients", 0)["summary"].(map[string]any)["seconds"] != nil || e.count("SELECT sum(extract(epoch FROM end_at-start_at))::int FROM study_intervals") != 30 {
+		t.Fatal("self-study must count once outside the task")
 	}
 }
 func TestFixClassRankingAndPupil(t *testing.T) {

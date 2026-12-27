@@ -702,3 +702,32 @@ func TestTeacherClassCountsPeopleWordsAndAttempts(t *testing.T) {
 		t.Fatal("class task missing or wrong roster")
 	}
 }
+
+func TestTaskTurns(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	p.loginStudent(w.s1num, w.s1pw)
+	task := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "read", "learn")).body["id"].(string)
+	path := v1 + "tasks/" + task + "/report?studentId=" + w.s1id
+	summary := func() map[string]any { return objAt(w.t1.get(path).body, "recipients", 0)["summary"].(map[string]any) }
+	if summary()["readings"] != nil {
+		t.Fatal("historical work must not imply audio")
+	}
+	for i := 0; i < 12; i++ {
+		turn := i % 10
+		body := map[string]any{"eventId": uuid.NewString(), "taskId": task, "clientTs": e.clock(), "position": map[string]any{"reading": map[string]any{"key": "mock", "read": []int{turn}, "total": 12}}, "playedTurn": map[string]any{"id": fmt.Sprint(turn), "total": 12, "page": 6 + turn/5}}
+		for range 2 {
+			want(t, p.put(v1+"me/units/"+unitID+"/progress", body), 200, "replay")
+		}
+	}
+	want(t, w.t2.get(path), 404, "private")
+	s := summary()
+	if lenOrZero(s["readings"]) != 1 {
+		t.Fatal("missing sentence evidence")
+	}
+	r := objAt(s, "readings", 0)
+	if r["heard"] != float64(10) || r["total"] != float64(12) || lenOrZero(r["pages"]) != 2 || objAt(r, "pages", 0)["heard"] != float64(5) {
+		t.Fatal(r)
+	}
+}

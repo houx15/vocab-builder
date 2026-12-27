@@ -314,11 +314,15 @@ function Decision({ field, n, mark, readOnly, onChange }: {
   )
 }
 
-function Photos({ photos }: { photos: string[] }) {
-  const [index, setIndex] = useState(0)
+export function Photos({ photos, initial = 0 }: { photos: string[]; initial?: number }) {
+  const [index, setIndex] = useState(initial)
+  const [turns, rotate] = useState(0)
+  const [ratio, setRatio] = useState(1)
+  const drag = useRef<{x: number; y: number} | null>(null)
+  const sideways = turns % 2 === 1
   const [zoom, setZoom] = useState(1)
   const [failed, setFailed] = useState(false)
-  const change = (i: number) => { setIndex(i); setZoom(1); setFailed(false) }
+  const change = (i: number) => { setIndex(i); rotate(0); setZoom(1); setFailed(false) }
   return (
     <Panel className="min-w-0 lg:sticky lg:top-4" title={`作业照片 ${index + 1} / ${photos.length}`}
       actions={photos.length > 1 && (
@@ -330,10 +334,25 @@ function Photos({ photos }: { photos: string[] }) {
     >
       {!photos.length || failed ? <LoadError message="作业照片暂时无法显示，请刷新页面重试。" /> : (
         <>
-          <div key={index} className="max-h-[55vh] overflow-auto bg-ink/5" tabIndex={0} role="region" aria-label="照片查看区">
-            <img src={`data:image/jpeg;base64,${photos[index]}`} alt={`作业照片 ${index + 1}`} className="max-w-none" style={{ width: `${zoom * 100}%` }} onError={() => setFailed(true)} />
+          <div key={index} className="max-h-[55vh] cursor-grab overflow-auto bg-ink/5 active:cursor-grabbing" tabIndex={0} role="region" aria-label="照片查看区"
+            onPointerDown={e => {
+              if (e.pointerType !== 'mouse') return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              drag.current = { x: e.clientX + e.currentTarget.scrollLeft, y: e.clientY + e.currentTarget.scrollTop }
+            }}
+            onPointerMove={e => {
+              if (!drag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+              e.currentTarget.scrollTo(drag.current.x - e.clientX, drag.current.y - e.clientY)
+            }}
+            onLostPointerCapture={() => { drag.current = null }}>
+            <div className="relative" style={{ width: `${zoom * 100}%`, aspectRatio: sideways ? 1 / ratio : ratio }}>
+              <img src={`data:image/jpeg;base64,${photos[index]}`} alt={`作业照片 ${index + 1}`} draggable={false}
+                onLoad={e => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+                className="absolute top-1/2 left-1/2 max-w-none" style={{ width: sideways ? `${ratio * 100}%` : '100%', transform: `translate(-50%, -50%) rotate(${turns * 90}deg)` }} onError={() => setFailed(true)} />
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-2">
+            <TButton size="sm" onClick={() => rotate(v => (v + 1) % 4)}>旋转</TButton>
             <TButton size="sm" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)}>缩小</TButton>
             <TButton variant="quiet" disabled={zoom === 1} onClick={() => setZoom(1)}>{zoom === 1 ? '100%' : '还原'}</TButton>
             <TButton size="sm" disabled={zoom >= 3} onClick={() => setZoom(zoom + 0.5)}><Icon name="search" size={16} />放大</TButton>

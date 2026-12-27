@@ -7,6 +7,7 @@ import { UnitReadView } from '../student/UnitReadPage'
 import { ContentPage, TEACHER_TEXTBOOK_COMPONENTS } from './pages/ContentPage'
 import { ClassPage } from './pages/ClassPage'
 import { StudentDetailPage } from './pages/StudentDetailPage'
+import { TaskPupilPage } from './pages/TaskPupilPage'
 import { TaskReportPage } from './pages/TaskReportPage'
 import { AssignPage } from './pages/AssignPage'
 import { StudentsPage } from './pages/StudentsPage'
@@ -234,6 +235,85 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     // Done task due today MUST NOT have urgent-border
     const card = container.querySelector('[data-task-id="t-done-today"]')
     expect(card?.className).not.toContain('urgent-border')
+  })
+
+  it('explains unfinished parts and keeps dictation errors distinct from learning attempts', () => {
+    const items = ['read', 'learn', 'dictate'].map(module => ({
+      module, unitId: 'u', dictationIds: [], completedAt: module === 'learn' ? null : '2026-02-02',
+      stats: { words: [], wrongWords: module === 'dictate' ? [{ word: 'Sample', meaning: '示例', errors: 1 }] : [] },
+    }))
+    const recipient = { studentId: 's', nickname: '模拟', items, stats: { accuracy: 80 },
+      summary: { wordDetails: ['示例', '另一义'].map(meaning => ({ text: 'sample', meaning, status: 'tricky', correct: 5, wrong: 0 })) } }
+    vi.mocked(data.useTaskReport).mockReturnValue(ok({ id: 't', recipients: [recipient] }) as unknown as ReturnType<typeof data.useTaskReport>)
+    vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb', name: '示例' }, units: [] }))
+    render(<MemoryRouter initialEntries={['/teacher/tasks/t/students/s']}><Routes>
+      <Route path="/teacher/tasks/:taskId/students/:studentId" element={<TaskPupilPage />} />
+    </Routes></MemoryRouter>)
+    expect(screen.getByText('进行中 · 单词未完成')).toBeTruthy()
+    expect(screen.getByText('示例').closest('li')?.textContent).toContain('对 5 · 听写错 1')
+    expect(screen.getByText('另一义').closest('li')?.textContent).not.toContain('听写错')
+  })
+
+  it.each([
+    ['normal', 7, 8, 600, '模拟同学'],
+    ['many', 5, 40, 600, '模拟同学'],
+    ['new only', 0, 15, 600, '模拟同学'],
+    ['weak only', 7, 0, 600, '模拟同学'],
+    ['no minutes', 1, 1, null, '模拟同学'],
+    ['long name', 2, 2, 60, '模拟同学'.repeat(8)],
+    ['failed export', 1, 1, 60, '模拟同学'],
+  ] as const)('report %s renders text before a single explicit export', async (scenario, weak, mastered, seconds, name) => {
+    const words = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({ text: prefix + i, meaning: '示例' + i }))
+    const recipient = {
+      studentId: 's', nickname: name, items: [],
+      summary: { weakWords: words(weak, 'weak'), newWords: words(mastered, 'new'), seconds,
+        wordDetails: scenario === 'normal' ? [{ text: 'sample', meaning: '示例', status: 'consolidating' }] : [],
+        readings: scenario === 'normal' ? [{ heard: 10 }] : [],
+        reviewed: 3, readUnits: 1, dictationAccuracy: 82.5, dictationTotal: 10 },
+    }
+    vi.mocked(data.useTaskReport).mockReturnValue(ok({ id: 't', recipients: [recipient] }) as unknown as ReturnType<typeof data.useTaskReport>)
+    vi.mocked(data.useStudents).mockReturnValue(ok({ items: [] }))
+    vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb', name: '示例' }, units: [] }))
+    const drawn: string[] = []
+    vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:test' } })
+    const ctx = new Proxy({ measureText: () => ({ width: 40 }), fillText: (text: string) => drawn.push(text) }, {
+      get: (target, k) => Reflect.get(target, k) ?? (() => {}),
+    })
+    const draw = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb =>
+      cb(scenario === 'failed export' ? null : new Blob(['test'], { type: 'image/png' })))
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      render(<MemoryRouter initialEntries={['/teacher/reports/t?student=s']}><Routes>
+        <Route path="/teacher/reports/:taskId" element={<TaskReportPage />} />
+      </Routes></MemoryRouter>)
+      const card = screen.getByTestId('report-card-preview')
+      expect(card.textContent).toContain(name)
+      expect(card.textContent).toContain('83%')
+      expect(card.textContent).toContain(scenario === 'normal' ? '点读10 句' : '点读1 个单元')
+      expect(card.textContent?.includes('巩固中')).toBe(scenario === 'normal')
+      expect(card.textContent?.includes('分钟')).toBe(seconds !== null)
+      expect(card.textContent?.includes('需加强')).toBe(weak > 0)
+      expect(card.textContent?.includes('新掌握')).toBe(mastered > 0)
+      expect(draw).not.toHaveBeenCalled()
+      const button = screen.getByRole('button', { name: '导出图片' })
+      fireEvent.click(button)
+      expect((button as HTMLButtonElement).disabled).toBe(true)
+      if (scenario === 'failed export') {
+        await screen.findByRole('alert')
+        expect(download).not.toHaveBeenCalled()
+      } else {
+        await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(1))
+      }
+      expect(draw).toHaveBeenCalledTimes(1)
+      expect(encode).toHaveBeenCalledTimes(1)
+      expect(drawn.join('')).toBe(card.textContent)
+    } finally {
+      vi.unstubAllGlobals()
+      draw.mockRestore()
+      encode.mockRestore()
+      download.mockRestore()
+    }
   })
 
   it('TaskReportPage omits missing summary numbers completely and shows short labels', () => {

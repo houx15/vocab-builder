@@ -107,6 +107,17 @@ func TestCurrentWordsAcrossPages(t *testing.T) {
 		if a, b := lenOrZero(s["newWords"]), lenOrZero(s["weakWords"]); a != mastered || b != weak {
 			t.Errorf("report new=%d weak=%d", a, b)
 		}
+		var right, wrong int
+		states := map[string]int{}
+		for _, item := range s["wordDetails"].([]any) {
+			w := item.(map[string]any)
+			right += int(w["correct"].(float64))
+			wrong += int(w["wrong"].(float64))
+			states[w["status"].(string)]++
+		}
+		if right != 28 || wrong != 2 || states["mastered"] != mastered || states["tricky"] != weak || states["consolidating"] != consolidating {
+			t.Fatalf("word details %d/%d %+v", right, wrong, states)
+		}
 		seen := map[string]bool{}
 		for _, field := range []string{"newWords", "weakWords"} {
 			list, _ := s[field].([]any)

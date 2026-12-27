@@ -20,6 +20,7 @@ const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ defa
 const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage').then((m) => ({ default: m.StudentDetailPage })))
 const StudentsPage = lazy(() => import('./pages/StudentsPage').then((m) => ({ default: m.StudentsPage })))
 const TaskDetailPage = lazy(() => import('./pages/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })))
+const TaskPupilPage = lazy(() => import('./pages/TaskPupilPage').then(m => ({ default: m.TaskPupilPage })))
 const TaskReportPage = lazy(() => import('./pages/TaskReportPage').then((m) => ({ default: m.TaskReportPage })))
 const TeacherPrintPage = lazy(() => import('./pages/TeacherPrintPage').then((m) => ({ default: m.TeacherPrintPage })))
 
@@ -95,6 +96,7 @@ export function TeacherApp() {
                 <Route path="history" element={<HistoryPage />} />
                 <Route path="groups/:groupId" element={<ClassPage />} />
                 <Route path="tasks/:taskId" element={<TaskDetailPage />} />
+                <Route path="tasks/:taskId/students/:studentId" element={<TaskPupilPage />} />
                 <Route path="reports/:taskId" element={<TaskReportPage />} />
                 <Route path="assign" element={<AssignPage />} />
                 <Route path="content" element={<ContentPage />} />

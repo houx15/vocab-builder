@@ -14,6 +14,7 @@ export interface TaskOverviewCardProps {
   hideTarget?: boolean
   /** Render as a single pupil's perspective (e.g. on StudentDetailPage). */
   pupilMode?: boolean
+  studentId?: string
 }
 
 const MAX_SHOWN_UNFINISHED = 6
@@ -45,6 +46,7 @@ export function TaskOverviewCard({
   base,
   hideTarget = false,
   pupilMode = false,
+  studentId,
 }: TaskOverviewCardProps) {
   const nav = useNavigate()
   const { title, parts } = taskTitleAndParts(task, idx)
@@ -70,7 +72,7 @@ export function TaskOverviewCard({
   const shownPupils = unfinishedPupils.slice(0, MAX_SHOWN_UNFINISHED)
   const remainingCount = Math.max(0, unfinishedTotal - shownPupils.length)
 
-  const detailUrl = `${base}/tasks/${task.id}`
+  const detailUrl = `${base}/tasks/${task.id}` + (studentId ? `/students/${studentId}` : '')
 
   const onCardClick = (e: React.MouseEvent<HTMLElement>) => {
     if ((e.target as HTMLElement).closest('a, button')) return

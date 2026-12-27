@@ -1739,7 +1739,45 @@ components:
     PersonalResult: {"type": "object", "additionalProperties": false, "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/PersonalPaper"}}, "previewToken": {"type": "string"}, "taskId": {"type": "string", "format": "uuid"}}, "required": ["items", "previewToken"]}
     PersonalPaper: {"type": "object", "additionalProperties": false, "properties": {"studentId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "words": {"type": "array", "items": {"$ref": "#/components/schemas/DictationItem"}}}, "required": ["studentId", "name", "words"]}
     PersonalInput: {"type": "object", "additionalProperties": false, "properties": {"requestId": {"type": "string", "format": "uuid"}, "studentIds": {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1, "uniqueItems": true}, "count": {"type": "integer", "minimum": 1, "maximum": 50}, "pace": {"$ref": "#/components/schemas/DictationPace"}, "shuffle": {"type": "boolean"}, "groupId": {"type": "string", "format": "uuid"}, "dueDate": {"type": "string"}, "previewToken": {"type": "string"}}, "required": ["requestId", "studentIds", "count", "pace", "shuffle"]}
-    PersonalSummary: {"type": "object", "required": ["newWords", "reviewed", "readUnits", "dictationTotal", "dictationCorrect"], "properties": {"newWords": {"type": "array", "items": {"$ref": "#/components/schemas/ReportWord"}}, "reviewed": {"type": "integer"}, "readUnits": {"type": "integer"}, "dictationTotal": {"type": "integer"}, "dictationCorrect": {"type": "integer"}, "dictationAccuracy": {"type": "number", "format": "double"}, "seconds": {"type": "integer"}, "completedAt": {"type": "string", "format": "date-time"}, "sproutKind": {"type": "string"}, "sproutStage": {"type": "integer"}, "weakWords": {"type": "array", "items": {"$ref": "#/components/schemas/ReportWord"}}}}
+    PersonalSummary: {"type": "object", "required": ["newWords", "reviewed", "readUnits", "dictationTotal", "dictationCorrect"], "properties": {"newWords": {"type": "array", "items": {"$ref": "#/components/schemas/ReportWord"}}, "reviewed": {"type": "integer"}, "readUnits": {"type": "integer"}, "dictationTotal": {"type": "integer"}, "dictationCorrect": {"type": "integer"}, "dictationAccuracy": {"type": "number", "format": "double"}, "seconds": {"type": "integer"}, "completedAt": {"type": "string", "format": "date-time"}, "sproutKind": {"type": "string"}, "sproutStage": {"type": "integer"}, "weakWords": {"type": "array", "items": {"$ref": "#/components/schemas/ReportWord"}}, "wordDetails": {"type": "array", "items": {"$ref": "#/components/schemas/TaskWordDetail"}}, "readings": {"type": "array", "items": {"$ref": "#/components/schemas/TaskReading"}}, "activity": {"type": "array", "items": {"$ref": "#/components/schemas/TaskActivity"}}, "paperIds": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
+    TaskWordDetail:
+      type: object
+      required: [text, meaning, status, correct, wrong]
+      properties:
+        text: { type: string }
+        meaning: { type: string }
+        status: { type: string }
+        correct: { type: integer }
+        wrong: { type: integer }
+    TaskReading:
+      type: object
+      required: [unitId, total, heard, pages]
+      properties:
+        unitId: { type: string }
+        total: { type: integer }
+        heard: { type: integer }
+        pages:
+          type: array
+          items:
+            type: object
+            required: [number, heard]
+            properties:
+              number: { type: integer }
+              heard: { type: integer }
+    TaskActivity:
+      type: object
+      required: [part, seconds]
+      properties:
+        part: { type: string }
+        unitId: { type: string }
+        seconds: { type: integer }
+    PlayedTurn:
+      type: object
+      required: [id, total]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 256 }
+        total: { type: integer, minimum: 1, maximum: 8192 }
+        page: { type: integer, minimum: 1, maximum: 10000 }
     ReportWord: {"type": "object", "additionalProperties": false, "properties": {"text": {"type": "string"}, "meaning": {"type": "string"}}, "required": ["text", "meaning"]}
     PupilOverview: {"type": "object", "additionalProperties": false, "properties": {"calendar": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarMark"}}, "daysLearned": {"type": "integer"}, "words": {"$ref": "#/components/schemas/BankSummary"}, "time": {"type": "array", "items": {"$ref": "#/components/schemas/StudyDuration"}}, "tasks": {"type": "array", "items": {"$ref": "#/components/schemas/TaskCard"}}, "weakWords": {"type": "array", "items": {"$ref": "#/components/schemas/BankWord"}}, "sproutKind": {"type": "string"}, "sproutStage": {"type": "integer"}}, "required": ["calendar", "daysLearned", "words", "time", "tasks"]}
     StudyDuration: {"type": "object", "required": ["day", "part", "seconds"], "properties": {"day": {"type": "string"}, "part": {"type": "string"}, "seconds": {"type": "integer"}, "taskId": {"type": "string", "format": "uuid"}}}
@@ -2779,6 +2817,7 @@ components:
       required: [position, clientTs]
       properties:
         taskId: { type: string, format: uuid }
+        playedTurn: { $ref: '#/components/schemas/PlayedTurn' }
         eventId: { type: string, format: uuid }
         readingComplete: { type: boolean }
         position: { $ref: '#/components/schemas/UnitPosition' }

@@ -357,7 +357,7 @@ describe('TaskReportPage safety & round-2 check-in report', () => {
       </MemoryRouter>,
     )
 
-    expect((screen.getByRole('button', { name: /下载图片/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /导出图片/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByText(/20260101/)).toBeNull()
 
     vi.mocked(data.useStudents).mockReturnValue(
@@ -374,7 +374,7 @@ describe('TaskReportPage safety & round-2 check-in report', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect((screen.getByRole('button', { name: /下载图片/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: /导出图片/ }) as HTMLButtonElement).disabled).toBe(false)
     expect(screen.queryByText(/20260101/)).toBeNull()
     expect(screen.getByText('小芽同学')).toBeTruthy()
   })
