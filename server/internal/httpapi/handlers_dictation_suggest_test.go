@@ -120,3 +120,21 @@ func TestMarkReadablePageEvenIfAnotherFails(t *testing.T) {
 
 // Only tests can inject a stand-in. Production always goes through both gates.
 func (s *Server) SetPaperReader(r pageReader) { s.reader = r }
+
+func TestSheetLocations(t *testing.T) {
+	a := []dictationreader.Line{{N: 1, EN: "one", Box: []int{31, 65, 337, 343}}, {N: 2, EN: "two", Box: []int{344, 65, 652, 343}}}
+	b := []dictationreader.Line{{N: 1, EN: "other"}, {N: 2, EN: "two"}}
+	for _, l := range agreedLines(b, a) {
+		if len(l.Box) != 4 || l.Box[2] > 310 || l.Unclear != (l.N == 1) {
+			t.Fatal(l)
+		}
+	}
+	for _, bad := range [][]int{{340, 30, 1010, 350}, {100, 80, 400, 340}, {10, 50, 30, 300}, nil} {
+		a[1].Box = bad
+		for _, l := range agreedLines(a, b) {
+			if l.Box != nil {
+				t.Fatal("untrusted placement", l)
+			}
+		}
+	}
+}

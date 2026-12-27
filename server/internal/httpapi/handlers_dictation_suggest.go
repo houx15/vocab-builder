@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -162,6 +163,10 @@ func agreedLines(first, second []dictationreader.Line) []dictationreader.Line {
 			p.counts[i]++
 		}
 	}
+	boxes := sheetLocations(first, len(byNumber))
+	if boxes == nil {
+		boxes = sheetLocations(second, len(byNumber))
+	}
 	var out []dictationreader.Line
 	anyWriting := false
 	for n, p := range byNumber {
@@ -177,10 +182,7 @@ func agreedLines(first, second []dictationreader.Line) []dictationreader.Line {
 		if a.POS != b.POS {
 			a.POS = ""
 		}
-		// A location is usable only when both readers agree on all four edges.
-		if !sameBox(a.Box, b.Box) {
-			a.Box = nil
-		}
+		a.Box = boxes[n]
 		out = append(out, a)
 	}
 	if !anyWriting {
@@ -191,14 +193,43 @@ func agreedLines(first, second []dictationreader.Line) []dictationreader.Line {
 	return out
 }
 
-func sameBox(a, b []int) bool {
-	if len(a) != 4 || len(b) != 4 {
-		return false
+// Some readers supply opposite corners despite being asked for width and height.
+// Accept a single convention for the whole page, never a mixture of guesses.
+func sheetLocations(page []dictationreader.Line, n int) map[int][]int {
+	if len(page) != n || n == 0 {
+		return nil
 	}
-	for i, v := range a {
-		if v < 0 || v > 1000 || b[i] < 0 || b[i] > 1000 || v-b[i] > 25 || b[i]-v > 25 {
-			return false
+	lines := slices.Clone(page)
+	slices.SortFunc(lines, func(a, b dictationreader.Line) int { return a.N - b.N })
+	for _, corners := range []bool{false, true} {
+		boxes := map[int][]int{}
+		for i, l := range lines {
+			if len(l.Box) != 4 || l.N < 1 || (i > 0 && l.N != lines[i-1].N+1) {
+				break
+			}
+			x, y, w, h := l.Box[0], l.Box[1], l.Box[2], l.Box[3]
+			if corners {
+				w -= x
+				h -= y
+			}
+			if x < 0 || y < 0 || w < 140 || h < 35 || x > 1000-w || y > 1000-h {
+				break
+			}
+			valid := true
+			for _, p := range boxes {
+				if y+h <= p[1] || (y < p[1]+p[3] && x < p[0]+p[2]) {
+					valid = false
+					break
+				}
+			}
+			if !valid {
+				break
+			}
+			boxes[l.N] = []int{x, y, w, h}
+		}
+		if len(boxes) == n {
+			return boxes
 		}
 	}
-	return true
+	return nil
 }
