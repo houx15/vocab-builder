@@ -38,6 +38,8 @@ function buildSummaryStats(recipient: TaskRecipient): SummaryStat[] {
     } else if (s.readUnits > 0) {
       stats.push({ label: '点读', value: `${s.readUnits} 个单元` })
     }
+    const aloud = s.readings?.reduce((sum, item) => sum + (item.aloud ?? 0), 0)
+    if (aloud) stats.push({ label: '跟读', value: `${aloud} 句` })
     if (s.reviewed > 0) {
       stats.push({ label: '复习', value: `${s.reviewed} 词` })
     }

@@ -18,7 +18,7 @@ const overviewBody = `
 SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,
  b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.word_ids),
  CASE WHEN b.legacy AND (b.until IS NULL OR up.completed_at<b.until) THEN up.completed_at ELSE rr.at END,
- a.ids,a.words,a.correct,a.finished,p.total,p.submitted,p.finished,p.pending,p.answers
+ ` + partialEvidence + `,a.ids,a.words,a.correct,a.finished,p.total,p.submitted,p.finished,p.pending,p.answers
 FROM selected b
 LEFT JOIN unit_progress up ON b.legacy AND up.student_id=b.student_id AND up.unit_id=b.unit_id
 LEFT JOIN LATERAL (
@@ -77,6 +77,8 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 			progress.CompletedAt = nil
 		}
 		if card.Pupils != nil {
+			started := !pupil.NotStarted
+			progress.Started = &started
 			*card.Pupils = append(*card.Pupils, progress)
 		}
 		card.Total++
@@ -120,6 +122,8 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		var who api.TaskAttention
 		var unit, module string
 		var legacy bool
+		var heard int
+		var active bool
 		var size, total, submitted int
 		var prior, learned, handed *time.Time
 		var ids, waiting []uuid.UUID
@@ -127,7 +131,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		var correct []bool
 		var papers [][]answerEvent
 		err = rows.Scan(&c.Id, &c.GroupId, &c.GroupName, &c.AssignedAt, &c.DueAt, &c.CancelledAt, &c.RankEnabled, &c.WeakWordCount,
-			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &prior, &ids, &words, &correct, &learned, &total, &submitted, &handed, &waiting, &papers)
+			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &prior, &heard, nil, &active, &ids, &words, &correct, &learned, &total, &submitted, &handed, &waiting, &papers)
 		if err != nil {
 			return out, err
 		}
@@ -178,7 +182,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		} else if card.DueAt != nil && !finished.Before(*card.DueAt) {
 			onTime = false
 		}
-		if finished != nil || submitted > 0 || len(ids) > 0 {
+		if moduleStarted(finished, submitted, len(ids), heard, active) {
 			pupil.NotStarted = false
 		}
 		pupil.PendingMark += len(waiting)

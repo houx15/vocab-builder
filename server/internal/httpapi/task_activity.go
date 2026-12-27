@@ -16,9 +16,9 @@ import (
 func (s *Server) taskActivity(ctx context.Context, t *api.LearningTask, r *api.TaskRecipient) error {
 	x := r.Summary
 	rows, err := s.pool.Query(ctx, `WITH pages AS (
- SELECT unit_id,page_number,count(*) heard,max(total) total
+ SELECT unit_id,page_number,count(*) heard,max(total) total,count(voice_ms) aloud,count(declared_at) FILTER(WHERE voice_ms IS NULL) manual
  FROM task_sentence_plays WHERE task_id=$1 AND student_id=$2 GROUP BY 1,2)
- SELECT unit_id,sum(heard),max(total),coalesce(jsonb_agg(jsonb_build_object('number',page_number,'heard',heard)
+ SELECT unit_id,sum(heard),max(total),sum(aloud),sum(manual),coalesce(jsonb_agg(jsonb_build_object('number',page_number,'heard',heard)
  ORDER BY page_number) FILTER (WHERE page_number IS NOT NULL),'[]'::jsonb)
  FROM pages GROUP BY unit_id ORDER BY unit_id`, t.Id, r.StudentId)
 	if err != nil {
@@ -28,7 +28,7 @@ func (s *Server) taskActivity(ctx context.Context, t *api.LearningTask, r *api.T
 	var readings []api.TaskReading
 	for rows.Next() {
 		var a api.TaskReading
-		if err := rows.Scan(&a.UnitId, &a.Heard, &a.Total, &a.Pages); err != nil {
+		if err := rows.Scan(&a.UnitId, &a.Heard, &a.Total, &a.Aloud, &a.Manual, &a.Pages); err != nil {
 			return err
 		}
 		readings = append(readings, a)
@@ -64,16 +64,16 @@ func (s *Server) taskActivity(ctx context.Context, t *api.LearningTask, r *api.T
 	}
 	defer rows.Close()
 	var activity []api.TaskActivity
-	var total float64
+	var total int
 	for rows.Next() {
 		var a api.TaskActivity
 		var duration float64
 		if err := rows.Scan(&a.Part, &a.UnitId, &duration); err != nil {
 			return err
 		}
-		// Round cumulative boundaries so the displayed parts add up.
-		a.Seconds = int(math.Round(total+duration) - math.Round(total))
-		total += duration
+		// An unrelated part must never change the seconds already displayed.
+		a.Seconds = int(math.Round(duration))
+		total += a.Seconds
 		if a.Seconds == 0 {
 			continue
 		}
@@ -83,7 +83,7 @@ func (s *Server) taskActivity(ctx context.Context, t *api.LearningTask, r *api.T
 		return err
 	}
 	if len(activity) > 0 {
-		sec := int(math.Round(total))
+		sec := total
 		x.Seconds = &sec
 		x.Activity = &activity
 	}

@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon'
 import { ErrorState, LoadingState } from '../../components/DesignPrimitives'
 import { api, call, type Schemas } from '../../lib/api'
 import { useTaskReport, useContentIndex, useTeacherBase } from '../data'
-import { fmtDue, fmtPct, unitLabel } from '../taskFormat'
+import { hasAnyActivity, fmtDue, fmtPct, unitLabel } from '../taskFormat'
 import { Modal } from '../ui'
 import { Photos } from './DictationReviewPage'
 
@@ -53,7 +53,7 @@ export function TaskPupilPage() {
   const learn = pupil.items.filter(m => m.module === 'learn')
   const papers = pupil.items.filter(m => m.module === 'dictate')
   const duration = (part: string) => s.activity?.filter(a => a.part === part).reduce((n, a) => n + a.seconds, 0) ?? 0
-  const started = s.seconds || s.readings?.length || pupil.items.some(m => m.done || m.quizDone || m.spellDone || m.completedAt || m.stats.words.length)
+  const started = hasAnyActivity(pupil)
   const parts = [
     { label: '点读', items: reading }, { label: '单词', items: learn }, { label: '听写', items: papers },
   ].filter(part => part.items.length)
@@ -87,15 +87,15 @@ export function TaskPupilPage() {
         const record = s.readings?.find(a => a.unitId === item.unitId)
         return <div key={item.unitId} className="flex flex-wrap items-center justify-between gap-2 py-1">
           {reading.length > 1 && <span>{unitLabel(idx, item.unitId).title}</span>}
-          <strong className="text-[var(--brand)]">{record ? `${record.heard} / ${record.total} 句` : item.completedAt ? '已读完' : s.activity?.some(a => a.unitId === item.unitId && a.part === 'read') ? '进行中' : '未开始'}</strong>
+          <strong className="text-[var(--brand)]">{record ? `听了 ${record.heard}/${record.total} 句${record.aloud ? ' · 跟读 ' + record.aloud + ' 句' : ''}${record.manual ? ' · 自报 ' + record.manual + ' 句' : ''}` : item.completedAt ? '已读完' : item.started || s.activity?.some(a => a.unitId === item.unitId && a.part === 'read') ? '进行中' : '未开始'}</strong>
           <div className="flex flex-wrap gap-2">{record?.pages.map(page => <span key={page.number} className="rounded-lg bg-[#e5f1d9] px-2.5 py-1 text-sm text-[#315648]">第 {page.number} 页　{page.heard} 句</span>)}</div>
         </div>
       })}
     </Part>}
     {!!learn.length && <Part title="单词" seconds={duration('learn')}>
-      {!!s.wordDetails?.length && !duration('learn') && !learn.some(i => i.completedAt) &&
+      {!!s.wordDetails?.length && !duration('learn') && !learn.some(i => i.started || i.completedAt) &&
         !s.wordDetails.some(w => w.correct || w.wrong || w.status === 'not_started') && <p>未开始</p>}
-      {!s.wordDetails?.length && <p>{learn.every(i => i.completedAt) ? '已完成' : '未开始'}</p>}
+      {!s.wordDetails?.length && <p>{learn.every(i => i.completedAt) ? '已完成' : learn.some(i => i.started) ? '进行中' : '未开始'}</p>}
       {states.map(([state, label, color]) => {
         const words = s.wordDetails?.filter(w => w.status === state).map(w => ({
           ...w, dictationWrong: dictationErrors.get(wordKey(w.text, w.meaning)) ?? 0,
@@ -120,7 +120,7 @@ export function TaskPupilPage() {
       })}
     </Part>}
     {!!papers.length && <Part title="听写" seconds={duration('dictate')}>
-      {!paperIds.length && <p>{duration('dictate') ? '进行中' : '未开始'}</p>}
+      {!paperIds.length && <p>{papers.some(i => i.started) || duration('dictate') ? '进行中' : '未开始'}</p>}
       {paperIds.map((id, i) => <Paper key={id} id={id} label={originals.has(id) ? originals.size > 1 ? `第 ${i+1} 份` : '' : '再次听写'} />)}
     </Part>}
   </div>

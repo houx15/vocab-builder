@@ -1383,6 +1383,8 @@ export interface components {
             slices: components["schemas"]["TimedActivity"][];
         };
         TimedActivity: {
+            /** Format: date-time */
+            endedAt?: string;
             /** Format: uuid */
             id: string;
             part: string;
@@ -1449,10 +1451,21 @@ export interface components {
             correct: number;
             wrong: number;
         };
+        SelfReading: {
+            day: string;
+            unitId: string;
+            heard: number;
+            total: number;
+            aloud: number;
+            manual: number;
+            seconds?: number;
+        };
         TaskReading: {
             unitId: string;
             total: number;
             heard: number;
+            aloud?: number;
+            manual?: number;
             pages: {
                 number: number;
                 heard: number;
@@ -1467,12 +1480,15 @@ export interface components {
             id: string;
             total: number;
             page?: number;
+            voiceMs?: number;
+            selfReported?: boolean;
         };
         ReportWord: {
             text: string;
             meaning: string;
         };
         PupilOverview: {
+            selfReadings?: components["schemas"]["SelfReading"][];
             calendar: components["schemas"]["CalendarMark"][];
             daysLearned: number;
             words: components["schemas"]["BankSummary"];
@@ -1540,6 +1556,7 @@ export interface components {
             studentIds: string[];
         };
         DeskPupil: {
+            started?: boolean;
             /** Format: date-time */
             completedAt?: string;
             /** Format: uuid */
@@ -1580,6 +1597,9 @@ export interface components {
             studentIds: string[];
         };
         ModuleResult: {
+            started?: boolean;
+            heard?: number;
+            turnTotal?: number;
             position?: components["schemas"]["UnitPosition"];
             unitId: string;
             module: string;

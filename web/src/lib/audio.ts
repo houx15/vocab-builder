@@ -85,10 +85,16 @@ export function play(url: string, opts: { rate?: number; onStart?: () => void; o
     useAudioActivity.setState({ playing: true })
     if (opts.rate) h.rate(opts.rate, id)
     let watchdog: ReturnType<typeof setTimeout> | undefined
+    let heartbeat: number | undefined
     let started = false
     const begin = () => {
       if (current !== playback) return
       started = true
+      const tick = () => {
+        if (current === playback && h.playing(id)) document.dispatchEvent(new Event('study-audio'))
+      }
+      tick()
+      heartbeat = window.setInterval(tick, 1000)
       opts.onStart?.()
     }
     const fail = () => {
@@ -96,6 +102,7 @@ export function play(url: string, opts: { rate?: number; onStart?: () => void; o
       finish()
     }
     const finish = () => {
+      window.clearInterval(heartbeat)
       clearTimeout(watchdog)
       h.off('play', begin, id)
       h.off('end', finish, id)

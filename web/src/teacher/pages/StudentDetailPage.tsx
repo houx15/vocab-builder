@@ -17,7 +17,7 @@ import {
   useTeacherBase,
 } from '../data'
 import { fmtDateTime, fmtSeconds, zhLabel } from '../format'
-import { dateInTz } from '../taskFormat'
+import { dateInTz, unitLabel } from '../taskFormat'
 import { TaskOverviewCard } from '../TaskOverviewCard'
 import type { Recording, StudentProgressDetail } from '../types'
 import { Empty, LoadError, Notice, Panel, TButton } from '../ui'
@@ -366,6 +366,16 @@ function StudentBody({
       </section>
 
       {/* Tasks — heading is simply `任务` (picture-notes.md #5) */}
+      {!!overview.selfReadings?.length && <section className="y-card divide-y divide-[var(--line)] px-4">
+        {overview.selfReadings.map(row => <div key={row.day + row.unitId} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+          <time className="text-ink-soft">{row.day}</time>
+          <strong>自学 · {unitLabel(idx, row.unitId).title}</strong>
+          <span>点读 {row.heard}/{row.total} 句</span>
+          {!!row.aloud && <span>跟读 {row.aloud} 句</span>}
+          {!!row.manual && <span>自报 {row.manual} 句</span>}
+          {!!row.seconds && <span>{row.seconds < 60 ? row.seconds + ' 秒' : fmtTotalSeconds(row.seconds)}</span>}
+        </div>)}
+      </section>}
       <section aria-labelledby="pupil-tasks-heading">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <h2 id="pupil-tasks-heading" className="text-[15.5px] font-bold text-ink">

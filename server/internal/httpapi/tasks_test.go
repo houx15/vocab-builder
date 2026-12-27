@@ -731,3 +731,79 @@ func TestTaskTurns(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestPartialReadingEvidence(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	p.loginStudent(w.s1num, w.s1pw)
+	task := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "read")).body["id"].(string)
+	for i := 0; i < 35; i++ {
+		turn := map[string]any{"id": fmt.Sprint(i % 33), "total": 65}
+		if i == 33 {
+			turn["voiceMs"] = 820
+		}
+		if i == 34 {
+			turn["selfReported"] = true
+		}
+		b := map[string]any{"eventId": uuid.NewString(), "taskId": task, "clientTs": e.clock(), "position": map[string]any{"reading": map[string]any{"key": "test", "read": []int{i % 33}, "total": 65}}, "playedTurn": turn}
+		for range 2 {
+			want(t, p.put(v1+"me/units/"+unitID+"/progress", b), 200, "play")
+		}
+		if i == 0 {
+			delete(b, "taskId")
+			b["eventId"] = uuid.NewString()
+			want(t, p.put(v1+"me/units/"+unitID+"/progress", b), 200, "self")
+		}
+	}
+	detail := objAt(w.t1.get(v1+"tasks/"+task).body, "recipients", 0)
+	item := objAt(detail, "items", 0)
+	if item["heard"] != float64(33) || item["turnTotal"] != float64(65) || item["started"] != true {
+		t.Fatal(item)
+	}
+	if objAt(w.t1.get(v1+"tasks").body, "tasks", 0)["inProgress"] != float64(1) {
+		t.Fatal("overview")
+	}
+	r := objAt(w.t1.get(v1+"tasks/"+task+"/report?studentId="+w.s1id).body, "recipients", 0)["summary"].(map[string]any)
+	a := objAt(r, "readings", 0)
+	if a["heard"] != float64(33) || a["aloud"] != float64(1) || a["manual"] != float64(1) {
+		t.Fatal(a)
+	}
+	if objAt(w.t1.get(v1+"students/"+w.s1id+"/overview").body, "selfReadings", 0)["heard"] != float64(1) {
+		t.Fatal("self")
+	}
+}
+
+func TestStudyJitter(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	p.loginStudent(w.s1num, w.s1pw)
+	start := e.clock()
+	for i := 1; i <= 10; i++ {
+		end := start.Add(time.Duration(i) * 5 * time.Second)
+		e.setNow(end.Add(time.Duration(i%2) * time.Second))
+		x := map[string]any{"id": uuid.NewString(), "part": "read", "durationMs": 5000, "ageMs": 0, "endedAt": end}
+		want(t, p.post(v1+"me/study-time/batch", map[string]any{"slices": []any{x}}), 200, "arrival")
+	}
+	if got := e.count("select sum(extract(epoch from end_at-start_at))::int from study_intervals"); got != 50 {
+		t.Fatal(got)
+	}
+}
+
+func TestIndependentPartSeconds(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	p := e.client()
+	p.loginStudent(w.s1num, w.s1pw)
+	task := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "read", "learn")).body["id"].(string)
+	for i, part := range []string{"read", "learn"} {
+		start := e.clock()
+		e.setNow(start.Add(1600 * time.Millisecond))
+		want(t, p.post(v1+"me/study-time", map[string]any{"start": start, "end": e.clock(), "part": part, "unitId": unitID, "taskId": task}), 200, "part")
+		summary := objAt(w.t1.get(v1+"tasks/"+task+"/report?studentId="+w.s1id).body, "recipients", 0)["summary"].(map[string]any)
+		if summary["seconds"] != float64(2*(i+1)) || objAt(summary, "activity", i)["seconds"] != float64(2) {
+			t.Fatal(summary)
+		}
+	}
+}

@@ -2,54 +2,75 @@ import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import type { Schemas } from './api'
 import { useSession } from './session'
-import { enqueueStudyTime } from './outbox'
+import { enqueueStudyTime, flushOutbox } from './outbox'
 
 type Part = Schemas['StudySlice']['part']
 export function studyPart(path: string): Part | undefined {
   if (/^\/unit\/[^/]+$/.test(path)) return 'learn'
+  if (path === '/preview') return 'read'
   if (/^\/read\/[^/]+$|^\/books\/[^/]+\/preview$/.test(path)) return 'read'
   if (/^\/dictation\/(?!sheet$)[^/]+$/.test(path)) return 'dictate'
   if (path === '/review') return 'review'
   if (/^\/test\/[^/]+$/.test(path)) return 'test'
 }
 
-// A gesture opens a short activity window. Sleep, background time and a
-// suspended event loop never get reconstructed as a long study session.
-export function observeActivity(record: (start: number, end: number) => void) {
-  let start = -1
-  let until = 0
-  function flush() {
-    const now = performance.now()
-    const end = Math.min(now, until)
-    if (start >= 0 && start < end && now - start <= 20_000) {
-      const wall = Date.now()
-      record(wall - Math.round(now - start), wall - Math.round(now - end))
-    }
-    start = -1
-    if (now < until && document.visibilityState === 'visible') start = now
-  }
-  function stop() {
-    flush()
-    start = -1
-    until = 0
+// Consecutive interactions confirm the intervening reading/thinking time.
+// Without a next interaction only the first two seconds are credited.
+export function observeActivity(record: (start: number, end: number) => void, drain?: () => void) {
+  let cursor = -1
+  let last = -1
+  let pulse = performance.now()
+  const origin = Date.now() - performance.now()
+  function commit(end: number) {
+    if (cursor < 0 || end <= cursor) return
+    const a = Math.round(origin + cursor)
+    const b = Math.round(origin + end)
+    if (b > a) record(a, b)
+    cursor = end
   }
   function active() {
     if (document.visibilityState !== 'visible') return
     const now = performance.now()
-    if (now >= until || now < start) {
-      flush()
-      start = now
+    detectSleep(now)
+    if (last >= 0 && now - last <= 7_000) {
+      if (now - cursor >= 2000) commit(now)
+    } else {
+      commit(last + 2000)
+      cursor = now
     }
-    until = now + 30_000
+    last = now
   }
-  const events = ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart', 'playing']
+  function detectSleep(now: number) {
+    // Some mobile browsers suspend JS without first hiding the document.
+    if (now - pulse > 4500) {
+      commit(Math.min(pulse, last + 2000))
+      cursor = last = -1
+    }
+    pulse = now
+  }
+  function flush() {
+    detectSleep(performance.now())
+    if (last >= 0) commit(Math.min(performance.now(), last + 2000))
+  }
+  function stop() {
+    flush()
+    cursor = last = -1
+    drain?.()
+  }
+  const events = ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart', 'playing', 'study-voice', 'study-audio']
+  function playback(e: Event) {
+    if (e.target instanceof HTMLMediaElement && !e.target.paused && !e.target.seeking) active()
+  }
+  document.addEventListener('timeupdate', playback, true)
   for (const name of events) document.addEventListener(name, active, true)
-  document.addEventListener('visibilitychange', stop)
+  const boundaries = ['visibilitychange', 'freeze', 'resume']
+  for (const event of boundaries) document.addEventListener(event, stop)
   window.addEventListener('pagehide', stop)
-  const timer = window.setInterval(flush, 10_000)
+  const timer = window.setInterval(flush, 2000)
   return () => {
     window.clearInterval(timer)
-    document.removeEventListener('visibilitychange', stop)
+    document.removeEventListener('timeupdate', playback, true)
+    for (const event of boundaries) document.removeEventListener(event, stop)
     window.removeEventListener('pagehide', stop)
     for (const name of events) document.removeEventListener(name, active, true)
     stop()
@@ -64,9 +85,21 @@ export function useStudyTime() {
     if (!pupil || !part) return
     const params = new URLSearchParams(search)
     const taskId = params.get('task') || undefined
-    const unitId = params.get('unit') || pathname.match(/^\/(?:unit|read|dictation)\/([^/]+)$/)?.[1]
-    return observeActivity((start, end) => {
-      void enqueueStudyTime(pupil, { taskId, unitId, part, start: new Date(start).toISOString(), end: new Date(end).toISOString() })
-    })
+    let unitId = params.get('unit') || pathname.match(/^\/(?:unit|read|dictation)\/([^/]+)$/)?.[1]
+    let lastWrite: Promise<void> | undefined
+    const startClock = () => observeActivity((start, end) => {
+      lastWrite = enqueueStudyTime(pupil, { taskId, unitId, part, start: new Date(start).toISOString(), end: new Date(end).toISOString() })
+    }, () => { void lastWrite?.then(() => flushOutbox(pupil)) })
+    let stop = startClock()
+    if (part !== 'read' || unitId || taskId) return stop
+    function select(e: Event) {
+      const next = (e as CustomEvent<string | undefined>).detail
+      if (unitId === next) return
+      stop()
+      unitId = next
+      stop = startClock()
+    }
+    document.addEventListener('study-unit', select)
+    return () => { document.removeEventListener('study-unit', select); stop() }
   }, [pupil, pathname, search])
 }

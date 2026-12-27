@@ -268,7 +268,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       studentId: 's', nickname: name, items: [],
       summary: { weakWords: words(weak, 'weak'), newWords: words(mastered, 'new'), seconds,
         wordDetails: scenario === 'normal' ? [{ text: 'sample', meaning: '示例', status: 'consolidating' }] : [],
-        readings: scenario === 'normal' ? [{ heard: 10 }] : [],
+        readings: scenario === 'normal' ? [{ heard: 10, aloud: 4, manual: 2 }] : [],
         reviewed: 3, readUnits: 1, dictationAccuracy: 82.5, dictationTotal: 10 },
     }
     vi.mocked(data.useTaskReport).mockReturnValue(ok({ id: 't', recipients: [recipient] }) as unknown as ReturnType<typeof data.useTaskReport>)
@@ -291,6 +291,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       expect(card.textContent).toContain(name)
       expect(card.textContent).toContain('83%')
       expect(card.textContent).toContain(scenario === 'normal' ? '点读10 句' : '点读1 个单元')
+      expect(card.textContent?.includes('跟读4 句')).toBe(scenario === 'normal')
       expect(card.textContent?.includes('巩固中')).toBe(scenario === 'normal')
       expect(card.textContent?.includes('分钟')).toBe(seconds !== null)
       expect(card.textContent?.includes('需加强')).toBe(weak > 0)

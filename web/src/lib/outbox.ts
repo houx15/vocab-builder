@@ -256,7 +256,7 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
           const durationMs = Date.parse(end) - Date.parse(start)
           const ageMs = Math.max(0, now - Date.parse(end))
           if (!(durationMs > 0 && durationMs <= 20000 && ageMs <= 2592000000)) return []
-          return [{ id: item.id, taskId, part, unitId, durationMs, ageMs }]
+          return [{ id: item.id, taskId, part, unitId, durationMs, ageMs, endedAt: end }]
         })
         if (slices.length) await call(api.POST('/me/study-time/batch', { headers, body: { slices } }))
         await Promise.all(batch.map(item => settle(item)))
@@ -289,7 +289,7 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
     return 'delivered'
   } catch (err) {
     if (e.kind === 'study_time') {
-      if (!(err instanceof ApiFailure) || err.status === 0 || err.status === 401 || err.code === 'account_changed') return 'retry'
+      if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 || [401,408,429].includes(err.status) || err.code === 'account_changed') return 'retry'
       await Promise.all(batch.map(item => settle(item)))
       return 'rejected'
     }
@@ -370,7 +370,7 @@ export async function enqueueStudyTime(studentId: string, slice: Schemas['StudyS
   window.setTimeout(() => {
     scheduled.delete(studentId)
     void flushOutbox(studentId)
-  }, 30_000)
+  }, 2_500)
 }
 export function storeAttempt(studentId: string, attempt: Attempt) {
   return persist(entry(studentId, attempt.id, { kind: 'attempt', attempt }))

@@ -53,6 +53,11 @@ func (s *Server) StudentOverview(ctx context.Context, req api.StudentOverviewReq
 	if err != nil {
 		return nil, err
 	}
+	self, err := s.selfReadings(ctx, st.ID)
+	if err != nil {
+		return nil, err
+	}
+	out.SelfReadings = &self
 	marks := map[string]*api.CalendarMark{}
 	day := func(d string) *api.CalendarMark {
 		if marks[d] == nil {
@@ -253,4 +258,25 @@ func (s *Server) teacherSprout(ctx context.Context, id uuid.UUID) (*string, *int
 	}
 	stage := sproutStage(leaves)
 	return kind, &stage, nil
+}
+
+func (s *Server) selfReadings(ctx context.Context, id uuid.UUID) ([]api.SelfReading, error) {
+	rows, err := s.pool.Query(ctx, dailyStudy+`, played AS (
+ SELECT day,unit_id,count(*) heard,max(total) total,count(voice_ms) aloud,count(declared_at) FILTER(WHERE voice_ms IS NULL) manual
+ FROM self_sentence_plays WHERE student_id=$1 GROUP BY day,unit_id)
+ SELECT to_char(day,'YYYY-MM-DD'),unit_id,heard,total,aloud,manual,
+ d.seconds FROM played p LEFT JOIN (SELECT * FROM daily WHERE task_id IS NULL AND part='read') d USING(day,unit_id) ORDER BY day DESC,unit_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []api.SelfReading{}
+	for rows.Next() {
+		var v api.SelfReading
+		if err = rows.Scan(&v.Day, &v.UnitId, &v.Heard, &v.Total, &v.Aloud, &v.Manual, &v.Seconds); err != nil {
+			return nil, err
+		}
+		result = append(result, v)
+	}
+	return result, rows.Err()
 }
