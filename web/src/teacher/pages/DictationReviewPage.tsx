@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { findSheet, type Layout } from '../sheetGeometry'
 import { Icon } from '../../components/Icon'
 import { api, ApiFailure, call } from '../../lib/api'
-import { errMessage, invalidateAll, useTeacherBase } from '../data'
+import { errMessage, invalidateAll, useTeacherBase, useMarkingQueue } from '../data'
 import { type Dictation, type Verdict } from '../dictation'
 import { LoadError, Modal, Panel, Spinner, TButton } from '../ui'
 
@@ -95,6 +95,10 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
   const scored = marks.filter((v) => v.spelling !== 'unclear')
   const hits = scored.filter((v) => v.spelling === 'correct').length
   const remaining = words.length - scored.length
+  const [mapped, setMapped] = useState(false)
+  const [list, setList] = useState(false)
+  const queue = useMarkingQueue('submitted', !remaining)
+  const nextPaper = queue.data?.items.find((item) => item.id !== id)
   const disabled = busy || stale
 
   async function save(next: Verdict[]) {
@@ -192,38 +196,56 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
           {scored.length > 0 && `拼写 ${Math.round((100 * hits) / scored.length)}%（${hits}/${scored.length}）`}
           {!!remaining && `${work.automatic ? '待复核' : '待批改'} ${remaining} 词`}
         </strong>
-        {remaining > 0 && (
-          <button
-            disabled={disabled}
-            className="y-btn y-btn-primary"
-            style={{ minHeight: 44 }}
-            onClick={() =>
-              void save(
-                marks.map((v) =>
-                  v.spelling === 'unclear'
-                    ? {
-                        spelling: 'correct',
-                        pos: v.pos === 'unclear' ? 'correct' : v.pos,
-                        meaning: v.meaning === 'unclear' ? 'correct' : v.meaning,
-                      }
-                    : v,
-                ),
-              )
-            }
-          >
-            {scored.length ? '其余全对' : '整卷全对'}
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {marks.some((v) => v.spelling === 'unclear' || v.pos === 'unclear' || v.meaning === 'unclear') && (
+            <button
+              disabled={disabled}
+              className="y-btn y-btn-primary"
+              style={{ minHeight: 44 }}
+              onClick={() =>
+                void save(
+                  marks.map((v) => ({
+                    spelling: v.spelling === 'unclear' ? 'correct' : v.spelling,
+                    pos: v.pos === 'unclear' ? 'correct' : v.pos,
+                    meaning: v.meaning === 'unclear' ? 'correct' : v.meaning,
+                  })),
+                )
+              }
+            >
+              {scored.length ? '其余全对' : '整卷全对'}
+            </button>
+          )}
+          {!remaining && !busy && nextPaper && (
+            <Link className="y-btn y-btn-primary min-h-11" to={`${base}/dictation/review/${nextPaper.id}`}>
+              下一份
+            </Link>
+          )}
+        </div>
       </div>
       {feedback}
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+      <div className={`grid min-w-0 items-start gap-4 ${mapped ? '' : 'lg:grid-cols-2'}`}>
         {photos.length ? (
-          <Photos photos={photos} boxes={boxes} marks={marks} disabled={disabled} toggle={toggle} />
+          <Photos
+            words={words}
+            onLayout={setMapped}
+            photos={photos}
+            boxes={boxes}
+            marks={marks}
+            disabled={disabled}
+            toggle={toggle}
+          />
         ) : (
           <p className="text-ink-soft">照片已过 90 天保存期</p>
         )}
         <div className="min-w-0">
-          <ol className="grid lg:max-h-[65vh] gap-2 lg:overflow-auto lg:overscroll-contain pr-1">
+          {mapped && (
+            <TButton variant="quiet" aria-expanded={list} onClick={() => setList(!list)}>
+              {list ? '收起列表' : '查看列表'}
+            </TButton>
+          )}
+          <ol
+            className={`${mapped && !list ? 'hidden' : 'grid'} lg:max-h-[65vh] gap-2 lg:overflow-auto lg:overscroll-contain pr-1`}
+          >
             {words.map((_, i) => (
               <li key={i}>{box(i)}</li>
             ))}
@@ -268,12 +290,16 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
 }
 
 function Photos({
+  words,
+  onLayout,
   photos,
   boxes,
   marks,
   disabled,
   toggle,
 }: {
+  words: Dictation['words']
+  onLayout: (value: boolean) => void
   photos: string[]
   boxes: NonNullable<Dictation['boxes']>
   marks: Verdict[]
@@ -299,6 +325,9 @@ function Photos({
   const layout = detected ?? { angle: 0, cells, unnumbered: false }
   const mapped = layout.cells.length > 0
   const showGrid = mapped && !original
+  useEffect(() => {
+    onLayout(showGrid)
+  }, [onLayout, showGrid])
   const gesture = useRef({ x: 0, y: 0, moved: false })
   const [turns, rotate] = useState(0)
   const [ratio, setRatio] = useState(1)
@@ -315,7 +344,7 @@ function Photos({
   const imageLoaded = (image: HTMLImageElement) => setRatio(image.naturalWidth / image.naturalHeight)
   return (
     <Panel
-      className="min-w-0 lg:sticky lg:top-4"
+      className={showGrid ? 'min-w-0' : 'min-w-0 lg:sticky lg:top-4'}
       title={`作业照片 ${index + 1} / ${photos.length}`}
       actions={
         photos.length > 1 && (
@@ -347,11 +376,9 @@ function Photos({
                 {original ? '批改' : '原图'}
               </TButton>
             )}
-            {!showGrid && (
-              <TButton className="min-h-11" size="sm" onClick={() => rotate((v) => (v + 1) % 4)}>
-                旋转
-              </TButton>
-            )}
+            <TButton className="min-h-11" size="sm" onClick={() => rotate((v) => (v + 1) % 4)}>
+              旋转
+            </TButton>
             <TButton className="min-h-11" size="sm" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)}>
               缩小
             </TButton>
@@ -365,7 +392,7 @@ function Photos({
           </div>
           <div
             key={index}
-            className="lg:max-h-[55vh] scroll-mt-16 overflow-auto bg-ink/5"
+            className={`${showGrid ? '' : 'lg:max-h-[55vh]'} scroll-mt-16 overflow-auto [contain:paint] bg-ink/5`}
             onPointerDownCapture={(e) => {
               gesture.current = { x: e.clientX, y: e.clientY, moved: !e.isPrimary && e.pointerType === 'touch' }
             }}
@@ -399,8 +426,26 @@ function Photos({
             }}
           >
             {showGrid ? (
-              <div className="grid grid-cols-3 gap-1" style={{ width: zoom * 100 + '%', minWidth: 278 }}>
-                {layout.cells.map(([i, b]) => {
+              <div
+                className="grid gap-1 lg:gap-3"
+                style={{
+                  gridTemplateColumns: `repeat(${sideways ? Math.ceil(layout.cells.length / 3) : 3},minmax(0,1fr))`,
+                  width: zoom * 100 + '%',
+                  minWidth: sideways ? Math.ceil(layout.cells.length / 3) * 112 : 278,
+                }}
+              >
+                {layout.cells.map(([i, b], position) => {
+                  const row = Math.floor(position / 3),
+                    col = position % 3,
+                    rows = Math.ceil(layout.cells.length / 3)
+                  const [gridRow, gridColumn] = [
+                    [row + 1, col + 1],
+                    [col + 1, rows - row],
+                    [rows - row, 3 - col],
+                    [3 - col, row + 1],
+                  ][turns]
+                  const aspect = (ratio * b.width) / b.height
+                  const w = words[i]
                   const mark = marks[i]
                   function sign(field: keyof Verdict) {
                     return mark[field] === 'correct' ? '✓' : mark[field] === 'unclear' ? '' : '×'
@@ -413,7 +458,11 @@ function Photos({
                         : 'bg-[#fee4df] text-[#9f3428]'
                   }
                   return (
-                    <div key={i} className="min-w-0 overflow-hidden rounded-lg border border-[#c4cdbf] bg-white">
+                    <div
+                      key={i}
+                      style={{ gridRow, gridColumn }}
+                      className="min-w-0 overflow-hidden rounded-lg border border-[#c4cdbf] bg-white"
+                    >
                       <button
                         type="button"
                         disabled={disabled}
@@ -423,23 +472,38 @@ function Photos({
                       >
                         <span
                           className="relative block overflow-hidden"
-                          style={{ aspectRatio: (ratio * b.width) / b.height }}
+                          style={{ aspectRatio: sideways ? 1 / aspect : aspect }}
                         >
-                          <img
-                            alt=""
-                            draggable={false}
-                            src={src}
-                            onLoad={(e) => imageLoaded(e.currentTarget)}
-                            className="pointer-events-none absolute max-w-none"
+                          <span
+                            className="absolute left-1/2 top-1/2 overflow-hidden"
                             style={{
-                              width: 100000 / b.width + '%',
-                              left: (-100 * b.x) / b.width + '%',
-                              top: (-100 * b.y) / b.height + '%',
-                              transform: `rotate(${layout.angle}deg)`,
+                              width: sideways ? aspect * 100 + '%' : '100%',
+                              height: sideways ? 100 / aspect + '%' : '100%',
+                              transform: `translate(-50%,-50%) rotate(${turns * 90}deg)`,
                             }}
-                          />
+                          >
+                            <img
+                              alt=""
+                              draggable={false}
+                              src={src}
+                              onLoad={(e) => imageLoaded(e.currentTarget)}
+                              className="pointer-events-none absolute max-w-none"
+                              style={{
+                                width: 100000 / b.width + '%',
+                                left: (-100 * b.x) / b.width + '%',
+                                top: (-100 * b.y) / b.height + '%',
+                                transform: `rotate(${layout.angle}deg)`,
+                              }}
+                            />
+                          </span>
                         </span>
-                        <span className="block text-xs font-semibold">
+                        <span className="block px-1 py-1 text-xs lg:text-sm font-semibold">
+                          {sign('spelling')} <span lang="en">{w.text}</span>{' '}
+                          <span className="font-normal">
+                            {w.pos} {w.zh}
+                          </span>
+                        </span>
+                        <span className="sr-only">
                           {layout.unnumbered && `${i + 1}. `}
                           {sign('spelling')} 拼写
                         </span>

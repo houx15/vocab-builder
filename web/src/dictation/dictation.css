@@ -163,8 +163,8 @@
 .sheet-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .sheet-note { margin-bottom: 10px; font-size: .9rem; }
 .sheet-frame { position: relative; padding: 22px; }
-.sheet-corner { position: absolute; width: 16px; height: 16px; background: #000; }
-.sheet-corner.tl { top: 0; left: 0; } .sheet-corner.tr { top: 0; right: 0; }
+.sheet-corner { position: absolute; width: 16px; height: 16px; background: #000; print-color-adjust: exact; }
+.sheet-corner.tl { top: 0; left: 0; border: 4px solid #000; background: white; } .sheet-corner.tr { top: 0; right: 0; }
 .sheet-corner.bl { bottom: 0; left: 0; } .sheet-corner.br { bottom: 0; right: 0; border-radius: 50%; }
 .sheet-grid-print .sheet-box { min-height: 96px; border-color: #555; break-inside: avoid; }
 .sheet-grid-print .sheet-box-n { color: #333; }

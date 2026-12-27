@@ -4,7 +4,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import { Paper } from './pages/DictationReviewPage'
 
-vi.mock('./data', () => ({ invalidateAll: vi.fn(), useTeacherBase: () => '/teacher', errMessage: String }))
+vi.mock('./data', () => ({
+  invalidateAll: vi.fn(),
+  useMarkingQueue: () => ({ data: { items: [{ id: 'next' }] } }),
+  useTeacherBase: () => '/teacher',
+  errMessage: String,
+}))
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -86,4 +91,7 @@ it('marks spelling on the photo without guessing other fields, ignores a pan and
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('1/1'))
   expect(screen.getByRole('status').textContent).toContain('待复核 1 词')
   expect(post).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByText('其余全对'))
+  await waitFor(() => expect(screen.getByLabelText('第 1 题释义').textContent).toContain('✓'))
+  expect(screen.getByLabelText('第 1 题词性').textContent).toContain('✓')
 })

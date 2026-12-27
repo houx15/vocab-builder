@@ -21,6 +21,13 @@ export function findSheet(image: HTMLImageElement, count: number): Layout | unde
 }
 
 export function ruledSheet(gray: Uint8Array, w: number, h: number, count: number): Layout | undefined {
+  const forward = upright(gray, w, h, count)
+  if (forward) return forward
+  const backward = upright(gray.slice().reverse(), w, h, count)
+  if (backward) return { ...backward, angle: backward.angle + 180 }
+}
+
+function upright(gray: Uint8Array, w: number, h: number, count: number): Layout | undefined {
   const rows = Math.ceil(count / 3)
   if (rows < 1) return
   // A thin dark ridge has lighter paper on either side. Project these pixels
@@ -70,16 +77,20 @@ export function ruledSheet(gray: Uint8Array, w: number, h: number, count: number
   // so dashed writing guides cannot be mistaken for separate questions.
   const margin = ((x[3] - x[0]) * 14) / 716
   function corner(px: number, py: number) {
-    let n = 0
-    for (const dx of [-0.3, 0, 0.3])
-      for (const dy of [-0.3, 0, 0.3]) {
+    let n = 0,
+      centre = false
+    for (const dx of [-0.4, 0, 0.4])
+      for (const dy of [-0.4, 0, 0.4]) {
         const u = px - w / 2 + dx * margin,
           v = py - h / 2 + dy * margin
         const a = Math.round(w / 2 + c * u + s * v),
           b = Math.round(h / 2 + c * v - s * u)
-        if (a >= 0 && a < w && b >= 0 && b < h && gray[b * w + a] < 100) n++
+        if (a >= 0 && a < w && b >= 0 && b < h && gray[b * w + a] < 100) {
+          n++
+          if (dx === 0 && dy === 0) centre = true
+        }
       }
-    return n >= 8
+    return centre && n >= 5 ? 1 : !centre && n >= 5 ? 2 : 0
   }
   const bounds: number[] = []
   for (let i = 1; i < h; i++) {
@@ -87,16 +98,36 @@ export function ruledSheet(gray: Uint8Array, w: number, h: number, count: number
   }
   const top = bounds.find((i) => corner(x[0] - margin, i - margin) && corner(x[3] + margin, i - margin))
   const bottom = bounds.find((i) => corner(x[0] - margin, i + margin) && corner(x[3] + margin, i + margin))
+  const hollow = top !== undefined && corner(x[0] - margin, top - margin) === 2
+  if ((top === undefined) !== (bottom === undefined)) return
+  if (bottom !== undefined && corner(x[3] + margin, bottom + margin) === 2) return
   let y = edges(ys, rows, w * 0.39)
   if (top !== undefined && bottom !== undefined && bottom > top) {
     const step = (bottom - top) / rows
     if (step < 12) return
     y = Array.from({ length: rows + 1 }, (_, i) => top + i * step)
-    if (y.some((edge) => !bounds.some((p) => Math.abs(p - edge) < 4))) return
+    const expected = y
+    if (expected.some((edge) => !bounds.some((p) => Math.abs(p - edge) < 4))) return
+    for (let i = top + 4; i < bottom - 4; i++) {
+      if (ys[i] > 0.39 * w && !expected.some((edge) => Math.abs(i - edge) < 4)) {
+        // Dashed writing guides can have a high projection as well. Only
+        // continuous ink crossing the gutters is a full extra border.
+        let solid = 0
+        for (let j = x[0]; j < x[3]; j++) {
+          const u = j - w / 2,
+            v = i - h / 2
+          const idx = Math.round(h / 2 + c * v - s * u) * w + Math.round(w / 2 + c * u + s * v)
+          if (gray[idx] + 24 < Math.max(gray[idx - 6 * w], gray[idx + 6 * w])) solid++
+        }
+        if (solid > 0.8 * (x[3] - x[0])) return
+      }
+    }
   }
   if (!y || (rows === 1 && top === undefined)) return
+  const topMarker = top !== undefined
   const cells: Layout['cells'] = []
-  let numbered = 0
+  let numbered = 0,
+    inverted = 0
   for (let i = 0; i < count; i++) {
     const col = i % 3,
       row = Math.floor(i / 3)
@@ -113,18 +144,23 @@ export function ruledSheet(gray: Uint8Array, w: number, h: number, count: number
         )
           return
       }
-    // If every number corner is blank, add labels in the gutter outside the ink.
-    let low = 255,
-      high = 0
-    for (let j = 4; j < (bottom - top) * 0.2; j++)
-      for (let k = 4; k < (right - left) * 0.13; k++) {
-        const u = left + k - w / 2,
-          v = top + j - h / 2
-        const sample = gray[Math.round(h / 2 + c * v - s * u) * w + Math.round(w / 2 + c * u + s * v)]
-        low = Math.min(low, sample)
-        high = Math.max(high, sample)
-      }
-    if (high - low > high * 0.18) numbered++
+    // Legacy prints have four identical marks. Require repeated ink in the
+    // number corners and a clear majority over the opposite orientation.
+    function numberInk(reverse: boolean) {
+      let low = 255,
+        high = 0
+      for (let j = 7; j < (bottom - top) * 0.22; j++)
+        for (let k = 7; k < (right - left) * (topMarker ? 0.055 : 0.07); k++) {
+          const u = (reverse ? right - k : left + k) - w / 2,
+            v = (reverse ? bottom - j : top + j) - h / 2
+          const sample = gray[Math.round(h / 2 + c * v - s * u) * w + Math.round(w / 2 + c * u + s * v)]
+          low = Math.min(low, sample)
+          high = Math.max(high, sample)
+        }
+      return high - low > high * 0.18
+    }
+    if (numberInk(false)) numbered++
+    if (numberInk(true)) inverted++
     cells.push([
       i,
       {
@@ -136,7 +172,8 @@ export function ruledSheet(gray: Uint8Array, w: number, h: number, count: number
       },
     ])
   }
-  return { angle, cells, unnumbered: numbered === 0 && top === undefined }
+  if (!hollow && (numbered < count * 0.65 || numbered - inverted < count * 0.3)) return
+  return { angle, cells, unnumbered: false }
 }
 
 // Anchor at the outer frame, then verify every expected boundary. Never infer

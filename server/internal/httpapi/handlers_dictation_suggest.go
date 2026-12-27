@@ -68,7 +68,12 @@ func (s *Server) SuggestDictation(ctx context.Context, req api.SuggestDictationR
 			return nil, err
 		}
 	}
-	draft, err := suggestMarks(ctx, reader, pages, d.Words)
+	crop := answerArea(pages, len(d.Words))
+	if crop == nil {
+		return nil, errBadRequest("这张照片请直接批改。")
+	}
+	draft, err := suggestMarks(ctx, reader, [][]byte{crop.jpeg}, d.Words)
+	crop.restoreCoordinates(draft.Items)
 	if err != nil {
 		return nil, err
 	}

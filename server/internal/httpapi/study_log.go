@@ -57,7 +57,11 @@ WITH answers AS (
  'status',CASE WHEN published_at IS NULL THEN 'submitted' ELSE 'published' END,
  'correctCount',CASE WHEN published_at IS NOT NULL THEN (SELECT count(*) FROM jsonb_array_elements(verdicts) v WHERE v->>'spelling'='correct') END,
  'wrongWords',CASE WHEN published_at IS NOT NULL THEN ARRAY(SELECT words->(i::int-1)->>'text' FROM jsonb_array_elements(verdicts) WITH ORDINALITY v(value,i) WHERE value->>'spelling' IN ('wrong','blank')) END)
- FROM dictations d LEFT JOIN unit_papers u ON u.dictation_id=d.id
+ FROM (SELECT id, student_id, submitted_at, words,
+ CASE WHEN published_at IS NULL THEN partial_marks ELSE verdicts END verdicts,
+ coalesce(published_at,CASE WHEN EXISTS(SELECT 1 FROM jsonb_array_elements(partial_marks) v
+ WHERE v->>'spelling'<>'unclear') THEN submitted_at END) published_at
+ FROM dictations) d LEFT JOIN unit_papers u ON u.dictation_id=d.id
  WHERE d.student_id=$1 AND submitted_at>=$2 AND submitted_at<$3 AND submitted_at<=$4
  UNION ALL
  SELECT (completed_at AT TIME ZONE 'Asia/Shanghai')::date,jsonb_build_object('type','book_test','bookId',b.book_id,

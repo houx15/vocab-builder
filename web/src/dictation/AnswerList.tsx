@@ -42,7 +42,7 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
           {score && verdicts ? (
             <>
               {graded > 0 && <p className="result-score font-display" aria-label={`拼写 ${score.correct} / ${graded}`}>拼写 <strong>{score.correct}</strong> / {graded}</p>}
-              {!!score.pending && <p>{d.status === 'published' && d.automatic ? '待复核' : '待批改'} {score.pending} 词</p>}
+              {!!score.pending && <p>待批改 {score.pending} 词</p>}
               {!!extras.length && <p className="result-sub">{extras.join(' · ')}</p>}
             </>
           ) : <p className="result-sub">按编号核对英文、中文和词性。点播放，再听一遍。自练不会交给老师。</p>}
@@ -77,12 +77,12 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
           const v = pending ? undefined : verdicts?.[i]
           const right = v?.spelling === 'correct'
           if (mistakesOnly && (right || pending)) return null
+          if(pending)return <li key={w.wordId} className="result-row" value={i+1}><span className="result-n">{i+1}</span><span>待批改</span></li>
           return (
             <li key={w.wordId} className="result-row" data-state={v ? (right ? 'right' : 'wrong') : 'practice'} value={i + 1}>
               <span className="result-n">{i + 1}</span>
               {v && <span className="result-mark" aria-label={right ? '拼写对' : v.spelling === 'blank' ? '没写' : '拼写错'}>{right ? '✓' : '✗'}</span>}
               <span className="result-word">
-                {pending && <span className="text-base text-ink-soft">{d.status === 'published' && d.automatic ? '待复核' : '待批改'}</span>}
                 {v && !right && <span className="text-base text-ink-soft">{v.spelling === 'blank' ? '没写' : '正确拼法'}</span>}
                 <strong className="font-word" lang="en">{w.text}</strong>
               </span>

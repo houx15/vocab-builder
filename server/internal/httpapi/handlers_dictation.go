@@ -18,6 +18,7 @@ import (
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/db"
 	"github.com/houx15/vocab-builder/server/internal/mastery"
+	"github.com/houx15/vocab-builder/server/internal/spelling"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,6 +29,9 @@ func dictationDTO(row db.GetDictationRow) (api.Dictation, error) {
 	d := row.Dictation
 	out := api.Dictation{SelfCheck: &row.SelfCheck, Id: d.ID, StudentId: d.StudentID, DisplayName: row.DisplayName, StudentNumber: row.StudentNumber, Title: d.Title,
 		Pace: api.DictationPace(d.Pace), CreatedAt: d.CreatedAt, DueAt: d.DueAt, PhotoCount: int(row.PhotoCount), Comment: d.Comment, Status: api.Assigned}
+	if d.PublishedAt == nil && len(d.PartialMarks) > 0 {
+		d.Verdicts = d.PartialMarks
+	}
 	if d.PublishedAt != nil {
 		out.Status = api.Published
 	} else if d.SubmittedAt != nil {
@@ -48,6 +52,9 @@ func dictationDTO(row db.GetDictationRow) (api.Dictation, error) {
 	boxes := map[string]api.PaperBox{}
 	for i, m := range marks {
 		out.Verdicts[i] = m.DictationVerdict
+		if m.Spelling != "unclear" {
+			out.Status = api.Published
+		}
 		if m.Box != nil {
 			boxes[strconv.Itoa(i)] = *m.Box
 		}
@@ -258,10 +265,16 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 		return nil, err
 	}
 	if fresh && s.reader != nil {
+		crop := answerArea(pages, len(out.Words))
+		if crop == nil {
+			return api.SubmitDictation200JSONResponse(out), nil
+		}
 		// Work on the committed hand-in. A concurrent human grade always wins.
 		auto, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
-		if draft, e := readPages(auto, s.reader, pages, out.Words, true); e == nil {
+		if draft, e := readPages(auto, s.reader, [][]byte{crop.jpeg}, out.Words, true); e == nil && slices.ContainsFunc(draft.Items, func(item api.DictationSuggestion) bool { return item.Spelling != nil }) {
+			// Crop-relative coordinates cannot be used on the original photo.
+			crop.restoreCoordinates(draft.Items)
 			grade := api.DictationGrade{Revision: out.Revision}
 			for _, item := range draft.Items {
 				v := api.DictationVerdict{Spelling: "unclear", Meaning: "unclear", Pos: "unclear"}
@@ -336,8 +349,12 @@ func (s *Server) markPaper(ctx context.Context, id uuid.UUID, grade api.Dictatio
 			return errBadRequest("请逐题完成批改。")
 		}
 		marks := make([]storedMark, len(d.Words))
-		if d.Status == api.Published {
-			if err = json.Unmarshal(row.Dictation.Verdicts, &marks); err != nil {
+		if len(d.Verdicts) > 0 {
+			raw := row.Dictation.Verdicts
+			if row.Dictation.PublishedAt == nil {
+				raw = row.Dictation.PartialMarks
+			}
+			if err = json.Unmarshal(raw, &marks); err != nil {
 				return err
 			}
 		}
@@ -356,8 +373,16 @@ func (s *Server) markPaper(ctx context.Context, id uuid.UUID, grade api.Dictatio
 		if row.Dictation.PublishedAt != nil {
 			now = *row.Dictation.PublishedAt
 		}
-		if err = s.applyMarks(ctx, q, d, *row.Dictation.SubmittedAt, now, marks, old); err != nil {
-			return err
+		partial := slices.ContainsFunc(grade.Verdicts, func(v api.DictationVerdict) bool { return v.Spelling == "unclear" })
+		// Reports read the draft directly. Only materialize learning effects
+		// at completion, or a rollback publisher would insert them twice.
+		if !partial {
+			if row.Dictation.PublishedAt == nil && !slices.ContainsFunc(marks, func(m storedMark) bool { return m.Attempt != nil }) {
+				old = nil
+			}
+			if err = s.applyMarks(ctx, q, d, *row.Dictation.SubmittedAt, now, marks, old); err != nil {
+				return err
+			}
 		}
 		for i, v := range grade.Verdicts {
 			marks[i].DictationVerdict = v
@@ -367,7 +392,12 @@ func (s *Server) markPaper(ctx context.Context, id uuid.UUID, grade api.Dictatio
 		if err != nil {
 			return err
 		}
-		if err = q.PublishDictation(ctx, db.PublishDictationParams{ID: id, PublishedAt: &now, Verdicts: raw, Comment: grade.Comment}); err != nil {
+		if partial {
+			err = q.SavePartialMarks(ctx, db.SavePartialMarksParams{ID: id, Marks: raw, Comment: grade.Comment})
+		} else {
+			err = q.PublishDictation(ctx, db.PublishDictationParams{ID: id, PublishedAt: &now, Verdicts: raw, Comment: grade.Comment})
+		}
+		if err != nil {
 			return err
 		}
 		out, err = s.dictation(ctx, q, id)
@@ -434,6 +464,11 @@ func (s *Server) applyMarks(ctx context.Context, q *db.Queries, d api.Dictation,
 				prior, _ := mastery.Apply(m.Before, mastery.Attempt{Context: mastery.ContextDictation, Activity: mastery.ActivityDictation, Correct: !correct, At: submitted}, s.mp)
 				// Do not roll back later study or another paper.
 				if !sameState(prior, before) {
+					if !correct {
+						if err := s.retractLeaf(ctx, q, d.StudentId, w, submitted); err != nil {
+							return err
+						}
+					}
 					continue
 				}
 				before = *m.Before
@@ -454,8 +489,32 @@ func (s *Server) applyMarks(ctx context.Context, q *db.Queries, d api.Dictation,
 				}
 			}
 		}
+		if revising && !correct {
+			if err := s.retractLeaf(ctx, q, d.StudentId, w, submitted); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+func (s *Server) retractLeaf(ctx context.Context, q *db.Queries, student uuid.UUID, w api.DictationItem, at time.Time) error {
+	key := spelling.Normalize(w.Text)
+	ids := []string{w.WordId}
+	for _, book := range s.content.TextbookIDs() {
+		tb, ok := s.content.Textbook(book)
+		if !ok {
+			continue
+		}
+		for _, u := range tb.Units {
+			for _, other := range u.Words {
+				if other.Zh == w.Zh && spelling.Normalize(other.Text) == key {
+					ids = append(ids, other.ID)
+				}
+			}
+		}
+	}
+	return q.RetractPaperLeaf(ctx, db.RetractPaperLeafParams{StudentID: student, UnitID: w.UnitId, Spelling: key, Meaning: w.Zh, Submitted: at, Ids: ids})
 }
 
 func sameState(a, b mastery.State) bool {
@@ -470,7 +529,7 @@ func (s *Server) RedoDictation(ctx context.Context, req api.RedoDictationRequest
 		if err != nil {
 			return err
 		}
-		if d.Status != api.Published {
+		if d.Status != api.Published || slices.ContainsFunc(d.Verdicts, func(v api.DictationVerdict) bool { return v.Spelling == "unclear" }) {
 			return errConflict("not_published", "请先批改并发布听写结果。")
 		}
 		// One follow-up per graded paper. A later round can itself be redone.
