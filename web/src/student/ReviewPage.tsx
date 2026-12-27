@@ -306,6 +306,7 @@ function ReviewSession({
 
   useEffect(() => {
     if (phase !== 'done' || !didReview || wateringInfo) return
+    document.dispatchEvent(new Event('study-finish'))
     const prev = prevGardenRef.current ?? { mood: effectiveMood(useSession.getState().garden), leaves: useSession.getState().garden?.leaves }
     const shouldPlay = claimWateringOnce(studentId, reviewRunKeyRef.current)
     const gainedNow = computeGainedWords(prev.leaves, useSession.getState().garden?.leaves)

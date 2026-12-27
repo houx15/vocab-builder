@@ -32,7 +32,7 @@ export function observeActivity(record: (start: number, end: number) => void, dr
     if (document.visibilityState !== 'visible') return
     const now = performance.now()
     detectSleep(now)
-    if (last >= 0 && now - last <= 7_000) {
+    if (last >= 0 && now - last <= 15_000) {
       if (now - cursor >= 2000) commit(now)
     } else {
       commit(last + 2000)
@@ -63,7 +63,7 @@ export function observeActivity(record: (start: number, end: number) => void, dr
   }
   document.addEventListener('timeupdate', playback, true)
   for (const name of events) document.addEventListener(name, active, true)
-  const boundaries = ['visibilitychange', 'freeze', 'resume']
+  const boundaries = ['visibilitychange', 'freeze', 'resume', 'study-finish']
   for (const event of boundaries) document.addEventListener(event, stop)
   window.addEventListener('pagehide', stop)
   const timer = window.setInterval(flush, 2000)

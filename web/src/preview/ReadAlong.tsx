@@ -42,11 +42,20 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark }: {
     let context: AudioContext | undefined
     let stream: MediaStream | undefined
     let timer = 0, ms = 0, stopped = false
+    function disconnected() {
+      if (stopped) return
+      cancel.current()
+      setStatus('idle')
+      setManual(true)
+    }
     cancel.current = () => {
       if (stopped) return
       stopped = true
       window.clearInterval(timer)
-      stream?.getTracks().forEach(track => track.stop())
+      stream?.getTracks().forEach(track => {
+        track.removeEventListener('ended', disconnected)
+        track.stop()
+      })
       void context?.close()
       onRecording(false)
     }
@@ -61,6 +70,9 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark }: {
       const resumed = context.resume().catch(() => undefined)
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       if (stopped) { stream.getTracks().forEach(track => track.stop()); return }
+      const tracks = stream.getTracks()
+      for (const track of tracks) track.addEventListener('ended', disconnected)
+      if (!tracks.length || tracks.some(track => track.readyState === 'ended')) return disconnected()
       await resumed
       if (stopped) return
       const analyser = context.createAnalyser()
@@ -72,6 +84,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark }: {
       let last = since
       setStatus('listening')
       timer = window.setInterval(() => {
+        if (tracks.some(track => track.readyState === 'ended')) return disconnected()
         const now = performance.now()
         if (now - since >= 60000) return finish.current()
         analyser.getFloatTimeDomainData(frame)

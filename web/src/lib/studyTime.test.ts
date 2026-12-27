@@ -61,3 +61,34 @@ it('does not bridge a short phone suspension between two interactions', () => {
   } finally { stop(); vi.useRealTimers() }
   expect(ms).toBe(1800)
 })
+
+it('credits quiet thinking between actions for 15 seconds but not a long break', () => {
+  vi.useFakeTimers()
+  let ms = 0
+  const stop = observeActivity((a,b) => { ms += b-a })
+  try {
+    document.dispatchEvent(new Event('keydown'))
+    vi.advanceTimersByTime(15000)
+    document.dispatchEvent(new Event('keydown'))
+    expect(ms).toBe(15000)
+    vi.advanceTimersByTime(20000)
+    document.dispatchEvent(new Event('keydown'))
+    expect(ms).toBeLessThanOrEqual(20000)
+  } finally { stop(); vi.useRealTimers() }
+})
+
+it('saves a part ending between heartbeats before draining the clock', () => {
+  vi.useFakeTimers()
+  const times: number[] = []
+  const drain = vi.fn()
+  const stop = observeActivity((a,b) => times.push(b-a), drain)
+  try {
+    document.dispatchEvent(new Event('keydown'))
+    vi.advanceTimersByTime(700)
+    document.dispatchEvent(new Event('study-finish'))
+    expect(times).toEqual([700])
+    expect(drain).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(10000)
+    expect(times).toEqual([700])
+  } finally { stop(); vi.useRealTimers() }
+})

@@ -144,6 +144,9 @@ export async function dismissOutboxEntry(id: string) {
   notify()
 }
 export async function resetOutboxForTests() {
+  scheduled.forEach(({ timer }) => window.clearTimeout(timer))
+  scheduled.clear()
+  drainTime.clear()
   settled.clear()
   memory.clear()
   drafts.clear()
@@ -223,6 +226,7 @@ async function settle(e: OutboxEntry, error?: ApiFailure) {
 
 const running = new Map<string, Promise<boolean>>()
 const again = new Set<string>()
+const drainTime = new Set<string>()
 let attemptOwner: string | null = null
 export function setQueueOwner(id: string | null) { attemptOwner = id }
 let batchMax = 200
@@ -258,7 +262,18 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
           if (!(durationMs > 0 && durationMs <= 20000 && ageMs <= 2592000000)) return []
           return [{ id: item.id, taskId, part, unitId, durationMs, ageMs, endedAt: end }]
         })
-        if (slices.length) await call(api.POST('/me/study-time/batch', { headers, body: { slices } }))
+        if (slices.length) {
+          try {
+            await call(api.POST('/me/study-time/batch', { headers, body: { slices } }))
+          } catch (error) {
+            if (!(error instanceof ApiFailure) || error.status !== 400 || error.code === 'account_changed') throw error
+            // An open tab may outlive a rollback. Preserve IDs and relative ages.
+            if (currentOwner() !== e.studentId) return 'retry'
+            const legacy = slices.map(({ id, taskId, part, unitId, durationMs, ageMs }) =>
+              ({ id, taskId, part, unitId, durationMs, ageMs }))
+            await call(api.POST('/me/study-time/batch', { headers, body: { slices: legacy } }))
+          }
+        }
         await Promise.all(batch.map(item => settle(item)))
         return 'delivered'
       }
@@ -290,7 +305,13 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
   } catch (err) {
     if (e.kind === 'study_time') {
       if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 || [401,408,429].includes(err.status) || err.code === 'account_changed') return 'retry'
-      await Promise.all(batch.map(item => settle(item)))
+      // A permanent refusal only condemns a single isolated slice.
+      if (batch.length > 1) {
+        const mid = Math.floor(batch.length / 2)
+        for (const group of [batch.slice(0, mid), batch.slice(mid)]) {
+          if (currentOwner() !== e.studentId || await send(group[0], group) === 'retry') return 'retry'
+        }
+      } else await settle(e)
       return 'rejected'
     }
     if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 ||
@@ -301,8 +322,14 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
   }
 }
 
-export async function flushOutbox(studentId = currentOwner()): Promise<boolean> {
+export async function flushOutbox(studentId = currentOwner(), includeTime = true): Promise<boolean> {
   if (!studentId || currentOwner() !== studentId) return false
+  // A boundary reached during an in-flight progress write must still drain the clock.
+  if (includeTime) {
+    drainTime.add(studentId)
+    window.clearTimeout(scheduled.get(studentId)?.timer)
+    scheduled.delete(studentId)
+  }
   const active = running.get(studentId)
   if (active) { again.add(studentId); return active }
   const run = async () => {
@@ -311,7 +338,8 @@ export async function flushOutbox(studentId = currentOwner()): Promise<boolean> 
     try {
       do {
         again.delete(studentId)
-        const pending = (await listOutbox(studentId)).filter(e => e.state === 'pending')
+        const withTime = drainTime.delete(studentId)
+        const pending = (await listOutbox(studentId)).filter(e => e.state === 'pending' && (withTime || e.kind !== 'study_time'))
           .sort((a, b) => Number(a.kind === 'study_time') - Number(b.kind === 'study_time'))
         while (pending.length) {
           if (currentOwner() !== studentId) return false
@@ -355,22 +383,34 @@ async function deliver(e: OutboxEntry) {
   const result: Result = {}
   waiting.set(e.version, result)
   try {
+    const boundary = e.kind !== 'progress' || !!(e.body.completed || e.body.readingComplete)
+    if (boundary && currentOwner() === e.studentId) document.dispatchEvent(new Event('study-finish'))
     result.volatile = !await persist(e)
-    await flushOutbox(e.studentId)
+    await flushOutbox(e.studentId, boundary)
     return result
   } finally { waiting.delete(e.version) }
 }
 // Journal each heartbeat immediately, but share one request across heartbeats.
-// A normal submission, reconnect or focus may drain these sooner.
-const scheduled = new Set<string>()
+// A completed part, reconnect or focus may drain these sooner.
+const scheduled = new Map<string, { first: number; timer: number }>()
 export async function enqueueStudyTime(studentId: string, slice: Schemas['StudySlice']) {
   await persist({ ...entry(studentId, uuid(), { kind: 'study_time', slice }), taskId: slice.taskId })
-  if (scheduled.has(studentId)) return
-  scheduled.add(studentId)
-  window.setTimeout(() => {
+  // Send on an actual heartbeat. Sending partway through quiet thinking would
+  // advance the server's wall-clock limit before the next action confirms it.
+  const previous = scheduled.get(studentId)
+  window.clearTimeout(previous?.timer)
+  const now = performance.now()
+  const first = previous?.first ?? now
+  if (now - first >= 24_000) {
+    void flushOutbox(studentId)
+    return
+  }
+  const delay = Math.max(15_000, 25_000 - (now - first))
+  const timer = window.setTimeout(() => {
     scheduled.delete(studentId)
     void flushOutbox(studentId)
-  }, 2_500)
+  }, delay)
+  scheduled.set(studentId, { first, timer })
 }
 export function storeAttempt(studentId: string, attempt: Attempt) {
   return persist(entry(studentId, attempt.id, { kind: 'attempt', attempt }))
