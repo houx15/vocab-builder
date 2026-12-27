@@ -7,6 +7,7 @@ import { UnitReadView } from '../student/UnitReadPage'
 import { ContentPage, TEACHER_TEXTBOOK_COMPONENTS } from './pages/ContentPage'
 import { ClassPage } from './pages/ClassPage'
 import { StudentDetailPage } from './pages/StudentDetailPage'
+import { TaskPupilPage } from './pages/TaskPupilPage'
 import { TaskReportPage } from './pages/TaskReportPage'
 import { AssignPage } from './pages/AssignPage'
 import { StudentsPage } from './pages/StudentsPage'
@@ -234,6 +235,23 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     // Done task due today MUST NOT have urgent-border
     const card = container.querySelector('[data-task-id="t-done-today"]')
     expect(card?.className).not.toContain('urgent-border')
+  })
+
+  it('explains unfinished parts and keeps dictation errors distinct from learning attempts', () => {
+    const items = ['read', 'learn', 'dictate'].map(module => ({
+      module, unitId: 'u', dictationIds: [], completedAt: module === 'learn' ? null : '2026-02-02',
+      stats: { words: [], wrongWords: module === 'dictate' ? [{ word: 'Sample', meaning: '示例', errors: 1 }] : [] },
+    }))
+    const recipient = { studentId: 's', nickname: '模拟', items, stats: { accuracy: 80 },
+      summary: { wordDetails: ['示例', '另一义'].map(meaning => ({ text: 'sample', meaning, status: 'tricky', correct: 5, wrong: 0 })) } }
+    vi.mocked(data.useTaskReport).mockReturnValue(ok({ id: 't', recipients: [recipient] }) as unknown as ReturnType<typeof data.useTaskReport>)
+    vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb', name: '示例' }, units: [] }))
+    render(<MemoryRouter initialEntries={['/teacher/tasks/t/students/s']}><Routes>
+      <Route path="/teacher/tasks/:taskId/students/:studentId" element={<TaskPupilPage />} />
+    </Routes></MemoryRouter>)
+    expect(screen.getByText('进行中 · 单词未完成')).toBeTruthy()
+    expect(screen.getByText('示例').closest('li')?.textContent).toContain('对 5 · 听写错 1')
+    expect(screen.getByText('另一义').closest('li')?.textContent).not.toContain('听写错')
   })
 
   it.each([

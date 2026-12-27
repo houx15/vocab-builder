@@ -56,7 +56,7 @@ function wordGroups(s: TaskRecipient['summary']) {
   const groups = [
     { label: '需加强', words: s?.weakWords ?? [], ink: '#963f29', bg: '#fcece7', line: '#efc9bc', tint: '#f8d9ce' },
     { label: '巩固中', words: s?.wordDetails?.filter(w => w.status === 'consolidating') ?? [], ink: '#81510a', bg: '#fff5df', line: '#eedcb4', tint: '#ffe7b2' },
-    { label: '新掌握', words: s?.newWords ?? [], ink: '#315648', bg: '#f8f6ee', line: '#e4ddcc', tint: '#e1efd4' },
+    { label: '新掌握', words: s?.newWords ?? [], ink: '#315648', bg: '#edf6e6', line: '#c9dfbb', tint: '#d4ebc4' },
   ]
   return groups.filter(g => g.words.length).map(g => ({ ...g, count: `${g.words.length} 词`, split: g.label === '新掌握' && g.words.length > 12 }))
 }
@@ -313,7 +313,7 @@ function ReportCard({ displayName, subtitle, sproutSrc, stats, groups }: Report)
       </header>
       {!!(stats.length || groups.length) && <div className="rounded-[17px] border border-[#e4ddcc] bg-[#fffdf8] p-2.5 sm:p-[18px]">
         {!!stats.length && <dl className={`flex flex-wrap gap-y-3 tabular-nums ${groups.length ? 'mb-3.5 border-b border-[#e4ddcc] pb-4' : ''}`}>
-          {stats.map(st => <div key={st.label} className="min-w-[33%] flex-1 sm:min-w-0">
+          {stats.map(st => <div key={st.label} className={`flex-1 sm:min-w-0 ${stats.length === 4 ? 'min-w-1/2' : 'min-w-[33%]'}`}>
             <dt className="text-[13px] font-semibold text-[#64756b]">{st.label}</dt>
             <dd className="mt-1 text-base font-bold sm:text-[18px]">{st.value}</dd>
           </div>)}

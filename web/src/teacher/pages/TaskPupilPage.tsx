@@ -30,6 +30,12 @@ const states = [
   ['not_started', '未开始', 'bg-[#f3efe6] text-ink-soft'],
 ] as const
 
+// Match the word bank across editions, keeping different meanings separate.
+function wordKey(text: string, meaning: string) {
+  const spelling = text.normalize('NFKC').trim().replace(/\s+/g, ' ').replace(/[’‘´`]/g, "'").toLowerCase().replace(/\.$/, '').trim()
+  return JSON.stringify([spelling, meaning])
+}
+
 export function TaskPupilPage() {
   const { taskId, studentId } = useParams()
   const base = useTeacherBase()
@@ -48,7 +54,20 @@ export function TaskPupilPage() {
   const papers = pupil.items.filter(m => m.module === 'dictate')
   const duration = (part: string) => s.activity?.filter(a => a.part === part).reduce((n, a) => n + a.seconds, 0) ?? 0
   const started = s.seconds || s.readings?.length || pupil.items.some(m => m.done || m.quizDone || m.spellDone || m.completedAt || m.stats.words.length)
-  const status = t.cancelledAt ? '已撤回' : s.completedAt ? '已打卡' : started ? '进行中' : '未开始'
+  const parts = [
+    { label: '点读', items: reading }, { label: '单词', items: learn }, { label: '听写', items: papers },
+  ].filter(part => part.items.length)
+  const missing = parts.filter(part => part.items.some(item => !item.completedAt))
+  const progress = parts.length - missing.length >= 2 && missing.length
+    ? `进行中 · ${missing.map(part => part.label).join('、')}未完成` : '进行中'
+  const status = t.cancelledAt ? '已撤回' : s.completedAt ? '已打卡' : started ? progress : '未开始'
+  const dictationErrors = new Map<string, number>()
+  for (const paper of papers) {
+    for (const mistake of paper.stats.wrongWords) {
+      const key = wordKey(mistake.word, mistake.meaning)
+      dictationErrors.set(key, (dictationErrors.get(key) ?? 0) + mistake.errors)
+    }
+  }
   const paperIds = s.paperIds ?? []
   const originals = new Set(papers.flatMap(m => m.dictationIds))
   return <div className="mx-auto max-w-[1060px] [overflow-wrap:anywhere]">
@@ -59,7 +78,7 @@ export function TaskPupilPage() {
     </header>
     <p className="mt-1 text-sm text-ink-soft">{heading}　{fmtDue(t.dueAt).text}</p>
     <dl className="mt-4 flex flex-wrap gap-3 rounded-[20px] border border-[#d7e2cb] bg-[#edf2e2] p-4 text-sm text-ink-soft sm:p-5">
-      <div className="flex-1"><dt>任务状态</dt><dd className="mt-1 text-lg font-bold text-[var(--brand)]">{status}</dd></div>
+      <div className="flex-1 basis-full sm:basis-auto"><dt>任务状态</dt><dd className="mt-1 text-lg font-bold text-[var(--brand)]">{status}</dd></div>
       {!!s.seconds && <div className="flex-1"><dt>学习时间</dt><dd className="mt-1 text-base font-bold text-[var(--brand)]">{elapsed(s.seconds)}</dd></div>}
       {pupil.stats.accuracy != null && <div className="flex-1"><dt>正确率</dt><dd className="mt-1 text-lg font-bold text-[var(--brand)]">{fmtPct(pupil.stats.accuracy)}</dd></div>}
     </dl>
@@ -78,7 +97,9 @@ export function TaskPupilPage() {
         !s.wordDetails.some(w => w.correct || w.wrong || w.status === 'not_started') && <p>未开始</p>}
       {!s.wordDetails?.length && <p>{learn.every(i => i.completedAt) ? '已完成' : '未开始'}</p>}
       {states.map(([state, label, color]) => {
-        const words = s.wordDetails?.filter(w => w.status === state)
+        const words = s.wordDetails?.filter(w => w.status === state).map(w => ({
+          ...w, dictationWrong: dictationErrors.get(wordKey(w.text, w.meaning)) ?? 0,
+        }))
         if (!words?.length) return null
         return <section key={state} className="mt-4">
           <h3 className="mb-2 text-sm font-bold">{label} · {words.length} 词</h3>
@@ -88,7 +109,11 @@ export function TaskPupilPage() {
                 <b className={`rounded-md px-1.5 py-0.5 font-word ${color}`}>{w.text}</b>
                 <span className="text-sm text-ink-soft">{w.meaning}</span>
               </div>
-              {!!(w.correct || w.wrong) && <div className="mt-1 text-sm text-ink-soft">对 {w.correct}{w.wrong > 0 && <span className="text-[#963f29]"> · 错 {w.wrong}</span>}</div>}
+              {!!(w.correct || w.wrong || w.dictationWrong) && <div className="mt-1 text-sm text-ink-soft">
+                {!!(w.correct || w.wrong) && <>对 {w.correct}</>}
+                {w.wrong > 0 && <span className="text-[#963f29]"> · 错 {w.wrong}</span>}
+                {w.dictationWrong > 0 && <span className="text-[#963f29]">{(w.correct || w.wrong) ? ' · ' : ''}听写错 {w.dictationWrong}</span>}
+              </div>}
             </li>)}
           </ul>
         </section>
