@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -173,8 +174,10 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
 	}
 	// Aggregate awards and missing assignments separately so class memberships
 	// cannot multiply leaf counts. Match the eligibility of AddTaskRecipients.
+	now := s.now()
 	summaries, err := s.pool.Query(ctx, `WITH missing AS (
-  SELECT m.student_id,array_agg(t.id ORDER BY t.due_at,t.id) AS ids
+  SELECT m.student_id,array_agg(t.id ORDER BY t.due_at,t.id) AS ids,
+         array_agg(t.id) FILTER (WHERE t.weak_word_count IS NOT NULL) AS personal
   FROM learning_tasks t JOIN student_group_members m ON m.group_id=t.group_id
   WHERE t.teacher_id=$1 AND t.cancelled_at IS NULL AND NOT t.legacy AND t.due_at>$2
   -- A personal paper is deliberately omitted for an existing member with
@@ -183,23 +186,23 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
   AND NOT EXISTS (SELECT 1 FROM task_recipients r WHERE r.task_id=t.id AND r.student_id=m.student_id)
   GROUP BY m.student_id
  )
- SELECT s.id,count(a.student_id),coalesce(m.ids,'{}'::uuid[])
+ SELECT s.id,count(a.student_id),coalesce(m.ids,'{}'::uuid[]),m.personal
  FROM students s LEFT JOIN leaf_awards a ON a.student_id=s.id
  LEFT JOIN missing m ON m.student_id=s.id
- WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY s.id,m.ids`, mustTeacher(ctx), s.now())
+ WHERE s.teacher_id=$1 AND s.deleted_at IS NULL GROUP BY s.id,m.ids,m.personal`, mustTeacher(ctx), now)
 	if err != nil {
 		return nil, err
 	}
 	defer summaries.Close()
 	type summary struct {
-		leaves  int
-		missing []uuid.UUID
+		leaves            int
+		missing, personal []uuid.UUID
 	}
 	byStudent := map[uuid.UUID]*summary{}
 	for summaries.Next() {
 		var id uuid.UUID
 		var result summary
-		if err := summaries.Scan(&id, &result.leaves, &result.missing); err != nil {
+		if err := summaries.Scan(&id, &result.leaves, &result.missing, &result.personal); err != nil {
 			return nil, err
 		}
 		byStudent[id] = &result
@@ -207,10 +210,31 @@ func (s *Server) ListStudents(ctx context.Context, req api.ListStudentsRequestOb
 	if err := summaries.Err(); err != nil {
 		return nil, err
 	}
+	// Only later members with a missing personal task need a word lookup.
+	// Reuse the exact publication rule once per pupil, regardless of task count.
+	var late []uuid.UUID
+	for _, st := range rows {
+		if summary := byStudent[st.ID]; summary != nil && len(summary.personal) > 0 {
+			late = append(late, st.ID)
+		}
+	}
+	candidates, err := personalCandidates(ctx, s.q, late, now)
+	if err != nil {
+		return nil, err
+	}
 	out := api.StudentList{Items: []api.Student{}}
 	for _, r := range rows {
 		student := s.studentDTO(r, groups[r.ID], grants[r.ID])
 		if result := byStudent[r.ID]; result != nil {
+			if len(result.personal) > 0 {
+				books := map[string]bool{}
+				for _, g := range grants[r.ID] {
+					books[g.BookID] = true
+				}
+				if len(s.weakest(candidates[r.ID], r, books, 1, now)) == 0 {
+					result.missing = slices.DeleteFunc(result.missing, func(id uuid.UUID) bool { return slices.Contains(result.personal, id) })
+				}
+			}
 			student.Leaves = &result.leaves
 			student.MissingTaskIds = &result.missing
 		}

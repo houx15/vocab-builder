@@ -247,3 +247,27 @@ it('does not spend the server clock budget halfway through a quiet card', async 
     expect(post).toHaveBeenCalledTimes(1)
   } finally { vi.useRealTimers() }
 })
+
+it('settles a forbidden reading once and continues to the next unit', async () => {
+  const post = vi.spyOn(api, 'POST')
+    .mockResolvedValueOnce({ error: { code: 'forbidden', message: '没有权限访问。' }, response: new Response(null, { status: 403 }) } as never)
+    .mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) } as never)
+  await enqueueReading('first')
+  await enqueueReading('next')
+  await flushOutbox('s-a')
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(await listOutbox('s-a')).toMatchObject([{ state: 'failed', code: 'forbidden' }])
+})
+
+it('pauses expired CSRF until sign-in instead of losing work or repeating the request', async () => {
+  const post = vi.spyOn(api, 'POST').mockResolvedValueOnce({
+    error: { code: 'csrf_failed', message: '页面已过期。' }, response: new Response(null, { status: 403 }),
+  } as never).mockResolvedValue({ data: undefined, response: new Response(null, { status: 204 }) } as never)
+  await enqueueReading('expired')
+  await flushOutbox()
+  expect(post).toHaveBeenCalledOnce()
+  expect(await listOutbox('s-a')).toMatchObject([{ state: 'pending' }])
+  setStudent('s-a')
+  await flushOutbox()
+  expect(await listOutbox('s-a')).toHaveLength(0)
+})

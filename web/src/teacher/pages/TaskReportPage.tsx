@@ -371,7 +371,7 @@ async function renderCheckinReportPng({ displayName, subtitle, sproutSrc, stats:
   const HEADER_H = 264
   const perRow = summaryStats.length > 4 ? Math.ceil(summaryStats.length / 2) : summaryStats.length
   const KPI_H = summaryStats.length > 0 ? Math.ceil(summaryStats.length / perRow) * 128 : 0
-  const SHEET_H = INNER_PAD * 2 + KPI_H + (KPI_H > 0 && wordBlockH > 0 ? 28 : 0) + wordBlockH
+  const SHEET_H = !KPI_H && !wordBlockH ? 0 : INNER_PAD * 2 + KPI_H + (KPI_H > 0 && wordBlockH > 0 ? 28 : 0) + wordBlockH
   const FOOTER_H = 112
   const H = Math.max(760, HEADER_H + SHEET_H + FOOTER_H)
 
@@ -425,7 +425,7 @@ async function renderCheckinReportPng({ displayName, subtitle, sproutSrc, stats:
   }
 
   // Main white sheet
-  rr(SHEET_X, HEADER_H, SHEET_W, SHEET_H, 34, '#fffdf8', '#e4ddcc')
+  if (SHEET_H) rr(SHEET_X, HEADER_H, SHEET_W, SHEET_H, 34, '#fffdf8', '#e4ddcc')
 
   let curY = HEADER_H + INNER_PAD
 

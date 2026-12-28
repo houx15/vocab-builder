@@ -182,6 +182,14 @@ func TestSkippedPersonalIsNotMissing(t *testing.T) {
 	}
 	e.setNow(e.clock().Add(time.Minute))
 	for _, x := range w.t1.get(v1 + "students").body["items"].([]any) {
+		if row := x.(map[string]any); row["id"] == late && len(row["missingTaskIds"].([]any)) != 0 {
+			t.Error("a late arrival without candidates cannot receive the personal task")
+		}
+	}
+	if _, err := e.pool.Exec(t.Context(), "INSERT INTO word_states(student_id,unit_id,word_id,needs_relearn) VALUES($1,$2,$3,true)", late, unitID, unitID+"-w001"); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range w.t1.get(v1 + "students").body["items"].([]any) {
 		row := x.(map[string]any)
 		missing, _ := row["missingTaskIds"].([]any)
 		if row["id"] == late {

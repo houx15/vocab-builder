@@ -92,3 +92,21 @@ it('saves a part ending between heartbeats before draining the clock', () => {
     expect(times).toEqual([700])
   } finally { stop(); vi.useRealTimers() }
 })
+
+it('dates the first slice after sleep from the resumed wall clock', () => {
+  vi.useFakeTimers()
+  const record = vi.fn()
+  const stop = observeActivity(record)
+  try {
+    document.dispatchEvent(new Event('pointerdown'))
+    vi.advanceTimersByTime(800)
+    document.dispatchEvent(new Event('freeze'))
+    vi.setSystemTime(Date.now() + 8 * 3600000)
+    document.dispatchEvent(new Event('resume'))
+    const start = Date.now()
+    document.dispatchEvent(new Event('pointerdown'))
+    vi.advanceTimersByTime(950)
+    stop()
+    expect(record).toHaveBeenLastCalledWith(start, start + 950)
+  } finally { stop(); vi.useRealTimers() }
+})

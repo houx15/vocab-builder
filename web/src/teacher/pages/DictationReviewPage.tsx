@@ -1,3 +1,4 @@
+import { SheetPrint } from '../SheetPrint'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { findSheet, type Layout } from '../sheetGeometry'
@@ -8,6 +9,15 @@ import { type Dictation, type Verdict } from '../dictation'
 import { LoadError, Modal, Panel, Spinner, TButton } from '../ui'
 
 const right: Verdict = { spelling: 'correct', pos: 'correct', meaning: 'correct' }
+function fillRemaining(v: Verdict): Verdict {
+  if (v.spelling === 'wrong' || v.spelling === 'blank') return v
+  return {
+    spelling: 'correct',
+    pos: v.pos === 'unclear' ? 'correct' : v.pos,
+    meaning: v.meaning === 'unclear' ? 'correct' : v.meaning,
+  }
+}
+
 const waiting: Verdict = { spelling: 'unclear', pos: 'unclear', meaning: 'unclear' }
 
 export function DictationReviewPage() {
@@ -131,7 +141,7 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
       setBusy(false)
     }
   }
-  if (work.status === 'assigned') return <p>未交卷</p>
+  if (work.status === 'assigned') return <div className="flex flex-wrap items-center gap-2">未交卷 <SheetPrint count={words.length} /></div>
   function toggle(i: number, field: keyof Verdict) {
     const current = marks[i][field]
     const value = current === 'unclear' || current === 'correct' ? 'wrong' : 'correct'
@@ -197,20 +207,13 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
           {!!remaining && `${work.automatic ? '待复核' : '待批改'} ${remaining} 词`}
         </strong>
         <div className="flex flex-wrap gap-2">
-          {marks.some((v) => v.spelling === 'unclear' || v.pos === 'unclear' || v.meaning === 'unclear') && (
+          <SheetPrint count={words.length} />
+          {marks.some((v) => v.spelling === 'unclear' || (v.spelling === 'correct' && (v.pos === 'unclear' || v.meaning === 'unclear'))) && (
             <button
               disabled={disabled}
               className="y-btn y-btn-primary"
               style={{ minHeight: 44 }}
-              onClick={() =>
-                void save(
-                  marks.map((v) => ({
-                    spelling: v.spelling === 'unclear' ? 'correct' : v.spelling,
-                    pos: v.pos === 'unclear' ? 'correct' : v.pos,
-                    meaning: v.meaning === 'unclear' ? 'correct' : v.meaning,
-                  })),
-                )
-              }
+              onClick={() => void save(marks.map(fillRemaining))}
             >
               {scored.length ? '其余全对' : '整卷全对'}
             </button>

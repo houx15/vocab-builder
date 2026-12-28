@@ -1,3 +1,4 @@
+import { SheetPrintMenu } from '../SheetPrint'
 import { serverNow } from '../../lib/serverClock'
 import { DateField } from '../DateField'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -856,13 +857,16 @@ function UnitTaskComposer({
                   <span>语速：{PACE_LABEL[pace]}</span>
                   <span>顺序：{shuffle ? '乱序' : '按序'}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowDictOpts((v) => !v)}
-                  className="font-semibold text-[var(--brand)] hover:underline"
-                >
-                  {showDictOpts ? '收起' : '微调'}
-                </button>
+                <div className="ml-auto flex items-center gap-3">
+                  <SheetPrintMenu groups={selectedUnitMetas.map((u) => ({ label: u.unit.title, count: u.wordCount }))} />
+                  <button
+                    type="button"
+                    onClick={() => setShowDictOpts((v) => !v)}
+                    className="font-semibold text-[var(--brand)] hover:underline"
+                  >
+                    {showDictOpts ? '收起' : '微调'}
+                  </button>
+                </div>
               </div>
               {showDictOpts && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-4 border-t border-[var(--line)] pt-2.5">
@@ -1372,6 +1376,9 @@ function WeakDictationFlow({
               />
               打乱词序
             </label>
+            <div className="ml-auto">
+              <SheetPrintMenu groups={withWords.map((item) => ({ label: item.name, count: item.words.length }))} />
+            </div>
           </div>
         </section>
       </div>

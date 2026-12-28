@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
@@ -57,8 +58,13 @@ func mergePosition(prior []byte, stamp *time.Time, body *api.UnitProgressUpdate)
 	if v, ok := body.Position["reading"]; ok {
 		cur, prev := cursor(v), cursor(old["reading"])
 		if cur.Key != "" && cur.Key == prev.Key && cur.Total == prev.Total {
+			// A real play on either device supersedes a silent fallback.
+			silent := unionIndices(cur.Total, prev.Silent, cur.Silent)
+			cur.Silent = slices.DeleteFunc(silent, func(i int) bool {
+				return slices.Contains(prev.Read, i) && !slices.Contains(prev.Silent, i) ||
+					slices.Contains(cur.Read, i) && !slices.Contains(cur.Silent, i)
+			})
 			cur.Read = unionIndices(cur.Total, prev.Read, cur.Read)
-			cur.Silent = unionIndices(cur.Total, prev.Silent, cur.Silent)
 			cur.Voiced = unionIndices(cur.Total, prev.Voiced, cur.Voiced)
 			cur.Marked = unionIndices(cur.Total, prev.Marked, cur.Marked)
 			old["reading"] = cur
