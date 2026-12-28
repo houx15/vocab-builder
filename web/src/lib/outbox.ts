@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { photoBase64 } from '../dictation/photo'
 import { api, ApiFailure, call, type Schemas } from './api'
 import { uuid } from './rng'
-import { useSession } from './session'
+import { forgetStudent, useSession } from './session'
 import type { Attempt } from './types'
 
 export const STORAGE_WARNING = '这台设备存不下，联网交上后再离开'
@@ -234,6 +234,7 @@ export function setBatchMax(n: number) { batchMax = n }
 const currentOwner = () => owner() ?? attemptOwner
 
 async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' | 'rejected' | 'retry'> {
+  const session = useSession.getState().student
   const headers = { 'X-Pupil-ID': e.studentId }
   const result = waiting.get(e.version) ?? {}
   try {
@@ -303,6 +304,11 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
     result.confirmed = true
     return 'delivered'
   } catch (err) {
+    // A stale session needs a fresh login. Keep its work, but never end a newer session.
+    if (err instanceof ApiFailure && err.status === 403 && err.code === 'csrf_failed') {
+      if (session?.id === e.studentId && useSession.getState().student === session) forgetStudent()
+      return 'retry'
+    }
     if (e.kind === 'study_time') {
       if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 || [401,408,429].includes(err.status) || err.code === 'account_changed') return 'retry'
       // A permanent refusal only condemns a single isolated slice.
@@ -315,7 +321,7 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
       return 'rejected'
     }
     if (!(err instanceof ApiFailure) || err.status < 400 || err.status >= 500 ||
-      [401,403,408,429].includes(err.status) || err.code === 'account_changed') return 'retry'
+      [401,408,429].includes(err.status) || err.code === 'account_changed') return 'retry'
     result.error = err
     await settle(e, err)
     return 'rejected'

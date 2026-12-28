@@ -152,7 +152,11 @@ it('sends one played turn for grouped fragments and none for silent completion',
     const p = useReadingProgress('unit', ids, 'task')
     return createElement('button', { disabled: !p.ready, onClick: () => {
       if (!p.done.size) p.markDone(['a', 'b'], false, { total: 2, page: 4 })
-      else p.markDone(['c'], true)
+      else if (p.done.size < 3) p.markDone(['c'], true)
+      else {
+        p.markDone(['a', 'b'], false, { total: 2, page: 4 })
+        p.markDone(['c'], false, { total: 2, page: 5 })
+      }
     } }, '模拟')
   }
   const { getByRole } = render(createElement(Probe))
@@ -163,6 +167,11 @@ it('sends one played turn for grouped fragments and none for silent completion',
   expect(save.mock.calls[0][2].playedTurn).toEqual({ id: 'a', total: 2, page: 4 })
   expect(save.mock.calls[1][2].playedTurn).toBeUndefined()
   expect(save.mock.calls[1][2].readingComplete).toBe(true)
+  fireEvent.click(button)
+  fireEvent.click(button)
+  expect(save).toHaveBeenCalledTimes(3)
+  expect(save.mock.calls[2][2].playedTurn?.id).toBe('c')
+  expect(save.mock.calls[2][2].position.reading).toMatchObject({ silent: [] })
 })
 
 it('requires more voiced frames for longer sentences', () => {

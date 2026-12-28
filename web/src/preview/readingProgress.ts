@@ -45,7 +45,8 @@ export function readingState(student: string, unit: string, ids: string[], remot
   const marks = (keyName: 'voiced' | 'marked') => new Set([remote, local]
     .flatMap(item => valid(item, key) ? item[keyName] ?? [] : [])
     .filter(i => all.has(i)).map(i => ids[i]))
-  const silent = [remote, local].flatMap(item => valid(item, key) ? item.silent ?? [] : [])
+  const silent = [...all].filter(i => [remote, local].every(item =>
+    !valid(item, key) || !item.read.includes(i) || item.silent?.includes(i)))
   return {
     voiced: marks('voiced'), marked: marks('marked'),
     silent: new Set(silent.map(i => ids[i])),
@@ -93,8 +94,11 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
         if (e.kind !== 'progress' || e.unitId !== unit || (e.taskId ?? null) !== (taskId ?? null)) continue
         const r = e.body.position.reading
         if (!valid(r, key)) continue
-        for (const i of r.read) if (ids[i]) state.done.add(ids[i])
-        for (const i of r.silent ?? []) if (ids[i]) state.silent.add(ids[i])
+        for (const i of r.read) if (ids[i]) {
+          if (!r.silent?.includes(i)) state.silent.delete(ids[i])
+          else if (!state.done.has(ids[i])) state.silent.add(ids[i])
+          state.done.add(ids[i])
+        }
         for (const i of r.voiced ?? []) if (ids[i]) state.voiced.add(ids[i])
         for (const i of r.marked ?? []) if (ids[i]) state.marked.add(ids[i])
         pending ||= !!e.body.readingComplete
@@ -139,12 +143,18 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
     if (parts.some(id => !ids.includes(id))) return
     const next = new Set([...latest.current, ...parts])
     const played = !withoutAudio ? { id: parts[0], total: turn?.total ?? ids.length, page: turn?.page } : undefined
+    const upgraded = played && parts.some(id => silent.current.has(id))
+    if (played) parts.forEach(id => silent.current.delete(id))
     if (next.size === latest.current.size) {
       // A previously silent turn may eventually play. Never turn a replay into a second completion.
-      if (played) void save(latest.current, false, played)
+      if (upgraded) {
+        latest.current = next
+        setDone(next)
+        void save(next, false, played)
+      }
       return
     }
-    if (withoutAudio) parts.forEach(id => silent.current.add(id))
+    if (withoutAudio) parts.forEach(id => { if (!latest.current.has(id)) silent.current.add(id) })
     latest.current = next
     setDone(next)
     if (auto && next.size === ids.length) {

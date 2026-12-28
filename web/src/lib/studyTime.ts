@@ -20,7 +20,7 @@ export function observeActivity(record: (start: number, end: number) => void, dr
   let cursor = -1
   let last = -1
   let pulse = performance.now()
-  const origin = Date.now() - performance.now()
+  let origin = Date.now() - pulse
   function commit(end: number) {
     if (cursor < 0 || end <= cursor) return
     const a = Math.round(origin + cursor)
@@ -46,6 +46,9 @@ export function observeActivity(record: (start: number, end: number) => void, dr
       commit(Math.min(pulse, last + 2000))
       cursor = last = -1
     }
+    // The monotonic clock can pause overnight. Date resumed slices from
+    // wall time again, while always measuring their length monotonically.
+    if (cursor < 0 || Math.abs(Date.now() - (origin + now)) > 4500) origin = Date.now() - now
     pulse = now
   }
   function flush() {
