@@ -265,6 +265,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
   })
 
   it.each([
+    ['empty', 0, 0, null, '模拟同学'],
     ['normal', 7, 8, 600, '模拟同学'],
     ['many', 5, 40, 600, '模拟同学'],
     ['new only', 0, 15, 600, '模拟同学'],
@@ -283,12 +284,13 @@ describe('Round-2 picture-notes & decisions invariants', () => {
         readings: scenario === 'normal' ? [{ heard: 10, aloud: 4, manual: 2 }] : [],
         reviewed: 3, readUnits: 1, dictationAccuracy: scenario === 'waiting' ? undefined : 82.5, dictationTotal: scenario === 'waiting' ? 0 : 40 },
     }
+    if (scenario === 'empty') Object.assign(recipient.summary, { reviewed: 0, readUnits: 0, dictationAccuracy: undefined, dictationTotal: 0 })
     vi.mocked(data.useTaskReport).mockReturnValue(ok({ id: 't', recipients: [recipient] }) as unknown as ReturnType<typeof data.useTaskReport>)
     vi.mocked(data.useStudents).mockReturnValue(ok({ items: [] }))
     vi.mocked(data.useContentIndex).mockReturnValue(ok({ schemaVersion: '1.0', textbook: { id: 'tb', name: '示例' }, units: [] }))
     const drawn: string[] = []
     vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:test' } })
-    const ctx = new Proxy({ measureText: () => ({ width: 40 }), fillText: (text: string) => drawn.push(text) }, {
+    const ctx = new Proxy({ roundRect: vi.fn(), measureText: () => ({ width: 40 }), fillText: (text: string) => drawn.push(text) }, {
       get: (target, k) => Reflect.get(target, k) ?? (() => {}),
     })
     const draw = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
@@ -302,9 +304,9 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       const card = screen.getByTestId('report-card-preview')
       expect(card.textContent).toContain(name)
       if (scenario === 'waiting') expect(card.textContent).toContain('听写待批改')
-      else expect(card.textContent).toContain('听写正确率 · 已判 40 词83%')
+      else if (scenario !== 'empty') expect(card.textContent).toContain('听写正确率 · 已判 40 词83%')
       if (scenario === 'partial') expect(card.textContent).toContain('部分待批改')
-      expect(card.textContent).toContain(scenario === 'normal' ? '点读10 句' : '点读1 个单元')
+      if (scenario !== 'empty') expect(card.textContent).toContain(scenario === 'normal' ? '点读10 句' : '点读1 个单元')
       expect(card.textContent?.includes('跟读4 句')).toBe(scenario === 'normal')
       expect(card.textContent?.includes('巩固中')).toBe(scenario === 'normal')
       expect(card.textContent?.includes('分钟')).toBe(seconds !== null)
@@ -323,6 +325,7 @@ describe('Round-2 picture-notes & decisions invariants', () => {
       expect(draw).toHaveBeenCalledTimes(1)
       expect(encode).toHaveBeenCalledTimes(1)
       expect(drawn.join('')).toBe(card.textContent)
+      if (scenario === 'empty') expect(ctx.roundRect).not.toHaveBeenCalledWith(48, 264, 984, 72, 34)
     } finally {
       vi.unstubAllGlobals()
       draw.mockRestore()
