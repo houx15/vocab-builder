@@ -72,6 +72,22 @@ func (s *Server) weakest(rows []db.DictationCandidatesRow, student db.Student, g
 	return out
 }
 
+func personalCandidates(ctx context.Context, q *db.Queries, ids []uuid.UUID, now time.Time) (map[uuid.UUID][]db.DictationCandidatesRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.DictationCandidates(ctx, db.DictationCandidatesParams{StudentIds: ids, MistakesSince: now.AddDate(0, 0, -30), Cooldown: now.AddDate(0, 0, -7)})
+	if err != nil {
+		return nil, err
+	}
+	byStudent := map[uuid.UUID][]db.DictationCandidatesRow{}
+	for _, r := range rows {
+		id := r.WordState.StudentID
+		byStudent[id] = append(byStudent[id], r)
+	}
+	return byStudent, nil
+}
+
 func (s *Server) personalPapers(ctx context.Context, tx pgx.Tx, students []db.Student, b api.PersonalInput, now time.Time) (api.PersonalResult, error) {
 	var out api.PersonalResult
 	q := db.New(tx)
@@ -90,14 +106,9 @@ func (s *Server) personalPapers(ctx context.Context, tx pgx.Tx, students []db.St
 	for _, st := range students {
 		ids = append(ids, st.ID)
 	}
-	rows, err := q.DictationCandidates(ctx, db.DictationCandidatesParams{StudentIds: ids, MistakesSince: now.AddDate(0, 0, -30), Cooldown: now.AddDate(0, 0, -7)})
+	byStudent, err := personalCandidates(ctx, q, ids, now)
 	if err != nil {
 		return out, err
-	}
-	byStudent := map[uuid.UUID][]db.DictationCandidatesRow{}
-	for _, r := range rows {
-		id := r.WordState.StudentID
-		byStudent[id] = append(byStudent[id], r)
 	}
 	slices.SortFunc(students, func(a, b db.Student) int { return bytes.Compare(a.ID[:], b.ID[:]) })
 	versions := map[string]string{}
