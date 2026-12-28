@@ -1,3 +1,4 @@
+import { SheetPrint } from '../SheetPrint'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { findSheet, type Layout } from '../sheetGeometry'
@@ -131,7 +132,7 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
       setBusy(false)
     }
   }
-  if (work.status === 'assigned') return <p>未交卷</p>
+  if (work.status === 'assigned') return <div className="flex flex-wrap items-center gap-2">未交卷 <SheetPrint count={words.length} /></div>
   function toggle(i: number, field: keyof Verdict) {
     const current = marks[i][field]
     const value = current === 'unclear' || current === 'correct' ? 'wrong' : 'correct'
@@ -197,6 +198,7 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
           {!!remaining && `${work.automatic ? '待复核' : '待批改'} ${remaining} 词`}
         </strong>
         <div className="flex flex-wrap gap-2">
+          <SheetPrint count={words.length} />
           {marks.some((v) => v.spelling === 'unclear' || v.pos === 'unclear' || v.meaning === 'unclear') && (
             <button
               disabled={disabled}

@@ -1,3 +1,4 @@
+import { SheetPrint } from '../SheetPrint'
 import { serverNow } from '../../lib/serverClock'
 import { DateField } from '../DateField'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -853,6 +854,7 @@ function UnitTaskComposer({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-soft)]">
                 <div className="flex flex-wrap items-center gap-3 tabular-nums">
                   <span>听写：全部 {totalWords} 词</span>
+                  {selectedUnitMetas.length === 1 && <SheetPrint count={totalWords} />}
                   <span>语速：{PACE_LABEL[pace]}</span>
                   <span>顺序：{shuffle ? '乱序' : '按序'}</span>
                 </div>
@@ -987,6 +989,7 @@ function UnitTaskComposer({
                     {orderedModules.map((m) => (
                       <ModuleChip key={m} module={m} />
                     ))}
+                    {modules.has('dictate') && selectedUnitMetas.length > 1 && <SheetPrint count={u.wordCount} />}
                   </div>
                   <div className="mt-2.5 flex items-center justify-between border-t border-[var(--line)] pt-2 text-xs text-[var(--ink-muted)] tabular-nums">
                     <span>
@@ -1402,6 +1405,7 @@ function WeakDictationFlow({
                 <div key={item.studentId} className="rounded-xl border border-[var(--line)] bg-[#faf7ef] px-3 py-2.5">
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <b className="text-ink">{item.name}</b>
+                    <SheetPrint count={item.words.length} />
                     <span className="text-[var(--ink-soft)] tabular-nums">
                       {item.words.length < count
                           ? `${item.words.length} 词（不足 ${count} 词）`

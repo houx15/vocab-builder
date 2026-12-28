@@ -437,11 +437,18 @@ function CountdownRing({ value }: { value: number }) {
 
 /** /dictation/sheet?n=20 — a blank numbered sheet (design §4.1), printed from the browser. */
 export function DictationSheetPage() {
-  const n = Math.min(50, Math.max(1, Math.floor(Number(new URLSearchParams(location.search).get('n')) || 20)))
+  const params = new URLSearchParams(location.search)
+  const n = Math.min(50, Math.max(1, Math.floor(Number(params.get('n')) || 20)))
+  const back = <><Icon name="arrow-left" size={18} />返回</>
   return (
     <div className="dictation-sheet">
       <div className="sheet-actions print:hidden">
-        <ReturnLink className="btn bg-white px-5"><Icon name="arrow-left" size={18} />返回</ReturnLink>
+        {params.get('teacher') === '1' ? (
+          <button type="button" className="btn bg-white px-5" onClick={() => {
+            if (history.length === 1) window.close()
+            else location.assign('/teacher/data')
+          }}>{back}</button>
+        ) : <ReturnLink className="btn bg-white px-5">{back}</ReturnLink>}
         <button type="button" className="btn bg-grass text-white px-6" onClick={() => window.print()}>打印</button>
       </div>
       <h1>听写 <span>日期 ________</span></h1>

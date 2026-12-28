@@ -161,6 +161,7 @@
 .dictation-sheet td:nth-child(2) { width: 38%; }
 .dictation-sheet td:nth-child(3) { width: 12%; }
 .sheet-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.sheet-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .sheet-note { margin-bottom: 10px; font-size: .9rem; }
 .sheet-frame { position: relative; padding: 22px; }
 .sheet-corner { position: absolute; width: 16px; height: 16px; background: #000; print-color-adjust: exact; }
