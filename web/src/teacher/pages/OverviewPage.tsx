@@ -199,7 +199,6 @@ export function OverviewPage() {
         open={queueOpen}
         onClose={() => setQueueOpen(false)}
         title="听写批改队列"
-        subtitle="包含单元听写、错词重听与个性化听写"
       >
         <div className="mb-3 flex items-center justify-between gap-2">
           <Segmented<'submitted' | 'published'>

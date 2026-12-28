@@ -95,3 +95,15 @@ it('marks spelling on the photo without guessing other fields, ignores a pan and
   await waitFor(() => expect(screen.getByLabelText('第 1 题释义').textContent).toContain('✓'))
   expect(screen.getByLabelText('第 1 题词性').textContent).toContain('✓')
 })
+
+it('leaves all fields of misspelt and blank rows alone when marking the rest', async () => {
+  const verdicts = ['wrong', 'blank', 'correct', 'unclear'].map(spelling => ({ spelling, pos: 'unclear', meaning: 'unclear' }))
+  const paper = { id: 'x', words: verdicts.map(() => ({ text: 'sample' })), verdicts, revision: '0', comment: '', status: 'submitted' }
+  vi.spyOn(api, 'GET').mockResolvedValue({ data: paper, response: new Response() } as never)
+  const post = vi.spyOn(api, 'POST').mockResolvedValue({ data: paper, response: new Response() } as never)
+  render(<MemoryRouter><Paper id="x" /></MemoryRouter>)
+  fireEvent.click(await screen.findByText('其余全对'))
+  const right = { spelling: 'correct', pos: 'correct', meaning: 'correct' }
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/dictations/{id}/publish',
+    expect.objectContaining({ body: expect.objectContaining({ verdicts: [...verdicts.slice(0, 2), right, right] }) })))
+})

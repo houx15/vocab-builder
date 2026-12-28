@@ -9,6 +9,15 @@ import { type Dictation, type Verdict } from '../dictation'
 import { LoadError, Modal, Panel, Spinner, TButton } from '../ui'
 
 const right: Verdict = { spelling: 'correct', pos: 'correct', meaning: 'correct' }
+function fillRemaining(v: Verdict): Verdict {
+  if (v.spelling === 'wrong' || v.spelling === 'blank') return v
+  return {
+    spelling: 'correct',
+    pos: v.pos === 'unclear' ? 'correct' : v.pos,
+    meaning: v.meaning === 'unclear' ? 'correct' : v.meaning,
+  }
+}
+
 const waiting: Verdict = { spelling: 'unclear', pos: 'unclear', meaning: 'unclear' }
 
 export function DictationReviewPage() {
@@ -199,20 +208,12 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
         </strong>
         <div className="flex flex-wrap gap-2">
           <SheetPrint count={words.length} />
-          {marks.some((v) => v.spelling === 'unclear' || v.pos === 'unclear' || v.meaning === 'unclear') && (
+          {marks.some((v) => v.spelling === 'unclear' || (v.spelling === 'correct' && (v.pos === 'unclear' || v.meaning === 'unclear'))) && (
             <button
               disabled={disabled}
               className="y-btn y-btn-primary"
               style={{ minHeight: 44 }}
-              onClick={() =>
-                void save(
-                  marks.map((v) => ({
-                    spelling: v.spelling === 'unclear' ? 'correct' : v.spelling,
-                    pos: v.pos === 'unclear' ? 'correct' : v.pos,
-                    meaning: v.meaning === 'unclear' ? 'correct' : v.meaning,
-                  })),
-                )
-              }
+              onClick={() => void save(marks.map(fillRemaining))}
             >
               {scored.length ? '其余全对' : '整卷全对'}
             </button>
