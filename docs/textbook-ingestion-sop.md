@@ -141,6 +141,6 @@ pipeline/.venv/bin/python -m vocab_pipeline.publish_preview \
 
 新单词先由两人独立逐词写出拆法和每段音标。双方交稿之前不看对方的表。核对教材录音、印刷音标和 CMUdict 的音节数。意见相同且读音相符才能收入私有核定表。分歧、缩略语、静音字母和弱读另记理由，由编辑确认。禁止直接采用自动断词结果。教材、词表、录音和词典文件都留在版本库外。
 
-核定表为 UTF-8 CSV，列为 word、split、sounds、dictionary、note。分段用 |，逐段拼回原词。双写辅音在两段各自发声，整词合并。弱读词尾的音标、色标及共享录音统一为短音。拼写练习仍使用原拼写格，拆读练习单独使用 readingChunks。
+核定表为 UTF-8 CSV，列为 word、split、sounds、dictionary、note 和可选的 pos。相同拼写有多种读法时，每种词性各列一行，找不到对应词性就停下核对。分段用 |，逐段拼回原词。双写辅音在两段各自发声，整词合并。弱读词尾的音标、色标及共享录音统一为短音。拼写练习仍使用原拼写格，拆读练习单独使用 readingChunks。
 
 运行 python -m vocab_pipeline.stage_readings --base "$CONTENT" --table "$TABLE" --dictionary "$CMU" --output "$DELTA"。输出仅含增量，叠到原内容后以相同参数和 --verify 检查最终目录。核对新音频逐条可解码，音频先发布，索引最后发布。任一缺词、未核定拆法、字母缺失、读音或音频引用错误都不得发布。--replace-pilot 只在获得完整第一单元的发布许可、检查旧单元学习记录后指定，默认保留旧单元。
