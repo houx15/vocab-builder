@@ -1,0 +1,51 @@
+import unittest
+from copy import deepcopy
+
+from vocab_pipeline.checked_readings import Reading, check_word, compile_word, parts
+from vocab_pipeline.reading_speech import Speech
+
+
+class CheckedReadingTest(unittest.TestCase):
+    def setUp(self):
+        self.table = {"bunny": Reading(("bun", "ny"), ("bʌn", "nɪ"))}
+        self.speech = Speech({}, {})
+        self.word = {"text": "bunny", "ipa": "/bʌniː/", "phonics": [
+            dict(grapheme=g, phoneme=p, type=t) for g, p, t in [
+                ("b", "b", "consonant"), ("u", "ʌ", "short_vowel"),
+                ("nn", "n", "consonant_digraph"), ("y", "iː", "long_vowel")]],
+            "readingChunks": []}
+
+    def test_gate(self):
+        with self.assertRaises(ValueError):
+            check_word(self.word, self.table, self.speech)
+        compile_word(self.word, self.table, self.speech)
+        self.assertEqual(self.word["ipa"], "/bʌnɪ/")
+        self.assertEqual(self.word["phonics"][-1]["type"], "short_vowel")
+        self.assertEqual(self.word["readingChunks"][1]["blocks"][0]["phoneme"], "n")
+        for key, bad in [("audio", "old.mp3"), ("text", "y"), ("ipa", "ɪ")]:
+            changed = deepcopy(self.word)
+            changed["readingChunks"][1][key] = bad
+            with self.assertRaises(ValueError):
+                check_word(changed, self.table, self.speech)
+        for key, bad in [("phoneme", "iː"), ("grapheme", "z"), ("type", "long_vowel")]:
+            changed = deepcopy(self.word)
+            changed["readingChunks"][1]["blocks"][-1][key] = bad
+            with self.assertRaises(ValueError):
+                check_word(changed, self.table, self.speech)
+
+    def test_invalid_sources(self):
+        for text, chunks, sounds in [
+            ("bunny", ("bu", "ny"), ("bʌ", "nɪ")),
+            ("bunny", ("bun", "ny"), ("bʌn", "ɪ")),
+            ("bunny", ("bun", "ny"), ("bʌn", "niː")),
+            ("bunny", ("bun", "ny"), ("bʌn", "n")),
+            ("bunny", ("bun", "ny"), ("bʌn", "nɪə")),
+            ("rocket", ("roc", "ket"), ("rɑː", "kɪt")),
+            ("rocket", ("rocket",), ("rɑːk",)),
+        ]:
+            with self.subTest(chunks=chunks, sounds=sounds), self.assertRaises(ValueError):
+                Reading(chunks, sounds).check(text, {2})
+
+    def test_spaces_are_not_read_alone(self):
+        self.assertEqual(parts("bunny / bunny!", self.table),
+                         [["bun", "bʌn"], ["ny / ", "nɪ"], ["bun", "bʌn"], ["ny!", "nɪ"]])

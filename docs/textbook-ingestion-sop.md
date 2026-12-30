@@ -136,3 +136,11 @@ pipeline/.venv/bin/python -m vocab_pipeline.publish_preview \
 在 pipeline 目录用 `python -m vocab_pipeline.dialogue <reader.json> <work/ocr-pages>` 查漏。输出为印刷页码及候选 OCR 行号。词汇标签不算对话。该检查以发言人和标点筛选，仍须看原图排除填空、标题、听力附录并找出漏识别的框。
 
 在私有 `editorial/release.json` 的 `dialogues` 数组中，每段独立对话填一项 `{page, turns}`。每轮按对话顺序填 `locator`（同 readings.tsv 的 OCR 行号）、原始 `ocr`、复核后的 `text`、`speaker`、`zh`。同一页的两段对话分开，纯空框不配音。只在末尾追加，保持原有进度索引。用 reader_release 从原 reader 编译，先不加 --synthesize 核对缓存。按原有整轮、分句两级检验，再发布对应的预览资源和清单。
+
+## 拆读表和发布检查
+
+新单词先由两人独立逐词写出拆法和每段音标。双方交稿之前不看对方的表。核对教材录音、印刷音标和 CMUdict 的音节数。意见相同且读音相符才能收入私有核定表。分歧、缩略语、静音字母和弱读另记理由，由编辑确认。禁止直接采用自动断词结果。教材、词表、录音和词典文件都留在版本库外。
+
+核定表为 UTF-8 CSV，列为 word、split、sounds、dictionary、note。分段用 |，逐段拼回原词。双写辅音在两段各自发声，整词合并。弱读词尾的音标、色标及共享录音统一为短音。拼写练习仍使用原拼写格，拆读练习单独使用 readingChunks。
+
+运行 python -m vocab_pipeline.stage_readings --base "$CONTENT" --table "$TABLE" --dictionary "$CMU" --output "$DELTA"。输出仅含增量，叠到原内容后以相同参数和 --verify 检查最终目录。核对新音频逐条可解码，音频先发布，索引最后发布。任一缺词、未核定拆法、字母缺失、读音或音频引用错误都不得发布。--replace-pilot 只在获得完整第一单元的发布许可、检查旧单元学习记录后指定，默认保留旧单元。
