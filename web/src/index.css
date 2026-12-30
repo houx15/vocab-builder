@@ -219,7 +219,6 @@ textarea {
 
   .lesson-top + main > :is([data-stage="S1"], [data-stage="S2"], [data-stage="S3"], [data-stage="S4"]) {
     margin-block: auto;
-    zoom: 1.06;
   }
   .lesson-top + main > [data-stage="S5"] { padding-bottom: 8px; }
   [data-stage="T2"] > div, :is([data-stage="T4-order"], [data-stage="T4-roleplay"]) > div {
@@ -321,6 +320,28 @@ textarea {
   .lesson-top + main :is([data-stage="T4-order"], [data-stage="T4-roleplay"]) > div { height: auto; }
 }
 @media (min-width: 761px) and (max-height: 715px) {
-  .lesson-top + main > [data-stage="S5"] { zoom: .88; }
-  .lesson-top + main > :is([data-stage="GQ"], [data-stage="UQ"], [data-stage="S6"], [data-stage="T2"]) { zoom: .94; }
+  .lesson-top + main { padding-block: 6px 16px; }
+  .lesson-top + main [data-testid="mc"] { gap: 12px; }
+  .lesson-top + main [data-testid="mc"] > .sticker { min-height: 132px; padding-block: 10px; gap: 6px; }
+  .lesson-top + main [data-testid="mc"] > .grid { gap: 10px; }
+  .lesson-top + main [data-testid="mc"] > .grid button { min-height: 92px; padding-block: 6px; }
+  .lesson-top + main [data-testid="mc"] > .grid img { width: 82px; height: 82px; }
+  .lesson-top + main :is([data-stage="S3"], [data-stage="S4"]) {
+    .gap-8, .gap-5.flex-col { gap: 8px; }
+    .sticker { padding-block: 10px; gap: 8px; }
+    .sticker img { max-height: 64px; object-fit: contain; }
+    .flex-wrap.justify-center:not(.items-end) { min-height: 92px; }
+  }
+  .lesson-top + main [data-testid="s6"] { gap: 12px; }
+  .lesson-top + main [data-testid="s6"] .sticker { padding-block: 22px; }
+  .lesson-top + main [data-stage="T2"] .flex-col.gap-4 { gap: 6px; }
+  .lesson-top + main [data-stage="T2"] .min-h-\[120px\] { min-height: 100px; }
+  .lesson-top + main [data-stage="S5"] > div { gap: 8px; }
+  .lesson-top + main [data-stage="S5"] .sticker { padding-block: 8px; gap: 4px; }
+  .lesson-top + main [data-stage="S5"] .sticker > .min-h-\[60px\] { min-height: 38px; }
+  .lesson-top + main [data-stage="S5"] .spell-answer { min-height: 62px; font-size: 44px; }
+  .lesson-top + main [data-stage="S5"] .letter-keyboard button { height: 49px; min-height: 46px; }
+  .lesson-top + main [data-stage="GQ"] [style*="perspective"],
+  .lesson-top + main [data-stage="GQ"] [style*="perspective"] > div { min-height: 294px; }
+  .lesson-top + main [data-stage="GQ"] .gap-6 { gap: 12px; }
 }

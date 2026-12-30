@@ -191,7 +191,7 @@ it('keeps work on an unchanged prefix when new dialogues are appended', () => {
 
 it('identifies only the unchanged prefix of an expanded edition', () => {
   const old = Array.from({ length: 36 }, (_, i) => 'u-s' + i)
-  const extra = Array.from({ length: 10 }, (_, i) => 'u-bubble1-s' + i)
+  const extra = Array.from({ length: 10 }, (_, i) => 'u-bubble1-s' + i + (i % 2 ? '-line2' : ''))
   expect(readingEdition([...old, ...extra]).prefix).toBe(readingKey(old))
   expect(readingEdition([...extra, ...old]).prefix).toBeUndefined()
 })

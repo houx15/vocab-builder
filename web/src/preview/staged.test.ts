@@ -6,7 +6,7 @@ import { spellingMatches } from '../lib/content'
 import { loadPreview } from './content'
 import { matchingUnit } from './intro'
 import { hasTextbookPreview } from './available'
-import { taskSentences } from './readingProgress'
+import { bookTurnReading, readingEdition, readingState, taskSentences } from './readingProgress'
 import { readingTurns, turnWords } from './readingTurns'
 
 const dir = process.env.STAGED_BOOKS
@@ -67,3 +67,44 @@ it.skipIf(!dir)('validates every textbook reader, practice pack and their media'
     }
   } finally { vi.unstubAllGlobals() }
 }, 45_000)
+
+it.skipIf(!dir || !process.env.ORIGINAL_BOOKS)('retains the exact task and whole-book positions across every appended dialogue', () => {
+  const editions = (root: string, id: string) => {
+    const read = (key: string) => JSON.parse(readFileSync(resolve(root, 'preview/pep-test/preview', id, key), 'utf8'))
+    return read(read('index.json').manifest).units as import('./content').PreviewUnit[]
+  }
+  const catalog = JSON.parse(readFileSync(resolve(dir!, 'content/pep-test/index.json'), 'utf8'))
+  const books = new Set<string>(catalog.units.map((u: { book: { id: string } }) => u.book.id))
+  let changed = 0
+  for (const book of [...books].filter(hasTextbookPreview)) {
+    const old = editions(process.env.ORIGINAL_BOOKS!, book)
+    for (const unit of editions(dir!, book)) {
+      const original = taskSentences(old.find(u => u.id === unit.id)!).map(s => s.id)
+      const ids = taskSentences(unit).map(s => s.id)
+      if (ids.length === original.length) continue
+      changed++
+      expect(ids.slice(0, original.length)).toEqual(original)
+      expect(readingEdition(ids).prefix).toBe(readingEdition(original).key)
+      const indices = original.map((_, i) => i).filter(i => i % 3 !== 1)
+      const added = ids.slice(original.length).map((_, i) => original.length + i)
+      const turns = readingTurns(unit.sections.flatMap(s => s.sentences))
+      const taps = turns.flatMap(turn => {
+        const cursor = bookTurnReading(unit, turn.partIds)
+        if (!cursor) return []
+        expect(cursor.key).toBe(readingEdition(ids).key)
+        expect(cursor.prefix).toBe(readingEdition(original).key)
+        return cursor.read.map(i => ids[i])
+      })
+      expect(taps).toEqual(ids)
+      for (const task of [null, 'task']) {
+        const before = readingState('fixture', unit.id, ids, { ...readingEdition(original), read: indices, voiced: [0] }, task)
+        const after = readingState('fixture', unit.id, original, { ...readingEdition(ids), read: [...indices, ...added], voiced: [0, ...added] }, task)
+        for (const state of [before, after]) {
+          expect([...state.done]).toEqual(indices.map(i => original[i]))
+          expect([...state.voiced]).toEqual([original[0]])
+        }
+      }
+    }
+  }
+  expect(changed).toBe(25)
+})

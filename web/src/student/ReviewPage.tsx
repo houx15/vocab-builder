@@ -38,6 +38,20 @@ type Phase = 'quiz' | 'basket' | 'relearn' | 'done'
 type Entry = { w: Word; pack: Pack }
 type QuizItem = Entry & { mc: MCType }
 
+async function prepareMedia(first?: Entry & {mc?: MCType}, progress?: (fraction: number) => void) {
+  if (!first) return
+  const { w, pack, mc } = first
+  const images = mc === 'word_meaning'
+    ? mcChoices(pack, w, mc).filter(c => c.kind === 'image').map(c => assetUrl(c.value))
+    : w.image ? [assetUrl(w.image)] : []
+  let ready = 0
+  const tick = () => progress?.(++ready / (1 + images.length))
+  let failed = false
+  await Promise.all([preload([assetUrl(w.audio)], tick, () => { failed = true }),
+    ...images.map(url => preloadImages([url]).then(tick))])
+  if (failed) throw new Error('读音加载失败')
+}
+
 type LoadedData = {
   studentId: string
   items: QuizItem[]
@@ -97,7 +111,7 @@ export function ReviewPage() {
                 const pack = await loadPack(id, { verifyGrant: true, signal: controller.signal })
                 packs.set(id, pack)
                 void preload(packAudioUrls(pack))
-                void preloadImages(packImageUrls(pack))
+                void preloadImages(packImageUrls(pack)).catch(() => {})
               } catch (error) {
                 // Only an explicit refusal from the manifest proves access was withdrawn.
                 if (error instanceof ApiFailure && error.status === 403) revoked.add(id)
@@ -116,6 +130,13 @@ export function ReviewPage() {
               queue.basket = queue.basket.filter(w => !revoked.has(w.unitId))
               saveBankPracticeQueue(queue)
             }
+          }
+          const first = queue && [...queue.questions.filter(q => !q.answer && !q.legacyAnswered), ...queue.basket.filter(b => !b.done)]
+            .find(q => packs.get(q.unitId)?.words.some(w => w.id === q.wordId))
+          if (first) {
+            const pack = packs.get(first.unitId)!
+            await prepareMedia({ pack, w: wordById(pack, first.wordId)!, ...('mc' in first ? { mc: first.mc } : {}) })
+            if (!alive) return
           }
           setData({ studentId, items: [], carried: [], title: queue?.title ?? '错词练习',
             isBankPractice: true, bankQueue: queue, packs })
@@ -147,21 +168,8 @@ export function ReviewPage() {
             return e ? { ...e, mc: MC_TYPES[i % 3] } : null
           })
           .filter((x): x is QuizItem => x !== null)
-        const first = items[0]
-        if (first) {
-          const { w, mc, pack } = first
-          const images = mc === 'word_meaning'
-            ? mcChoices(pack, w, mc).filter(c => c.kind === 'image').map(c => assetUrl(c.value))
-            : w.image ? [assetUrl(w.image)] : []
-          let ready = 0
-          const tick = () => { if (alive) setProgress((loaded + ++ready / (1 + images.length)) / total) }
-          let failed = false
-          await Promise.all([preload([assetUrl(w.audio)], tick, () => { failed = true }),
-            ...images.map(url => preloadImages([url]).then(tick))])
-          if (!alive) return
-          if (failed) throw new Error('读音加载失败')
-        }
         const carried = relearn.items.map((x) => entry(x.unitId, x.wordId)).filter((x): x is Entry => x !== null)
+        await prepareMedia(items[0] ?? carried[0], fraction => { if (alive) setProgress((loaded + fraction) / total) })
         if (alive) {
           setData({
             studentId,
@@ -174,7 +182,7 @@ export function ReviewPage() {
           })
           for (const pack of packs.values()) {
             void preload(packAudioUrls(pack))
-            void preloadImages(packImageUrls(pack))
+            void preloadImages(packImageUrls(pack)).catch(() => {})
           }
         }
       } catch (e) {

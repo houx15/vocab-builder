@@ -78,7 +78,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
     function failed() {
       if (key !== sequence.current) return
       pause()
-      setHint('回放失败')
+      setHint(previous => previous.startsWith('没听清') ? previous : '回放失败')
     }
     player.onended = () => {
       if (key !== sequence.current) return

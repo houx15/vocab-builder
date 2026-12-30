@@ -119,9 +119,10 @@ export function preloadImages(urls: string[]): Promise<void> {
   return Promise.all(
     urls.map(
       (u) =>
-        new Promise<void>((r) => {
+        new Promise<void>((r, reject) => {
           const img = new Image()
-          img.onload = img.onerror = () => r()
+          img.onload = () => r()
+          img.onerror = () => reject(new Error('图片加载失败'))
           img.src = u
         }),
     ),

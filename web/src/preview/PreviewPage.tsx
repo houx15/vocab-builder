@@ -11,7 +11,7 @@ import { matchingUnit, type Edition } from './intro'
 import { ReturnLink } from '../student/pupilBack'
 import { usePageTakes } from './takes'
 import { ReadAlong, ReadingCount } from './ReadAlong'
-import { readingEdition, taskSentences, useReadingProgress } from './readingProgress'
+import { bookTurnReading, taskSentences, useReadingProgress } from './readingProgress'
 import {
   loadPreview,
   type PreviewBox, type PreviewUnit,
@@ -258,10 +258,9 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
     const unitId = bookId + '-' + passage.unit.id
     const meta = useSession.getState().home?.units.find(u => u.unitId === unitId)
     if (!meta || matchingUnit(book, bookId, unitId, meta.unitTitle ?? '') !== passage.unit) return
-    const lines = taskSentences(passage.unit)
-    const read = lines.flatMap((line,i) => passage.sentence.partIds.includes(line.id) ? [i] : [])
-    if (!read.length) return
-    return { unitId, total: readingTurns(lines).length, reading: { ...readingEdition(lines.map(line => line.id)), read } }
+    const reading = bookTurnReading(passage.unit, passage.sentence.partIds)
+    if (!reading) return
+    return { unitId, total: readingTurns(taskSentences(passage.unit)).length, reading }
   }
   function saveBookTurn(passage: Passage, attempt?: { voiceMs?: number; selfReported?: boolean }) {
     const turn = bookTurn(passage)

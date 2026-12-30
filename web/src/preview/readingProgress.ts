@@ -22,18 +22,27 @@ export function readingKey(ids: string[]) {
 
 // A newly appended dialogue has stable, reserved IDs. Hash the actual
 // original sequence so that unrelated editions never share positions.
+const isBubbleSentence = (id: string) => /-bubble\d+-s\d+(?:-line\d+)?$/.test(id)
 export function readingEdition(ids: string[]) {
-  const first = ids.findIndex(id => /-bubble\d+-s\d+$/.test(id))
-  const prefix = first > 0 && ids.slice(first).every(id => /-bubble\d+-s\d+$/.test(id))
+  const first = ids.findIndex(isBubbleSentence)
+  const prefix = first > 0 && ids.slice(first).every(isBubbleSentence)
     ? readingKey(ids.slice(0, first)) : undefined
   return { key: readingKey(ids), total: ids.length, ...(prefix && {prefix}) }
 }
 
-type Reading = { voiced?: number[]; marked?: number[]; silent?: number[]; key: string; read: number[]; total: number }
+export function bookTurnReading(unit: PreviewUnit, partIds: string[]) {
+  const ids = taskSentences(unit).map(line => line.id)
+  const read = ids.flatMap((id, i) => partIds.includes(id) ? [i] : [])
+  if (read.length) return { ...readingEdition(ids), read }
+}
+
+type Reading = { prefix?: string; voiced?: number[]; marked?: number[]; silent?: number[]; key: string; read: number[]; total: number }
 function valid(value: unknown, key: string, ids: string[]): value is Reading {
   const it = value as Reading | undefined
   if (!it || !Array.isArray(it.read)) return false
   if (it.key === key) return true
+  // A page still open on the previous edition may receive a longer cursor.
+  if (Number.isInteger(it.total) && it.total > ids.length && it.prefix === key) return true
   // Keep all original indices when reviewed dialogues were only appended.
   return Number.isInteger(it.total) && it.total > 0 && it.total < ids.length
     && it.key === readingKey(ids.slice(0, it.total))
