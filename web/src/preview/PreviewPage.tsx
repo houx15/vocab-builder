@@ -15,7 +15,7 @@ import {
   loadPreview,
   type PreviewBox, type PreviewUnit,
 } from './content'
-import { readingTurns, turnDone, turnWords, type ReadingTurn } from './readingTurns'
+import { labelRegions, readingTurns, turnDone, turnWords, type ReadingTurn } from './readingTurns'
 import { bookSpreads } from './spreads'
 import './preview.css'
 
@@ -133,6 +133,11 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
         if (!entries.has(sentence.pdfPage)) entries.set(sentence.pdfPage, [])
         entries.get(sentence.pdfPage)!.push({ unit, sentence, label: labels.has(sentence.id) })
       }
+    }
+    for (const page of entries.values()) {
+      const labels = page.filter(p => p.label)
+      const regions = labelRegions(labels.flatMap(p => p.sentence.boxes))
+      for (const { sentence } of labels) sentence.boxes = regions.splice(0, sentence.boxes.length)
     }
     const numbers = Object.keys(book.pages).map(Number).filter(n => !assigned || entries.has(n)).sort((a, b) => a - b)
     return { entries, numbers, turns, sentenceIds: turns.flatMap(t => t.partIds) }
