@@ -1,3 +1,4 @@
+import { TranslationSlot } from '../text/translationSlot'
 import { LessonLoading } from '../components/LessonLoading'
 import { usePupilBack } from '../student/pupilBack'
 import { AnimatePresence, motion } from 'motion/react'
@@ -85,6 +86,7 @@ function UnitSession({ unitId }: { unitId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const home = useSession((s) => s.home)
   const [idx, setIdx] = useState<number | null>(null)
+  const [translationBar, setTranslationBar] = useState<HTMLSpanElement | null>(null)
   const [partBar, setPartBar] = useState<HTMLSpanElement | null>(null)
   const [jumpOpen, setJumpOpen] = useState(false)
   // Review/QA aid: jump to any step. Hidden unless enabled (dev build, or localStorage vb.dev = 1).
@@ -187,7 +189,7 @@ function UnitSession({ unitId }: { unitId: string }) {
   const g = 'g' in step ? step.g : null
   const word = 'w' in step ? wordById(pack, step.w) : undefined
   const text = 't' in step ? pack.texts.find((t) => t.id === step.t) : undefined
-  const pct = Math.round((idx / (plan.length - 1)) * 100)
+  const pct = Math.round(((idx + 1) / plan.length) * 100)
 
   return (
     <div className="paper min-h-full flex flex-col">
@@ -219,10 +221,11 @@ function UnitSession({ unitId }: { unitId: string }) {
               )}
               {text && <span className="text-ink-soft truncate min-w-0">{text.title}</span>}
               {step.k === 'T4' && <span ref={setPartBar} className="lesson-parts" />}
+              {text && <span ref={setTranslationBar} />}
               <span className="ml-auto max-w-full truncate text-ink-soft hidden md:inline">{pack.unit.title}</span>
             </div>
             <div className="lesson-track" role="progressbar" aria-label="单元学习进度" aria-valuenow={pct}>
-              <motion.div className="h-full bg-grass" animate={{ width: `${pct}%` }} transition={{ type: 'spring', stiffness: 80 }} />
+              <motion.div className="h-full bg-grass" initial={false} animate={{ width: `${pct}%` }} transition={{ duration: 0.2 }} />
             </div>
           </div>
           {step.k !== 'BREAK' && <Mascot size={58} />}
@@ -233,6 +236,7 @@ function UnitSession({ unitId }: { unitId: string }) {
       </header>
 
       <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-6 relative">
+        <TranslationSlot.Provider value={translationBar}>
         <AnimatePresence mode="wait">
           <motion.div key={stepKey(step, idx)} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -60 }} transition={{ duration: 0.25 }} className="w-full max-w-[1000px] flex flex-col items-center" data-stage={step.k} data-word-id={'w' in step ? step.w : undefined} data-text-id={'t' in step ? step.t : undefined}>
             {step.k === 'BREAK' && (
@@ -256,6 +260,7 @@ function UnitSession({ unitId }: { unitId: string }) {
             {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep partBar={partBar} pack={pack} text={text} kind={step.k} onDone={next} />}
           </motion.div>
         </AnimatePresence>
+        </TranslationSlot.Provider>
       </main>
 
       {/* Prototype-only jump menu so the product owner can review any screen quickly. */}

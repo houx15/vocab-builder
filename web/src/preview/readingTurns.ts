@@ -1,4 +1,4 @@
-import type { PreviewSentence, PreviewUnit } from './content'
+import type { PreviewBox, PreviewSentence, PreviewUnit } from './content'
 
 // A bubble has one recording and one invitation to read. The original IDs remain
 // the persistence format, including for children who finished only part of it.
@@ -43,4 +43,28 @@ export function turnWords(unit: PreviewUnit, turn: ReadingTurn) {
 
 export function turnDone(turn: ReadingTurn, done: Set<string>) {
   return turn.partIds.every(id => done.has(id))
+}
+
+// A glossary can offer a whole phrase and each word on the same printed line.
+// Give overlapping labels disjoint tap regions, retaining their visual order.
+export function labelRegions(boxes: PreviewBox[]): PreviewBox[] {
+  const regions = boxes.map(b => [...b] as PreviewBox)
+  const centre = ([x, , width]: PreviewBox) => x + width / 2
+  const sorted = boxes.map((_, i) => i).sort((a, b) => centre(boxes[a]) - centre(boxes[b]))
+  for (let n = 0; n < sorted.length; n++) {
+    const i = sorted[n]
+    const [x, y, w, h] = boxes[i]
+    for (const j of sorted.slice(n + 1)) {
+      const [u, v, a, b] = boxes[j]
+      if (Math.min(y+h, v+b) - Math.max(y, v) < Math.min(h,b) / 2 || x+w <= u || u+a <= x) continue
+      const boundary = (centre(boxes[i]) + centre(boxes[j])) / 2
+      const left = regions[i], right = regions[j]
+      const end = right[0] + right[2]
+      if (boundary <= left[0] || boundary >= end) continue
+      left[2] = Math.min(left[2], boundary - left[0])
+      right[0] = Math.max(right[0], boundary)
+      right[2] = end - right[0]
+    }
+  }
+  return regions
 }

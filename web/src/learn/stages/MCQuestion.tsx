@@ -154,6 +154,7 @@ export function MCQuestion({
       correct: c.correct,
       label: (
         <span className={`flex flex-wrap min-w-0 items-baseline justify-center gap-2 ${c.kind === 'image' ? 'flex-col !items-center' : ''}`}>
+          {c.kind === 'zh' && <PosTag pos={c.pos} />}
           {c.kind === 'image' ? (
             <img src={assetUrl(c.value)} alt="" className="w-[110px] h-[110px]" draggable={false} />
           ) : c.kind === 'zh' ? (
@@ -161,7 +162,7 @@ export function MCQuestion({
           ) : (
             <span className={`font-word font-bold [overflow-wrap:anywhere] ${optionSize(c.value)}`}>{c.value}</span>
           )}
-          <PosTag pos={c.pos} />
+          {c.kind !== 'zh' && <PosTag pos={c.pos} />}
         </span>
       ),
     }))
@@ -212,7 +213,7 @@ export function MCQuestion({
           <>
             <p className="text-xl text-ink-soft font-display">这是哪个单词？</p>
             {showImageStem && <WordImage word={word} size={130} />}
-            <p className={`${word.zh.length > 8 ? 'text-3xl' : 'text-4xl'} leading-snug text-center`}>{word.zh}</p>
+            <p className={`${word.zh.length > 8 ? 'text-3xl' : 'text-4xl'} leading-snug text-center`}><PosTag pos={word.pos} /> {word.zh}</p>
           </>
         )}
         {type === 'word_meaning' && (
