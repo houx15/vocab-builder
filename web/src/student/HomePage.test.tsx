@@ -256,6 +256,36 @@ describe('PupilHomePage (P2)', () => {
     expect(screen.queryByText('单元正确率榜')).toBeNull()
   })
 
+  it.each(['new', 'recent', 'finished', 'unavailable'])('offers the right self-study destination for %s', async mode => {
+    const home = useSession.getState().home!
+    const units = ['u1','u2'].map((unitId,i) => ({
+      unitId, startedAt: new Date(1000*(i+1)).toISOString(),
+      status: mode === 'finished' ? 'completed' : 'in_progress',
+    }))
+    useSession.setState({home:{...home,books:mode==='unavailable'?[]:home.books,
+      units: (mode==='new'?[]:units) as typeof home.units}})
+    mockGetRoutes({'/me/tasks':{tasks:[],reviewCount:0},'/me/dictations':{items:[]}})
+    render(<MemoryRouter><PupilHomePage /></MemoryRouter>)
+    await screen.findByText('今天没有新任务')
+    if (mode === 'unavailable') expect(screen.getByText('还没有开通教材')).toBeTruthy()
+    else if (mode === 'finished') expect(screen.getByRole('link',{name:/全部教材/})).toBeTruthy()
+    else {
+      const name = mode === 'new' ? /开始/ : /继续/
+      expect((await screen.findByRole('link',{name})).getAttribute('href')).toBe('/books/b1/units/'+(mode === 'new'?'u1':'u2'))
+    }
+    expect(screen.queryByText('去复习')).toBeNull()
+  })
+
+  it('folds the fourth and later extra tasks', async () => {
+    const tasks = Array.from({length:6},(_,i) => ({id:'task'+i,assignedAt:'2026-01-01',recipients:[{items:[{module:'learn',unitId:'u1',done:0,total:12}]}]}))
+    mockGetRoutes({'/me/tasks':{tasks,reviewCount:1},'/me/dictations':{items:[]}})
+    render(<MemoryRouter><PupilHomePage /></MemoryRouter>)
+    const more = await screen.findByText('还有 2 项')
+    expect(more.closest('details')?.open).toBe(false)
+    fireEvent.click(more)
+    expect(more.closest('details')?.open).toBe(true)
+  })
+
   it('shows warm non-blaming copy when wilting after days away and never loses leaves', async () => {
     useSession.setState({
       garden: {

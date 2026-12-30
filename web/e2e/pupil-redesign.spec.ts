@@ -207,6 +207,21 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       expect(box).not.toBeNull()
       expect(box!.y + box!.height).toBeLessThan(780)
 
+      // Include the scrolling shell, which can overflow independently of the document.
+      for (const [width, height] of [[1180,820],[1180,690],[1024,768],[1024,650],[1366,1024]]) {
+        await phonePage.setViewportSize({ width, height })
+        await phonePage.evaluate(() => document.fonts.ready.then(() => true))
+        const overflow = await phonePage.locator('.pupil-home').evaluate(home => {
+          let excess = 0
+          for (let el: Element | null = home; el; el = el.parentElement) {
+            excess = Math.max(excess, el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth)
+          }
+          return excess
+        })
+        expect(overflow, `${width} × ${height}`).toBeLessThanOrEqual(1)
+      }
+      await phonePage.setViewportSize({width:390,height:844})
+
       // 2. Complete 点读 via real UnitReadPage UI: clicking early is refused; hearing all items completes it!
       await phonePage.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '点读' }).click()
       await phonePage.waitForURL(/\/read\/tb1-g3a-u1/)
