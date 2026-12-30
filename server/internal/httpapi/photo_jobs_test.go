@@ -85,3 +85,32 @@ func TestBackgroundPaperAppeal(t *testing.T) {
 		t.Fatal("correction not reflected")
 	}
 }
+
+func TestUnreadableRetakeSharesWeek(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	st := e.client()
+	st.loginStudent(w.s1num, w.s1pw)
+	g := &photoTestGrader{unread: true}
+	e.srv.SetPhotoGrader(g)
+	r := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "dictate"))
+	id := objAt(objAt(r.body, "recipients", 0), "items", 0)["dictationIds"].([]any)[0].(string)
+	mine := myDicts + "/" + id
+	send := func(n int) {
+		want(t, st.post(mine+"/submit", map[string]any{"photos": []string{dictationPhoto(t, n)}, "anonymous": true}), 200, "submit")
+		if !e.srv.ProcessPhoto(t.Context()) {
+			t.Fatal("job not scheduled")
+		}
+	}
+	t.Setenv("DICTATION_WEEKLY_YUAN", "0.10")
+	send(120)
+	d := st.get(mine).body
+	if d["marking"] != "unreadable" || lenOrZero(d["verdicts"]) != 0 || e.count("SELECT count(*) FROM attempts WHERE context='dictation'") != 0 {
+		t.Fatal("unreadable must not be graded")
+	}
+	g.unread = false
+	send(125)
+	if st.get(mine).body["marking"] != "waiting" || e.count("SELECT count(*) FROM marking_spend WHERE micro_yuan=25000") != 1 {
+		t.Fatal("retake cannot exceed shared weekly budget")
+	}
+}

@@ -39,7 +39,7 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
   useEffect(() => {
     if (chosen == null) return
     const d = dialog.current
-    if (initial === chosen && !anchor.y) d?.closest('.marked-photo')?.querySelectorAll('.paper-mark')[chosen]?.scrollIntoView({block:'center'})
+    if (initial === chosen && !anchor.y) d?.closest('.marked-photo')?.querySelector(`[data-paper-index="${chosen}"]`)?.scrollIntoView({ block: 'center' })
     if (d && !d.open) {
       if (d.showModal) d.showModal()
       else d.open = true
@@ -129,7 +129,11 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
               if (e.detail && gesture.current.moved) e.stopPropagation()
             }}
           >
-            <div className="relative" style={{ width: zoom * 100 + '%', aspectRatio: sideways ? 1 / aspect : aspect }}>
+            <div className="relative" style={{
+              marginInline: 'auto',
+              width: `min(${zoom * 100}%, ${zoom * 72 * (sideways ? 1 / aspect : aspect)}dvh)`,
+              aspectRatio: sideways ? 1 / aspect : aspect,
+            }}>
               <div
                 className="paper-surface"
                 style={{
@@ -168,6 +172,7 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
                         <div key={i}>
                           <button
                             className="paper-mark"
+                            data-paper-index={i}
                             data-result={v.spelling}
                             style={position(b)}
                             aria-label={`第 ${i + 1} 题 ${w.text}`}
@@ -201,7 +206,7 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
       <div className="paper-loose">
         {words.map((w, i) =>
           boxes[i] && photos[boxes[i].page] ? null : (
-            <button key={i} onClick={(e) => open(i, e.currentTarget)}>
+            <button key={i} data-paper-index={i} onClick={(e) => open(i, e.currentTarget)}>
               {i + 1}. {w.text}{' '}
               {verdicts[i]?.spelling === 'correct'
                 ? '✓'
