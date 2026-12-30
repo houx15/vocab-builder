@@ -294,3 +294,8 @@ textarea {
   [data-stage="T1"] > div > div:last-child { flex: 1; }
   [data-stage="T1"] .flex-col:has(> .justify-end > .btn) { flex: 1; min-height: 0; }
 }
+
+@keyframes lesson-wait { to { transform: translateX(212%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .lesson-track[role="progressbar"]:not([aria-valuenow]) > div { animation: lesson-wait 1.2s ease-in-out infinite alternate; }
+}

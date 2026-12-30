@@ -1,3 +1,4 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -55,7 +56,7 @@ export function PreviewPage() {
   return (
     <main className="preview preview-status">
       <ReturnLink fallback={returnTo}>返回</ReturnLink>
-      {!home ? <p role="status">正在加载教材…</p> : !granted?.length ? <p>已开通的书暂时没有点读内容。</p>
+      {!home ? <LessonLoading name="点读" /> : !granted?.length ? <p>已开通的书暂时没有点读内容。</p>
         : !canRead ? <p role="alert">这本书的点读预习尚未开通。 <Link to="/preview">查看我的教材</Link></p>
           : <p role="alert">这本书里找不到指定的单元。</p>}
     </main>
@@ -80,11 +81,7 @@ function PreviewBook({ bookId, target, taskId, returnTo, books }: {
   }, [bookId, retry])
 
   if (error || !edition) return <main className="preview preview-status">
-    {error ? <div role="alert" className="preview-controls">
-      {error}
-      <button className="btn bg-white" onClick={() => { setError(''); setRetry((n) => n + 1) }}>重试</button>
-      <ReturnLink fallback={returnTo}>返回</ReturnLink>
-    </div> : <p role="status">正在加载点读内容…</p>}
+    <LessonLoading key={retry} name="点读" error={error} retry={() => { setError(''); setRetry(n => n + 1) }} />
   </main>
   const intro = target && matchingUnit(edition.book, bookId, target.unitId, target.unitTitle ?? '')
   if (target && !intro) return <main className="preview-status" role="alert">这节课暂无对应的点读内容。<ReturnLink fallback={returnTo}>返回</ReturnLink></main>
@@ -338,8 +335,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
 
   if (!page) return <main className="preview-status" role="alert">这本书暂时没有可读页。 <ReturnLink fallback={returnTo}>返回</ReturnLink></main>
   if (awaitingProgress) return <main className="preview preview-status">
-    {progress.error ? <p role="alert">{progress.error} <button className="btn" onClick={progress.retry}>重试</button></p>
-      : <p role="status">正在加载点读进度…</p>}
+    <LessonLoading name="点读" error={progress.error} retry={progress.retry} />
   </main>
   const title = task?.unit.title ?? teacherUnit?.title ?? book.book.title
   const pageLabel = (n: number) => book.pages[n].printedPage != null ? `第 ${book.pages[n].printedPage} 页` : `书页 ${n}`

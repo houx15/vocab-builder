@@ -1,3 +1,4 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { usePageTakes } from '../preview/takes'
 import { ReadAlong, ReadingCount } from '../preview/ReadAlong'
 import { usePupilBack } from './pupilBack'
@@ -178,9 +179,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
 
   if (!isTeacher && !progress.ready) {
     return (
-      <p role="status" className="py-8 text-sm text-[var(--ink-soft)]">
-        正在打开点读…
-      </p>
+      <LessonLoading name="点读" />
     )
   }
 
@@ -398,14 +397,8 @@ export function UnitReadPage() {
           返回
         </button>
 
-        {loadErr ? (
-          <p role="alert" className="rounded-2xl bg-[var(--terra-soft)] p-5 text-sm font-semibold text-[var(--terra-ink)]">
-            点读内容加载失败，请检查网络后重试。
-          </p>
-        ) : !pack ? (
-          <p role="status" className="py-8 text-sm text-[var(--ink-soft)]">
-            正在打开点读…
-          </p>
+        {loadErr || !pack ? (
+          <LessonLoading name="点读" back={back} error={loadErr ? '点读内容加载失败' : undefined} />
         ) : (
           <UnitReadView mode="pupil" pack={pack} taskId={taskId} returnTo={returnTo} onBack={back} />
         )}

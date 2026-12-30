@@ -1,3 +1,4 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { ReturnLink } from './pupilBack'
 import { motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -185,16 +186,7 @@ function BookTestSession({ testId }: { testId: string }) {
     if (typed.trim()) submit(typed)
   }, [typed, submit])
 
-  if (error)
-    return (
-      <main className="entry-screen">
-        <section className="welcome-card">
-          <p role="alert" className="entry-error">{error}</p>
-          <ReturnLink className="btn bg-white">回到首页</ReturnLink>
-        </section>
-      </main>
-    )
-  if (!test) return <div className="paper h-full flex items-center justify-center"><Mascot size={120} mood="think" /></div>
+  if (error || !test) return <LessonLoading name="测试" error={error} />
   if (test.result) return <BookTestResult test={test} packs={packs} wateringInfo={wateringInfo} />
 
   const total = items.length
@@ -232,7 +224,7 @@ function BookTestSession({ testId }: { testId: string }) {
           {packs[item.unitId] === null && <Button tone="grass" onClick={() => retry(item.unitId)}>再试一次</Button>}
         </section>
       ) : !word ? (
-        <p className="dashboard-empty p-8" role="status">正在准备…</p>
+        <LessonLoading name="测试" />
       ) : (
         <div className="flex flex-col items-center gap-4 w-full" data-test-word={word.id}>
           <p className="text-xl text-ink-soft">听读音，写出这个单词</p>

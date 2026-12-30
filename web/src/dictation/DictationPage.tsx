@@ -1,3 +1,4 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { ReturnLink, usePupilBack } from '../student/pupilBack'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -174,7 +175,7 @@ function Session({ id, student }: { id: string; student: string }) {
           </section>
         )}
         {error && <p className="entry-error" role="alert">{error}</p>}
-        {!d && (error ? <Button tone="grass" onClick={refresh}>再试一次</Button> : <p role="status">正在准备听写…</p>)}
+        {!d && <LessonLoading key={version} name="听写" error={error} retry={refresh} back={close} />}
         {d?.status === 'submitted' && (
           <section className="sticker dictation-card items-center text-center">
             <WateringMoment
@@ -262,7 +263,6 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let live = true
-    const timer = setTimeout(() => { live = false; setFailed(true) }, 30000)
     const prepare = async () => {
       const items = await readingsFor(d.words)
       if (!live) return
@@ -273,24 +273,19 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
       if (unavailable) setFailed(true)
       else setReadings(items)
     }
-    void prepare().catch(() => { if (live) setFailed(true) }).finally(() => clearTimeout(timer))
-    return () => { live = false; clearTimeout(timer) }
+    void prepare().catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
   }, [d, retry])
 
-  if (failed) return (
-    <section className="sticker dictation-card items-center">
-      <p role="alert" className="entry-error">读音没有准备好，请检查网络后再试。</p>
-      <Button tone="grass" onClick={() => { setFailed(false); setLoaded(0); setRetry((n) => n + 1) }}>再试一次</Button>
-    </section>
-  )
-
-  const loading = `准备中 ${Math.round(loaded * 100)}%`
-  if (st.stage === 'listen') return readings ? (
+  if (!readings || failed) return <LessonLoading key={retry} name="听写"
+    progress={loaded || undefined} error={failed ? '读音加载失败' : undefined}
+    retry={() => { setFailed(false); setLoaded(0); setRetry((n) => n + 1) }} />
+  if (st.stage === 'listen') return (
     <ListenStep readings={readings} pos={st.pos} pace={st.pace}
       onPos={(pos) => update({ ...st, pos })}
       onPace={(pace) => update({ ...st, pace })}
       onDone={() => update({ ...st, stage: d.status === 'practice' ? 'result' : 'photos', pos: d.words.length })} />
-  ) : <p role="status">{loading}</p>
+  )
 
   return (
     <section className="sticker dictation-card">
@@ -319,8 +314,8 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
       <div className="dictation-start-actions">
         <Link to={`/dictation/sheet?n=${d.words.length}`} state={{ from: location.pathname + location.search }} className="btn bg-white inline-flex items-center gap-2 px-5 text-lg"><Icon name="printer" size={20} /> 打印听写纸</Link>
         <Button tone="white" onClick={() => { unlockAudio(); sfx('good') }}><span className="inline-flex items-center gap-2"><Icon name="headphones" size={20} /> 试听声音</span></Button>
-        <Button tone="grass" size="lg" disabled={!readings} onClick={() => { unlockAudio(); update({ ...st, stage: 'listen' }) }}>
-          {readings ? '开始听写' : loading}
+        <Button tone="grass" size="lg" onClick={() => { unlockAudio(); update({ ...st, stage: 'listen' }) }}>
+          开始听写
         </Button>
       </div>
     </section>

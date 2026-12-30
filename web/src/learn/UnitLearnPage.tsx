@@ -1,3 +1,4 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { usePupilBack } from '../student/pupilBack'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -176,27 +177,8 @@ function UnitSession({ unitId }: { unitId: string }) {
     setIdx((i) => (i === from ? Math.min((i ?? 0) + 1, plan.length - 1) : i))
   }
 
-  if (loadError) {
-    return (
-      <div className="paper h-full flex flex-col items-center justify-center gap-6 p-6 text-center" role="alert">
-        <Mascot size={140} mood="think" />
-        <p className="text-2xl font-display">{loadError}</p>
-        <button type="button" className="btn bg-sun px-8 font-display text-xl" onClick={back}>
-          返回
-        </button>
-      </div>
-    )
-  }
-  if (!pack || idx === null) {
-    return (
-      <div className="paper h-full flex flex-col items-center justify-center gap-6">
-        <Mascot size={140} mood="think" />
-        <div className="lesson-track w-[min(80vw,320px)]">
-          <motion.div className="h-full bg-grass" animate={{ width: `${Math.round(loadPct * 100)}%` }} />
-        </div>
-        <p className="text-xl font-display text-ink-soft">正在准备单元内容… {Math.round(loadPct * 100)}%</p>
-      </div>
-    )
+  if (loadError || !pack || idx === null) {
+    return <LessonLoading name="单元" back={back} error={loadError} progress={loadPct || undefined} />
   }
   if (!step) return null
   if (step.k === 'DONE') return <CompleteUnit unitId={unitId} index={idx} onRestart={() => setIdx(0)} />
