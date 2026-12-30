@@ -12,17 +12,27 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from kokoro import KPipeline
+from kokoro import KModel, KPipeline
+from huggingface_hub import hf_hub_download
+import torch
 
 todo, out = json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
-pipe = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")  # a = American English
+# Checked IPA needs no English parser, spaCy model or secondary download.
+repo = "hexgrad/Kokoro-82M"
+pipe = None if all(it.get("phonemes") for it in todo) else KPipeline(lang_code="a", repo_id=repo)
+model = KModel(repo_id=repo).eval() if pipe is None else pipe.model
+voices = {}
 for n, it in enumerate(todo, 1):
     dest = out / f"{it['key']}.wav"
     if dest.exists():
         continue
     if it.get("phonemes"):
-        parts = [r.audio for r in pipe.generate_from_tokens(tokens=it["phonemes"], voice=it["voice"], speed=it["speed"])]
+        voice = it["voice"]
+        if voice not in voices:
+            path = hf_hub_download(repo_id=repo, filename=f"voices/{voice}.pt")
+            voices[voice] = torch.load(path, weights_only=True).to(model.device)
+        parts = [KPipeline.infer(model, it["phonemes"], voices[voice], it["speed"]).audio]
     else:
         parts = [audio for _, _, audio in pipe(it["text"], voice=it["voice"], speed=it["speed"])]
     parts = [p.numpy() if hasattr(p, "numpy") else p for p in parts]
