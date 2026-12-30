@@ -174,3 +174,14 @@ class LetterGateTest(unittest.TestCase):
                 speech.validate(root)
             clip.write_bytes(b"reviewed")
             speech.validate(root)
+
+    def test_blank_order_prefers_a_spoken_vowel_over_silent_letters(self):
+        from vocab_pipeline.checked_readings import blank_order
+
+        blocks = [
+            {"type": "silent", "phoneme": ""},
+            {"type": "consonant", "phoneme": "b"},
+            {"type": "magic_e", "phoneme": ""},
+            {"type": "long_vowel", "phoneme": "iː"},
+        ]
+        self.assertEqual(blank_order(blocks), [3, 1, 2, 0])

@@ -298,6 +298,15 @@ def alignment_issues(word: dict) -> set[str]:
     return issues
 
 
+def blank_order(blocks):
+    from .pep_test import VOWEL_ORDER
+
+    return sorted(
+        range(len(blocks)),
+        key=lambda i: (not blocks[i]["phoneme"], VOWEL_ORDER.index(blocks[i]["type"])),
+    )
+
+
 def check_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
     expected = parts(word["text"], table, word.get("pos", ""))
     if "".join(b["grapheme"] for b in word["phonics"]) != word["text"]:
@@ -309,6 +318,11 @@ def check_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
     if issues := alignment_issues(word):
         raise ValueError(", ".join(sorted(issues)))
     approved = reviewed_slots(word, table)
+    order = word.get("defaultBlankOrder", [])
+    if order and not word["phonics"][order[0]]["phoneme"]:
+        raise ValueError("silent first blank")
+    if approved and order != blank_order(word["phonics"]):
+        raise ValueError("unreviewed blank order")
     if approved and approved != [
         (b["grapheme"], b["phoneme"]) for b in word["phonics"]
     ]:
@@ -521,7 +535,7 @@ def compile_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
             i for i, b in enumerate(original) if b["type"] == "irregular"
         ]
         word["isException"] = bool(word["irregularBlockIndexes"])
-        word["defaultBlankOrder"] = list(range(len(original)))
+        word["defaultBlankOrder"] = blank_order(original)
         word["blockAlternatives"] = {
             str(i): alternatives(b)
             for i, b in enumerate(original)
@@ -610,4 +624,7 @@ def compile_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
     for i, b in enumerate(original):
         if i not in word.get("irregularBlockIndexes", []):
             b["type"] = block_type(b["grapheme"], b["phoneme"], b["type"])
+    order = word.get("defaultBlankOrder", [])
+    if order and not original[order[0]]["phoneme"]:
+        word["defaultBlankOrder"] = blank_order(original)
     check_word(word, table, speech)
