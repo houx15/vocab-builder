@@ -11,7 +11,7 @@ import { matchingUnit, type Edition } from './intro'
 import { ReturnLink } from '../student/pupilBack'
 import { usePageTakes } from './takes'
 import { ReadAlong, ReadingCount } from './ReadAlong'
-import { readingKey, taskSentences, useReadingProgress } from './readingProgress'
+import { readingEdition, taskSentences, useReadingProgress } from './readingProgress'
 import {
   loadPreview,
   type PreviewBox, type PreviewUnit,
@@ -93,7 +93,7 @@ function boxStyle([x, y, width, height]: PreviewBox): CSSProperties {
   return { left: `${x * 100}%`, top: `${y * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` }
 }
 
-type Passage = { unit: PreviewUnit; sentence: ReadingTurn }
+type Passage = { label: boolean; unit: PreviewUnit; sentence: ReadingTurn }
 type Card = Passage & { above: boolean }
 type Assignment = { unit: PreviewUnit; id: string; taskId?: string | null }
 
@@ -124,10 +124,11 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
     for (const unit of assigned ? [assigned] : book.units) {
       // Progress IDs use the same order as the home task. Only the physical pages are sorted.
       const sentences = assigned ? taskSentences(unit) : unit.sections.flatMap(s => s.sentences)
+      const labels = new Set(unit.sections.filter(s => s.kind === 'labels').flatMap(s => s.sentences.map(x => x.id)))
       for (const sentence of readingTurns(sentences)) {
         turns.push(sentence)
         if (!entries.has(sentence.pdfPage)) entries.set(sentence.pdfPage, [])
-        entries.get(sentence.pdfPage)!.push({ unit, sentence })
+        entries.get(sentence.pdfPage)!.push({ unit, sentence, label: labels.has(sentence.id) })
       }
     }
     const numbers = Object.keys(book.pages).map(Number).filter(n => !assigned || entries.has(n)).sort((a, b) => a - b)
@@ -255,7 +256,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
     const lines = taskSentences(passage.unit)
     const read = lines.flatMap((line,i) => passage.sentence.partIds.includes(line.id) ? [i] : [])
     if (!read.length) return
-    return { unitId, total: readingTurns(lines).length, reading: { key: readingKey(lines.map(line => line.id)), read, total: lines.length } }
+    return { unitId, total: readingTurns(lines).length, reading: { ...readingEdition(lines.map(line => line.id)), read } }
   }
   function saveBookTurn(passage: Passage, attempt?: { voiceMs?: number; selfReported?: boolean }) {
     const turn = bookTurn(passage)
@@ -414,7 +415,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
                   const mark = !readOnly && markFor(sentence)
                   return sentence.boxes.map((box, i) => (
                     <button type="button" key={sentence.id + ':' + i} style={boxStyle(box)}
-                      className="preview-hotspot" data-sentence-id={sentence.id}
+                      className="preview-hotspot" data-label={passage.label} data-sentence-id={sentence.id}
                       data-current={!!task && current === passage && i === 0}
                       data-guided={!!task && current === passage}
                       data-first={i === 0} data-done={completed} data-active={card?.sentence === sentence}

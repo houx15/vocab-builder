@@ -132,9 +132,9 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       if (recorder) recorder.onstop = () => {
         if (key !== sequence.current) return
         const blob = new Blob(chunks, { type: chunks[0]?.type || recorder?.mimeType })
-        if (!blob.size) { setHint('回放失败'); return }
+        if (!blob.size) { if (accepted) setHint('回放失败'); return }
         if (id) takes?.set(id, blob)
-        listen(blob, accepted)
+        listen(blob, accepted && !mark && !take)
         if (!accepted) setHint('没听清，再读一遍吧。')
       }
       cancel.current()
