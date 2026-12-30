@@ -14,13 +14,20 @@ import shutil
 
 from . import tts_remote, tts_kokoro
 from .reading_speech import Speech
-from .dialogue import add_dialogues
+from .dialogue import add_dialogues, bubble_prompt
 from .models import ContentPack
 from .pep_test import alternatives, VOWEL_ORDER
 from .package import CACHE, LETTER_IPA
 from .reading_lines import playback_groups, split_sentence, split_english, _tokens
 from .stage_textbooks import digest, link
 from .textbook import reader_word_media, validate, write_json
+
+
+def sentence_key(speech: Speech, line: dict, turn: dict | None = None) -> str:
+    text = (turn or line)["text"]
+    if "-bubble" in line["id"]:
+        text = bubble_prompt(text)
+    return speech.sentence(text, line.get("speaker"))
 
 
 def prepare_lines(unit: dict, gaps: dict) -> None:
@@ -81,7 +88,7 @@ def render(source: Path, target: Path, speech: Speech, pictures: dict, gaps: dic
             return media(CACHE / (key + ".mp3"))
 
         def voice(s, label):
-            return speech.word(s["text"], uid) if label else speech.sentence(s["text"], s.get("speaker"))
+            return speech.word(s["text"], uid) if label else sentence_key(speech, s)
 
         if pack:
             kinds = {t["id"]: t["kind"] for t in unit["sections"]}
@@ -150,7 +157,7 @@ def render(source: Path, target: Path, speech: Speech, pictures: dict, gaps: dic
                 s["audio"] = "content/" + audio(key)
                 s["voice"] = speech.jobs[key].get("speaker", "af_heart")
                 if turn := s.get("turn"):
-                    turn["audio"] = "content/" + audio(speech.sentence(turn["text"], s.get("speaker")))
+                    turn["audio"] = "content/" + audio(sentence_key(speech, s, turn))
                 for c in s["semanticChunks"]:
                     c["audio"] = "content/" + audio(speech.sentence(c["en"], s.get("speaker")))
     # The standalone shelf and the deployed catalog both need the new pack hashes.
@@ -198,16 +205,16 @@ def collect(source: Path, speech: Speech, gaps: dict, dialogues=(), ocr=None) ->
                     if kinds[t["id"]] == "labels":
                         speech.word(s["text"], unit["id"])
                     else:
-                        speech.sentence(s["text"], s.get("speaker"))
+                        sentence_key(speech, s)
         prepare_lines(unit, gaps)
         for t in unit["sections"]:
             for s in t["sentences"]:
                 if t["kind"] == "labels":
                     speech.word(s["text"], unit["id"])
                 else:
-                    speech.sentence(s["text"], s.get("speaker"))
+                    sentence_key(speech, s)
                     if turn := s.get("turn"):
-                        speech.sentence(turn["text"], s.get("speaker"))
+                        sentence_key(speech, s, turn)
                 for c in s["semanticChunks"]:
                     speech.sentence(c["en"], s.get("speaker"))
 

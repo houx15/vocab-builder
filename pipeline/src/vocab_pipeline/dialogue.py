@@ -70,6 +70,13 @@ def add_dialogues(manifest: dict, groups: list[dict], directory: Path) -> None:
         unit["sections"].append(section)
 
 
+def bubble_prompt(text: str) -> str:
+    """Close blanks explicitly in voice prompts so TTS doesn't finish the exercise."""
+    text = re.sub(r"\s*\.{3,}\s*([?!])", r"\1", text)
+    text = re.sub(r"\s*\.{3,}(?=\s+[A-Z])", ".", text)
+    return re.sub(r",\s*\.{3,}", ",", text)
+
+
 if __name__ == "__main__":
     import argparse
 

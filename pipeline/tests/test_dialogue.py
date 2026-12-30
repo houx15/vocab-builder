@@ -1,11 +1,21 @@
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from vocab_pipeline.dialogue import add_dialogues, missing_lines
-from vocab_pipeline.reader_release import prepare_lines
+from vocab_pipeline.reader_release import prepare_lines, sentence_key
 
 
 class Dialogues(unittest.TestCase):
+    def test_only_bubble_audio_closes_an_unfinished_prompt(self):
+        speech = Mock()
+        line = dict(id="p-bubble1-s1", text="Go ...?", speaker="A")
+        sentence_key(speech, line)
+        speech.sentence.assert_called_with("Go?", "A")
+        sentence_key(speech, line, {"text": "Go ... Stop!"})
+        speech.sentence.assert_called_with("Go. Stop!", "A")
+        sentence_key(speech, {**line, "id": "old"})
+        speech.sentence.assert_called_with("Go ...?", "A")
+
     def test_word_anchors_do_not_replace_missing_turns(self):
         rows = [{"text": t, "box": [.2, y, .3, .02], "tokens": []}
                 for t, y in [("A: Fly?", .3), ("B: Fly!", .4)]]
