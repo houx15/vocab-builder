@@ -467,9 +467,9 @@ export function PupilHomePage() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className="truncate text-[15px] font-bold text-ink">{title}</h2>
-            {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
             {items.map((it) => {
               const chip = moduleChipState(it)
               const queued = outbox.entries.some(e => e.state === 'pending' && (
@@ -706,9 +706,9 @@ function BookTestNote({ test, tz }: { test: BookTestItem; tz: string }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <h2 className="truncate text-[15px] font-bold text-ink">《{test.bookName}》毕业测试</h2>
-          {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
         </div>
         <div className="mt-1 text-xs text-[var(--ink-soft)] tabular-nums">
+          {due && <span className={`pupil-due-badge ${due.tone} mr-1`}>{due.label}</span>}
           {done
             ? `已完成 · ${test.percent ?? 0}%`
             : `${test.wordCount} 词 · ${test.status === 'in_progress' ? `进行到第 ${test.position} 词` : '未开始'}`}
@@ -732,9 +732,9 @@ function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <h2 className="truncate text-[15px] font-bold text-ink">{item.title}</h2>
-          {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {due && <span className={`pupil-due-badge ${due.tone}`}>{due.label}</span>}
           <span className={`pupil-mod-chip ${done ? 'done' : 'empty'}`}>
             <Icon name={done ? 'check-circle' : 'mod-dictate'} size={13} />
             <span>

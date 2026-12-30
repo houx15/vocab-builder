@@ -84,3 +84,16 @@ button.task-board:focus-visible { outline:3px solid #315648; outline-offset:3px;
 @keyframes board-reveal { from {opacity:0; transform:translateY(-8px)} to {opacity:1; transform:none} }
 .home-study .board-meter { max-width:200px; }
 .home-study .pupil-note-btn,.home-later .pupil-note-btn,.home-review .pupil-note-btn { min-height:44px; min-width:56px; }
+.home-focus h2,.home-study strong,.home-later h2 { font-family:var(--font-display); font-weight:650; }
+.home-plan .pupil-done-fold { padding-block:0; }
+.home-plan .pupil-done-summary { min-height:40px; padding-block:0; }
+.home-later .pupil-note-btn.primary,.home-plan:has(.home-focus) :is(.home-study,.home-review) .pupil-note-btn.primary {
+ background:#e7f2e2; color:var(--brand);
+}
+.home-review>svg { background:#e1f0d9; color:#315648; border-radius:50%; width:36px; height:36px; padding:7px; }
+.home-later .pupil-note-card { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+.home-later .pupil-note-card>div { display:contents; }
+.home-later .pupil-note-card>div>div:first-child { display:contents; }
+.home-later .pupil-note-card h2 { grid-column:1/-1; grid-row:1; }
+.home-later .pupil-note-card>div>div:nth-child(2) { grid-column:1; grid-row:2; margin:0; }
+.home-later .pupil-note-card .pupil-note-btn { grid-column:2; grid-row:2; }
