@@ -20,6 +20,15 @@ export function readingKey(ids: string[]) {
   return ids.length + '-' + (hash >>> 0).toString(36)
 }
 
+// A newly appended dialogue has stable, reserved IDs. Hash the actual
+// original sequence so that unrelated editions never share positions.
+export function readingEdition(ids: string[]) {
+  const first = ids.findIndex(id => /-bubble\d+-s\d+$/.test(id))
+  const prefix = first > 0 && ids.slice(first).every(id => /-bubble\d+-s\d+$/.test(id))
+    ? readingKey(ids.slice(0, first)) : undefined
+  return { key: readingKey(ids), total: ids.length, ...(prefix && {prefix}) }
+}
+
 type Reading = { voiced?: number[]; marked?: number[]; silent?: number[]; key: string; read: number[]; total: number }
 function valid(value: unknown, key: string, ids: string[]): value is Reading {
   const it = value as Reading | undefined
@@ -131,7 +140,7 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
   async function save(next: Set<string>, finish: boolean, playedTurn?: Schemas['PlayedTurn'], current = marks) {
     if (!unit || !student || !ids.length) return
     const indices = (parts: Set<string>) => ids.flatMap((id, i) => parts.has(id) ? [i] : [])
-    const reading = { key, total: ids.length, read: indices(next), silent: indices(silent.current), voiced: indices(current.voiced), marked: indices(current.marked) }
+    const reading = { ...readingEdition(ids), read: indices(next), silent: indices(silent.current), voiced: indices(current.voiced), marked: indices(current.marked) }
     const delivery = savePosition(student, unit, {
       taskId: taskId ?? undefined, playedTurn, clientTs: new Date().toISOString(), position: { reading },
       completed: false, readingComplete: finish, timeSpentDeltaMs: 0, // Measured by the activity clock.

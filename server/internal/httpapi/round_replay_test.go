@@ -24,3 +24,24 @@ func TestHeardOverridesSilentAcrossDevices(t *testing.T) {
 		}
 	}
 }
+
+func TestAppendedDialogueAcrossVersions(t *testing.T) {
+	older := map[string]any{"key": "36-1y6023f", "total": 36, "read": []int{0, 1, 2, 3, 4}, "voiced": []int{1, 2}}
+	newer := map[string]any{"key": "46-y14pny", "total": 46, "read": []int{36}, "prefix": "36-1y6023f"}
+	for _, reverse := range []bool{false, true} {
+		a, b := older, newer
+		if reverse {
+			a, b = b, a
+		}
+		before, _ := json.Marshal(api.UnitPosition{"reading": a})
+		raw, _, err := mergePosition(before, nil, &api.UnitProgressUpdate{Position: api.UnitPosition{"reading": b}})
+		var after api.UnitPosition
+		if err != nil || json.Unmarshal(raw, &after) != nil {
+			t.Fatal(err)
+		}
+		got := cursor(after["reading"])
+		if got.Total != 46 || len(got.Read) != 6 || len(got.Voiced) != 2 || got.Key != "46-y14pny" {
+			t.Fatalf("reverse=%t: %+v", reverse, got)
+		}
+	}
+}

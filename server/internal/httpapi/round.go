@@ -9,6 +9,7 @@ import (
 )
 
 type readingCursor struct {
+	Prefix string `json:"prefix,omitempty"`
 	Voiced []int  `json:"voiced,omitempty"`
 	Marked []int  `json:"marked,omitempty"`
 	Key    string `json:"key"`
@@ -57,7 +58,16 @@ func mergePosition(prior []byte, stamp *time.Time, body *api.UnitProgressUpdate)
 	}
 	if v, ok := body.Position["reading"]; ok {
 		cur, prev := cursor(v), cursor(old["reading"])
-		if cur.Key != "" && cur.Key == prev.Key && cur.Total == prev.Total {
+		// A prefix is the hash of the unchanged ordered sentence IDs, never
+		// inferred from the count. Keep the longer edition in either arrival order.
+		if cur.Key != "" && cur.Key == prev.Prefix && cur.Total < prev.Total {
+			cur, prev = prev, cur
+		}
+		if cur.Key != "" && ((cur.Key == prev.Key && cur.Total == prev.Total) ||
+			(prev.Key != "" && cur.Prefix == prev.Key && cur.Total > prev.Total)) {
+			if cur.Prefix == "" {
+				cur.Prefix = prev.Prefix
+			}
 			// A real play on either device supersedes a silent fallback.
 			silent := unionIndices(cur.Total, prev.Silent, cur.Silent)
 			cur.Silent = slices.DeleteFunc(silent, func(i int) bool {
