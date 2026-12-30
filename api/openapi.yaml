@@ -2212,6 +2212,7 @@ components:
       properties:
         appeals: { type: array, items: { type: integer } }
         uncertain: { type: array, items: { type: integer } }
+        wordLabels: { type: array, items: { type: string } }
         marking: { type: string }
         id: {type: string, format: uuid}
         studentId: {type: string, format: uuid}
@@ -2488,7 +2489,6 @@ components:
       type: object
       required: [photos]
       properties:
-        anonymous: { type: boolean }
         photos:
           description: 按顺序排列的 JPEG 图片，每张最多 2 MiB，使用标准 Base64 编码（无 data URL 前缀）
           type: array

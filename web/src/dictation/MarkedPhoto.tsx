@@ -1,9 +1,13 @@
+import { createPortal } from 'react-dom'
+import { tickBox, missingBox } from './ink'
+import { Icon } from '../components/Icon'
 import { useEffect, useRef, useState } from 'react'
 import type { Dictation, Verdict } from '../teacher/dictation'
 import { findSheet, type Layout } from '../teacher/sheetGeometry'
 import './marked-photo.css'
 
 type Props = {
+  tools?: HTMLElement | null
   paper: Dictation
   disabled?: boolean
   onMark?: (index: number, mark: Verdict, resolve?: boolean) => void
@@ -16,7 +20,7 @@ type Box = NonNullable<Dictation['boxes']>[string]
 function position(box: Box) {
   return { left: box.x / 10 + '%', top: box.y / 10 + '%', width: box.width / 10 + '%', height: box.height / 10 + '%' }
 }
-export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
+export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props) {
   const { words, photos = [], verdicts, readings } = paper
   const requested = new URLSearchParams(location.search).get('word')
   const initial = requested !== null && words[Number(requested)] ? Number(requested) : null
@@ -61,10 +65,8 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
     onMark?.(chosen, next, resolve)
     select(null)
   }
-  return (
-    <div className="marked-photo">
-      {photos.length > 0 && (
-        <>
+  const occupied = [...Object.values(boxes), ...(readings ?? []).flatMap(r=>r.sub ? [r.sub] : [])]
+  const toolbar = (
           <div className="paper-tools">
             {photos.length > 1 &&
               photos.map((_, i) => (
@@ -81,15 +83,11 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
                   第 {i + 1} 张
                 </button>
               ))}
-            <button onClick={() => setOriginal(!original)}>{original ? '批改' : '原图'}</button>
-            <button onClick={() => rotate((rotation + 1) % 4)}>旋转</button>
-            <button disabled={zoom === 1} onClick={() => scale(zoom - 0.5)}>
-              缩小
-            </button>
+            <button aria-label={original ? '批改' : '原图'} aria-pressed={original} onClick={() => setOriginal(!original)}><Icon name="photo-check" size={20}/></button>
+            <button aria-label="旋转" title="旋转" onClick={() => rotate((rotation + 1) % 4)}><Icon name="replay" size={20}/></button>
+            <button aria-label="缩小" title="缩小" disabled={zoom === 1} onClick={() => scale(zoom - 0.5)}>−</button>
             <button onClick={() => scale(1)}>{zoom * 100}%</button>
-            <button disabled={zoom >= 4} onClick={() => scale(zoom + 0.5)}>
-              放大
-            </button>
+            <button aria-label="放大" title="放大" disabled={zoom >= 4} onClick={() => scale(zoom + 0.5)}><Icon name="plus" size={20}/></button>
             {history && (
               <button
                 disabled={disabled}
@@ -102,6 +100,12 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
               </button>
             )}
           </div>
+  )
+  return (
+    <div className="marked-photo">
+      {photos.length > 0 && (
+        <>
+          {tools ? createPortal(toolbar,tools) : toolbar}
           <div
             className="paper-pan"
             role="region"
@@ -129,9 +133,9 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
               if (e.detail && gesture.current.moved) e.stopPropagation()
             }}
           >
-            <div className="relative" style={{
-              marginInline: 'auto',
-              width: `min(${zoom * 100}%, ${zoom * 72 * (sideways ? 1 / aspect : aspect)}dvh)`,
+            <div className="relative" onClick={e=>{if(onAppeal && innerWidth<700 && !(e.target as Element).closest('button')) scale(zoom===1?2:1)}}
+              style={{marginInline: 'auto',
+              width: `min(${zoom * 100}%, ${zoom * 84 * (sideways ? 1 / aspect : aspect)}dvh)`,
               aspectRatio: sideways ? 1 / aspect : aspect,
             }}>
               <div
@@ -161,15 +165,21 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
                       const v = verdicts[i] ?? pending,
                         r = readings?.[i]
                       const sub = r?.sub
+                      const tick = v.spelling === 'correct' ? tickBox(b,occupied,aspect) : null
+                      const missing = v.pos==='blank' || v.meaning==='blank'
+                      const detail = missing ? missingBox(b,sub,aspect) : sub
                       const extra = [
-                        v.pos !== 'correct' && w.pos ? '词性' : '',
-                        !['close', 'correct'].includes(v.meaning) ? '中文' : '',
+                        v.pos !== 'correct' && w.pos ? (v.pos==='blank' ? '漏词性 '+w.pos : '词性') : '',
+                        !['close', 'correct'].includes(v.meaning) ? (v.meaning==='blank' ? '漏中文' : '中文') : '',
                       ]
                         .filter(Boolean)
                         .join('·')
                       const unsure = v.spelling === 'unclear'
                       return (
                         <div key={i}>
+                          {tick && <svg aria-hidden className="paper-tick" style={position(tick)} viewBox="0 0 24 20" preserveAspectRatio="none">
+                            <path d="M2 10 Q5 12 8 17 Q15 9 22 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                          </svg>}
                           <button
                             className="paper-mark"
                             data-paper-index={i}
@@ -178,19 +188,19 @@ export function MarkedPhoto({ paper, disabled, onMark, onAppeal }: Props) {
                             aria-label={`第 ${i + 1} 题 ${w.text}`}
                             onClick={(e) => open(i, e.currentTarget)}
                           >
-                            {v.spelling === 'correct' ? <b>✓</b> : !unsure ? <em>{w.text}</em> : null}
+                            {v.spelling !== 'correct' && !unsure ? <em>{w.text}</em> : null}
                             {r?.appeal && <small>{decision[r.appeal]}</small>}
-                            {!sub && extra && paper.automatic && <i>{extra}</i>}
+                            {!detail && extra && paper.automatic && <i>{extra}</i>}
                           </button>
-                          {sub && extra && (
+                          {detail && extra && paper.automatic && (
                             <button
                               aria-label={`第 ${i + 1} 题 ${extra}`}
                               className="paper-sub"
                               data-unsure={v.pos === 'unclear' || v.meaning === 'unclear'}
-                              style={position(sub)}
+                              data-missing={missing} data-after={!!sub} style={position(detail)}
                               onClick={(e) => open(i, e.currentTarget)}
                             >
-                              <i>{extra}</i>
+                              <i style={missing && sub ? { left: (sub.x+sub.width-detail.x+5)/detail.width*100+'%' } : undefined}>{extra}</i>
                             </button>
                           )}
                         </div>

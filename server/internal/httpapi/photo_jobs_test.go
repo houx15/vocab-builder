@@ -40,7 +40,7 @@ func TestBackgroundPaperAppeal(t *testing.T) {
 	r := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "dictate"))
 	id := objAt(objAt(r.body, "recipients", 0), "items", 0)["dictationIds"].([]any)[0].(string)
 	mine, teacher := myDicts+"/"+id, dicts+"/"+id
-	submit := map[string]any{"photos": []string{dictationPhoto(t, 120)}, "anonymous": true}
+	submit := map[string]any{"photos": []string{dictationPhoto(t, 120)}}
 	result := st.post(mine+"/submit", submit)
 	want(t, result, 200, "submit")
 	if result.body["marking"] != "working" || g.calls != 0 {
@@ -68,7 +68,7 @@ func TestBackgroundPaperAppeal(t *testing.T) {
 	want(t, appeal(0, false), 200, "appeal")
 	want(t, appeal(0, false), 409, "once")
 	queue := objAt(w.t1.get(dicts+"/queue").body, "items", 0)
-	if lenOrZero(queue["appeals"]) != 1 || lenOrZero(queue["uncertain"]) != 1 {
+	if lenOrZero(queue["wordLabels"]) != 13 || lenOrZero(queue["appeals"]) != 1 || lenOrZero(queue["uncertain"]) != 1 {
 		t.Fatal(queue)
 	}
 	resolve := func(d map[string]any) resp {
@@ -97,7 +97,7 @@ func TestUnreadableRetakeSharesWeek(t *testing.T) {
 	id := objAt(objAt(r.body, "recipients", 0), "items", 0)["dictationIds"].([]any)[0].(string)
 	mine := myDicts + "/" + id
 	send := func(n int) {
-		want(t, st.post(mine+"/submit", map[string]any{"photos": []string{dictationPhoto(t, n)}, "anonymous": true}), 200, "submit")
+		want(t, st.post(mine+"/submit", map[string]any{"photos": []string{dictationPhoto(t, n)}}), 200, "submit")
 		if !e.srv.ProcessPhoto(t.Context()) {
 			t.Fatal("job not scheduled")
 		}

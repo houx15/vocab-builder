@@ -287,7 +287,7 @@ func (s *Server) SubmitDictation(ctx context.Context, req api.SubmitDictationReq
 		fresh = true
 		out.Status = api.Submitted
 		out.PhotoCount = len(keys)
-		if s.grader != nil && req.Body.Anonymous != nil && *req.Body.Anonymous {
+		if s.grader != nil {
 			if err := q.SchedulePhotoMarking(ctx, d.Id); err != nil {
 				return err
 			}
@@ -632,11 +632,11 @@ const teacherPapers = ` FROM dictations d JOIN students s ON s.id=d.student_id A
 const needsReview = `(d.published_at IS NULL OR d.verdicts @> '[{"spelling":"unclear"}]'
  OR d.verdicts @> '[{"reading":{"appeal":"pending"}}]'
  OR (d.verdicts @> '[{"automatic":true,"reading":{}}]' AND (d.verdicts @> '[{"meaning":"unclear"}]' OR d.verdicts @> '[{"pos":"unclear"}]')))`
-const pendingPaper = " AND " + needsReview
+const pendingPaper = " AND d.marking_state NOT IN ('working','unreadable') AND " + needsReview
 
 func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {
 	published := req.Params.Status != nil && *req.Params.Status == "published"
-	rows, err := s.pool.Query(ctx, `SELECT d.id,d.student_id,s.display_name,d.title,d.submitted_at,d.published_at,d.redo_of,d.marking_state,coalesce(d.partial_marks,d.verdicts),
+	rows, err := s.pool.Query(ctx, `SELECT d.id,d.student_id,s.display_name,d.title,d.submitted_at,d.published_at,d.redo_of,d.marking_state,coalesce(d.partial_marks,d.verdicts),ARRAY(SELECT item->>'text' FROM jsonb_array_elements(d.words) item),
  ARRAY(SELECT DISTINCT p.task_id FROM task_papers p JOIN learning_tasks t ON t.id=p.task_id WHERE p.dictation_id=d.id AND t.teacher_id=$1 ORDER BY p.task_id)`+teacherPapers+`
  AND (`+needsReview+`)<>$2 ORDER BY d.published_at DESC,d.submitted_at,d.id`, mustTeacher(ctx), published)
 	if err != nil {
@@ -647,8 +647,9 @@ func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestOb
 	for rows.Next() {
 		var d api.MarkingPaper
 		var raw []byte
+		var labels []string
 		var state string
-		if err := rows.Scan(&d.Id, &d.StudentId, &d.DisplayName, &d.Title, &d.SubmittedAt, &d.PublishedAt, &d.RedoOf, &state, &raw, &d.TaskIds); err != nil {
+		if err := rows.Scan(&d.Id, &d.StudentId, &d.DisplayName, &d.Title, &d.SubmittedAt, &d.PublishedAt, &d.RedoOf, &state, &raw, &labels, &d.TaskIds); err != nil {
 			return nil, err
 		}
 		if state != "" {
@@ -667,6 +668,7 @@ func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestOb
 					uncertain = append(uncertain, i)
 				}
 			}
+			d.WordLabels = &labels
 			d.Appeals = &appeals
 			d.Uncertain = &uncertain
 		}

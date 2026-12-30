@@ -92,9 +92,7 @@ it('marks spelling on the photo without guessing other fields, ignores a pan and
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('1/1'))
   expect(screen.getByRole('status').textContent).toContain('待复核 1 词')
   expect(post).toHaveBeenCalledTimes(2)
-  fireEvent.click(screen.getByText('其余全对'))
-  const right = { spelling: 'correct', pos: 'correct', meaning: 'correct' }
-  await waitFor(()=>expect(post).toHaveBeenLastCalledWith('/dictations/{id}/publish',expect.objectContaining({body:expect.objectContaining({verdicts:[right,right]})})))
+  expect(screen.queryByText('其余全对')).toBeNull()
 })
 
 it('leaves all fields of misspelt and blank rows alone when marking the rest', async () => {

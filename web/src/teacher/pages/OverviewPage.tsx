@@ -7,6 +7,7 @@ import {
   ErrorState,
   LoadingState,
   Segmented,
+
   StatusChip,
 } from '../../components/DesignPrimitives'
 import { Icon } from '../../components/Icon'
@@ -88,12 +89,12 @@ export function OverviewPage() {
           <ActionButton
               variant="secondary"
               onClick={() => {
-                setQueueTab(pendingMark ? 'submitted' : 'published')
+                setQueueTab('submitted')
                 setQueueOpen(true)
               }}
             >
               <Icon name="photo-check" size={16} />
-              {pendingMark ? `待复核 (${pendingMark})` : '听写批改'}
+              {pendingMark ? `待复核 (${pendingMark})` : '听写'}
           </ActionButton>
           <Link to={`${base}/history`} className="y-btn y-btn-secondary">
             历史任务
@@ -204,7 +205,7 @@ export function OverviewPage() {
       <Drawer
         open={queueOpen}
         onClose={() => setQueueOpen(false)}
-        title="听写批改队列"
+        title="听写"
       >
         <div className="mb-3 flex items-center justify-between gap-2">
           <Segmented<'submitted' | 'published'>
@@ -252,14 +253,16 @@ export function OverviewPage() {
                   {(p.appeals?.length || p.uncertain?.length) ? (
                     <>
                       {!!p.appeals?.length && <span className="self-center text-sm">{p.appeals.length} 处申诉</span>}
-                      {p.appeals?.map(i=><Link key={i} className="y-btn y-btn-sm y-btn-primary" to={`${base}/dictation/review/${p.id}?word=${i}`}>第 {i+1} 题</Link>)}
+                      {p.appeals?.map(i=><Link key={i} className="y-btn y-btn-sm y-btn-primary" to={`${base}/dictation/review/${p.id}?word=${i}`}>{p.wordLabels?.[i] ?? `第 ${i+1} 题`}</Link>)}
                       {!!p.uncertain?.length && <span className="self-center text-sm">{p.uncertain.length} 处待确认</span>}
-                      {p.uncertain?.map(i=><Link key={i} className="y-btn y-btn-sm y-btn-secondary" to={`${base}/dictation/review/${p.id}?word=${i}`}>第 {i+1} 题</Link>)}
+                      {p.uncertain?.map(i=><Link key={i} className="y-btn y-btn-sm y-btn-secondary" to={`${base}/dictation/review/${p.id}?word=${i}`}>{p.wordLabels?.[i] ?? `第 ${i+1} 题`}</Link>)}
                     </>
+                  ) : p.marking === 'working' ? (
+                    <span role="status" className="inline-flex items-center gap-1 text-sm text-ink-soft"><span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />批改中</span>
                   ) : (
                     <Link to={`${base}/dictation/review/${p.id}`} onClick={() => setQueueOpen(false)}
                       className={`y-btn y-btn-sm shrink-0 ${queueTab === 'submitted' ? 'y-btn-primary' : 'y-btn-secondary'}`}>
-                      {p.marking === 'working' ? '批改中' : p.marking === 'unreadable' ? '待重拍' : queueTab === 'submitted' ? '去批改' : '看结果'}
+                      {p.marking === 'unreadable' ? '待重拍' : queueTab === 'submitted' ? '去批改' : '看结果'}
                     </Link>
                   )}
                 </div>

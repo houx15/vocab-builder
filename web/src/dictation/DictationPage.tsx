@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Button } from '../components/ui'
+import { scoreDictation } from './grade'
 import { MarkedPhoto } from './MarkedPhoto'
 import { ApiFailure,api,call } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
@@ -113,13 +114,15 @@ function Session({ id, student }: { id: string; student: string }) {
     return () => { live = false; stopAudio() }
   }, [id, student, version])
 
+  const [tools,setTools] = useState<HTMLDivElement|null>(null)
+  const photoScore = d?.status==='published' && d.photos?.length ? scoreDictation(d.verdicts.map(v=>v.spelling)) : null
   const [retake,setRetake]=useState(false)
   const [appealing,setAppealing]=useState(false)
   useEffect(()=>{
-    if(!d||d.status==='practice'||d.marking!=='working')return
-    const timer=setTimeout(()=>setVersion(v=>v+1),3500)
+    if (!d || d.status!=='submitted' || d.marking==='unreadable' || retake) return
+    const timer=setTimeout(()=>setVersion(v=>v+1),d.marking==='working'?3500:15000)
     return ()=>clearTimeout(timer)
-  },[d,version])
+  },[d,version,retake])
   async function appeal(index:number,withdraw:boolean){
     if(!d||d.status==='practice'||appealing)return
     setAppealing(true)
@@ -155,14 +158,19 @@ function Session({ id, student }: { id: string; student: string }) {
       <header className="lesson-top">
         <div className="lesson-toolbar">
           <button type="button" className="btn bg-white px-3" aria-label="离开听写" onClick={close}><Icon name="arrow-left" size={22} /></button>
+          {photoScore ? <>
+            <strong className="whitespace-nowrap font-display text-xl">{photoScore.correct} / {photoScore.total-photoScore.pending} {photoScore.grade?.letter}</strong>
+            <div ref={setTools} className="paper-controls"/>
+          </> : <>
           <span className="lesson-part font-display">{demo || (d && d.status !== 'practice' && d.selfCheck) ? '自己练听写' : '听写作业'}</span>
           {completed > 0 && <div className="lesson-track flex-1" role="progressbar" aria-label="听写进度" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={completed}>
             <div style={{ width: `${completed * 100 / (total || 1)}%` }} />
           </div>}
           {!demo && <span className="dictation-title font-display text-ink-soft">{d?.title}</span>}
+          </>}
         </div>
       </header>
-      <main className="dictation-main">
+      <main className="dictation-main" data-photo={!!photoScore}>
         {!queuedLocal && outbox.pendingCount > 0 && (
           <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2 text-xs font-semibold text-[#7d5712]" role="status">
             还有 {outbox.pendingCount} 份没交上，联网后会自动交。
@@ -211,14 +219,10 @@ function Session({ id, student }: { id: string; student: string }) {
             ) : (
               <p className="text-lg" role="status">作业照片已过期，结果还没发布。请联系老师重新布置听写。</p>
             )}
-            <div className="dictation-start-actions">
-              <Button tone="white" onClick={refresh} disabled={refreshing}>{refreshing ? '正在刷新…' : '刷新结果'}</Button>
-              <Button tone="grass" onClick={close}>返回</Button>
-            </div>
-            {!d.marking && d.photoCount > 0 && version > 0 && !refreshing && !error && <p role="status">老师还没有发布结果。</p>}
+            {d.marking!=='unreadable' && <Button tone="grass" onClick={close}>返回</Button>}
           </section>
         )}
-        {d?.status==='published'&&!!d.photos?.length&&<MarkedPhoto paper={d} onAppeal={appeal} disabled={appealing}/>}
+        {d?.status==='published'&&!!d.photos?.length&&<MarkedPhoto tools={tools} paper={d} onAppeal={appeal} disabled={appealing}/>}
         {d?.status === 'published' && <AnswerList d={d} fallback={demo ? '/books' : '/home'} />}
         {!queuedLocal && editable && st && (
           <>

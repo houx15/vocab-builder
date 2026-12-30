@@ -1,4 +1,3 @@
-import { SheetPrint } from '../SheetPrint'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { MarkedPhoto } from '../../dictation/MarkedPhoto'
@@ -70,7 +69,7 @@ export function Paper({ id, label, standalone }: { id: string; label?: string; s
   if (!work) return <Spinner />
   return (
     <section className="mb-5 min-w-0 [overflow-wrap:anywhere]">
-      {standalone && (
+      {standalone && !work.photos?.length && (
         <h1 className="mb-4 text-xl font-bold">
           {work.displayName} · {work.title}
         </h1>
@@ -98,6 +97,7 @@ const fields = [
 function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dictation) => void; reload: () => void }) {
   const base = useTeacherBase()
   const { id, words, verdicts, photos = [] } = work
+  const [tools,setTools] = useState<HTMLDivElement|null>(null)
   const [comment, setComment] = useState(work.comment)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -110,7 +110,7 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
   const hits = scored.filter((v) => v.spelling === 'correct').length
   const remaining = words.length - scored.length
   const queue = useMarkingQueue('submitted', !remaining)
-  const nextPaper = queue.data?.items.find((item) => item.id !== id)
+  const nextPaper = queue.data?.items.find((item) => item.id !== id && item.marking !== 'working' && item.marking !== 'unreadable')
   const disabled = busy || stale
 
   async function save(next: Verdict[], resolve?: number) {
@@ -149,7 +149,7 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
   if (work.status === 'assigned')
     return (
       <div className="flex flex-wrap items-center gap-2">
-        未交卷 <SheetPrint count={words.length} />
+        未交卷
       </div>
     )
   if (work.marking === 'working')
@@ -218,14 +218,15 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
   )
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="paper-summary">
+        {!!photos.length && <strong>{work.displayName}</strong>}
         <strong role="status" className="text-[var(--brand)]">
           {scored.length > 0 && `拼写 ${Math.round((100 * hits) / scored.length)}%（${hits}/${scored.length}）`}
           {!!remaining && `${work.automatic ? '待复核' : '待批改'} ${remaining} 词`}
         </strong>
+        <div className="paper-controls" ref={setTools}/>
         <div className="flex flex-wrap gap-2">
-          <SheetPrint count={words.length} />
-          {marks.some(
+          {!work.automatic && marks.some(
             (v) =>
               v.spelling === 'unclear' ||
               (v.spelling === 'correct' && (v.pos === 'unclear' || v.meaning === 'unclear')),
@@ -251,7 +252,7 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
         {work.marking === 'unreadable' && <p>照片看不清 · 待重拍</p>}
         {photos.length ? (
           <MarkedPhoto
-            paper={work}
+            tools={tools} paper={work}
             disabled={disabled}
             onMark={(i, v, resolve) =>
               void save(

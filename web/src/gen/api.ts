@@ -1902,6 +1902,7 @@ export interface components {
         MarkingPaper: {
             appeals?: number[];
             uncertain?: number[];
+            wordLabels?: string[];
             marking?: string;
             /** Format: uuid */
             id: string;
@@ -2120,7 +2121,6 @@ export interface components {
             appeal?: "pending" | "withdrawn" | "corrected" | "upheld";
         };
         DictationSubmission: {
-            anonymous?: boolean;
             /** @description 按顺序排列的 JPEG 图片，每张最多 2 MiB，使用标准 Base64 编码（无 data URL 前缀） */
             photos: string[];
         };

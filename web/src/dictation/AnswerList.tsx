@@ -33,6 +33,21 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
       if (current === request.current) setAudioError(true)
     }
   }
+  if (d.status === 'published' && d.photos?.length && verdicts) {
+    const wrong = d.words.flatMap((w,i) => ['wrong','blank'].includes(verdicts[i].spelling) ? [{w,i}] : [])
+    return <section className="dictation-result">
+      {d.comment && <p className="whitespace-pre-wrap">{d.comment}</p>}
+      {!!wrong.length && <>
+        <h2 className="text-lg font-semibold">要再练的词</h2>
+        <div className="flex flex-wrap gap-2">{wrong.map(({w,i})=>
+          <button className="btn bg-white px-4 font-word" key={i} onClick={()=>void listen(i)}>
+            {w.text} <Icon name="speaker" size={20}/>
+          </button>
+        )}</div>
+      </>}
+      {audioError && <p role="alert">读音没有加载成功</p>}
+    </section>
+  }
   return (
     <section className="dictation-result">
       <div className="sticker result-head">
@@ -62,7 +77,6 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
       )}
       {score && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="result-legend">只有拼写计分。{verdicts?.some((v) => v.spelling !== 'unclear' && (v.meaning !== 'unclear' && v.meaning !== 'correct' || v.pos !== 'unclear' && v.pos !== 'correct')) && '圈起来的地方，照着书上的写法再看一遍。'}</p>
           {score.correct < graded && (
             <button type="button" className="btn bg-white px-4" aria-pressed={mistakesOnly} onClick={() => setMistakesOnly(!mistakesOnly)}>
               {mistakesOnly ? '查看所有词' : `只看拼错或没写的词（${graded - score.correct}）`}
