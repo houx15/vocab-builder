@@ -14,6 +14,7 @@ import shutil
 
 from . import tts_remote, tts_kokoro
 from .reading_speech import Speech
+from .dialogue import add_dialogues
 from .models import ContentPack
 from .pep_test import alternatives, VOWEL_ORDER
 from .package import CACHE, LETTER_IPA
@@ -55,8 +56,9 @@ def prepare_lines(unit: dict, gaps: dict) -> None:
                                           and grammar["example"].lower() in s["text"].lower()), word["exampleSentenceId"])
 
 
-def render(source: Path, target: Path, speech: Speech, pictures: dict, gaps: dict, translations: dict | None = None) -> dict:
+def render(source: Path, target: Path, speech: Speech, pictures: dict, gaps: dict, translations: dict | None = None, dialogues=(), ocr=None) -> dict:
     manifest = json.loads((source / "reader.json").read_text())
+    add_dialogues(manifest, dialogues, ocr)
     target.mkdir(parents=True, exist_ok=True)
     for name in ("reader.js", "reader.css", "index.html"):
         shutil.copyfile(Path(__file__).parents[2] / "textbooks" / name, target / name)
@@ -164,8 +166,9 @@ def render(source: Path, target: Path, speech: Speech, pictures: dict, gaps: dic
     return report
 
 
-def collect(source: Path, speech: Speech, gaps: dict) -> None:
+def collect(source: Path, speech: Speech, gaps: dict, dialogues=(), ocr=None) -> None:
     manifest = json.loads((source / "reader.json").read_text())
+    add_dialogues(manifest, dialogues, ocr)
     for unit in manifest["units"]:
         if unit["pack"]:
             pack = json.loads((source / unit["pack"]).read_text())
@@ -222,7 +225,9 @@ def main():
     settings = json.loads(options.read_text()) if options.exists() else {}
     speech = Speech(settings.get("fixes", {}), settings.get("sounds", {}))
     gaps = settings.get("gaps", {})
-    collect(args.source, speech, gaps)
+    groups = settings.get("dialogues", [])
+    ocr = args.editorial.parent / "work" / "ocr-pages"
+    collect(args.source, speech, gaps, groups, ocr)
     missing = speech.missing()
     if missing and not args.synthesize:
         cli.error(f"{len(missing)} uncached clips. Use --synthesize to generate missing audio")
@@ -235,7 +240,7 @@ def main():
         if name.name != item["file"] or name.suffix not in {".webp", ".svg"}:
             cli.error("Use a reviewed word illustration filename from editorial/art")
         pictures[item["unit"], item["word"]] = (args.editorial / "art" / name, item["caption"])
-    report = render(args.source, args.output, speech, pictures, gaps, settings.get("translations"))
+    report = render(args.source, args.output, speech, pictures, gaps, settings.get("translations"), groups, ocr)
     if settings.get("unitIds"):
         path = args.output / "reader.json"
         manifest = json.loads(path.read_text())

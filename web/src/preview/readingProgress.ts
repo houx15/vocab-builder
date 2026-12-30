@@ -21,9 +21,14 @@ export function readingKey(ids: string[]) {
 }
 
 type Reading = { voiced?: number[]; marked?: number[]; silent?: number[]; key: string; read: number[]; total: number }
-function valid(value: unknown, key: string): value is Reading {
+function valid(value: unknown, key: string, ids: string[]): value is Reading {
   const it = value as Reading | undefined
-  return it?.key === key && Array.isArray(it.read)
+  if (!it || !Array.isArray(it.read)) return false
+  if (it.key === key) return true
+  // Keep all original indices when reviewed dialogues were only appended.
+  return Number.isInteger(it.total) && it.total > 0 && it.total < ids.length
+    && it.key === readingKey(ids.slice(0, it.total))
+    && it.read.every(i => Number.isInteger(i) && i >= 0 && i < it.total)
 }
 export function hasFinishedReading(value: unknown): boolean {
   const it = value as Reading | undefined
@@ -38,15 +43,15 @@ export function readingState(student: string, unit: string, ids: string[], remot
   const key = readingKey(ids)
   let local: unknown
   try { local = JSON.parse(localStorage.getItem(storageKey(student, unit, taskId)) ?? 'null') } catch { /* optional */ }
-  const read = (item: unknown) => valid(item, key)
+  const read = (item: unknown) => valid(item, key, ids)
     ? item.read.filter(i => Number.isInteger(i) && i >= 0 && i < ids.length) : []
   const server = new Set(read(remote))
   const all = new Set([...server, ...read(local)])
   const marks = (keyName: 'voiced' | 'marked') => new Set([remote, local]
-    .flatMap(item => valid(item, key) ? item[keyName] ?? [] : [])
+    .flatMap(item => valid(item, key, ids) ? item[keyName] ?? [] : [])
     .filter(i => all.has(i)).map(i => ids[i]))
   const silent = [...all].filter(i => [remote, local].every(item =>
-    !valid(item, key) || !item.read.includes(i) || item.silent?.includes(i)))
+    !valid(item, key, ids) || !item.read.includes(i) || item.silent?.includes(i)))
   return {
     voiced: marks('voiced'), marked: marks('marked'),
     silent: new Set(silent.map(i => ids[i])),
@@ -93,7 +98,7 @@ export function useReadingProgress(unit: string | null, ids: string[], taskId?: 
       for (const e of entries) {
         if (e.kind !== 'progress' || e.unitId !== unit || (e.taskId ?? null) !== (taskId ?? null)) continue
         const r = e.body.position.reading
-        if (!valid(r, key)) continue
+        if (!valid(r, key, ids)) continue
         for (const i of r.read) if (ids[i]) {
           if (!r.silent?.includes(i)) state.silent.delete(ids[i])
           else if (!state.done.has(ids[i])) state.silent.add(ids[i])

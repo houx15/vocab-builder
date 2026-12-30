@@ -179,3 +179,12 @@ it('requires more voiced frames for longer sentences', () => {
   expect(requiredVoiceMs('one two three four five six')).toBeGreaterThan(500)
   expect(voiced(Float32Array.from({length:640}, (_,i) => Math.sin(i*.08)*.1),16000)).toBe(true)
 })
+
+it('keeps work on an unchanged prefix when new dialogues are appended', () => {
+  const before = { key: readingKey(['a', 'b']), total: 2, read: [0, 1], voiced: [1] }
+  const now = readingState('p', 'unit', ['a', 'b', 'new'], before)
+  expect([...now.done]).toEqual(['a', 'b'])
+  expect([...now.voiced]).toEqual(['b'])
+  expect(now.complete).toBe(false)
+  expect(readingState('p', 'unit', ['b', 'a', 'new'], before).done.size).toBe(0)
+})

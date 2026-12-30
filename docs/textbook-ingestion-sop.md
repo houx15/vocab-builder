@@ -130,3 +130,9 @@ pipeline/.venv/bin/python -m vocab_pipeline.publish_preview \
 生产环境用已配置私有 OSS 的 `vbadmin publish-preview <staging-dir>` 发布。发布器对照正式教材目录校验书册，再上传带哈希的内容包、图片、音频和点读目录。每册的 `index.json` 最后写入。应用和点读一起上线时，运行 `PREVIEW_SRC=<staging-dir> deploy/deploy.sh`。现有练习目录和教材授权继续管理学生可用的书。
 
 在学生端逐册核对单元列表、原页翻页、点句、播放与跟读先后、进度恢复和任务完成。平板横屏宽度足够时显示连续双页，左页完成再读右页。竖屏与放大时显示单页。验收首页和练习的列表内部滚动，并确认词卡图源中没有扫描页。
+
+### 原页对话补录
+
+在 pipeline 目录用 `python -m vocab_pipeline.dialogue <reader.json> <work/ocr-pages>` 查漏。输出为印刷页码及候选 OCR 行号。词汇标签不算对话。该检查以发言人和标点筛选，仍须看原图排除填空、标题、听力附录并找出漏识别的框。
+
+在私有 `editorial/release.json` 的 `dialogues` 数组中，每段独立对话填一项 `{page, turns}`。每轮按对话顺序填 `locator`（同 readings.tsv 的 OCR 行号）、原始 `ocr`、复核后的 `text`、`speaker`、`zh`。同一页的两段对话分开，纯空框不配音。只在末尾追加，保持原有进度索引。用 reader_release 从原 reader 编译，先不加 --synthesize 核对缓存。按原有整轮、分句两级检验，再发布对应的预览资源和清单。
