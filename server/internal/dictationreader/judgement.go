@@ -33,9 +33,9 @@ func judge(p pair, w api.DictationItem) api.DictationVerdict {
 	if p.unsafe || a.Crossed || b.Crossed || a.Unclear || b.Unclear {
 		return v
 	}
-	x, y, z, key := canonical(a.En), canonical(b.En), canonical(p.letters), canonical(w.Text)
+	x, y, key := canonical(a.En), canonical(b.En), canonical(w.Text)
 	compact := func(t string) string { return strings.Join(strings.Fields(t), "") }
-	if x == y && compact(x) == compact(z) && x != "" && (x == key || compact(x) != compact(key)) {
+	if x == y && compact(x) == canonical(compact(p.letters)) && x != "" && (x == key || compact(x) != compact(key)) {
 		if x == key {
 			v.Spelling = "correct"
 		} else {
@@ -175,6 +175,10 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 			return nil, e
 		}
 		for i, p := range pairs {
+			// A contradictory meaning invalidates the inferred question and both boxes.
+			if p.a.inferred && p.meaning == "wrong" {
+				continue
+			}
 			if p.a.N == 0 && p.b.N == 0 {
 				continue
 			}

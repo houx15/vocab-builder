@@ -1,6 +1,8 @@
 package dictationreader
 
 import (
+	"slices"
+
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/spelling"
 )
@@ -47,23 +49,24 @@ func matchUnnumbered(pages [][2]sheet, words []api.DictationItem) {
 		if pageOf[a] != pageOf[b] || spelling.Normalize(a.En) != spelling.Normalize(b.En) || !a.EnBox.valid() || !b.EnBox.valid() || !midpoint(a.EnBox, b.EnBox).valid() {
 			continue
 		}
-		if uniqueForWord(a, lines[0], keys[n-1]) && uniqueForWord(b, lines[1], keys[n-1]) {
+		if uniqueForWord(a, lines[0], keys[n-1], keys) && uniqueForWord(b, lines[1], keys[n-1], keys) {
 			a.N, b.N = n, n
+			a.inferred, b.inferred = true, true
 		}
 	}
 }
 
 // An ambiguous line can still be as close as the proposed misspelling.
-func uniqueForWord(candidate *handwriting, lines []*handwriting, key string) bool {
+func uniqueForWord(candidate *handwriting, lines []*handwriting, key string, keys []string) bool {
 	d := distance(spelling.Normalize(candidate.En), key)
-	if d == 0 {
-		return true
-	}
 	for _, line := range lines {
 		if line == candidate {
 			continue
 		}
 		s := spelling.Normalize(line.En)
+		if d == 0 && s != key && slices.Contains(keys, s) {
+			continue
+		}
 		if len(s) <= len(key)+d+1 && distance(s, key) <= d+1 {
 			return false
 		}

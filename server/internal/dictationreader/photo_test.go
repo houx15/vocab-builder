@@ -158,3 +158,71 @@ func TestSkippedUnnumberedAcrossPages(t *testing.T) {
 		}
 	}
 }
+
+func TestCompetingUnnumberedSpelling(t *testing.T) {
+	for _, tc := range []struct{ first, second, misspelt string }{
+		{"horse", "house", "hause"}, {"big", "pig", "peg"}, {"aunt", "ant", "amt"},
+	} {
+		words := []api.DictationItem{{Text: tc.first}, {Text: tc.second}}
+		for _, other := range []string{tc.misspelt, tc.first} {
+			pages := make([][2]sheet, 2)
+			for j := range 2 {
+				pages[0][j].Items = []handwriting{{En: tc.second, EnBox: rect{40, 40, 160, 95}}}
+				pages[1][j].Items = []handwriting{{En: other, EnBox: rect{40, 40, 160, 95}}}
+			}
+			matchUnnumbered(pages, words)
+			if got := pages[0][0].Items[0].N; (got == 2) != (other == tc.first) {
+				t.Errorf("%s next to %s: got %d", tc.second, other, got)
+			}
+		}
+	}
+}
+func TestSpacedVariantLetters(t *testing.T) {
+	for word, letters := range map[string]string{"mum": "m u m", "colour": "c o l o u r"} {
+		h := handwriting{N: 1, En: word}
+		if judge(pair{a: h, b: h, letters: letters}, api.DictationItem{Text: word}).Spelling != "correct" {
+			t.Error(word)
+		}
+	}
+}
+func TestContradictoryMeaningNeedsExplicitNumber(t *testing.T) {
+	for _, number := range []int{0, 2} {
+		r, err := NewPhotoReader("https://dashscope.aliyuncs.com/compatible-mode/v1", "fake", [3]string{"qwen-a", "qwen-b", "qwen-c"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			var b struct {
+				Model    string
+				Messages []struct{ Content []struct{ Text string } }
+			}
+			if err := json.NewDecoder(req.Body).Decode(&b); err != nil {
+				t.Error(err)
+				return
+			}
+			parts := b.Messages[0].Content
+			result, _ := json.Marshal(sheet{Items: []handwriting{{N: number, En: "ant", Zh: "阿姨", EnBox: rect{100, 100, 200, 140}, SubBox: rect{100, 150, 200, 190}}}})
+			if parts[len(parts)-1].Text == lettersPrompt {
+				result = []byte(`[{"i":1,"letters":"a n t"}]`)
+			}
+			if b.Model == "qwen-c" {
+				result = []byte(`[{"n":2,"verdict":"wrong"}]`)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": string(result)}}}})
+		}))
+		r.endpoint = ts.URL
+		photo := jpegBytes(image.NewGray(image.Rect(0, 0, 360, 360)), 88)
+		marks, err := r.Grade(t.Context(), func(context.Context, int64) (func(int64), error) { return func(int64) {}, nil }, [][]byte{photo}, []api.DictationItem{{Text: "aunt", Zh: "阿姨"}, {Text: "ant", Zh: "蚂蚁"}})
+		ts.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := marks[1]
+		if number == 0 && (m.Verdict != uncertain() || m.Box != nil || m.Reading.Sub != nil) {
+			t.Error("guessed despite meaning", m)
+		}
+		if number == 2 && (m.Verdict.Spelling != "correct" || m.Verdict.Meaning != "wrong" || m.Box == nil) {
+			t.Error("explicit number lost", m)
+		}
+	}
+}

@@ -171,6 +171,7 @@ func upright(im image.Image, angle int) image.Image {
 }
 
 type handwriting struct {
+	inferred    bool // assigned by spelling, not written on the sheet
 	N           int
 	En, Pos, Zh string
 	Crossed     bool `json:"crossed_out"`
