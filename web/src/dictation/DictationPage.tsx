@@ -174,7 +174,7 @@ function Session({ id, student }: { id: string; student: string }) {
             </div>
           </section>
         )}
-        {error && <p className="entry-error" role="alert">{error}</p>}
+        {d && error && <p className="entry-error" role="alert">{error}</p>}
         {!d && <LessonLoading key={version} name="听写" error={error} retry={refresh} back={close} />}
         {d?.status === 'submitted' && (
           <section className="sticker dictation-card items-center text-center">
