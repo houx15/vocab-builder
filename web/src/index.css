@@ -310,3 +310,17 @@ textarea {
 @media (prefers-reduced-motion: no-preference) {
   .lesson-track[role="progressbar"]:not([aria-valuenow]) > div { animation: lesson-wait 1.2s ease-in-out infinite alternate; }
 }
+
+@media (min-width: 761px) {
+  .lesson-top + main > [data-stage="T2"] > div > div,
+  .lesson-top + main :is([data-stage="T4-order"], [data-stage="T4-roleplay"]) {
+    height: auto;
+    margin-block: auto;
+    flex: none;
+  }
+  .lesson-top + main :is([data-stage="T4-order"], [data-stage="T4-roleplay"]) > div { height: auto; }
+}
+@media (min-width: 761px) and (max-height: 715px) {
+  .lesson-top + main > [data-stage="S5"] { zoom: .88; }
+  .lesson-top + main > :is([data-stage="GQ"], [data-stage="UQ"], [data-stage="S6"], [data-stage="T2"]) { zoom: .94; }
+}
