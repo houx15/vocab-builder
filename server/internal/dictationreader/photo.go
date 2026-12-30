@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"io"
@@ -45,7 +46,10 @@ var badAnswer = errors.New("photo reader unavailable")
 
 func (r *PhotoReader) ask(ctx context.Context, reserve Reserve, model, prompt string, images [][]byte, limit int, dst any) error {
 	parts := []any{}
-	for _, jpg := range images {
+	for i, jpg := range images {
+		if limit == 512 {
+			parts = append(parts, map[string]string{"type": "text", "text": fmt.Sprintf("图%d：", i+1)})
+		}
 		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg)}})
 	}
 	parts = append(parts, map[string]string{"type": "text", "text": prompt})
@@ -57,7 +61,7 @@ func (r *PhotoReader) ask(ctx context.Context, reserve Reserve, model, prompt st
 	req.Header.Set("Authorization", "Bearer "+r.key)
 	req.Header.Set("Content-Type", "application/json")
 	// Deci-micro-yuan per token. Unknown models use the conservative tier.
-	in, out := int64(50), int64(300)
+	in, out := int64(100), int64(600)
 	switch model {
 	case "qwen3.6-plus":
 		in, out = 20, 120
@@ -120,6 +124,9 @@ func midpoint(a, b rect) rect {
 	}
 	if !b.valid() {
 		return a
+	}
+	if min(a[2], b[2]) <= max(a[0], b[0]) || min(a[3], b[3]) <= max(a[1], b[1]) {
+		return nil
 	}
 	c := make(rect, 4)
 	for i := range c {

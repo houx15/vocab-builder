@@ -106,3 +106,21 @@ it('leaves all fields of misspelt and blank rows alone when marking the rest', a
   await waitFor(() => expect(post).toHaveBeenCalledWith('/dictations/{id}/publish',
     expect.objectContaining({ body: expect.objectContaining({ verdicts: [...verdicts.slice(0, 2), right, right] }) })))
 })
+
+it.each(['spelling', 'pos', 'meaning'])('settles an appeal with the %s choice', async (field) => {
+  const verdict = { spelling: 'wrong', pos: 'wrong', meaning: 'wrong' }
+  const paper = {
+    id: 'x', words: [{ text: 'sample', pos: 'n.', zh: '示例' }], verdicts: [verdict],
+    readings: [{ appeal: 'pending' }], automatic: true, revision: 'v', status: 'published',
+    comment: '', photos: ['AA=='], boxes: { 0: { page: 0, x: 20, y: 20, width: 200, height: 60 } },
+  }
+  vi.spyOn(api, 'GET').mockResolvedValue({ data: paper, response: new Response() } as never)
+  const post = vi.spyOn(api, 'POST').mockResolvedValue({ data: paper, response: new Response() } as never)
+  render(<MemoryRouter><Paper id="x" /></MemoryRouter>)
+  fireEvent.click(await screen.findByLabelText('第 1 题 sample'))
+  expect(screen.queryByText('维持')).toBeNull()
+  fireEvent.click((await screen.findAllByText('对'))[['spelling', 'pos', 'meaning'].indexOf(field)])
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/dictations/{id}/publish', expect.objectContaining({
+    body: expect.objectContaining({ resolve: 0, verdicts: [{ ...verdict, [field]: 'correct' }] }),
+  })))
+})

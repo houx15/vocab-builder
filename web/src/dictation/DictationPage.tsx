@@ -212,7 +212,7 @@ function Session({ id, student }: { id: string; student: string }) {
               play={wateringInfo?.play ?? false}
               mode="complete"
             />
-            <h1 className="font-display text-3xl font-semibold">{d.marking==='working'?'批改中':d.marking==='unreadable'?'照片看不清':'已交给老师'}</h1>
+            <h1 className="font-display text-3xl font-semibold">{d.marking==='working'?'批改中':d.marking==='unreadable'?'照片看不清':d.marking==='waiting'?'等老师批改':'已交给老师'}</h1>
             {d.marking==='unreadable'&&<Button tone="grass" onClick={()=>setRetake(true)}>重拍</Button>}
             {d.marking==='working'||d.marking==='unreadable'? null:d.photoCount > 0 ? (
               <p className="text-lg">提交了 {d.photoCount} 张照片，等待老师核对。你可以先回首页，稍后再看结果。</p>

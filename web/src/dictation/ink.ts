@@ -32,3 +32,20 @@ export function missingBox(word: Rect, line: Rect | undefined, aspect: number) {
   return {page:word.page, x:Math.max(2, line ? line.x-width-4 : word.x),
     y:Math.min(998-height,line?.y ?? word.y+word.height+7), width, height}
 }
+
+// Place the appeal beside the writing, leaving the line underneath for its meaning.
+export function appealBox(word: Rect, occupied: Rect[], aspect: number, length: number) {
+  const height = Math.min(0.65 * word.height, 22 * aspect)
+  const width = (length + 1) * height / aspect
+  const right = word.x + word.width + 9
+  for (const [x, y] of [
+    [right, word.y],
+    [right, word.y - height - 4],
+    [word.x - width - 7, word.y],
+    [Math.min(right - width, 998 - width), word.y - word.height - height - 5],
+  ]) {
+    const box = { x, y, width, height, page: word.page }
+    if (x >= 0 && x + width <= 1000 && y >= 0 && y + height <= 1000 && occupied.every(b => !overlaps(box, b))) return box
+  }
+  return null
+}

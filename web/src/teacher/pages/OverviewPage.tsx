@@ -246,7 +246,7 @@ export function OverviewPage() {
                     {p.taskIds.length === 0 && !p.redoOf && <StatusChip tone="neutral">独立卷</StatusChip>}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-[var(--ink-soft)]">
-                    {p.title} · {fmtDateTime(p.submittedAt)} 交卷
+                    {p.marking === 'waiting' ? '本周自动批改已用完' : <>{p.title} · {fmtDateTime(p.submittedAt)} 交卷</>}
                   </div>
                 </div>
                 <div className="flex max-w-[60%] flex-wrap justify-end gap-2">

@@ -259,8 +259,8 @@ export function PupilHomePage() {
     }
 
     for (const d of dictations ?? []) {
-      if (taskDictationIds.has(d.id) || d.selfCheck) continue
-      const isDone = d.status === 'submitted' || d.status === 'published'
+      if ((taskDictationIds.has(d.id) && d.marking !== 'unreadable') || d.selfCheck) continue
+      const isDone = d.marking !== 'unreadable' && (d.status === 'submitted' || d.status === 'published')
       const entry: HomeEntry = { kind: 'dictation', id: d.id, dueMs: dueSortMs(d.dueAt), done: isDone, item: d }
       if (isDone) done.push(entry)
       else open.push(entry)
@@ -722,7 +722,7 @@ function BookTestNote({ test, tz }: { test: BookTestItem; tz: string }) {
 }
 
 function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string }) {
-  const done = item.status === 'submitted' || item.status === 'published'
+  const done = item.marking !== 'unreadable' && (item.status === 'submitted' || item.status === 'published')
   const due = !done ? formatDueBadge(item.dueAt, tz) : null
   return (
     <article
@@ -740,7 +740,7 @@ function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string
             <span>
               {item.status === 'published'
                 ? '听写 · 已批改'
-                : item.status === 'submitted'
+                : item.marking === 'unreadable' ? '听写 · 照片看不清' : item.status === 'submitted'
                   ? '听写 · 已交卷'
                   : `听写 · ${item.words.length} 词`}
             </span>
@@ -748,7 +748,7 @@ function StandaloneDictationNote({ item, tz }: { item: DictationItem; tz: string
         </div>
       </div>
       <Link state={{ from: '/home' }} to={`/dictation/${item.id}?return=%2Fhome`} className={`pupil-note-btn ${done ? 'secondary' : 'primary'}`}>
-        {done ? '看卷面' : '开始'}
+        {item.marking === 'unreadable' ? '重拍' : done ? '看卷面' : '开始'}
       </Link>
     </article>
   )

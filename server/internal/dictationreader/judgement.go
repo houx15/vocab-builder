@@ -15,7 +15,7 @@ import (
 )
 
 func canonical(t string) string {
-	s := strings.ReplaceAll(spelling.Normalize(t), " ", "")
+	s := spelling.Normalize(t)
 	switch s {
 	case "colour":
 		return "color"
@@ -34,7 +34,8 @@ func judge(p pair, w api.DictationItem) api.DictationVerdict {
 		return v
 	}
 	x, y, z, key := canonical(a.En), canonical(b.En), canonical(p.letters), canonical(w.Text)
-	if x == y && x == z && x != "" {
+	compact := func(t string) string { return strings.Join(strings.Fields(t), "") }
+	if x == y && compact(x) == compact(z) && x != "" && (x == key || compact(x) != compact(key)) {
 		if x == key {
 			v.Spelling = "correct"
 		} else {
@@ -55,7 +56,7 @@ func judge(p pair, w api.DictationItem) api.DictationVerdict {
 	}
 	if strings.TrimSpace(a.Zh) == strings.TrimSpace(b.Zh) {
 		switch {
-		case a.Zh == "":
+		case strings.TrimSpace(a.Zh) == "":
 			v.Meaning = "blank"
 		case p.meaning == "right":
 			v.Meaning = "correct"
@@ -72,20 +73,26 @@ func number(lines []handwriting, offset int) bool {
 	if slices.ContainsFunc(lines, func(h handwriting) bool { return h.N != 0 || !h.EnBox.valid() }) {
 		return false
 	}
-	slices.SortFunc(lines, func(a, b handwriting) int { return a.EnBox[0] - b.EnBox[0] })
-	ambiguous := false
-	if lines[len(lines)-1].EnBox[0]-lines[0].EnBox[0] > 300 {
-		for i := 1; i < len(lines); i++ {
-			if lines[i].EnBox[0]-lines[i-1].EnBox[0] > 120 {
-				ambiguous = true
-			}
-		}
-	}
+	// Group by the vertical centre before sorting each row left to right.
+	// Comparing pairs with a tolerance directly would not be transitive.
 	slices.SortFunc(lines, func(a, b handwriting) int { return a.EnBox[1] + a.EnBox[3] - b.EnBox[1] - b.EnBox[3] })
+	for start := 0; start < len(lines); {
+		first := lines[start].EnBox
+		end := start + 1
+		for end < len(lines) {
+			b := lines[end].EnBox
+			if min(first[3], b[3])-max(first[1], b[1]) < (min(first[3]-first[1], b[3]-b[1])+1)/2 {
+				break
+			}
+			end++
+		}
+		slices.SortFunc(lines[start:end], func(a, b handwriting) int { return a.EnBox[0] - b.EnBox[0] })
+		start = end
+	}
 	for i := range lines {
 		lines[i].N = offset + i + 1
 	}
-	return !ambiguous
+	return true
 }
 func (r *PhotoReader) verify(ctx context.Context, reserve Reserve, im image.Image, pairs []pair, words []api.DictationItem) error {
 	group, c := errgroup.WithContext(ctx)
@@ -93,10 +100,13 @@ func (r *PhotoReader) verify(ctx context.Context, reserve Reserve, im image.Imag
 	var ids []int
 	var meanings []map[string]any
 	for i, p := range pairs {
+		if p.unsafe {
+			continue
+		}
 		if p.box.valid() {
 			ids = append(ids, i)
 		}
-		if p.a.Zh != "" && p.a.Zh == p.b.Zh {
+		if strings.TrimSpace(p.a.Zh) != "" && strings.TrimSpace(p.a.Zh) == strings.TrimSpace(p.b.Zh) {
 			meanings = append(meanings, map[string]any{"n": i + 1, "en": words[i].Text, "written_zh": p.a.Zh, "target_zh": words[i].Zh})
 		}
 	}
@@ -175,39 +185,12 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 				return nil, e
 			}
 		}
-		pairs := make([]pair, len(words))
-		unknown := false
-		for j, s := range sheets {
-			if !number(s.Items, offset) || s.Rotation != 0 {
-				unknown = true
-			}
-			for _, h := range s.Items {
-				if h.N < 1 || h.N > len(words) {
-					unknown = true
-					continue
-				}
-				p := &pairs[h.N-1]
-				slot := &p.a
-				if j == 1 {
-					slot = &p.b
-				}
-				if slot.N != 0 {
-					p.unsafe = true
-				}
-				*slot = h
-			}
+		// If both readers omit an unnumbered line, matching boxes still
+		// cannot establish the sequence. Only the last page has a known end.
+		if page == len(photos)-1 && incompleteOrder(sheets, len(words)-offset) {
+			continue
 		}
-		for i := range pairs {
-			p := &pairs[i]
-			p.box = midpoint(p.a.EnBox, p.b.EnBox)
-			p.unsafe = p.unsafe || unknown || p.a.N == 0 || p.b.N == 0
-			for j := 0; j < i; j++ {
-				if overlap(p.box, pairs[j].box) {
-					p.unsafe = true
-					pairs[j].unsafe = true
-				}
-			}
-		}
+		pairs := pairSheets(sheets, offset, len(words))
 		if e = r.verify(ctx, reserve, im, pairs, words); e != nil {
 			return nil, e
 		}
@@ -217,6 +200,8 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 			}
 			offset = max(offset, i+1)
 			if seen[i] {
+				marks[i].Box = nil
+				marks[i].Reading.Sub = nil
 				marks[i].Verdict = uncertain()
 				continue
 			}
@@ -233,4 +218,61 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 		}
 	}
 	return marks, nil
+}
+
+func incompleteOrder(sheets [2]sheet, remaining int) bool {
+	for _, page := range sheets {
+		if len(page.Items) >= remaining || slices.ContainsFunc(page.Items, func(h handwriting) bool { return h.N != 0 }) {
+			return false
+		}
+	}
+	return true
+}
+
+func pairSheets(sheets [2]sheet, offset, count int) []pair {
+	pairs := make([]pair, count)
+	unknown := false
+	for j, s := range sheets {
+		if !number(s.Items, offset) || s.Rotation != 0 {
+			unknown = true
+		}
+		for _, h := range s.Items {
+			if h.N < 1 || h.N > count {
+				unknown = true
+				continue
+			}
+			p := &pairs[h.N-1]
+			slot := &p.a
+			if j == 1 {
+				slot = &p.b
+			}
+			if slot.N != 0 {
+				p.unsafe = true
+			}
+			*slot = h
+		}
+	}
+	for i := range pairs {
+		p := &pairs[i]
+		p.box = midpoint(p.a.EnBox, p.b.EnBox)
+		p.unsafe = p.unsafe || unknown || p.a.N == 0 || p.b.N == 0 || (!p.box.valid() && (p.a.En != "" || p.b.En != ""))
+		if p.unsafe {
+			p.box = nil
+			continue
+		}
+		for j := 0; j < i; j++ {
+			if overlap(p.box, pairs[j].box) {
+				p.unsafe = true
+				pairs[j].unsafe = true
+			}
+		}
+	}
+	for i := range pairs {
+		if pairs[i].unsafe {
+			pairs[i].box = nil
+			pairs[i].a.SubBox = nil
+			pairs[i].b.SubBox = nil
+		}
+	}
+	return pairs
 }

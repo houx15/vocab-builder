@@ -76,7 +76,6 @@
 }
 .paper-mark b,
 .paper-mark em,
-.paper-mark small,
 .paper-surface i {
   position: absolute;
   white-space: nowrap;
@@ -93,7 +92,6 @@
   left: 5%;
   bottom: 100%;
 }
-.paper-mark small,
 .paper-surface i {
   top: 95%;
   left: 0;
@@ -101,10 +99,7 @@
   border-radius: 5px;
   padding: 1px 4px;
 }
-.paper-mark small {
-  z-index: 2;
-  color: #945000;
-}
+.paper-decision { position:absolute; z-index:2; pointer-events:none; }
 .paper-sub i {
   left: auto;
   right: 80%;

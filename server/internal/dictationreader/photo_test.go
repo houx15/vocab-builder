@@ -65,8 +65,8 @@ func TestPhotoAmbiguity(t *testing.T) {
 	if b := (rect{10, 20, 30, 50}).restore(0, 90); b.X != 950 || b.Y != 10 || b.Width != 30 || b.Height != 20 {
 		t.Fatal(b)
 	}
-	if number([]handwriting{{EnBox: rect{10, 10, 50, 50}}, {EnBox: rect{500, 10, 540, 50}}}, 0) {
-		t.Fatal("columns ambiguous")
+	if !number([]handwriting{{EnBox: rect{10, 10, 50, 50}}, {EnBox: rect{500, 10, 540, 50}}}, 0) {
+		t.Fatal("aligned columns")
 	}
 	a := handwriting{N: 1, En: "blue"}
 	p := pair{a: a, b: a, letters: "b l u r"}
@@ -77,5 +77,52 @@ func TestPhotoAmbiguity(t *testing.T) {
 	p.letters = "blue"
 	if judge(p, api.DictationItem{Text: "blue"}).Spelling != "unclear" {
 		t.Fatal("crossed out")
+	}
+}
+
+func TestPhotoAlignment(t *testing.T) {
+	line := func(n, x, y int) handwriting {
+		return handwriting{N: n, En: "sample", EnBox: rect{x, y, x + 80, y + 40}}
+	}
+	t.Run("same unnumbered omission by both readers", func(t *testing.T) {
+		page := sheet{Items: []handwriting{line(0, 100, 100), line(0, 100, 300)}}
+		if !incompleteOrder([2]sheet{page, page}, 3) || incompleteOrder([2]sheet{page, page}, 2) {
+			t.Fatal("missing line cannot be placed")
+		}
+	})
+	t.Run("jitter within a row", func(t *testing.T) {
+		p := pairSheets([2]sheet{{Items: []handwriting{line(0, 70, 100), line(0, 520, 101)}}, {Items: []handwriting{line(0, 520, 100), line(0, 70, 102)}}}, 0, 2)
+		if !p[0].box.valid() || !p[1].box.valid() || p[0].box[0] != 70 || p[1].box[0] != 520 {
+			t.Fatal(p)
+		}
+	})
+	t.Run("duplicate does not poison neighbour", func(t *testing.T) {
+		p := pairSheets([2]sheet{{Items: []handwriting{line(1, 50, 100), line(2, 400, 100), line(1, 750, 100)}}, {Items: []handwriting{line(1, 50, 100), line(2, 400, 100), line(3, 750, 100)}}}, 0, 3)
+		if p[0].box != nil || !p[0].unsafe || p[1].unsafe || p[1].box[0] != 400 || p[2].box != nil {
+			t.Fatal(p)
+		}
+	})
+	t.Run("skipped line has no crop", func(t *testing.T) {
+		p := pairSheets([2]sheet{{Items: []handwriting{line(0, 100, 100), line(0, 100, 300), line(0, 100, 400)}}, {Items: []handwriting{line(0, 100, 100), line(0, 100, 200), line(0, 100, 300), line(0, 100, 400)}}}, 0, 4)
+		if p[0].unsafe {
+			t.Fatal(p)
+		}
+		for _, q := range p[1:] {
+			if !q.unsafe || q.box != nil {
+				t.Fatal(q)
+			}
+		}
+	})
+}
+func TestPhraseSpaceNeedsTeacher(t *testing.T) {
+	a := handwriting{N: 1, En: "icecream"}
+	p := pair{a: a, b: a, letters: "i c e c r e a m"}
+	if judge(p, api.DictationItem{Text: "ice cream"}).Spelling != "unclear" {
+		t.Fatal("missing word boundary")
+	}
+	p.a.En = "ice cream"
+	p.b.En = p.a.En
+	if judge(p, api.DictationItem{Text: "ice cream"}).Spelling != "correct" {
+		t.Fatal("intact boundary")
 	}
 }

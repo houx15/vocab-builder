@@ -84,6 +84,17 @@ func TestBackgroundPaperAppeal(t *testing.T) {
 	if objAt(st.get(mine).body, "readings", 0)["appeal"] != "corrected" || e.count("SELECT count(*) FROM attempts WHERE context='dictation' AND correct") != 12 {
 		t.Fatal("correction not reflected")
 	}
+	// No transcription in the first slot. Another slot still needs a teacher.
+	if _, err := e.pool.Exec(t.Context(), `UPDATE dictations SET verdicts=jsonb_set(
+	  (partial_marks #- '{0,reading}'), '{1,spelling}', '"correct"'), published_at=now(), partial_marks=NULL WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(t.Context(), `UPDATE dictations SET verdicts=jsonb_set(verdicts,'{1,pos}','"unclear"') WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.t1.get(dicts + "/queue").body["items"].([]any)) != 1 {
+		t.Fatal("missing POS review when first word had no reading")
+	}
 }
 
 func TestUnreadableRetakeSharesWeek(t *testing.T) {
@@ -108,8 +119,16 @@ func TestUnreadableRetakeSharesWeek(t *testing.T) {
 	if d["marking"] != "unreadable" || lenOrZero(d["verdicts"]) != 0 || e.count("SELECT count(*) FROM attempts WHERE context='dictation'") != 0 {
 		t.Fatal("unreadable must not be graded")
 	}
+	var oldKey string
+	if err := e.pool.QueryRow(t.Context(), "SELECT storage_key FROM dictation_photos WHERE dictation_id=$1", id).Scan(&oldKey); err != nil {
+		t.Fatal(err)
+	}
 	g.unread = false
 	send(125)
+	var queued int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM dictation_photo_deletions WHERE storage_key=$1", oldKey).Scan(&queued); err != nil || queued != 1 {
+		t.Fatal("retake should enqueue the old photo once", err, queued)
+	}
 	if st.get(mine).body["marking"] != "waiting" || e.count("SELECT count(*) FROM marking_spend WHERE micro_yuan=25000") != 1 {
 		t.Fatal("retake cannot exceed shared weekly budget")
 	}

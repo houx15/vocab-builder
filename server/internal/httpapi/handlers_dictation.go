@@ -631,7 +631,9 @@ const teacherPapers = ` FROM dictations d JOIN students s ON s.id=d.student_id A
 
 const needsReview = `(d.published_at IS NULL OR d.verdicts @> '[{"spelling":"unclear"}]'
  OR d.verdicts @> '[{"reading":{"appeal":"pending"}}]'
- OR (d.verdicts @> '[{"automatic":true,"reading":{}}]' AND (d.verdicts @> '[{"meaning":"unclear"}]' OR d.verdicts @> '[{"pos":"unclear"}]')))`
+ OR (coalesce(d.verdicts->0->>'automatic','false')='true'
+     AND d.verdicts @> '[{"reading":{}}]'
+     AND (d.verdicts @> '[{"meaning":"unclear"}]' OR d.verdicts @> '[{"pos":"unclear"}]')))`
 const pendingPaper = " AND d.marking_state NOT IN ('working','unreadable') AND " + needsReview
 
 func (s *Server) MarkingQueue(ctx context.Context, req api.MarkingQueueRequestObject) (api.MarkingQueueResponseObject, error) {

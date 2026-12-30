@@ -249,6 +249,7 @@ function Grading({ work, onSaved, reload }: { work: Dictation; onSaved: (d: Dict
       </div>
       {feedback}
       <div className="min-w-0">
+        {work.marking === 'waiting' && <p>本周自动批改已用完</p>}
         {work.marking === 'unreadable' && <p>照片看不清 · 待重拍</p>}
         {photos.length ? (
           <MarkedPhoto

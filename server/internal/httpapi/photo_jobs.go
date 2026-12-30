@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,6 +66,13 @@ func (s *Server) RunMarking(ctx context.Context) {
 	if s.grader == nil {
 		return
 	}
+	var workers sync.WaitGroup
+	for range 3 {
+		workers.Go(func() { s.markingWorker(ctx) })
+	}
+	workers.Wait()
+}
+func (s *Server) markingWorker(ctx context.Context) {
 	for ctx.Err() == nil {
 		if s.nextPaper(ctx) {
 			continue

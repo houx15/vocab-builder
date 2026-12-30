@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { tickBox, missingBox } from './ink'
+import { appealBox, tickBox, missingBox } from './ink'
 import { Icon } from '../components/Icon'
 import { useEffect, useRef, useState } from 'react'
 import type { Dictation, Verdict } from '../teacher/dictation'
@@ -58,7 +58,8 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
     })
     select(i)
   }
-  function update(next: Verdict, resolve = false) {
+  function update(next: Verdict) {
+    const resolve = reading?.appeal === 'pending'
     if (chosen == null || disabled) return
     if (!resolve && mark.spelling !== 'unclear') remember({ i: chosen, value: mark })
     else remember(undefined)
@@ -166,6 +167,8 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
                         r = readings?.[i]
                       const sub = r?.sub
                       const tick = v.spelling === 'correct' ? tickBox(b,occupied,aspect) : null
+                      const status = r?.appeal ? decision[r.appeal] : ''
+                      const badge = status && appealBox(b, tick ? [...occupied, tick] : occupied, aspect, status.length)
                       const missing = v.pos==='blank' || v.meaning==='blank'
                       const detail = missing ? missingBox(b,sub,aspect) : sub
                       const extra = [
@@ -177,6 +180,7 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
                       const unsure = v.spelling === 'unclear'
                       return (
                         <div key={i}>
+                          {badge && <svg className="paper-decision" style={position(badge)} viewBox={`0 0 ${(status.length+1)*20} 20`}><text x="1" y="17" fontSize="18" fill="#945000">{status}</text></svg>}
                           {tick && <svg aria-hidden className="paper-tick" style={position(tick)} viewBox="0 0 24 20" preserveAspectRatio="none">
                             <path d="M2 10 Q5 12 8 17 Q15 9 22 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
                           </svg>}
@@ -189,7 +193,7 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
                             onClick={(e) => open(i, e.currentTarget)}
                           >
                             {v.spelling !== 'correct' && !unsure ? <em>{w.text}</em> : null}
-                            {r?.appeal && <small>{decision[r.appeal]}</small>}
+
                             {!detail && extra && paper.automatic && <i>{extra}</i>}
                           </button>
                           {detail && extra && paper.automatic && (
@@ -200,7 +204,7 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
                               data-missing={missing} data-after={!!sub} style={position(detail)}
                               onClick={(e) => open(i, e.currentTarget)}
                             >
-                              <i style={missing && sub ? { left: (sub.x+sub.width-detail.x+5)/detail.width*100+'%' } : undefined}>{extra}</i>
+                              <i style={missing ? { left: 'calc(' + (sub ? (sub.x + sub.width - detail.x) / detail.width * 100 : 100) + '% + 5px)' } : undefined}>{extra}</i>
                             </button>
                           )}
                         </div>
@@ -256,19 +260,6 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
             {reading?.appeal && <strong>{decision[reading.appeal]}</strong>}
             {onMark ? (
               <>
-                {reading?.appeal === 'pending' ? (
-                  <div className="paper-options">
-                    <button
-                      disabled={disabled}
-                      onClick={() => update({ ...mark, spelling: 'correct', pos: 'correct', meaning: 'correct' }, true)}
-                    >
-                      改为正确
-                    </button>
-                    <button disabled={disabled} onClick={() => update(mark, true)}>
-                      维持
-                    </button>
-                  </div>
-                ) : null}
                 {(Object.keys(labels) as (keyof Verdict)[]).map((k) => (
                   <div className="paper-options" key={k}>
                     {labels[k]}
