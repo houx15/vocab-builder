@@ -41,6 +41,7 @@ class CheckedReadingTest(unittest.TestCase):
             ("bunny", ("bun", "ny"), ("bʌn", "n")),
             ("bunny", ("bun", "ny"), ("bʌn", "nɪə")),
             ("rocket", ("roc", "ket"), ("rɑː", "kɪt")),
+            ("afloat", ("af", "loat"), ("æf","loʊt")),
             ("rocket", ("rocket",), ("rɑːk",)),
         ]:
             with self.subTest(chunks=chunks, sounds=sounds), self.assertRaises(ValueError):

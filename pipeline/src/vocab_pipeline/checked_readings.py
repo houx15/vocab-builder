@@ -32,7 +32,7 @@ class Reading:
             if not sound or (len(NUCLEUS.findall(sound)) != 1 and not self.note):
                 raise ValueError(f"{word}: vowel count at {i}")
             chunk = text.lower()
-            if i and self.pieces[i-1][-1].lower() + chunk[0] in {"ch","sh","th","ph","ck"} and not self.note:
+            if i and self.pieces[i-1][-1].lower() + chunk[0] in {"ch","sh","th","ph","ck","fl","fr","bl","br","pr","kr","gr","cl","cr","sn"} and not self.note:
                 raise ValueError(f"{word}: split digraph at {i}")
             if chunk[0] in "bcdfghjklmnpqrstvwxyz" and not sound.startswith(ONSET.get(chunk[0], chunk[0])) and not self.note:
                 raise ValueError(f"{word}: onset at {i}")
@@ -101,11 +101,24 @@ def joined_ipa(expected: list) -> str:
 
 def check_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
     expected = parts(word["text"], table)
+    if "".join(b["grapheme"] for b in word["phonics"]) != word["text"]:
+        raise ValueError("spelling letters lost")
     if word["ipa"] != joined_ipa(expected):
         raise ValueError("unreviewed whole pronunciation")
     chunks = word["readingChunks"]
     if [(c["text"], c["ipa"]) for c in chunks] != [tuple(p) for p in expected]:
         raise ValueError("unreviewed spelling, boundary or sound")
+    end = 0
+    weak = set()
+    for letters,sound in expected:
+        if sound.endswith("ɪ"):
+            weak.add(end + len(letters.rstrip(" /.,!?…()")))
+        end += len(letters)
+    end = 0
+    for block in word["phonics"]:
+        end += len(block["grapheme"])
+        if end in weak and block["phoneme"].endswith("iː"):
+            raise ValueError("spelling marks weak ending long")
     for chunk in chunks:
         if "".join(b["grapheme"] for b in chunk["blocks"]) != chunk["text"]:
             raise ValueError("chunk letters lost")
@@ -114,6 +127,8 @@ def check_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
         if len(chunks)>1 and chunk.get("audio") != audio_key(chunk["ipa"], speech):
             raise ValueError("wrong chunk audio")
     for block in [*word["phonics"], *(b for c in chunks for b in c["blocks"])]:
+        if block["phoneme"] in SHORT and block["type"] == "long_vowel":
+            raise ValueError("weak vowel marked long")
         if block["type"] in {"short_vowel", "long_vowel"} and (block["type"] == "short_vowel") != (block["phoneme"] in SHORT):
             raise ValueError("vowel length")
 
@@ -192,6 +207,11 @@ def compile_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
     word["wordParts"]=[p for p in word.get("wordParts",[]) if p["chunkEnd"] and p["chunkEnd"]-p["chunkStart"]<len(chunks)]
     word["readingChunks"] = chunks
     word["ipa"] = "/" + whole + "/"
+    if whole in SET_FILES and not NUCLEUS.search(whole):
+        # A non-syllabic sound is never a sequence of spoken letter names.
+        word["audio"] = audio_key(whole,speech)
+        for i, block in enumerate(original):
+            block["phoneme"] = "" if i else whole
     # Preserve spelling slots, their distractors and all existing practice IDs.
     sounds = blend(word["text"],whole,original)
     if [b["grapheme"] for b in original]==[b["grapheme"] for b in sounds]:
