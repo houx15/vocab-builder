@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -15,6 +16,27 @@ from .stage_textbooks import append_book, digest, link
 from .textbook import read_json, write_json
 
 
+class ReviewedSpeech(Speech):
+    """Pinned local cuts are immutable. A missing cut must not fall back to TTS."""
+
+    def __init__(self, table):
+        super().__init__({}, {})
+        self.clips = getattr(table, "clips", {})
+        self.used = set()
+
+    def ipa(self, ph, letter=False):
+        if not letter and ph in self.clips:
+            self.used.add(self.clips[ph])
+            return self.clips[ph]
+        return super().ipa(ph, letter)
+
+    def validate(self, root):
+        for key in self.used:
+            clip = root / (key + ".mp3")
+            if hashlib.sha256(clip.read_bytes()).hexdigest()[:20] != key:
+                raise ValueError(f"invalid reviewed clip: {key}")
+
+
 def prepare(
     base: Path, out: Path, table: dict, replacements: list[Path], verify: bool
 ) -> None:
@@ -25,7 +47,7 @@ def prepare(
         )
     for reader in replacements:
         append_book(reader, catalog, out, replace_pilot=True, preview=False)
-    speech = Speech({}, {})
+    speech = ReviewedSpeech(table)
     bad = []
     staged = []
     for entry in catalog["units"]:
@@ -40,6 +62,15 @@ def prepare(
             except (ValueError, KeyError) as exc:
                 bad.append((word["id"], str(exc)))
                 continue
+            if (
+                not verify
+                and len(word["phonics"]) == 1
+                and len(word["readingChunks"]) == 1
+            ):
+                # A one-box abbreviation is played as the existing whole word.
+                pack["phonemeAudio"].setdefault(
+                    word["phonics"][0]["phoneme"], word["audio"]
+                )
             sounds = {b["phoneme"] for b in word["phonics"]}
             sounds.update(
                 b["phoneme"]
@@ -64,6 +95,7 @@ def prepare(
         staged.append((entry, pack))
     if bad:
         raise ValueError(f"{len(bad)} unchecked entries, first: {bad[0]}")
+    speech.validate(base / "shared/chunks" if verify else CACHE)
     if verify:
         for key in speech.jobs:
             clip = base / "shared/chunks" / (key + ".mp3")
@@ -73,7 +105,7 @@ def prepare(
     if speech.missing():
         raise ValueError(f"{len(speech.missing())} missing local clips")
     content = out / "content"
-    for key in speech.jobs:
+    for key in speech.jobs.keys() | speech.used:
         link(CACHE / (key + ".mp3"), content / "shared/chunks" / (key + ".mp3"))
     for entry, pack in staged:
         pack["packVersion"] = ""

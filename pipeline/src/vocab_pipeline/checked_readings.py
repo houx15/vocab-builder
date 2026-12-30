@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +51,7 @@ class Reading:
                 i
                 and self.pieces[i - 1][-1].lower() + chunk[0]
                 in {
+                    "dg",
                     "ch",
                     "sh",
                     "th",
@@ -84,6 +86,19 @@ class Reading:
             raise ValueError(f"{word}: long weak vowel")
 
 
+class Readings(dict[str, Reading]):
+    """Optional reviewed spelling alignments, keyed by the exact printed expression."""
+
+    def __init__(self, source: Path):
+        super().__init__()
+        path = source.with_suffix(".slots.json")
+        self.slots = json.loads(path.read_text()) if path.exists() else {}
+        clips = source.with_suffix(".clips.json")
+        self.clips = json.loads(clips.read_text()) if clips.exists() else {}
+        if not all(re.fullmatch("[0-9a-f]{20}", k) for k in self.clips.values()):
+            raise ValueError("invalid reviewed audio identifier")
+
+
 def read_table(source: Path, dictionary: Path) -> dict[str, Reading]:
     counts: dict[str, set[int]] = {}
     for line in dictionary.read_text().splitlines():
@@ -92,7 +107,7 @@ def read_table(source: Path, dictionary: Path) -> dict[str, Reading]:
             counts.setdefault(fields[0].split("(")[0].lower(), set()).add(
                 sum(f[-1].isdigit() for f in fields[1:])
             )
-    result = {}
+    result = Readings(source)
     with source.open(encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             word = row["word"]
@@ -107,11 +122,20 @@ def read_table(source: Path, dictionary: Path) -> dict[str, Reading]:
             )
             reading.check(word, counts.get(word.lower(), set()))
             result[key] = reading
+    signs = {}
+    for reading in result.values():
+        for letters, sound in zip(reading.pieces, reading.sounds, strict=True):
+            key = (letters.lower().strip(), re.sub("([aɪʊ])ər", r"\1r", sound))
+            if signs.setdefault(key, sound) != sound:
+                raise ValueError("conflicting rhotic notation for the same block")
     return result
 
 
 def parts(text: str, table: dict[str, Reading], part_of_speech: str = ""):
     """Attach punctuation and spaces to adjacent chunks without creating a sound."""
+    if " " in text and text in table:
+        phrase = table[text]
+        return [list(pair) for pair in zip(phrase.pieces, phrase.sounds, strict=True)]
     result = []
     pos = 0
     for token in TOKEN.finditer(text):
@@ -156,6 +180,124 @@ def joined_ipa(expected: list) -> str:
     return "/" + whole + "/"
 
 
+def reviewed_slots(word, table):
+    text = word["text"]
+    mapping = getattr(table, "slots", {})
+    spec = mapping.get(f"{text}::{word.get('pos', '')}", mapping.get(text))
+    if not spec:
+        return []
+    slots = []
+    pos = 0
+    for pair in spec.split():
+        g, sound = pair.split("=")
+        index = text.index(g, pos)
+        if index > pos:
+            if any(c.isalnum() for c in text[pos:index]):
+                raise ValueError("reviewed slots omit letters")
+            slots.append((text[pos:index], ""))
+        slots.append((g, "" if sound == "-" else sound))
+        pos = index + len(g)
+    if pos < len(text):
+        if any(c.isalnum() for c in text[pos:]):
+            raise ValueError("unassigned spelling")
+        slots.append((text[pos:], ""))
+    return slots
+
+
+def alignment_issues(word: dict) -> set[str]:
+    """Check both rows on common letter boundaries, even if a digraph spans a split."""
+    text = word["text"]
+    issues = set()
+    slots = word["phonics"]
+    cuts = {}
+    end = 0
+    full = ""
+    for slot in slots:
+        end += len(slot["grapheme"])
+        full += slot["phoneme"]
+        cuts[end] = full
+    pos = 0
+    before = ""
+    for chunk in word["readingChunks"]:
+        ipa = chunk["ipa"]
+        # Adjacent parts pronounce a doubled consonant twice in isolation.
+        shared = (
+            pos
+            and before.endswith(ipa[0])
+            and (
+                text[pos - 1].lower() == text[pos].lower()
+                or (text[pos - 1].lower() == "x" and ipa[0] == "s")
+            )
+        )
+        local = ""
+        for b in chunk["blocks"]:
+            pos += len(b["grapheme"])
+            local += b["phoneme"]
+            if pos in cuts and cuts[pos] != before + local[int(bool(shared)) :]:
+                if pos < len(text) and (
+                    text[pos - 1].lower() == text[pos].lower()
+                    or text[pos - 1].lower() == "x"
+                ):
+                    continue
+                issues.add("different letter alignment")
+        before += ipa[int(bool(shared)) :]
+    for row in [slots, *(c["blocks"] for c in word["readingChunks"])]:
+        for i, b in enumerate(row):
+            g = b["grapheme"].lower()
+            ph = b["phoneme"]
+            if (
+                len(g) == 1
+                and g in "bcdfghjklmnpqrstvwxz"
+                and ph
+                and not ph.startswith(ONSET.get(g, g))
+                and (g, ph)
+                not in {
+                    ("f", "v"),
+                    ("n", "ŋ"),
+                    ("r", "ər"),
+                    ("x", "gz"),
+                    ("d", "t"),
+                    ("m", "əm"),
+                    ("s", "ɪz"),
+                }
+                and not (
+                    b["grapheme"].isupper()
+                    and (g, ph)
+                    in {
+                        ("m", "ɛm"),
+                        ("s", "ɛs"),
+                        ("r", "ɑːr"),
+                        ("l", "ɛl"),
+                        ("n", "ɛn"),
+                        ("x", "ɛks"),
+                        ("h", "eɪtʃ"),
+                    }
+                )
+            ):
+                issues.add("consonant mismatch")
+            if not ph and g.isalpha():
+                # A digraph is one grapheme. A separate silent neighbour cannot
+                # donate its consonant to a different box on either side.
+                for index in (i - 1, i + 1):
+                    if not 0 <= index < len(row):
+                        continue
+                    other = row[index]
+                    letter = other["grapheme"].lower()
+                    if letter == g or not letter.isalpha():
+                        continue
+                    sounds = re.findall(r"aɪ|aʊ|eɪ|oʊ|ɔɪ|dʒ|tʃ|.ː?", other["phoneme"])
+                    if len(sounds) < 2:
+                        continue
+                    donated = sounds[-1 if index < i else 0]
+                    if (
+                        donated == g
+                        and g in "bcdfghjklmnpqrstvwxz"
+                        and not letter.endswith(g)
+                    ):
+                        issues.add("silent neighbour carries sound")
+    return issues
+
+
 def check_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
     expected = parts(word["text"], table, word.get("pos", ""))
     if "".join(b["grapheme"] for b in word["phonics"]) != word["text"]:
@@ -164,6 +306,13 @@ def check_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
         raise ValueError("unreviewed whole pronunciation")
     if "".join(b["phoneme"] for b in word["phonics"]) != word["ipa"][1:-1]:
         raise ValueError("spelling pronunciation differs from reviewed IPA")
+    if issues := alignment_issues(word):
+        raise ValueError(", ".join(sorted(issues)))
+    approved = reviewed_slots(word, table)
+    if approved and approved != [
+        (b["grapheme"], b["phoneme"]) for b in word["phonics"]
+    ]:
+        raise ValueError("unreviewed spelling alignment")
     chunks = word["readingChunks"]
     if [(c["text"], c["ipa"]) for c in chunks] != [tuple(p) for p in expected]:
         raise ValueError("unreviewed spelling, boundary or sound")
@@ -359,6 +508,25 @@ def compile_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
     chunks = []
     old = word["readingChunks"]
     original = word["phonics"]
+    approved = reviewed_slots(word, table)
+    if approved:
+        from .pep_test import alternatives
+
+        original = [
+            {"grapheme": g, "phoneme": ph, "type": block_type(g, ph)}
+            for g, ph in approved
+        ]
+        word["phonics"] = original
+        word["irregularBlockIndexes"] = [
+            i for i, b in enumerate(original) if b["type"] == "irregular"
+        ]
+        word["isException"] = bool(word["irregularBlockIndexes"])
+        word["defaultBlankOrder"] = list(range(len(original)))
+        word["blockAlternatives"] = {
+            str(i): alternatives(b)
+            for i, b in enumerate(original)
+            if b["grapheme"].isalpha() and b["type"] not in ("silent", "magic_e")
+        }
     expected = parts(word["text"], table, word.get("pos", ""))
     whole = joined_ipa(expected)[1:-1]
     for text, sound in expected:
@@ -399,6 +567,23 @@ def compile_word(word: dict, table: dict[str, Reading], speech: Speech) -> None:
         for i, block in enumerate(original):
             block["phoneme"] = "" if i else whole
     # Preserve spelling slots, their distractors and all existing practice IDs.
+    if approved:
+        # Reuse a reviewed slot span whenever it expresses the complete chunk.
+        at = 0
+        borders = {0: 0}
+        for i, b in enumerate(original):
+            at += len(b["grapheme"])
+            borders[at] = i + 1
+        at = 0
+        for c in chunks:
+            end = at + len(c["text"])
+            if at in borders and end in borders:
+                span = original[borders[at] : borders[end]]
+                if "".join(b["phoneme"] for b in span) == c["ipa"]:
+                    c["blocks"] = span
+            at = end
+        check_word(word, table, speech)
+        return
     sounds = blend(word["text"], whole, original)
     if [b["grapheme"] for b in original] == [b["grapheme"] for b in sounds]:
         for b, new in zip(original, sounds):

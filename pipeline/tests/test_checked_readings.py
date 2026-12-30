@@ -93,3 +93,84 @@ class CheckedReadingTest(unittest.TestCase):
         self.assertEqual(parts("use", table, "v."), [["use", "juːz"]])
         with self.assertRaises(KeyError):
             parts("use", table)
+
+
+class LetterGateTest(unittest.TestCase):
+    def test_letter_ownership_even_when_whole_string_matches(self):
+        from vocab_pipeline.checked_readings import alignment_issues
+
+        def blocks(*pairs):
+            return [{"grapheme": g, "phoneme": p} for g, p in pairs]
+
+        for letters, row, problem in [
+            (blocks(("b", "d"), ("a", "æ")), None, "consonant mismatch"),
+            (blocks(("e", "əl"), ("l", "")), None, "silent neighbour carries sound"),
+            (
+                blocks(("i", "aɪ"), ("r", "ər")),
+                blocks(("i", "aɪə"), ("r", "r")),
+                "different letter alignment",
+            ),
+        ]:
+            word = {
+                "text": "".join(b["grapheme"] for b in letters),
+                "phonics": letters,
+                "readingChunks": [
+                    {
+                        "ipa": "".join(b["phoneme"] for b in letters),
+                        "blocks": row or letters,
+                    }
+                ],
+            }
+            self.assertIn(problem, alignment_issues(word))
+
+    def test_same_rhotic_block_cannot_use_two_notations(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from vocab_pipeline.checked_readings import read_table
+
+        with TemporaryDirectory() as d:
+            path = Path(d) / "table.csv"
+            dictionary = Path(d) / "pronunciations"
+            dictionary.write_text("")
+            path.write_text(
+                "word,split,sounds,note\nbyre,byre,baɪr,\nbyres,byre|s,baɪər|z,suffix\n"
+            )
+            with self.assertRaisesRegex(ValueError, "conflicting rhotic"):
+                read_table(path, dictionary)
+
+    def test_dg_is_not_two_independent_consonants(self):
+        with self.assertRaisesRegex(ValueError, "split digraph"):
+            Reading(("bad", "ger"), ("bæd", "gər")).check("badger", {2})
+
+    def test_approved_compound_overrides_only_exact_context(self):
+        table = {
+            "test": Reading(("test",), ("tɛst",)),
+            "a": Reading(("a",), ("eɪ",)),
+            "a test": Reading(("a ", "test"), ("ə", "tɛst")),
+        }
+        self.assertEqual(parts("a test", table), [["a ", "ə"], ["test", "tɛst"]])
+        self.assertEqual(parts("a", table), [["a", "eɪ"]])
+
+    def test_missing_or_modified_local_cut_is_not_substituted(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+
+        from vocab_pipeline.stage_readings import ReviewedSpeech
+
+        key = hashlib.sha256(b"reviewed").hexdigest()[:20]
+        speech = ReviewedSpeech(SimpleNamespace(clips={"bɪ": key}))
+        self.assertEqual(speech.ipa("bɪ"), key)
+        self.assertFalse(speech.jobs)
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises(FileNotFoundError):
+                speech.validate(root)
+            clip = root / (key + ".mp3")
+            clip.write_bytes(b"different")
+            with self.assertRaises(ValueError):
+                speech.validate(root)
+            clip.write_bytes(b"reviewed")
+            speech.validate(root)
