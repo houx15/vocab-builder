@@ -411,7 +411,18 @@ func (s *Server) markPaper(ctx context.Context, id uuid.UUID, grade api.Dictatio
 				return errConflict("appeal_changed", "申诉状态已更新")
 			}
 			decision := api.PaperReadingAppeal("upheld")
-			if marks[i].DictationVerdict != grade.Verdicts[i] {
+			before, after := marks[i].DictationVerdict, grade.Verdicts[i]
+			if before.Spelling == "blank" && after.Spelling == "wrong" {
+				after.Spelling = "blank"
+			}
+			if before.Pos == "blank" && after.Pos == "wrong" {
+				after.Pos = "blank"
+			}
+			if before.Meaning == "blank" && after.Meaning == "wrong" {
+				after.Meaning = "blank"
+			}
+			grade.Verdicts[i] = after
+			if improvedVerdict(before, after) {
 				decision = "corrected"
 			}
 			marks[i].Reading.Appeal = &decision
@@ -735,4 +746,11 @@ func (s *Server) AppealDictation(ctx context.Context, req api.AppealDictationReq
 		return err
 	})
 	return api.AppealDictation200JSONResponse(out), err
+}
+
+func improvedVerdict(before, after api.DictationVerdict) bool {
+	accepted := func(v string) bool { return v == "correct" || v == "close" }
+	return !accepted(string(before.Spelling)) && accepted(string(after.Spelling)) ||
+		!accepted(string(before.Pos)) && accepted(string(after.Pos)) ||
+		!accepted(string(before.Meaning)) && accepted(string(after.Meaning))
 }

@@ -145,9 +145,14 @@ function UnitSession({ unitId }: { unitId: string }) {
       if (!Number.isInteger(start) || !plan[start]) start = 0
       if (!alive) return
       const [first, rest] = assetTiers(pack, groups, plan[start])
-      await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
-      // decode the first audio into memory and paint the first pictures (both now come from the cache)
-      await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
+      try {
+        await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
+        // decode the first audio into memory and paint the first pictures (both now come from the cache)
+        await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
+      } catch {
+        if (alive) setLoadError('单元内容没有加载成功，请检查网络后再试。')
+        return
+      }
       if (!alive) return
       setIdx((i) => i ?? start)
       touchUnit(pack)

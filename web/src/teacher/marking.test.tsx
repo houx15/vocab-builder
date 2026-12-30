@@ -107,8 +107,8 @@ it('leaves all fields of misspelt and blank rows alone when marking the rest', a
     expect.objectContaining({ body: expect.objectContaining({ verdicts: [...verdicts.slice(0, 2), right, right] }) })))
 })
 
-it.each(['spelling', 'pos', 'meaning'])('settles an appeal with the %s choice', async (field) => {
-  const verdict = { spelling: 'wrong', pos: 'wrong', meaning: 'wrong' }
+it.each(['spelling', 'pos', 'meaning'].flatMap(field => ['对', '错'].map(choice => ({ field, choice }))))('settles an appeal with $field $choice', async ({field, choice}) => {
+  const verdict = { spelling: 'blank', pos: 'blank', meaning: 'blank' }
   const paper = {
     id: 'x', words: [{ text: 'sample', pos: 'n.', zh: '示例' }], verdicts: [verdict],
     readings: [{ appeal: 'pending' }], automatic: true, revision: 'v', status: 'published',
@@ -119,8 +119,8 @@ it.each(['spelling', 'pos', 'meaning'])('settles an appeal with the %s choice', 
   render(<MemoryRouter><Paper id="x" /></MemoryRouter>)
   fireEvent.click(await screen.findByLabelText('第 1 题 sample'))
   expect(screen.queryByText('维持')).toBeNull()
-  fireEvent.click((await screen.findAllByText('对'))[['spelling', 'pos', 'meaning'].indexOf(field)])
+  fireEvent.click((await screen.findAllByText(choice))[['spelling', 'pos', 'meaning'].indexOf(field)])
   await waitFor(() => expect(post).toHaveBeenCalledWith('/dictations/{id}/publish', expect.objectContaining({
-    body: expect.objectContaining({ resolve: 0, verdicts: [{ ...verdict, [field]: 'correct' }] }),
+    body: expect.objectContaining({ resolve: 0, verdicts: [{ ...verdict, [field]: choice === '对' ? 'correct' : 'blank' }] }),
   })))
 })

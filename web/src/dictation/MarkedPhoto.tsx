@@ -273,7 +273,7 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
                     <button
                       disabled={disabled}
                       aria-pressed={mark[k] === 'wrong' || mark[k] === 'blank'}
-                      onClick={() => update({ ...mark, [k]: 'wrong' })}
+                      onClick={() => update({ ...mark, [k]: mark[k] === 'blank' ? 'blank' : 'wrong' })}
                     >
                       错
                     </button>

@@ -65,9 +65,6 @@ func TestPhotoAmbiguity(t *testing.T) {
 	if b := (rect{10, 20, 30, 50}).restore(0, 90); b.X != 950 || b.Y != 10 || b.Width != 30 || b.Height != 20 {
 		t.Fatal(b)
 	}
-	if !number([]handwriting{{EnBox: rect{10, 10, 50, 50}}, {EnBox: rect{500, 10, 540, 50}}}, 0) {
-		t.Fatal("aligned columns")
-	}
 	a := handwriting{N: 1, En: "blue"}
 	p := pair{a: a, b: a, letters: "b l u r"}
 	if judge(p, api.DictationItem{Text: "blue"}).Spelling != "unclear" {
@@ -84,33 +81,10 @@ func TestPhotoAlignment(t *testing.T) {
 	line := func(n, x, y int) handwriting {
 		return handwriting{N: n, En: "sample", EnBox: rect{x, y, x + 80, y + 40}}
 	}
-	t.Run("same unnumbered omission by both readers", func(t *testing.T) {
-		page := sheet{Items: []handwriting{line(0, 100, 100), line(0, 100, 300)}}
-		if !incompleteOrder([2]sheet{page, page}, 3) || incompleteOrder([2]sheet{page, page}, 2) {
-			t.Fatal("missing line cannot be placed")
-		}
-	})
-	t.Run("jitter within a row", func(t *testing.T) {
-		p := pairSheets([2]sheet{{Items: []handwriting{line(0, 70, 100), line(0, 520, 101)}}, {Items: []handwriting{line(0, 520, 100), line(0, 70, 102)}}}, 0, 2)
-		if !p[0].box.valid() || !p[1].box.valid() || p[0].box[0] != 70 || p[1].box[0] != 520 {
-			t.Fatal(p)
-		}
-	})
 	t.Run("duplicate does not poison neighbour", func(t *testing.T) {
-		p := pairSheets([2]sheet{{Items: []handwriting{line(1, 50, 100), line(2, 400, 100), line(1, 750, 100)}}, {Items: []handwriting{line(1, 50, 100), line(2, 400, 100), line(3, 750, 100)}}}, 0, 3)
+		p := pairSheets([2]sheet{{Items: []handwriting{line(1, 50, 100), line(2, 400, 100), line(1, 750, 100)}}, {Items: []handwriting{line(1, 50, 100), line(2, 400, 100), line(3, 750, 100)}}}, 3)
 		if p[0].box != nil || !p[0].unsafe || p[1].unsafe || p[1].box[0] != 400 || p[2].box != nil {
 			t.Fatal(p)
-		}
-	})
-	t.Run("skipped line has no crop", func(t *testing.T) {
-		p := pairSheets([2]sheet{{Items: []handwriting{line(0, 100, 100), line(0, 100, 300), line(0, 100, 400)}}, {Items: []handwriting{line(0, 100, 100), line(0, 100, 200), line(0, 100, 300), line(0, 100, 400)}}}, 0, 4)
-		if p[0].unsafe {
-			t.Fatal(p)
-		}
-		for _, q := range p[1:] {
-			if !q.unsafe || q.box != nil {
-				t.Fatal(q)
-			}
 		}
 	})
 }
@@ -124,5 +98,63 @@ func TestPhraseSpaceNeedsTeacher(t *testing.T) {
 	p.b.En = p.a.En
 	if judge(p, api.DictationItem{Text: "ice cream"}).Spelling != "correct" {
 		t.Fatal("intact boundary")
+	}
+}
+
+func TestUnnumberedContent(t *testing.T) {
+	for _, tc := range []struct {
+		target, written string
+		want            int
+	}{
+		{"mother", "mothen", 1}, {"cousin", "cosen", 1}, {"mother", "father", 0}, {"year", "ear", 0}, {"mum", "mom", 0}, {"far", "car", 0}, {"hat", "helmet", 0},
+	} {
+		item := handwriting{En: tc.written, EnBox: rect{50, 100, 160, 170}}
+		pages := [][2]sheet{{{Items: []handwriting{item}}, {Items: []handwriting{item}}}}
+		matchUnnumbered(pages, []api.DictationItem{{Text: tc.target}})
+		if pages[0][0].Items[0].N != tc.want {
+			t.Errorf("%s %s: %v", tc.target, tc.written, pages)
+		}
+	}
+}
+func TestUnnumberedWholeSubmission(t *testing.T) {
+	words := []api.DictationItem{{Text: "year"}, {Text: "ear"}, {Text: "blue"}, {Text: "green"}, {Text: "pink"}}
+	pages := make([][2]sheet, 2)
+	for j := 0; j < 2; j++ {
+		pages[0][j].Items = []handwriting{{En: "ear", EnBox: rect{400, 10, 480, 42}}, {En: "blue", EnBox: rect{100, 10, 180, 42}}, {En: "green", EnBox: rect{100, 110, 180, 142}}}
+		pages[1][j].Items = []handwriting{{En: "blue", EnBox: rect{100, 10, 180, 42}}, {N: 4, En: "green"}, {En: "pink", EnBox: rect{400, 10, 480, 42}}}
+	}
+	matchUnnumbered(pages, words)
+	for i, want := range []int{2, 0, 0, 0, 4, 5} {
+		if pages[i/3][0].Items[i%3].N != want {
+			t.Fatal(pages)
+		}
+	}
+}
+
+func TestSkippedUnnumberedAcrossPages(t *testing.T) {
+	pages := make([][2]sheet, 2)
+	var words []api.DictationItem
+	for i, k := range []string{"red", "orange", "yellow", "green", "blue", "violet", "pink", "black", "white", "gray"} {
+		words = append(words, api.DictationItem{Text: k})
+		if i == 2 {
+			continue
+		}
+		for j := range 2 {
+			page := &pages[i/5][j]
+			page.Items = append(page.Items, handwriting{En: k, EnBox: rect{50, 80 * i, 130, 80*i + 50}})
+		}
+	}
+	matchUnnumbered(pages, words)
+	for i, w := range words {
+		p := pairSheets(pages[i/5], len(words))[i]
+		if i == 2 {
+			if !p.unsafe || p.box != nil {
+				t.Fatal("unwritten")
+			}
+			continue
+		}
+		if p.unsafe || p.a.En != w.Text {
+			t.Fatal(i, p)
+		}
 	}
 }

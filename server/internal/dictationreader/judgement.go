@@ -66,34 +66,6 @@ func judge(p pair, w api.DictationItem) api.DictationVerdict {
 	}
 	return v
 }
-func number(lines []handwriting, offset int) bool {
-	if !slices.ContainsFunc(lines, func(h handwriting) bool { return h.N == 0 }) {
-		return true
-	}
-	if slices.ContainsFunc(lines, func(h handwriting) bool { return h.N != 0 || !h.EnBox.valid() }) {
-		return false
-	}
-	// Group by the vertical centre before sorting each row left to right.
-	// Comparing pairs with a tolerance directly would not be transitive.
-	slices.SortFunc(lines, func(a, b handwriting) int { return a.EnBox[1] + a.EnBox[3] - b.EnBox[1] - b.EnBox[3] })
-	for start := 0; start < len(lines); {
-		first := lines[start].EnBox
-		end := start + 1
-		for end < len(lines) {
-			b := lines[end].EnBox
-			if min(first[3], b[3])-max(first[1], b[1]) < (min(first[3]-first[1], b[3]-b[1])+1)/2 {
-				break
-			}
-			end++
-		}
-		slices.SortFunc(lines[start:end], func(a, b handwriting) int { return a.EnBox[0] - b.EnBox[0] })
-		start = end
-	}
-	for i := range lines {
-		lines[i].N = offset + i + 1
-	}
-	return true
-}
 func (r *PhotoReader) verify(ctx context.Context, reserve Reserve, im image.Image, pairs []pair, words []api.DictationItem) error {
 	group, c := errgroup.WithContext(ctx)
 	group.SetLimit(4)
@@ -157,7 +129,8 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 	for i := range marks {
 		marks[i].Verdict = uncertain()
 	}
-	offset := 0
+	pages := make([][2]sheet, len(photos))
+	angles := make([]int, len(photos))
 	for page, photo := range photos {
 		cfg, err := jpeg.DecodeConfig(bytes.NewReader(photo))
 		if err != nil || cfg.Width > 1600 || cfg.Height > 1600 {
@@ -185,20 +158,27 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 				return nil, e
 			}
 		}
-		// If both readers omit an unnumbered line, matching boxes still
-		// cannot establish the sequence. Only the last page has a known end.
-		if page == len(photos)-1 && incompleteOrder(sheets, len(words)-offset) {
-			continue
+		pages[page], angles[page] = sheets, angle
+	}
+	matchUnnumbered(pages, words)
+	for page, sheets := range pages {
+		angle := angles[page]
+		im, err := jpeg.Decode(bytes.NewReader(photos[page]))
+		if err != nil {
+			return nil, badAnswer
 		}
-		pairs := pairSheets(sheets, offset, len(words))
-		if e = r.verify(ctx, reserve, im, pairs, words); e != nil {
+		if angle != 0 {
+			im = upright(im, angle)
+		}
+		pairs := pairSheets(sheets, len(words))
+		if e := r.verify(ctx, reserve, im, pairs, words); e != nil {
 			return nil, e
 		}
 		for i, p := range pairs {
 			if p.a.N == 0 && p.b.N == 0 {
 				continue
 			}
-			offset = max(offset, i+1)
+
 			if seen[i] {
 				marks[i].Box = nil
 				marks[i].Reading.Sub = nil
@@ -220,23 +200,17 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 	return marks, nil
 }
 
-func incompleteOrder(sheets [2]sheet, remaining int) bool {
-	for _, page := range sheets {
-		if len(page.Items) >= remaining || slices.ContainsFunc(page.Items, func(h handwriting) bool { return h.N != 0 }) {
-			return false
-		}
-	}
-	return true
-}
-
-func pairSheets(sheets [2]sheet, offset, count int) []pair {
+func pairSheets(sheets [2]sheet, count int) []pair {
 	pairs := make([]pair, count)
 	unknown := false
 	for j, s := range sheets {
-		if !number(s.Items, offset) || s.Rotation != 0 {
+		if s.Rotation != 0 {
 			unknown = true
 		}
 		for _, h := range s.Items {
+			if h.N == 0 {
+				continue
+			}
 			if h.N < 1 || h.N > count {
 				unknown = true
 				continue

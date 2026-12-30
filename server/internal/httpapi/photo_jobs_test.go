@@ -28,6 +28,7 @@ func (f *photoTestGrader) Grade(ctx context.Context, reserve dictationreader.Res
 	}
 	out[0].Verdict.Spelling = "wrong"
 	out[1].Verdict.Spelling = "unclear"
+	out[3].Verdict.Pos = "blank"
 	return out, nil
 }
 func TestBackgroundPaperAppeal(t *testing.T) {
@@ -83,6 +84,14 @@ func TestBackgroundPaperAppeal(t *testing.T) {
 	want(t, appeal(2, false), 409, "once even if withdrawn")
 	if objAt(st.get(mine).body, "readings", 0)["appeal"] != "corrected" || e.count("SELECT count(*) FROM attempts WHERE context='dictation' AND correct") != 12 {
 		t.Fatal("correction not reflected")
+	}
+	want(t, appeal(3, false), 200, "appeal missing part")
+	current := w.t1.get(teacher).body
+	objAt(current, "verdicts", 3)["pos"] = "wrong"
+	want(t, w.t1.post(teacher+"/publish", map[string]any{"revision": current["revision"], "verdicts": current["verdicts"], "resolve": 3, "comment": ""}), 200, "keep omission")
+	reviewed := st.get(mine).body
+	if objAt(reviewed, "readings", 3)["appeal"] != "upheld" || objAt(reviewed, "verdicts", 3)["pos"] != "blank" {
+		t.Fatal("a missing part was not corrected")
 	}
 	// No transcription in the first slot. Another slot still needs a teacher.
 	if _, err := e.pool.Exec(t.Context(), `UPDATE dictations SET verdicts=jsonb_set(
