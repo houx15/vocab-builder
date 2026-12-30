@@ -9,6 +9,12 @@ from .reading_voices import CAST
 from .textbook import attach_targets, read_json, region
 
 
+def _page(directory: Path, pdf: int) -> list[dict]:
+    # The page renderer pads page numbers to the width of the last PDF page.
+    path = directory / f"p-{pdf:03}.json"
+    return read_json(path if path.exists() else directory / f"p-{pdf:02}.json")
+
+
 def missing_lines(rows: list[dict], sections: list[dict], pdf_page: int) -> list[int]:
     """OCR review candidates only. Labels and isolated word chips don't cover dialogue."""
     boxes = [box for section in sections if section["kind"] != "labels"
@@ -37,7 +43,7 @@ def add_dialogues(manifest: dict, groups: list[dict], directory: Path) -> None:
         printed = group["page"]
         pdf = pages[printed]
         unit, = [u for u in manifest["units"] if u["start"] <= printed <= u["end"]]
-        rows = read_json(directory / f"p-{pdf:03}.json")
+        rows = _page(directory, pdf)
         numbers[printed] += 1
         uid = f'{manifest["book"]["edition"]}-{unit["id"]}-p{printed}-bubble{numbers[printed]}'
         section = dict(id=uid, kind="dialogue", title=f'对话 · {numbers[printed]}',
@@ -76,7 +82,7 @@ if __name__ == "__main__":
     for key, page in book["pages"].items():
         if page["printedPage"] is None:
             continue
-        lines = read_json(args.ocr / f"p-{int(key):03}.json")
+        lines = _page(args.ocr, int(key))
         indices = missing_lines(lines, sections, int(key))
         if len(indices) >= 2:
             print(page["printedPage"], *indices)
