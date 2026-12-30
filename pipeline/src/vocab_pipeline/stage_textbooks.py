@@ -32,7 +32,7 @@ def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()[:10]
 
 
-def append_book(reader: Path, catalog: dict, output: Path) -> None:
+def append_book(reader: Path, catalog: dict, output: Path, *, replace_pilot: bool = False, preview: bool = True) -> None:
     data = read_json(reader / "reader.json")
     book = data["book"]
     textbook = catalog["textbook"]
@@ -44,13 +44,24 @@ def append_book(reader: Path, catalog: dict, output: Path) -> None:
     if existing and book["grade"] >= 7:
         raise ValueError(f"Book already in catalog: {book_id}")
     volume = {"id": book_id, "name": book["title"].split()[-1]}
-    stage(reader, output / "preview", textbook["id"], book_id)
+    if preview:
+        stage(reader, output / "preview", textbook["id"], book_id)
     content = output / "content"
+    replaced = False
     for unit in data["units"]:
+        if replace_pilot and unit["id"] != "u1":
+            continue
         uid = f"{book_id}-{unit['id']}"
         if not unit.get("pack"):
             continue  # Primary review pages may have no new vocabulary.
-        if uid in existing:
+        if replace_pilot:
+            count = {"pep-test-g4a-u1":20, "pep-test-g5a-u1":18}.get(uid)
+            old = next((u for u in catalog["units"] if u["unit"]["id"]==uid), None)
+            if not count or not old or old["wordCount"] != 4 or unit["wordCount"] != count:
+                raise ValueError(f"Unexpected pilot edition: {uid}")
+            catalog["units"].remove(old)
+            replaced = True
+        elif uid in existing:
             if unit["title"] != existing[uid]:
                 raise ValueError(f"Different editions share the same id: {uid}")
             continue
@@ -120,6 +131,8 @@ def append_book(reader: Path, catalog: dict, output: Path) -> None:
         (content / key).write_bytes(body)
         catalog["units"].append(dict(unit=pack["unit"], book=volume, wordCount=len(checked.words), pack=key))
 
+    if replace_pilot and not replaced:
+        raise ValueError("Missing complete pilot replacement")
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)

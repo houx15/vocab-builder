@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -245,7 +246,10 @@ LIMIT 1`, mustTeacher(ctx), due, now.Add(-24*time.Hour), wantStudents, wantMods)
 	return api.CreateTask200JSONResponse(result), err
 }
 
-type assignedModule struct{ Unit, Module, Version string }
+type assignedModule struct {
+	Unit, Module, Version string
+	Words                 []string
+}
 
 func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, students []db.Student, now time.Time, due *time.Time) error {
 	var pace string
@@ -262,7 +266,7 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 		}
 		return savePersonal(ctx, tx, id, papers.Items, b.Pace, now, due)
 	}
-	rows, err := tx.Query(ctx, "SELECT unit_id,module,version FROM task_modules WHERE task_id=$1 ORDER BY ordinal", id)
+	rows, err := tx.Query(ctx, "SELECT unit_id,module,version,word_ids FROM task_modules WHERE task_id=$1 ORDER BY ordinal", id)
 	if err != nil {
 		return err
 	}
@@ -301,7 +305,7 @@ func (s *Server) enrollTask(ctx context.Context, tx pgx.Tx, id uuid.UUID, studen
 
 		for _, m := range modules {
 			u, ok := s.content.PublishedUnit(m.Unit)
-			if !ok || u.TextbookID != st.TextbookID || u.PackVersion != m.Version {
+			if !ok || u.TextbookID != st.TextbookID || (u.PackVersion != m.Version && !slices.Equal(u.WordIDs(), m.Words)) {
 				return errConflict("edition_changed", "请核对学生的教材和单元版本。")
 			}
 			if m.Module != "dictate" {

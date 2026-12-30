@@ -538,3 +538,23 @@ func TestPaperCollisionMigration(t *testing.T) {
 		t.Error("earliest hand-in did not win tie")
 	}
 }
+
+func TestReissueAfterContentUpdate(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	r := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "dictate"))
+	want(t, r, 200, "assign")
+	id := r.body["id"].(string)
+	peer, _ := studentWithBooks(e, w.t1, "editionpeer", bookA)
+	add := func() resp {
+		return w.t1.post(v1+"tasks/"+id+"/recipients", map[string]any{"studentIds": []string{peer}})
+	}
+	if _, err := e.pool.Exec(t.Context(), "UPDATE task_modules SET version='previous',word_ids=array_append(word_ids,'removed') WHERE task_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	want(t, add(), 409, "word removed")
+	if _, err := e.pool.Exec(t.Context(), "UPDATE task_modules SET word_ids=array_remove(word_ids,'removed') WHERE task_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	want(t, add(), 200, "same words with refreshed teaching material")
+}
