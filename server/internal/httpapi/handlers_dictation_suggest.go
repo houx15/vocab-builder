@@ -72,11 +72,21 @@ func (s *Server) SuggestDictation(ctx context.Context, req api.SuggestDictationR
 	if crop == nil {
 		return nil, errBadRequest("这张照片请直接批改。")
 	}
-	draft, err := suggestMarks(ctx, reader, [][]byte{crop.jpeg}, d.Words)
-	crop.restoreCoordinates(draft.Items)
+	// Legacy clients share the same purse. Never allow an unmetered
+	// second route to the provider.
+	settle, err := s.reserve(ctx, 200000)
 	if err != nil {
-		return nil, err
+		return nil, errConflict("reader_budget", "本周额度已用完")
 	}
+	lines, usage, err := reader.Read(ctx, crop.jpeg)
+	if err != nil {
+		return nil, errConflict("reader_failed", "未能读完，请重试")
+	}
+	if usage.Input > 0 {
+		settle(int64(5*usage.Input + 30*usage.Output))
+	}
+	draft := dictationgrade.Suggest(d.Words, lines)
+	crop.restoreCoordinates(draft.Items)
 	return api.SuggestDictation200JSONResponse(draft), nil
 }
 

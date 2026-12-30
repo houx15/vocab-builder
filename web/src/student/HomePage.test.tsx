@@ -217,12 +217,12 @@ describe('PupilHomePage (P2)', () => {
     // Teacher's task note with 点读 / 单词 / 听写 chips and 继续 button
     expect(await screen.findByText('Unit 1 On the Farm')).toBeTruthy()
     expect(screen.getByText('点读')).toBeTruthy()
-    expect(screen.getByText('单词 5/13')).toBeTruthy()
+    expect(screen.getByText('5/13 词')).toBeTruthy()
     expect(screen.getByText('听写')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '继续' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /单词.*继续/ })).toBeTruthy()
 
     // Sprout's own daily review line
-    expect(screen.getByText(/芽芽的今日复习 · 6 词/)).toBeTruthy()
+    expect(screen.getByText(/复习 6 词/)).toBeTruthy()
 
     // Ranking shows top 3 + own place + delta, never mentions "倒数"
     expect((await screen.findAllByText('许若禾')).length).toBeGreaterThan(0)
@@ -251,9 +251,39 @@ describe('PupilHomePage (P2)', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('老师今天没有布置新任务')).toBeTruthy()
-    expect(screen.getByRole('link', { name: '去自学' }).getAttribute('href')).toBe('/books')
+    expect(await screen.findByText('今天没有新任务')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /全部教材/ }).getAttribute('href')).toBe('/books')
     expect(screen.queryByText('单元正确率榜')).toBeNull()
+  })
+
+  it.each(['new', 'recent', 'finished', 'unavailable'])('offers the right self-study destination for %s', async mode => {
+    const home = useSession.getState().home!
+    const units = ['u1','u2'].map((unitId,i) => ({
+      unitId, startedAt: new Date(1000*(i+1)).toISOString(),
+      status: mode === 'finished' ? 'completed' : 'in_progress',
+    }))
+    useSession.setState({home:{...home,books:mode==='unavailable'?[]:home.books,
+      units: (mode==='new'?[]:units) as typeof home.units}})
+    mockGetRoutes({'/me/tasks':{tasks:[],reviewCount:0},'/me/dictations':{items:[]}})
+    render(<MemoryRouter><PupilHomePage /></MemoryRouter>)
+    await screen.findByText('今天没有新任务')
+    if (mode === 'unavailable') expect(screen.getByText('还没有开通教材')).toBeTruthy()
+    else if (mode === 'finished') expect(screen.getByRole('link',{name:/全部教材/})).toBeTruthy()
+    else {
+      const name = mode === 'new' ? /开始/ : /继续/
+      expect((await screen.findByRole('link',{name})).getAttribute('href')).toBe('/books/b1/units/'+(mode === 'new'?'u1':'u2'))
+    }
+    expect(screen.queryByText('去复习')).toBeNull()
+  })
+
+  it('folds the fourth and later extra tasks', async () => {
+    const tasks = Array.from({length:6},(_,i) => ({id:'task'+i,assignedAt:'2026-01-01',recipients:[{items:[{module:'learn',unitId:'u1',done:0,total:12}]}]}))
+    mockGetRoutes({'/me/tasks':{tasks,reviewCount:1},'/me/dictations':{items:[]}})
+    render(<MemoryRouter><PupilHomePage /></MemoryRouter>)
+    const more = await screen.findByText('还有 2 项')
+    expect(more.closest('details')?.open).toBe(false)
+    fireEvent.click(more)
+    expect(more.closest('details')?.open).toBe(true)
   })
 
   it('shows warm non-blaming copy when wilting after days away and never loses leaves', async () => {
@@ -312,11 +342,11 @@ describe('PupilHomePage (P2)', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('听写任务暂时没加载出来')
-    expect(screen.queryByText('老师今天没有布置新任务')).toBeNull()
+    expect(screen.queryByText('今天没有新任务')).toBeNull()
 
     failDict = false
     fireEvent.click(screen.getByRole('button', { name: '再试一次' }))
-    expect(await screen.findByText('老师今天没有布置新任务')).toBeTruthy()
+    expect(await screen.findByText('今天没有新任务')).toBeTruthy()
   })
 
   it('stays in loading and never shows empty state while dictations are still in flight', async () => {
@@ -343,12 +373,12 @@ describe('PupilHomePage (P2)', () => {
     )
 
     expect(await screen.findByText('正在查看老师布置的任务…')).toBeTruthy()
-    expect(screen.queryByText('老师今天没有布置新任务')).toBeNull()
+    expect(screen.queryByText('今天没有新任务')).toBeNull()
 
     await act(async () => {
       resolveDict({ data: { items: [] }, response: new Response() })
     })
-    expect(await screen.findByText('老师今天没有布置新任务')).toBeTruthy()
+    expect(await screen.findByText('今天没有新任务')).toBeTruthy()
   })
 
   it('keeps selfCheck self-study dictations out of teacher assignments and keeps finished no-due tasks open', async () => {
@@ -420,9 +450,9 @@ describe('PupilHomePage (P2)', () => {
       </MemoryRouter>,
     )
 
-    // Finished tasks sit inside the quiet folded "已完成 1 项" row and remain accessible
-    expect(await screen.findByText('已完成 1 项')).toBeTruthy()
-    expect(screen.getByText('Unit 1 On the Farm')).toBeTruthy()
+    // The latest completed assignment stays directly accessible
+    expect(await screen.findByText('全部完成啦')).toBeTruthy()
+    expect(screen.getByRole('heading', {name:'Unit 1 On the Farm'})).toBeTruthy()
     // Self-study selfCheck dictation must NEVER appear in 老师布置的
     expect(screen.queryByText('自学听写')).toBeNull()
   })
@@ -449,7 +479,7 @@ describe('PupilHomePage (P2)', () => {
       </MemoryRouter>,
     )
 
-    await screen.findByText('老师今天没有布置新任务')
+    await screen.findByText('今天没有新任务')
     expect(clearSpy).toHaveBeenCalled()
   })
 
@@ -517,7 +547,7 @@ describe('PupilHomePage (P2)', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('单词 · 待小测')).toBeTruthy()
+    expect(await screen.findByText('待小测')).toBeTruthy()
     expect(screen.queryByText(/13\/26/)).toBeNull()
     const fill = container.querySelector('.habitat-progress-track > span') as HTMLElement
     expect(fill.style.width).toBe('0%')
@@ -943,7 +973,7 @@ describe('Piece D: Keyed ranking & slow-network single-flight polling (Codex 8 &
         response: new Response(),
       })
     })
-    expect(screen.getByText('老师今天没有布置新任务')).toBeTruthy()
+    expect(screen.getByText('今天没有新任务')).toBeTruthy()
     vi.useRealTimers()
   })
 })
@@ -964,8 +994,8 @@ it('shows pending reading only for assignments already issued at the UTC complet
   })
   const view = render(<MemoryRouter><PupilHomePage /></MemoryRouter>)
   try {
-    expect((await screen.findByText('点读 · 待交')).closest('article')?.dataset.taskId).toBe('round-0')
-    expect(screen.getByText('点读').closest('article')?.dataset.taskId).toBe('round-1')
+    expect((await screen.findByRole('button', {name: /点读.*待交/})).closest('article')?.dataset.taskId).toBe('round-0')
+    expect(screen.getByRole('button', {name:'点读'}).closest('article')?.dataset.taskId).toBe('round-1')
   } finally {
     view.unmount()
     await resetOutboxForTests()

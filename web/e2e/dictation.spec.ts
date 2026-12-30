@@ -62,9 +62,9 @@ test('self-check is optional, has audio controls, and never gives a pretend scor
   await expect(count).toContainText('第 1 个')
   await expect(count).toContainText('共 12 个')
   await expect(page.getByRole('status').filter({ hasText: '仔细听' })).toBeVisible()
-  // writing hint: an empty template row for this line, in the order 英文 中文 词性, never the word
-  const hint = page.getByRole('img', { name: '写在第 1 格：上面英文，下面中文和词性' })
-  await expect(hint).toHaveText(/^1\s*英文\s*中文\s*词性$/)
+  // writing hint: an empty template row for this line, in the order 英文 词性 中文, never the word
+  const hint = page.getByRole('img', { name: '写在第 1 格：上面英文，下面词性和中文' })
+  await expect(hint).toHaveText(/^1\s*英文\s*词性\s*中文$/)
   await shot(page, `${info.project.name}-3-listen`)
 
   // pause / resume
@@ -199,6 +199,7 @@ test('teacher assigns learned words, child hands in photos, teacher grades, chil
 
   const url = '**/me/dictations/*/submit'
   await page.route(url, route => route.abort())
+  await page.getByRole("checkbox", {name: /只有答题区/}).check()
   await submit.click()
   await expect(page.getByRole('alert')).toContainText('重新提交')
   await expect(kept).toBeVisible()

@@ -6,7 +6,7 @@ import { api } from '../lib/api'
 import * as outbox from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { voiced, requiredVoiceMs } from './speech'
-import { hasFinishedReading, readingKey, readingState, taskSentences, useReadingProgress } from './readingProgress'
+import { hasFinishedReading, readingEdition, readingKey, readingState, taskSentences, useReadingProgress } from './readingProgress'
 import { bookSpreads } from './spreads'
 import type { PreviewUnit } from './content'
 
@@ -178,4 +178,20 @@ it('requires more voiced frames for longer sentences', () => {
   expect(requiredVoiceMs('one')).toBeGreaterThan(250)
   expect(requiredVoiceMs('one two three four five six')).toBeGreaterThan(500)
   expect(voiced(Float32Array.from({length:640}, (_,i) => Math.sin(i*.08)*.1),16000)).toBe(true)
+})
+
+it('keeps work on an unchanged prefix when new dialogues are appended', () => {
+  const before = { key: readingKey(['a', 'b']), total: 2, read: [0, 1], voiced: [1] }
+  const now = readingState('p', 'unit', ['a', 'b', 'new'], before)
+  expect([...now.done]).toEqual(['a', 'b'])
+  expect([...now.voiced]).toEqual(['b'])
+  expect(now.complete).toBe(false)
+  expect(readingState('p', 'unit', ['b', 'a', 'new'], before).done.size).toBe(0)
+})
+
+it('identifies only the unchanged prefix of an expanded edition', () => {
+  const old = Array.from({ length: 36 }, (_, i) => 'u-s' + i)
+  const extra = Array.from({ length: 10 }, (_, i) => 'u-bubble1-s' + i + (i % 2 ? '-line2' : ''))
+  expect(readingEdition([...old, ...extra]).prefix).toBe(readingKey(old))
+  expect(readingEdition([...extra, ...old]).prefix).toBeUndefined()
 })

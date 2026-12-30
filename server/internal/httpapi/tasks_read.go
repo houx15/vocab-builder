@@ -57,7 +57,7 @@ const creditedPapers = ` FROM task_papers own
   SELECT paper.id,
    CASE WHEN b.until IS NULL OR paper.submitted_at<b.until THEN paper.submitted_at END submitted_at,
    CASE WHEN ($5::timestamptz IS NULL OR paper.published_at<$5) AND NOT paper.verdicts @> '[{"spelling":"unclear"}]' THEN paper.published_at END published_at,
-   CASE WHEN (paper.published_at IS NOT NULL OR paper.partial_marks IS NOT NULL) AND ($5::timestamptz IS NULL OR paper.published_at<$5)
+   CASE WHEN (paper.published_at IS NOT NULL OR paper.partial_marks IS NOT NULL) AND ($5::timestamptz IS NULL OR coalesce(paper.published_at,paper.submitted_at)<$5)
     AND (b.until IS NULL OR paper.submitted_at<b.until)
    THEN (SELECT jsonb_agg(jsonb_build_object('id',paper.id::text||':'||n,'unit',paper.words->(n::int-1)->>'unitId','word',paper.words->(n::int-1)->>'wordId','correct',v.value->>'spelling'='correct')) FROM jsonb_array_elements(CASE WHEN paper.published_at IS NULL THEN paper.partial_marks ELSE paper.verdicts END) WITH ORDINALITY AS v(value,n) WHERE v.value->>'spelling'<>'unclear') END answers
  ) d

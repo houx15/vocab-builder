@@ -9,7 +9,7 @@ import { JoinedWord } from '../../components/Block'
 import { Button, Prompt, SpeakerButton } from '../../components/ui'
 import { mascotEncourage, mascotHappy } from '../../components/Mascot'
 import { AcceptStageAttempt, useOnce, useRecorder } from '../common'
-import { confusablePairs, learnedWhole } from '../plan'
+import { discriminationRounds, learnedWhole } from '../plan'
 import { FlashCard } from './FlashCard'
 import { MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType, PosTag } from './MCQuestion'
 import { S2Phonics } from './S2Phonics'
@@ -92,22 +92,10 @@ export function GroupQuiz({ pack, words, g, onDone }: { pack: Pack; words: Word[
   )
 }
 
-/** S6 辨析 (spec 4.7): hear one word of a confusable pair, tap the right one. 2–3 rounds per pair. */
+/** S6 辨析 (spec 4.7): hear one word of a confusable pair, tap the right one. Each word once per pair. */
 export function S6Discriminate({ pack, onDone }: { pack: Pack; onDone: () => void }) {
   const { rec, resetTimer } = useRecorder(pack)
-  const rounds = useMemo(() => {
-    const rand = mulberry32(hashString(pack.unit.id + 'S6'))
-    const out: { a: Word; b: Word; target: Word; id: string }[] = []
-    for (const [a, b] of confusablePairs(pack)) {
-      const n = 3
-      for (let r = 0; r < n; r++) {
-        const target = rand() < 0.5 ? a : b
-        const [l, rr] = rand() < 0.5 ? [a, b] : [b, a]
-        out.push({ a: l, b: rr, target, id: `${a.id}-${b.id}-${r}` })
-      }
-    }
-    return shuffle(out, rand)
-  }, [pack])
+  const rounds = useMemo(() => discriminationRounds(pack), [pack])
   const [i, setI] = useState(0)
   const [picked, setPicked] = useState<string | null>(null)
   const [results, setResults] = useState<boolean[]>([])

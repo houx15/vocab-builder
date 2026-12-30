@@ -1,3 +1,4 @@
+import { TaskBoards } from '../../student/TaskBoards'
 import { SheetPrintMenu } from '../SheetPrint'
 import { serverNow } from '../../lib/serverClock'
 import { DateField } from '../DateField'
@@ -9,7 +10,6 @@ import {
   ErrorState,
   LoadingState,
   MODULE_META,
-  ModuleChip,
   Segmented,
   StatusChip,
   type ModuleKey,
@@ -987,17 +987,9 @@ function UnitTaskComposer({
                       {fmtShortDate(dueYmd)}截止
                     </span>
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {orderedModules.map((m) => (
-                      <ModuleChip key={m} module={m} />
-                    ))}
-                  </div>
-                  <div className="mt-2.5 flex items-center justify-between border-t border-[var(--line)] pt-2 text-xs text-[var(--ink-muted)] tabular-nums">
-                    <span>
-                      {u.book.name} · {u.wordCount} 词
-                    </span>
-                    <span className="font-bold text-[var(--brand)]">开始 →</span>
-                  </div>
+                  <TaskBoards preview boards={orderedModules.map(part => ({
+                    part, detail: part === 'read' ? undefined : u.wordCount + ' 词',
+                  }))} />
                 </div>
               ))}
             </div>

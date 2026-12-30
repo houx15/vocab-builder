@@ -412,7 +412,7 @@ func (d demoClass) dictation(ctx context.Context, id, paper uuid.UUID, u *conten
 	if err != nil {
 		return err
 	}
-	return d.q.PublishDictation(ctx, db.PublishDictationParams{ID: paper, PublishedAt: &d.now, Verdicts: verdicts, Comment: "中文和词性都写对了！第 6 题 mouth 中间别忘了字母 u。"})
+	return d.q.PublishDictation(ctx, db.PublishDictationParams{ID: paper, PublishedAt: &d.now, Verdicts: verdicts, Comment: "词性和中文都写对了！第 6 题 mouth 中间别忘了字母 u。"})
 }
 
 func (d demoClass) graduation(ctx context.Context, id uuid.UUID, cat *content.Store) error {

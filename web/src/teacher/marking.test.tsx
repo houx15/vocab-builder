@@ -77,23 +77,22 @@ it('marks spelling on the photo without guessing other fields, ignores a pan and
       <Paper id="x" />
     </MemoryRouter>,
   )
-  const tile = await screen.findByLabelText('图中第 1 题拼写')
-  fireEvent.pointerDown(tile, { clientX: 20, clientY: 10 })
-  fireEvent.pointerMove(tile, { clientX: 55, clientY: 20 })
+  const tile = await screen.findByLabelText('第 1 题 sample')
+  fireEvent.pointerDown(tile, { clientX: 20, clientY: 10, buttons: 1, isPrimary:true })
+  fireEvent.pointerMove(tile, { clientX: 55, clientY: 20, buttons:1 })
   fireEvent.pointerUp(tile)
   fireEvent.click(tile, { detail: 1 })
-  expect(post).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(tile)
+  fireEvent.click((await screen.findAllByText('错'))[0])
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('0/1'))
-  expect(screen.getByLabelText('第 1 题词性').textContent).toBe('词性')
-  expect(screen.getByLabelText('第 1 题释义').textContent).toBe('释义')
+  expect(post).toHaveBeenCalledWith('/dictations/{id}/publish',expect.objectContaining({body:expect.objectContaining({verdicts:[{...waiting,spelling:'wrong'},waiting]})}))
   fireEvent.click(tile)
+  fireEvent.click((await screen.findAllByText('对'))[0])
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('1/1'))
   expect(screen.getByRole('status').textContent).toContain('待复核 1 词')
   expect(post).toHaveBeenCalledTimes(2)
-  fireEvent.click(screen.getByText('其余全对'))
-  await waitFor(() => expect(screen.getByLabelText('第 1 题释义').textContent).toContain('✓'))
-  expect(screen.getByLabelText('第 1 题词性').textContent).toContain('✓')
+  expect(screen.queryByText('其余全对')).toBeNull()
 })
 
 it('leaves all fields of misspelt and blank rows alone when marking the rest', async () => {
@@ -106,4 +105,22 @@ it('leaves all fields of misspelt and blank rows alone when marking the rest', a
   const right = { spelling: 'correct', pos: 'correct', meaning: 'correct' }
   await waitFor(() => expect(post).toHaveBeenCalledWith('/dictations/{id}/publish',
     expect.objectContaining({ body: expect.objectContaining({ verdicts: [...verdicts.slice(0, 2), right, right] }) })))
+})
+
+it.each(['spelling', 'pos', 'meaning'].flatMap(field => ['对', '错'].map(choice => ({ field, choice }))))('settles an appeal with $field $choice', async ({field, choice}) => {
+  const verdict = { spelling: 'blank', pos: 'blank', meaning: 'blank' }
+  const paper = {
+    id: 'x', words: [{ text: 'sample', pos: 'n.', zh: '示例' }], verdicts: [verdict],
+    readings: [{ appeal: 'pending' }], automatic: true, revision: 'v', status: 'published',
+    comment: '', photos: ['AA=='], boxes: { 0: { page: 0, x: 20, y: 20, width: 200, height: 60 } },
+  }
+  vi.spyOn(api, 'GET').mockResolvedValue({ data: paper, response: new Response() } as never)
+  const post = vi.spyOn(api, 'POST').mockResolvedValue({ data: paper, response: new Response() } as never)
+  render(<MemoryRouter><Paper id="x" /></MemoryRouter>)
+  fireEvent.click(await screen.findByLabelText('第 1 题 sample'))
+  expect(screen.queryByText('维持')).toBeNull()
+  fireEvent.click((await screen.findAllByText(choice))[['spelling', 'pos', 'meaning'].indexOf(field)])
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/dictations/{id}/publish', expect.objectContaining({
+    body: expect.objectContaining({ resolve: 0, verdicts: [{ ...verdict, [field]: choice === '对' ? 'correct' : 'blank' }] }),
+  })))
 })

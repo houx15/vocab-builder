@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 /**
  * The 听写 sheet layout (docs/dictation-design.md §4.1, decided 2026-12-10): numbered boxes, 3 per
- * row; in each box the English word on top, 中文 and 词性 underneath. Used for the printable
+ * row; in each box the English word on top, 词性 and 中文 underneath. Used for the printable
  * template, the start-screen sample and the writing hint while listening.
  */
 
@@ -16,8 +16,8 @@ export function SheetGrid({ boxes, variant, columns = 3, className = '', label }
           <span className="sheet-box-n">{b.n}</span>
           <span className="sheet-box-en">{b.en}</span>
           <span className="sheet-box-sub">
-            <span className="sheet-box-zh">{b.zh}</span>
             <span className="sheet-box-pos">{b.pos}</span>
+            <span className="sheet-box-zh">{b.zh}</span>
           </span>
         </div>
       ))}

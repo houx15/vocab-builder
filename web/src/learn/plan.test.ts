@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ContentPackSchema } from '../gen/content.zod'
 import { MOCK_CONFIG } from '../lib/session'
-import { buildPlan, blankRoundsFor, confusablePairs, groupsOf } from './plan'
+import { buildPlan, blankRoundsFor, confusablePairs, discriminationRounds, groupsOf } from './plan'
 import { chooseBlanks } from './blanks'
 
 const dir = resolve(__dirname, '../../../content/tb1/tb1-g3a-u1')
@@ -102,5 +102,23 @@ describe('sameMeaning', () => {
     expect(sameMeaning('这个；那个', '那个')).toBe(true)
     expect(sameMeaning('猫（复数）', '猫')).toBe(true)
     expect(sameMeaning('绵羊', '船')).toBe(false)
+  })
+})
+
+describe('discrimination round identity ignores picture order', () => {
+  function check(p: typeof pack) {
+    const pairs = confusablePairs(p)
+    const rounds = discriminationRounds(p)
+    const keys = rounds.map(({ a, b }) => [a.id, b.id].sort().join('|'))
+    const questions = keys.map((k, i) => k + ':' + rounds[i].target.id)
+    expect(new Set(questions).size).toBe(rounds.length)
+    expect(rounds).toHaveLength(pairs.length * 2)
+    if (pairs.length > 1) expect(keys.every((k, i) => k !== keys[i - 1])).toBe(true)
+  }
+  it('tests both sides even for one pair', () => check(pack))
+  it.skipIf(!process.env.STAGED_BOOKS)('checks every shipped pack', () => {
+    const base = resolve(process.env.STAGED_BOOKS!, 'content')
+    const index = JSON.parse(readFileSync(resolve(base, 'pep-test/index.json'), 'utf8'))
+    for (const unit of index.units) check(ContentPackSchema.parse(JSON.parse(readFileSync(resolve(base, unit.pack), 'utf8'))))
   })
 })

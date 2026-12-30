@@ -1,3 +1,5 @@
+import { LessonLoading } from '../components/LessonLoading'
+import { usePageTakes } from '../preview/takes'
 import { ReadAlong, ReadingCount } from '../preview/ReadAlong'
 import { usePupilBack } from './pupilBack'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -23,6 +25,7 @@ interface ReadItem {
   en: string
   zh: string
   audio?: string
+  dialogue?: string
   speaker?: string
 }
 
@@ -42,7 +45,7 @@ export interface UnitReadViewProps {
 export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', onBack }: UnitReadViewProps) {
   const isTeacher = mode === 'teacher'
   const [failures, setFailures] = useState<Record<string, number>>({})
-  const [micActive, setMicActive] = useState(false)
+  const takes = usePageTakes(JSON.stringify([pack.unit.id, taskId]))
   const [repeat, setRepeat] = useState('')
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(false)
@@ -69,6 +72,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
       for (const s of t.sentences ?? []) {
         fromTexts.push({
           id: `${t.id}:${s.id}`,
+          dialogue: t.kind === 'dialogue' ? t.id : undefined,
           en: s.text,
           zh: s.zh,
           audio: s.audio,
@@ -91,7 +95,6 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
   const remaining = Math.max(0, items.length - listened.size)
 
   const hear = async (item: ReadItem) => {
-    if (micActive) return
     setRepeat('')
     stopAudio()
     setPlayingId(item.id)
@@ -174,9 +177,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
 
   if (!isTeacher && !progress.ready) {
     return (
-      <p role="status" className="py-8 text-sm text-[var(--ink-soft)]">
-        正在打开点读…
-      </p>
+      <LessonLoading name="点读" />
     )
   }
 
@@ -291,8 +292,13 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
                 </span>}
               </button>
               {!isTeacher && heard && repeat === item.id && !playingId && <div className="px-4 pb-3 sm:pl-[68px]">
-                <ReadAlong mark={progress.mark(item.id)} text={item.en} onBeforeRecord={stopAudio} onRecording={setMicActive}
-                  onDone={ms => progress.aloud(item.id, items.length, ms)} />
+                <ReadAlong key={item.id} id={item.id} takes={takes}
+                  onNext={item.dialogue && items[idx + 1]?.dialogue === item.dialogue ? () => {
+                    itemRefs.current[items[idx + 1].id]?.scrollIntoView({ block: 'nearest' })
+                    void hear(items[idx + 1])
+                  } : undefined}
+                  mark={progress.mark(item.id)} text={item.en} onBeforeRecord={stopAudio} onRecording={() => {}}
+                  onDone={ms => { if (mark !== 'voice') progress.aloud(item.id, items.length, ms) }} />
               </div>}
               {!heard && failures[item.id] > 0 && (
                 <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-[var(--ink-soft)] sm:pl-[68px]">
@@ -389,14 +395,8 @@ export function UnitReadPage() {
           返回
         </button>
 
-        {loadErr ? (
-          <p role="alert" className="rounded-2xl bg-[var(--terra-soft)] p-5 text-sm font-semibold text-[var(--terra-ink)]">
-            点读内容加载失败，请检查网络后重试。
-          </p>
-        ) : !pack ? (
-          <p role="status" className="py-8 text-sm text-[var(--ink-soft)]">
-            正在打开点读…
-          </p>
+        {loadErr || !pack ? (
+          <LessonLoading name="点读" back={back} error={loadErr ? '点读内容加载失败' : undefined} />
         ) : (
           <UnitReadView mode="pupil" pack={pack} taskId={taskId} returnTo={returnTo} onBack={back} />
         )}

@@ -1,3 +1,4 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -8,13 +9,14 @@ import { useSession } from '../lib/session'
 import { hasTextbookPreview } from './available'
 import { matchingUnit, type Edition } from './intro'
 import { ReturnLink } from '../student/pupilBack'
+import { usePageTakes } from './takes'
 import { ReadAlong, ReadingCount } from './ReadAlong'
-import { readingKey, taskSentences, useReadingProgress } from './readingProgress'
+import { bookTurnReading, taskSentences, useReadingProgress } from './readingProgress'
 import {
   loadPreview,
   type PreviewBox, type PreviewUnit,
 } from './content'
-import { readingTurns, turnDone, turnWords, type ReadingTurn } from './readingTurns'
+import { labelRegions, readingTurns, turnDone, turnWords, type ReadingTurn } from './readingTurns'
 import { bookSpreads } from './spreads'
 import './preview.css'
 
@@ -54,7 +56,7 @@ export function PreviewPage() {
   return (
     <main className="preview preview-status">
       <ReturnLink fallback={returnTo}>返回</ReturnLink>
-      {!home ? <p role="status">正在加载教材…</p> : !granted?.length ? <p>已开通的书暂时没有点读内容。</p>
+      {!home ? <LessonLoading name="点读" /> : !granted?.length ? <p>已开通的书暂时没有点读内容。</p>
         : !canRead ? <p role="alert">这本书的点读预习尚未开通。 <Link to="/preview">查看我的教材</Link></p>
           : <p role="alert">这本书里找不到指定的单元。</p>}
     </main>
@@ -79,11 +81,7 @@ function PreviewBook({ bookId, target, taskId, returnTo, books }: {
   }, [bookId, retry])
 
   if (error || !edition) return <main className="preview preview-status">
-    {error ? <div role="alert" className="preview-controls">
-      {error}
-      <button className="btn bg-white" onClick={() => { setError(''); setRetry((n) => n + 1) }}>重试</button>
-      <ReturnLink fallback={returnTo}>返回</ReturnLink>
-    </div> : <p role="status">正在加载点读内容…</p>}
+    <LessonLoading key={retry} name="点读" error={error} retry={() => { setError(''); setRetry(n => n + 1) }} />
   </main>
   const intro = target && matchingUnit(edition.book, bookId, target.unitId, target.unitTitle ?? '')
   if (target && !intro) return <main className="preview-status" role="alert">这节课暂无对应的点读内容。<ReturnLink fallback={returnTo}>返回</ReturnLink></main>
@@ -95,7 +93,7 @@ function boxStyle([x, y, width, height]: PreviewBox): CSSProperties {
   return { left: `${x * 100}%`, top: `${y * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` }
 }
 
-type Passage = { unit: PreviewUnit; sentence: ReadingTurn }
+type Passage = { label: boolean; unit: PreviewUnit; sentence: ReadingTurn }
 type Card = Passage & { above: boolean }
 type Assignment = { unit: PreviewUnit; id: string; taskId?: string | null }
 
@@ -118,6 +116,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
   const isTeacher = mode === 'teacher'
   const assigned = isTeacher ? teacherUnit : task?.unit
   const readOnly = isTeacher
+  const takes = usePageTakes(JSON.stringify([bookId, task?.id, task?.taskId]))
   // Some printed pages contain multiple passages, including neighbouring units on glossary pages.
   const { entries, numbers, sentenceIds, turns } = useMemo(() => {
     const entries = new Map<number, Passage[]>()
@@ -125,11 +124,17 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
     for (const unit of assigned ? [assigned] : book.units) {
       // Progress IDs use the same order as the home task. Only the physical pages are sorted.
       const sentences = assigned ? taskSentences(unit) : unit.sections.flatMap(s => s.sentences)
+      const labels = new Set(unit.sections.filter(s => s.kind === 'labels').flatMap(s => s.sentences.map(x => x.id)))
       for (const sentence of readingTurns(sentences)) {
         turns.push(sentence)
         if (!entries.has(sentence.pdfPage)) entries.set(sentence.pdfPage, [])
-        entries.get(sentence.pdfPage)!.push({ unit, sentence })
+        entries.get(sentence.pdfPage)!.push({ unit, sentence, label: labels.has(sentence.id) })
       }
+    }
+    for (const page of entries.values()) {
+      const labels = page.filter(p => p.label)
+      const regions = labelRegions(labels.flatMap(p => p.sentence.boxes))
+      for (const { sentence } of labels) sentence.boxes = regions.splice(0, sentence.boxes.length)
     }
     const numbers = Object.keys(book.pages).map(Number).filter(n => !assigned || entries.has(n)).sort((a, b) => a - b)
     return { entries, numbers, turns, sentenceIds: turns.flatMap(t => t.partIds) }
@@ -253,10 +258,9 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
     const unitId = bookId + '-' + passage.unit.id
     const meta = useSession.getState().home?.units.find(u => u.unitId === unitId)
     if (!meta || matchingUnit(book, bookId, unitId, meta.unitTitle ?? '') !== passage.unit) return
-    const lines = taskSentences(passage.unit)
-    const read = lines.flatMap((line,i) => passage.sentence.partIds.includes(line.id) ? [i] : [])
-    if (!read.length) return
-    return { unitId, total: readingTurns(lines).length, reading: { key: readingKey(lines.map(line => line.id)), read, total: lines.length } }
+    const reading = bookTurnReading(passage.unit, passage.sentence.partIds)
+    if (!reading) return
+    return { unitId, total: readingTurns(taskSentences(passage.unit)).length, reading }
   }
   function saveBookTurn(passage: Passage, attempt?: { voiceMs?: number; selfReported?: boolean }) {
     const turn = bookTurn(passage)
@@ -336,12 +340,16 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
 
   if (!page) return <main className="preview-status" role="alert">这本书暂时没有可读页。 <ReturnLink fallback={returnTo}>返回</ReturnLink></main>
   if (awaitingProgress) return <main className="preview preview-status">
-    {progress.error ? <p role="alert">{progress.error} <button className="btn" onClick={progress.retry}>重试</button></p>
-      : <p role="status">正在加载点读进度…</p>}
+    <LessonLoading name="点读" error={progress.error} retry={progress.retry} />
   </main>
   const title = task?.unit.title ?? teacherUnit?.title ?? book.book.title
   const pageLabel = (n: number) => book.pages[n].printedPage != null ? `第 ${book.pages[n].printedPage} 页` : `书页 ${n}`
   const label = double ? visible.map(i => book.pages[numbers[i]].printedPage ?? numbers[i]).join(' – ') : pageLabel(number)
+  const group = card?.unit.sections.find(section => section.kind === 'dialogue' &&
+    section.sentences.some(s => s.id === card.sentence.id))
+  const row = card && entries.get(card.sentence.pdfPage)
+  const next = row && card && row[row.findIndex(item => item.sentence === card.sentence) + 1]
+  const nextLine = next && next.unit === card?.unit && group?.sentences.some(s => s.id === next.sentence.id) ? next : null
   const heardTurn = card && heard === card.sentence.id
   const words = card && (heardTurn || readOnly) ? turnWords(card.unit, card.sentence) : []
   const finished = !readOnly && task && nextUnfinished < 0 && saved
@@ -411,7 +419,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
                   const mark = !readOnly && markFor(sentence)
                   return sentence.boxes.map((box, i) => (
                     <button type="button" key={sentence.id + ':' + i} style={boxStyle(box)}
-                      className="preview-hotspot" data-sentence-id={sentence.id}
+                      className="preview-hotspot" data-label={passage.label} data-sentence-id={sentence.id}
                       data-current={!!task && current === passage && i === 0}
                       data-guided={!!task && current === passage}
                       data-first={i === 0} data-done={completed} data-active={card?.sentence === sentence}
@@ -478,8 +486,15 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
               close()
             }}>无声读完</button>}
           </>}
-          {!readOnly && heardTurn && !playing && <ReadAlong mark={markFor(card.sentence)} text={card.sentence.text} key={heard} onBeforeRecord={stopClip}
+          {!readOnly && heardTurn && !playing && <ReadAlong id={card.sentence.id} takes={takes}
+            onNext={nextLine ? () => {
+              const el = scan.current?.querySelector<HTMLElement>(`[data-sentence-id="${CSS.escape(nextLine.sentence.id)}"]`)
+              if (large) el?.scrollIntoView({ block: 'center', inline: 'center' })
+              read(nextLine, el?.getBoundingClientRect().top ?? 0)
+            } : undefined}
+            mark={markFor(card.sentence)} text={card.sentence.text} key={heard} onBeforeRecord={stopClip}
             onRecording={setRecording} onDone={ms => {
+              if (markFor(card.sentence) === 'voice') return
               if (task) progress.aloud(card.sentence.partIds[0], turns.length, ms)
               else {
                 setBookMarks(old => new Map(old).set(card.sentence, ms ? 'voice' : 'manual'))

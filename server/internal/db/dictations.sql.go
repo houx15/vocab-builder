@@ -212,8 +212,17 @@ func (q *Queries) DictationRedoID(ctx context.Context, redoOf *uuid.UUID) (uuid.
 	return id, err
 }
 
+const finishPhotoMarking = `-- name: FinishPhotoMarking :exec
+UPDATE dictations SET marking_state='', marking_after=NULL WHERE id=$1
+`
+
+func (q *Queries) FinishPhotoMarking(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, finishPhotoMarking, id)
+	return err
+}
+
 const getDictation = `-- name: GetDictation :one
-SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, d.partial_marks, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
+SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, d.partial_marks, d.marking_state, d.marking_after, d.marking_tries, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE d.id = $2 AND s.deleted_at IS NULL AND
@@ -265,6 +274,9 @@ func (q *Queries) GetDictation(ctx context.Context, arg GetDictationParams) (Get
 		&i.Dictation.Verdicts,
 		&i.Dictation.Comment,
 		&i.Dictation.PartialMarks,
+		&i.Dictation.MarkingState,
+		&i.Dictation.MarkingAfter,
+		&i.Dictation.MarkingTries,
 		&i.DisplayName,
 		&i.StudentNumber,
 		&i.SelfCheck,
@@ -295,7 +307,7 @@ func (q *Queries) InsertDictationPhoto(ctx context.Context, arg InsertDictationP
 }
 
 const listDictations = `-- name: ListDictations :many
-SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, d.partial_marks, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
+SELECT d.id, d.teacher_id, d.student_id, d.redo_of, d.title, d.pace, d.words, d.created_at, d.due_at, d.submitted_at, d.published_at, d.verdicts, d.comment, d.partial_marks, d.marking_state, d.marking_after, d.marking_tries, s.display_name, s.student_number, EXISTS (SELECT 1 FROM unit_papers u WHERE u.dictation_id=d.id AND u.practice) AS self_check,
   (SELECT count(*) FROM dictation_photos p WHERE p.dictation_id = d.id AND p.created_at > $1) AS photo_count
 FROM dictations d JOIN students s ON s.id = d.student_id AND s.teacher_id = d.teacher_id
 WHERE s.deleted_at IS NULL AND
@@ -346,6 +358,9 @@ func (q *Queries) ListDictations(ctx context.Context, arg ListDictationsParams) 
 			&i.Dictation.Verdicts,
 			&i.Dictation.Comment,
 			&i.Dictation.PartialMarks,
+			&i.Dictation.MarkingState,
+			&i.Dictation.MarkingAfter,
+			&i.Dictation.MarkingTries,
 			&i.DisplayName,
 			&i.StudentNumber,
 			&i.SelfCheck,
@@ -354,6 +369,39 @@ func (q *Queries) ListDictations(ctx context.Context, arg ListDictationsParams) 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const myPaperPhotos = `-- name: MyPaperPhotos :many
+SELECT p.storage_key FROM dictation_photos p JOIN dictations d ON d.id=p.dictation_id
+JOIN students s ON s.id=d.student_id AND s.teacher_id=d.teacher_id
+WHERE d.id = $1 AND d.student_id = $2 AND s.deleted_at IS NULL AND p.created_at > $3
+ORDER BY p.page
+`
+
+type MyPaperPhotosParams struct {
+	ID        uuid.UUID
+	StudentID uuid.UUID
+	Cutoff    time.Time
+}
+
+func (q *Queries) MyPaperPhotos(ctx context.Context, arg MyPaperPhotosParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, myPaperPhotos, arg.ID, arg.StudentID, arg.Cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -411,6 +459,17 @@ func (q *Queries) PublishDictation(ctx context.Context, arg PublishDictationPara
 		arg.Comment,
 		arg.ID,
 	)
+	return err
+}
+
+const replaceUnreadablePhotos = `-- name: ReplaceUnreadablePhotos :exec
+WITH old_photos AS (DELETE FROM dictation_photos WHERE dictation_id = $1),
+old_receipt AS (DELETE FROM photo_receipts WHERE dictation_id = $1)
+UPDATE dictations SET marking_state='',marking_tries=0 WHERE id = $1
+`
+
+func (q *Queries) ReplaceUnreadablePhotos(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, replaceUnreadablePhotos, id)
 	return err
 }
 
@@ -502,6 +561,15 @@ type SavePhotoReceiptParams struct {
 
 func (q *Queries) SavePhotoReceipt(ctx context.Context, arg SavePhotoReceiptParams) error {
 	_, err := q.db.Exec(ctx, savePhotoReceipt, arg.DictationID, arg.Digest)
+	return err
+}
+
+const schedulePhotoMarking = `-- name: SchedulePhotoMarking :exec
+UPDATE dictations SET marking_state='working', marking_after=now() WHERE id=$1
+`
+
+func (q *Queries) SchedulePhotoMarking(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, schedulePhotoMarking, id)
 	return err
 }
 

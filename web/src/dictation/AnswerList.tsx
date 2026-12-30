@@ -18,7 +18,7 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
   if (verdicts && verdicts.length !== d.words.length) return <p role="alert">听写结果没有加载完整，请刷新页面再试。</p>
   const score = verdicts && scoreDictation(verdicts.map((v) => v.spelling))
   const graded = score ? score.total - score.pending : 0
-  const extras = verdicts ? (['meaning','pos'] as const).flatMap(field => {
+  const extras = verdicts ? (['pos','meaning'] as const).flatMap(field => {
     const known = verdicts.filter(v => v.spelling !== 'unclear' && v[field] !== 'unclear')
     return known.length ? [`${field === 'meaning' ? '中文意思' : '词性'}写对了 ${known.filter(v => v[field] === 'correct').length} 个`] : []
   }) : []
@@ -33,6 +33,21 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
       if (current === request.current) setAudioError(true)
     }
   }
+  if (d.status === 'published' && d.photos?.length && verdicts) {
+    const wrong = d.words.flatMap((w,i) => ['wrong','blank'].includes(verdicts[i].spelling) ? [{w,i}] : [])
+    return <section className="dictation-result">
+      {d.comment && <p className="whitespace-pre-wrap">{d.comment}</p>}
+      {!!wrong.length && <>
+        <h2 className="text-lg font-semibold">要再练的词</h2>
+        <div className="flex flex-wrap gap-2">{wrong.map(({w,i})=>
+          <button className="btn bg-white px-4 font-word" key={i} onClick={()=>void listen(i)}>
+            {w.text} <Icon name="speaker" size={20}/>
+          </button>
+        )}</div>
+      </>}
+      {audioError && <p role="alert">读音没有加载成功</p>}
+    </section>
+  }
   return (
     <section className="dictation-result">
       <div className="sticker result-head">
@@ -45,7 +60,7 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
               {!!score.pending && <p>待批改 {score.pending} 词</p>}
               {!!extras.length && <p className="result-sub">{extras.join(' · ')}</p>}
             </>
-          ) : <p className="result-sub">按编号核对英文、中文和词性。点播放，再听一遍。自练不会交给老师。</p>}
+          ) : <p className="result-sub">按编号核对英文、词性和中文。点播放，再听一遍。自练不会交给老师。</p>}
         </div>
         {score?.grade && (
           <div className="result-grade" data-letter={score.grade.letter || 'none'} aria-label={`等级 ${score.grade.letter} ${score.grade.label}`}>
@@ -62,7 +77,6 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
       )}
       {score && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="result-legend">只有拼写计分。{verdicts?.some((v) => v.spelling !== 'unclear' && (v.meaning !== 'unclear' && v.meaning !== 'correct' || v.pos !== 'unclear' && v.pos !== 'correct')) && '圈起来的地方，照着书上的写法再看一遍。'}</p>
           {score.correct < graded && (
             <button type="button" className="btn bg-white px-4" aria-pressed={mistakesOnly} onClick={() => setMistakesOnly(!mistakesOnly)}>
               {mistakesOnly ? '查看所有词' : `只看拼错或没写的词（${graded - score.correct}）`}
@@ -87,8 +101,8 @@ export function AnswerList({ d, fallback }: { d: Activity; fallback?: string }) 
                 <strong className="font-word" lang="en">{w.text}</strong>
               </span>
               <span className="result-extra">
-                <Answer value={w.zh} label="中文" revisit={!!v && v.meaning !== 'unclear' && v.meaning !== 'correct'} />
                 <Answer value={w.pos} label="词性" revisit={!!v && v.pos !== 'unclear' && v.pos !== 'correct'} />
+                <Answer value={w.zh} label="中文" revisit={!!v && v.meaning !== 'unclear' && v.meaning !== 'correct'} />
               </span>
               <button type="button" className="result-play" aria-label={`听 ${w.text}`} onClick={() => void listen(i)}><Icon name="play" size={16} /></button>
             </li>

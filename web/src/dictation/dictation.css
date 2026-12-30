@@ -20,12 +20,12 @@
 .dictation-start-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; }
 
 
-/* the sheet: numbered boxes, 3 per row; English on top, 中文 + 词性 underneath */
+/* the sheet: numbered boxes, 3 per row; English on top, 词性 + 中文 underneath */
 .sheet-grid { display: grid; }
 .sheet-box { position: relative; display: grid; grid-template-rows: 1fr auto; min-height: 92px; padding: 18px 10px 8px; border: 1px solid #b9c4d2; margin: 0 -1px -1px 0; }
 .sheet-box-n { position: absolute; top: 4px; left: 7px; font-size: .8rem; color: #7b88a8; font-family: var(--font-display); }
 .sheet-box-en { display: flex; align-items: flex-end; justify-content: center; min-height: 34px; padding-bottom: 4px; border-bottom: 1px dashed #c6d0dc; }
-.sheet-box-sub { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 5px 4px 0; min-height: 26px; }
+.sheet-box-sub { display: grid; grid-template-columns: minmax(2.1em, 26%) 1fr; align-items: baseline; gap: 6px; padding: 5px 4px 0; min-height: 26px; }
 .sheet-grid-hand { font-family: "Comic Sans MS", "Chalkboard SE", "Kaiti SC", "STKaiti", var(--font-word); color: #27407a; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 6px 18px rgb(65 53 37 / .1); }
 .sheet-grid-hand .sheet-box-en { font-size: 1.35rem; }
 .sheet-grid-hand .sheet-box-pos { color: #5b6d99; }
@@ -35,7 +35,8 @@
 .sheet-grid-hint .sheet-box { border: 2px dashed #c9d3c2; border-radius: 14px; margin: 0; min-height: 104px; }
 .sheet-grid-hint .sheet-box-n { font-size: 1.15rem; top: 6px; left: 10px; color: var(--ink-soft); }
 .sheet-grid-hint .sheet-box-en, .sheet-grid-hint .sheet-box-sub { color: #546380; font-size: .95rem; }
-.sheet-grid-hint .sheet-box-sub { padding-inline: 18%; }
+.sheet-grid-hint .sheet-box-sub { text-align: center; }
+.sheet-grid-print .sheet-box-pos { align-self: stretch; border-right: 1px dashed #999; }
 
 .dictation-listen { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: clamp(12px, 2.6vh, 32px); width: 100%; }
 .dictation-count { font-size: clamp(1.5rem, 4vw, 2.2rem); color: var(--ink-soft); }
@@ -89,7 +90,7 @@
 .result-word { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: 1.35rem; }
 .result-word, .result-comment, .result-extra { overflow-wrap: anywhere; min-width: 0; }
 .result-word strong { user-select: text; -webkit-user-select: text; }
-.result-extra > :last-child { flex: none; }
+.result-extra > :first-child { flex: none; }
 .result-comment > div { min-width: 0; }
 .result-extra { display: flex; gap: 12px; align-items: center; color: var(--ink-soft); font-size: 1rem; }
 .circled { display: inline-block; padding: 3px 12px; border: 2px solid #b77419; border-radius: 50%; color: var(--ink); transform: rotate(-2deg); }
@@ -141,7 +142,7 @@
   .photo-problem { font-size: .82rem; line-height: 1.25; }
 }
 @media (max-width: 374px) {
-  .sheet-grid-hand .sheet-box-sub { flex-wrap: wrap; }
+  .sheet-grid-hand .sheet-box-sub { overflow-wrap: anywhere; }
 }
 @media (max-height: 680px) and (min-width: 641px) {
   .dictation-main, .dictation-listen { gap: 10px; }

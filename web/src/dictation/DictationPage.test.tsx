@@ -18,6 +18,7 @@ beforeEach(() => {
   useSession.setState({ student: { id: task.studentId, displayName: task.displayName, userType: 'student' } })
 })
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   useSession.setState({ student: original })
   localStorage.clear()
@@ -33,16 +34,20 @@ function openTask() {
 }
 
 it('trusts the receipt over a stale local draft and reveals feedback only after publication', async () => {
+  vi.useFakeTimers()
   writeProgress(task.studentId, task, { stage: 'photos', pos: 1, pace: 'fast' })
   vi.spyOn(assignment, 'fetchActivity').mockResolvedValueOnce(task).mockResolvedValueOnce({
     ...task, status: 'published', verdicts: [{ spelling: 'correct', pos: 'correct', meaning: 'correct' }], comment: '继续加油',
   })
   openTask()
-  expect(await screen.findByRole('heading', { name: '已交给老师' })).toBeTruthy()
+  await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+  expect(screen.getByRole('heading', { name: '已交给老师' })).toBeTruthy()
   expect(readProgress(task.studentId, task.id, task).stage).toBe('start')
   expect(screen.queryByText('sun')).toBeNull()
   expect(screen.queryByRole('button', { name: '拍照' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '刷新结果' }))
+  expect(screen.queryByRole('button', { name: '刷新结果' })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(15000) })
+  vi.useRealTimers()
   expect(await screen.findByText('继续加油')).toBeTruthy()
   expect(screen.getByLabelText('拼写 1 / 1')).toBeTruthy()
   expect(screen.queryByText(/圈起来的地方/)).toBeNull()

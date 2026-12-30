@@ -1,7 +1,8 @@
+import { LessonLoading } from './components/LessonLoading'
 import { useStudyTime } from './lib/studyTime'
 import { useStorageWarning } from './lib/outbox'
 import { MotionConfig } from 'motion/react'
-import { lazy, Suspense, useEffect } from 'react'
+import { Component, type ReactNode, lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ACCOUNT_EVENT_KEY, api, ApiFailure, call, parseAccountEvent, setAccountMismatchHandler } from './lib/api'
 import { isAudioUnlocked, unlockAudio } from './lib/audio'
@@ -21,6 +22,24 @@ const DictationSheetPage = lazy(() => import('./dictation/DictationPage').then((
 const PreviewPage = lazy(() => import('./preview/PreviewPage').then((m) => ({ default: m.PreviewPage })))
 const UnitReadPage = lazy(() => import('./student/UnitReadPage').then((m) => ({ default: m.UnitReadPage })))
 const TeacherApp = lazy(() => import('./teacher/TeacherApp').then((m) => ({ default: m.TeacherApp })))
+
+class PageLoadBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false }
+  static getDerivedStateFromError(error: unknown) {
+    if (!(error instanceof Error && /dynamic.*import|loading chunk|module script|importing a module/i.test(error.message))) throw error
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? <LessonLoading name="页面" error="加载失败" /> : this.props.children
+  }
+}
+
+function PageLoader({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  return <PageLoadBoundary key={pathname}>
+    <Suspense fallback={<LessonLoading name="页面" />}>{children}</Suspense>
+  </PageLoadBoundary>
+}
 
 function StudentAccountGate() {
   useStudyTime()
@@ -111,7 +130,7 @@ export function App() {
       <StorageNotice />
       <BrowserRouter>
         <StudentAccountGate />
-        <Suspense fallback={<p role="status" className="p-6 text-center text-sm text-[var(--ink-soft)]">正在加载…</p>}>
+        <PageLoader>
           <Routes>
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<LoginPage />} />
@@ -135,7 +154,7 @@ export function App() {
             <Route path="/teacher/*" element={<TeacherApp />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
-        </Suspense>
+        </PageLoader>
       </BrowserRouter>
     </MotionConfig>
   )

@@ -70,13 +70,15 @@ def make_block(piece: str) -> dict:
         kind, ipa = ("magic_e" if ipa == "~" else "silent"), ""
     elif ipa.startswith("!"):
         kind, ipa = "irregular", ipa[1:]
-    elif grapheme.lower() in R_CONTROLLED and ipa.endswith("r"):
+    elif ipa in {"ʊ", "əl", "wʌ", "ɪ"}:
+        kind = "short_vowel"
+    elif ipa.endswith("r") and (grapheme.lower() in set(R_CONTROLLED) | {"ure", "our"} or len(ipa)>1):
         kind = "r_controlled"
     elif grapheme[0].lower() in "aeiouy" and ipa not in {"j", "ŋ"}:
         if len(grapheme) > 1:
             kind = "vowel_team"
         else:
-            kind = "short_vowel" if ipa in {"æ", "ɛ", "ɪ", "ʌ", "ə", "ɑː", "ɔː"} else "long_vowel"
+            kind = "short_vowel" if ipa in {"æ", "ɛ", "ɪ", "ʌ", "ə", "ɑ"} else "long_vowel"
     elif len(grapheme) > 1:
         kind = "consonant_digraph"
     else:

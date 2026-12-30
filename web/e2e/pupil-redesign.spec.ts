@@ -119,6 +119,8 @@ async function finishPaper(page: Page, n = 13) {
 async function addPhoto(page: Page) {
   const photo = Buffer.from(await makeTestJpegB64(page), 'base64')
   await page.locator('input[type=file]').last().setInputFiles({ name: 'paper.jpg', mimeType: 'image/jpeg', buffer: photo })
+  await page.getByRole("img", {name: "第 1 张照片"}).waitFor()
+  await page.getByRole("checkbox", {name: /只有答题区/}).check()
   await expect(page.getByRole('button', { name: /提交给老师/ })).toBeEnabled()
 }
 
@@ -151,7 +153,7 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await expect(page.locator('.habitat-card')).not.toHaveAttribute('data-mood', 'wilting')
       const barWidth = await page.locator('.habitat-progress-track > span').evaluate((el) => (el as HTMLElement).style.width)
       expect(barWidth).toBe('0%')
-      await expect(page.getByText('老师今天没有布置新任务')).toBeVisible()
+      await expect(page.getByText('今天没有新任务')).toBeVisible()
       expect(imgBytes).toBeLessThan(300 * 1024)
 
       // Walk #2: reloading /home stays directly on /home (NO "回来啦 / 进入花园" interstitial!)
@@ -201,11 +203,26 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await phonePage.locator('[data-sprout-option="sprout2"]').click()
       await phonePage.getByRole('button', { name: /种下草地小芽/ }).click()
       await phonePage.waitForURL(/\/home/)
-      const firstBtn = phonePage.locator(`[data-task-id="${createdTask.id}"] .pupil-note-btn`)
+      const firstBtn = phonePage.locator(`[data-task-id="${createdTask.id}"] .task-board[data-state="next"]`)
       await expect(firstBtn).toBeVisible()
       const box = await firstBtn.boundingBox()
       expect(box).not.toBeNull()
       expect(box!.y + box!.height).toBeLessThan(780)
+
+      // Include the scrolling shell, which can overflow independently of the document.
+      for (const [width, height] of [[1180,820],[1180,690],[1024,768],[1024,650],[1366,1024]]) {
+        await phonePage.setViewportSize({ width, height })
+        await phonePage.evaluate(() => document.fonts.ready.then(() => true))
+        const overflow = await phonePage.locator('.pupil-home').evaluate(home => {
+          let excess = 0
+          for (let el: Element | null = home; el; el = el.parentElement) {
+            excess = Math.max(excess, el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth)
+          }
+          return excess
+        })
+        expect(overflow, `${width} × ${height}`).toBeLessThanOrEqual(1)
+      }
+      await phonePage.setViewportSize({width:390,height:844})
 
       // 2. Complete 点读 via real UnitReadPage UI: clicking early is refused; hearing all items completes it!
       await phonePage.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '点读' }).click()
@@ -214,7 +231,7 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await expect(phonePage.getByText(/还有 .* 句没听完/)).toBeVisible()
       await completeUnitReadAllItems(phonePage)
       await phonePage.waitForURL(/\/home/)
-      await expect(phonePage.locator(`[data-task-id="${createdTask.id}"] .pupil-mod-chip.done`, { hasText: '点读' })).toBeVisible()
+      await expect(phonePage.locator(`[data-task-id="${createdTask.id}"] .task-board[data-state="done"]`, { hasText: '点读' })).toBeVisible()
 
       // 3. Complete 单词 (S5_spell + unit_quiz for every word in tb1-g3a-u1)
       const unitPack = (await (await phonePage.request.get(`${BASE}/content/tb1/tb1-g3a-u1/pack.126133e960.json`)).json()) as {
@@ -243,7 +260,7 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       }
       await expect(phonePage.locator('[data-stage="UQ"]')).toHaveCount(0)
       await phonePage.goto(`${BASE}/home`, { waitUntil: 'networkidle' })
-      await expect(phonePage.locator('.pupil-mod-chip.done', { hasText: '单词' })).toBeVisible()
+      await expect(phonePage.locator('.task-board[data-state="done"]', { hasText: '单词' })).toBeVisible()
 
       // 4. Hand in a generated photo from the real paper page.
       await phonePage.locator(`[data-task-id="${createdTask.id}"] button`, { hasText: '听写' }).click()
@@ -252,14 +269,13 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await phonePage.getByRole('button', { name: /提交给老师/ }).click()
       await expect(phonePage.getByRole('heading', { name: '已交给老师' })).toBeVisible()
 
-      // 5. Reload /home: completed task sits inside folded "已完成 1 项"; expanding shows all 3 chips green!
+      // 5. Reload /home: the finished boards stay available.
       await phonePage.goto(`${BASE}/home`, { waitUntil: 'networkidle' })
-      await expect(phonePage.getByText('已完成 1 项')).toBeVisible()
-      await phonePage.getByText('已完成 1 项').click()
+      await expect(phonePage.getByText('全部完成啦')).toBeVisible()
       const card = phonePage.locator(`[data-task-id="${createdTask.id}"]`)
-      await expect(card.locator('.pupil-mod-chip.done', { hasText: '点读' })).toBeVisible()
-      await expect(card.locator('.pupil-mod-chip.done', { hasText: '单词' })).toBeVisible()
-      await expect(card.locator('.pupil-mod-chip.done', { hasText: '听写 · 已交卷' })).toBeVisible()
+      await expect(card.locator('.task-board[data-state="done"]', { hasText: '点读' })).toBeVisible()
+      await expect(card.locator('.task-board[data-state="done"]', { hasText: '单词' })).toBeVisible()
+      await expect(card.locator('.task-board[data-state="done"]', { hasText: /听写.*已交卷/ })).toBeVisible()
       await expect(phonePage.getByTestId('habitat-leaves')).toContainText(`${unitPack.words.length} 片`)
 
       // 6. Check teacher TaskDetailPage shows the exact same 3-module completion + pending mark
@@ -341,7 +357,7 @@ test.describe('Pupil redesign walks + offline & two-pupil resilience', () => {
       await expect(page.getByText(/拼写\s*12\s*\/\s*13/)).toBeVisible()
       await page.goto(`${BASE}/home`, { waitUntil: 'networkidle' })
       await expect(page.getByTestId('habitat-leaves')).toHaveText('0 片')
-      await expect(page.getByText('老师今天没有布置新任务')).toBeVisible()
+      await expect(page.getByText('今天没有新任务')).toBeVisible()
 
       const tCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
       const tPage = await tCtx.newPage()

@@ -1,0 +1,170 @@
+.marked-photo {
+  min-width: 0;
+  color: #293f37;
+  font-size: 16px;
+}
+.paper-tools,
+.paper-loose,
+.paper-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.paper-tools {
+  justify-content: center;
+}
+:is(.paper-tools, .paper-loose, .paper-choice) button {
+  border-radius: 16px;
+  min-height: 40px;
+  padding: 5px 12px;
+  background: #edf3ef;
+  color: #225641;
+  font-weight: 650;
+}
+.paper-choice button[aria-pressed='true'],
+.paper-tools button[aria-pressed='true'] {
+  background: #245f4a;
+  color: white;
+}
+.paper-tools button:disabled {
+  opacity: 0.45;
+}
+.paper-pan {
+  overflow: auto;
+  max-height: 72dvh;
+  border-radius: 14px;
+  background: #f4efe5;
+  overscroll-behavior: contain;
+}
+.paper-surface {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  user-select: none;
+  container-type: inline-size;
+}
+.paper-surface img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.paper-mark,
+.paper-sub {
+  position: absolute;
+  display: block;
+  padding: 0;
+  overflow: visible;
+  color: #ce231d;
+  cursor: pointer;
+  border-radius: 50%;
+  font-size: clamp(10px, 1.5cqw, 21px);
+  line-height: 1.15;
+  font-weight: 700;
+  text-shadow: 0 0 2px white;
+}
+.paper-mark:not([data-result='correct']),
+.paper-sub {
+  outline: clamp(1.5px, 0.2cqw, 4px) solid currentColor;
+  outline-offset: 1px;
+}
+.paper-mark[data-result='unclear'],
+.paper-sub[data-unsure='true'] {
+  color: #bc7800;
+  outline-style: dashed;
+}
+.paper-mark b,
+.paper-mark em,
+.paper-surface i {
+  position: absolute;
+  white-space: nowrap;
+  pointer-events: none;
+  font-style: normal;
+}
+.paper-mark b {
+  font-size: clamp(16px, 3cqw, 38px);
+  right: -0.55em;
+  top: -0.32em;
+  transform: rotate(12deg);
+}
+.paper-mark em {
+  left: 5%;
+  bottom: 100%;
+}
+.paper-surface i {
+  top: 95%;
+  left: 0;
+  background: #fff9e6ed;
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+.paper-decision { position:absolute; z-index:2; pointer-events:none; }
+.paper-sub i {
+  left: auto;
+  right: 80%;
+  top: 0;
+}
+.paper-choice {
+  position: fixed;
+  margin: auto;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  border: 0;
+  border-radius: 20px;
+  width: min(292px, 96vw);
+  padding: 0;
+  background: #fffdf6;
+  color: #243b31;
+  box-shadow: 0 8px 34px #202a2940;
+}
+.paper-choice::backdrop {
+  background: #28392d18;
+}
+.paper-choice section {
+  padding: 15px;
+  overflow-wrap: anywhere;
+}
+.paper-choice strong {
+  font-size: 19px;
+}
+.paper-options {
+  justify-content: space-between;
+}
+.paper-options button {
+  flex: 1;
+}
+.paper-options button:last-child[aria-pressed='true'] {
+  background: #b73525;
+}
+@media (max-width: 600px) {
+  .paper-tools button {
+    padding: 3px 8px;
+    font-size: 14px;
+  }
+  .paper-surface {
+    min-width: 0;
+  }
+}
+.paper-summary { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-height:54px; }
+.paper-controls { margin-left:auto; min-width:0; }
+.paper-controls .paper-tools { margin:0; gap:4px; }
+.paper-tools button { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
+.marked-photo { width:100%; }
+.paper-pan { max-height:84dvh; }
+.paper-tick { position:absolute; color:#ce231d; pointer-events:none; }
+.paper-sub[data-missing=true] { outline-width:1.4px; }
+.paper-sub i, .paper-mark i {
+  left:110%; right:auto; top:50%; transform:translateY(-50%); font-size:clamp(6px,1.22cqw,16px);
+  padding:0; background:none; text-shadow:none; font-weight:500;
+}
+.dictation-main[data-photo=true] { width:100%; padding:6px 12px 18px; align-items:stretch; }
+.dictation-main[data-photo=true] .dictation-result { padding:0 10px; }
+@media(max-width:600px) {
+  .paper-controls .paper-tools { gap:2px; }
+  .paper-controls .paper-tools button { min-width:32px; font-size:13px; padding:4px; }
+  .paper-controls .paper-tools button svg { width:17px; }
+  .dictation-main[data-photo=true] { padding-inline:4px; }
+  .paper-summary { gap:6px; }
+  .paper-summary .paper-controls { order:3; margin-inline:auto; }
+}

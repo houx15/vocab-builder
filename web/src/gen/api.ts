@@ -1358,6 +1358,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/dictations/{id}/appeal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 申诉或撤回一题 */
+        post: operations["appealDictation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/dictations/{id}/submit": {
         parameters: {
             query?: never;
@@ -1883,6 +1900,10 @@ export interface components {
             ranking?: components["schemas"]["TaskRanking"];
         };
         MarkingPaper: {
+            appeals?: number[];
+            uncertain?: number[];
+            wordLabels?: string[];
+            marking?: string;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2043,8 +2064,10 @@ export interface components {
             /** @enum {string} */
             pos: "correct" | "wrong" | "blank" | "unclear";
         };
-        /** @description 每条对应一名学生。词表顺序固定，只有教师详情含照片。未发布时 verdicts 为空数组。 */
+        /** @description 每条对应一名学生。词表顺序固定，教师和本人可在详情查看照片。 */
         Dictation: {
+            marking?: string;
+            readings?: components["schemas"]["PaperReading"][];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2085,11 +2108,24 @@ export interface components {
             /** Format: date-time */
             dueAt?: string;
         };
+        PaperAppeal: {
+            index: number;
+            withdraw: boolean;
+        };
+        PaperReading: {
+            english?: string;
+            pos?: string;
+            chinese?: string;
+            sub?: components["schemas"]["PaperBox"];
+            /** @enum {string} */
+            appeal?: "pending" | "withdrawn" | "corrected" | "upheld";
+        };
         DictationSubmission: {
             /** @description 按顺序排列的 JPEG 图片，每张最多 2 MiB，使用标准 Base64 编码（无 data URL 前缀） */
             photos: string[];
         };
         DictationGrade: {
+            resolve?: number;
             revision?: string;
             verdicts: components["schemas"]["DictationVerdict"][];
             comment: string;
@@ -5383,6 +5419,33 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictation"];
+                };
+            };
+            default: components["responses"]["DefaultError"];
+        };
+    };
+    appealDictation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperAppeal"];
+            };
+        };
         responses: {
             /** @description 成功 */
             200: {

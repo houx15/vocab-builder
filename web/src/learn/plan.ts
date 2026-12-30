@@ -1,3 +1,4 @@
+import { hashString, mulberry32, shuffle } from '../lib/rng'
 import type { Pack, Word } from '../lib/content'
 import type { LearningConfig } from '../lib/types'
 
@@ -123,4 +124,14 @@ export function buildPlan(pack: Pack, cfg: LearningConfig): Step[] {
   })
   steps.push({ k: 'DONE' })
   return steps
+}
+
+/** Repeat the shuffled pair order with the other target, never back-to-back across passes. */
+export function discriminationRounds(pack: Pack) {
+  const rand = mulberry32(hashString(pack.unit.id + 'S6'))
+  const pairs = shuffle(confusablePairs(pack), rand).map(([a, b]) => rand() < .5 ? [a, b] : [b, a])
+  return [0, 1].flatMap(pass => pairs.map(pair => {
+    const [a, b] = rand() < .5 ? pair : [pair[1], pair[0]]
+    return { a, b, target: pair[pass], id: JSON.stringify([pair[0].id, pair[1].id, pass]) }
+  }))
 }

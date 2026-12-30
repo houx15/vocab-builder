@@ -26,7 +26,7 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
     for (const i of blanks) for (const c of candidatesFor(word, i, rand)) all.add(c)
     // keep the pool to at most 4 + extra blanks so it stays readable
     const answers = blanks.map((i) => word.phonics[i].grapheme)
-    const extras = shuffle([...all].filter((c) => !answers.includes(c)), rand).slice(0, Math.max(2, 4 - blanks.length + 1))
+    const extras = shuffle([...all].filter((c) => c.trim() && !answers.includes(c)), rand).slice(0, Math.max(2, 4 - blanks.length + 1))
     return { blanks, pool: shuffle([...answers, ...extras], rand).map((g, k) => ({ g, k })) }
     // stats intentionally read once per word/round
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,7 +109,7 @@ export function S3Blank({ pack, word, onDone, round, context = 'learn' }: StageP
           </div>
           <motion.div className="flex items-end gap-3 flex-wrap justify-center" animate={done ? { scale: [1, 1.1, 1] } : {}}>
             {word.phonics.map((b, i) =>
-              blanks.includes(i) ? (
+              !b.grapheme.trim() ? <span key={i} className="w-4" /> : blanks.includes(i) ? (
                 <div key={i} className="flex flex-col items-center gap-1">
                 <DropSlot
                   id={String(i)}

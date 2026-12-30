@@ -1,9 +1,12 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { ReturnLink, usePupilBack } from '../student/pupilBack'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Button } from '../components/ui'
-import { ApiFailure } from '../lib/api'
+import { scoreDictation } from './grade'
+import { MarkedPhoto } from './MarkedPhoto'
+import { ApiFailure,api,call } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
 import { onOutboxDelivered, useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
@@ -111,6 +114,24 @@ function Session({ id, student }: { id: string; student: string }) {
     return () => { live = false; stopAudio() }
   }, [id, student, version])
 
+  const [tools,setTools] = useState<HTMLDivElement|null>(null)
+  const photoScore = d?.status==='published' && d.photos?.length ? scoreDictation(d.verdicts.map(v=>v.spelling)) : null
+  const [retake,setRetake]=useState(false)
+  const [appealing,setAppealing]=useState(false)
+  useEffect(()=>{
+    if (!d || d.status!=='submitted' || d.marking==='unreadable' || retake) return
+    const timer=setTimeout(()=>setVersion(v=>v+1),d.marking==='working'?3500:15000)
+    return ()=>clearTimeout(timer)
+  },[d,version,retake])
+  async function appeal(index:number,withdraw:boolean){
+    if(!d||d.status==='practice'||appealing)return
+    setAppealing(true)
+    try{
+      const updated=await call(api.POST('/me/dictations/{id}/appeal',{params:{path:{id:d.id}},body:{index,withdraw}}))
+      setD({...updated,photos:d.photos})
+    }catch{setError('申诉状态已更新，请刷新');setVersion(v=>v+1)}
+    finally{setAppealing(false)}
+  }
   const refresh = () => {
     setError('')
     setRefreshing(true)
@@ -137,14 +158,19 @@ function Session({ id, student }: { id: string; student: string }) {
       <header className="lesson-top">
         <div className="lesson-toolbar">
           <button type="button" className="btn bg-white px-3" aria-label="离开听写" onClick={close}><Icon name="arrow-left" size={22} /></button>
+          {photoScore ? <>
+            <strong className="whitespace-nowrap font-display text-xl">{photoScore.correct} / {photoScore.total-photoScore.pending} {photoScore.grade?.letter}</strong>
+            <div ref={setTools} className="paper-controls"/>
+          </> : <>
           <span className="lesson-part font-display">{demo || (d && d.status !== 'practice' && d.selfCheck) ? '自己练听写' : '听写作业'}</span>
           {completed > 0 && <div className="lesson-track flex-1" role="progressbar" aria-label="听写进度" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={completed}>
             <div style={{ width: `${completed * 100 / (total || 1)}%` }} />
           </div>}
           {!demo && <span className="dictation-title font-display text-ink-soft">{d?.title}</span>}
+          </>}
         </div>
       </header>
-      <main className="dictation-main">
+      <main className="dictation-main" data-photo={!!photoScore}>
         {!queuedLocal && outbox.pendingCount > 0 && (
           <p className="mb-3 rounded-xl border border-[#ebd7a4] bg-[#fbf4dd] px-4 py-2 text-xs font-semibold text-[#7d5712]" role="status">
             还有 {outbox.pendingCount} 份没交上，联网后会自动交。
@@ -173,9 +199,10 @@ function Session({ id, student }: { id: string; student: string }) {
             </div>
           </section>
         )}
-        {error && <p className="entry-error" role="alert">{error}</p>}
-        {!d && (error ? <Button tone="grass" onClick={refresh}>再试一次</Button> : <p role="status">正在准备听写…</p>)}
-        {d?.status === 'submitted' && (
+        {d && error && <p className="entry-error" role="alert">{error}</p>}
+        {!d && <LessonLoading key={version} name="听写" error={error} retry={refresh} back={close} />}
+        {d?.status==='submitted'&&d.marking==='unreadable'&&retake&&<PhotoStep d={d} onLater={()=>setRetake(false)} onSubmitted={result=>{setD(result);setRetake(false)}}/>}
+        {d?.status === 'submitted' && !retake && (
           <section className="sticker dictation-card items-center text-center">
             <WateringMoment
               kind={isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'}
@@ -185,19 +212,17 @@ function Session({ id, student }: { id: string; student: string }) {
               play={wateringInfo?.play ?? false}
               mode="complete"
             />
-            <h1 className="font-display text-3xl font-semibold">已交给老师</h1>
-            {d.photoCount > 0 ? (
+            <h1 className="font-display text-3xl font-semibold">{d.marking==='working'?'批改中':d.marking==='unreadable'?'照片看不清':d.marking==='waiting'?'等老师批改':'已交给老师'}</h1>
+            {d.marking==='unreadable'&&<Button tone="grass" onClick={()=>setRetake(true)}>重拍</Button>}
+            {d.marking==='working'||d.marking==='unreadable'? null:d.photoCount > 0 ? (
               <p className="text-lg">提交了 {d.photoCount} 张照片，等待老师核对。你可以先回首页，稍后再看结果。</p>
             ) : (
               <p className="text-lg" role="status">作业照片已过期，结果还没发布。请联系老师重新布置听写。</p>
             )}
-            <div className="dictation-start-actions">
-              <Button tone="white" onClick={refresh} disabled={refreshing}>{refreshing ? '正在刷新…' : '刷新结果'}</Button>
-              <Button tone="grass" onClick={close}>返回</Button>
-            </div>
-            {d.photoCount > 0 && version > 0 && !refreshing && !error && <p role="status">老师还没有发布结果。</p>}
+            {d.marking!=='unreadable' && <Button tone="grass" onClick={close}>返回</Button>}
           </section>
         )}
+        {d?.status==='published'&&!!d.photos?.length&&<MarkedPhoto tools={tools} paper={d} onAppeal={appeal} disabled={appealing}/>}
         {d?.status === 'published' && <AnswerList d={d} fallback={demo ? '/books' : '/home'} />}
         {!queuedLocal && editable && st && (
           <>
@@ -262,7 +287,6 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let live = true
-    const timer = setTimeout(() => { live = false; setFailed(true) }, 30000)
     const prepare = async () => {
       const items = await readingsFor(d.words)
       if (!live) return
@@ -273,24 +297,19 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
       if (unavailable) setFailed(true)
       else setReadings(items)
     }
-    void prepare().catch(() => { if (live) setFailed(true) }).finally(() => clearTimeout(timer))
-    return () => { live = false; clearTimeout(timer) }
+    void prepare().catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
   }, [d, retry])
 
-  if (failed) return (
-    <section className="sticker dictation-card items-center">
-      <p role="alert" className="entry-error">读音没有准备好，请检查网络后再试。</p>
-      <Button tone="grass" onClick={() => { setFailed(false); setLoaded(0); setRetry((n) => n + 1) }}>再试一次</Button>
-    </section>
-  )
-
-  const loading = `准备中 ${Math.round(loaded * 100)}%`
-  if (st.stage === 'listen') return readings ? (
+  if (!readings || failed) return <LessonLoading key={retry} name="听写"
+    progress={loaded || undefined} error={failed ? '读音加载失败' : undefined}
+    retry={() => { setFailed(false); setLoaded(0); setRetry((n) => n + 1) }} />
+  if (st.stage === 'listen') return (
     <ListenStep readings={readings} pos={st.pos} pace={st.pace}
       onPos={(pos) => update({ ...st, pos })}
       onPace={(pace) => update({ ...st, pace })}
       onDone={() => update({ ...st, stage: d.status === 'practice' ? 'result' : 'photos', pos: d.words.length })} />
-  ) : <p role="status">{loading}</p>
+  )
 
   return (
     <section className="sticker dictation-card">
@@ -310,7 +329,7 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
           })()}
           <ol className="dictation-rules">
             <li><span>1</span><p>普通纸也可以。照着示例画格子，按顺序写上编号。</p></li>
-            <li><span>2</span><p>一格写一个词，<strong>上面英文，下面中文和词性</strong>。没听清可以重听，没写完可以暂停。</p></li>
+            <li><span>2</span><p>一格写一个词，<strong>上面英文，下面词性和中文</strong>。没听清可以重听，没写完可以暂停。</p></li>
             <li><span>3</span><p>{d.status === 'practice' ? '写完自己对答案，不用拍照，也不会交给老师。' : d.selfCheck ? '写完自己对照答案勾选对错，答对也能给小芽攒叶子。' : '写完给听写纸拍照，交给老师核对。'}</p></li>
           </ol>
         </div>
@@ -319,8 +338,8 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
       <div className="dictation-start-actions">
         <Link to={`/dictation/sheet?n=${d.words.length}`} state={{ from: location.pathname + location.search }} className="btn bg-white inline-flex items-center gap-2 px-5 text-lg"><Icon name="printer" size={20} /> 打印听写纸</Link>
         <Button tone="white" onClick={() => { unlockAudio(); sfx('good') }}><span className="inline-flex items-center gap-2"><Icon name="headphones" size={20} /> 试听声音</span></Button>
-        <Button tone="grass" size="lg" disabled={!readings} onClick={() => { unlockAudio(); update({ ...st, stage: 'listen' }) }}>
-          {readings ? '开始听写' : loading}
+        <Button tone="grass" size="lg" onClick={() => { unlockAudio(); update({ ...st, stage: 'listen' }) }}>
+          开始听写
         </Button>
       </div>
     </section>
@@ -386,7 +405,7 @@ function ListenStep({ readings, pos, pace, onPos, onPace, onDone }: { readings: 
         variant="hint"
         columns={1}
         className="write-hint"
-        label={`写在第 ${number} 格：上面英文，下面中文和词性`}
+        label={`写在第 ${number} 格：上面英文，下面词性和中文`}
         boxes={[{ n: number, en: '英文', zh: '中文', pos: '词性' }]}
       />
       <div className="dictation-stage">
@@ -452,7 +471,7 @@ export function DictationSheetPage() {
         <button type="button" className="btn bg-grass text-white px-6" onClick={() => window.print()}>打印</button>
       </div>
       <h1>听写 <span>日期 ________</span></h1>
-      <p className="sheet-note">每个格子写一个词：上面写英文，下面写中文和词性。</p>
+      <p className="sheet-note">每个格子写一个词：上面写英文，下面写词性和中文。</p>
       <div className="sheet-frame">
         <span className="sheet-corner tl" /><span className="sheet-corner tr" /><span className="sheet-corner bl" /><span className="sheet-corner br" />
         <SheetGrid variant="print" boxes={Array.from({ length: n }, (_, i) => ({ n: i + 1 }))} />

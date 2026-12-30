@@ -269,3 +269,5 @@ header.preview-bar { border-bottom: 1px solid #d4ddcf; padding-top: max(3px, env
 .preview-reader:has(.preview-pages) .preview-card[data-above="false"]:not([data-opposite]) {
   bottom: calc(100px + env(safe-area-inset-bottom));
 }
+
+.preview-hotspot[data-label="true"] { z-index:1; }

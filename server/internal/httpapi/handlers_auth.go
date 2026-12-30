@@ -204,7 +204,7 @@ func (s *Server) GetCurrentUser(ctx context.Context, _ api.GetCurrentUserRequest
 }
 
 func (s *Server) teacherUser(t db.Teacher) api.CurrentUser {
-	return api.CurrentUser{AutomaticDictation: new(s.reader != nil), Id: t.ID, UserType: api.UserTypeTeacher, DisplayName: t.DisplayName, Username: &t.Username}
+	return api.CurrentUser{AutomaticDictation: new(s.grader != nil || s.reader != nil), Id: t.ID, UserType: api.UserTypeTeacher, DisplayName: t.DisplayName, Username: &t.Username}
 }
 
 func (s *Server) studentUser(ctx context.Context, st db.Student) (api.CurrentUser, error) {

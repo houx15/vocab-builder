@@ -1,10 +1,10 @@
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
-import { assetUrl, promptImage, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
-import { play, sfx, sleep } from '../lib/audio'
+import { assetUrl, type Sentence, promptImage, wordById, type Pack, type Text, type Word } from '../lib/content'
+import { play, sfx } from '../lib/audio'
 import { Button, Prompt, StarBurst } from '../components/ui'
 import { Icon } from '../components/Icon'
-import { mascotEncourage, mascotHappy } from '../components/Mascot'
+import { mascotHappy } from '../components/Mascot'
 import { useRecorder, WordImage } from '../learn/common'
 import { PlainToken, TOKEN_CLS, TextView } from './TextView'
 import { tokensFor, type Token } from './tokens'
@@ -34,62 +34,45 @@ function HandCircle() {
   )
 }
 
-/**
- * T1 圈词 (spec 5.1, revised after product feedback — decisions.md #33).
- * Pass 1: target words glow; tap a word to hear it, tap a sentence to hear the sentence.
- * Pass 2 "看图找词": a picture / meaning is shown, the child finds that word in the text —
- * linking meaning to the written word in context. Sight words (a, the, I) are not asked.
- */
+/** Listen first. Then find distinct words in any order, with optional individual hints. */
 export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDone: () => void }) {
   const { rec, resetTimer } = useRecorder(pack)
   const reduce = useReducedMotion()
   const [pass, setPass] = useState<1 | 2>(1)
-  const [q, setQ] = useState(0)
-  const [found, setFound] = useState<Set<string>>(new Set()) // token keys circled
-  const [shake, setShake] = useState<Record<string, number>>({})
-  const missed = useRef<Set<string>>(new Set())
-  const celebrating = useRef(false) // a second tap during the 0.9 s celebration must not count again
-
+  const [found, setFound] = useState<Set<string>>(new Set())
+  const scored = useRef(new Set<string>())
+  const helped = useRef(new Set<string>())
+  const [clue, setClue] = useState<Word>()
   // One quest per distinct (non-sight) target word appearing in this text, in reading order.
   const quests = useMemo(() => {
     const ids: string[] = []
     for (const s of text.sentences)
       for (const t of tokensFor(pack, s)) {
         const w = t.wordId ? wordById(pack, t.wordId) : undefined
-        if (w && !w.isSightWord && !ids.includes(w.id)) ids.push(w.id)
+        if (w && !w.isSightWord && !/^(a|an|the|i)$/i.test(w.text) && !ids.includes(w.id)) ids.push(w.id)
       }
     return ids.map((id) => wordById(pack, id)!).filter(Boolean)
   }, [pack, text])
-  const quest: Word | undefined = quests[q]
-  const finished = pass === 2 && q >= quests.length
-  // e2e hook: the first occurrence of the current quest word (none while the found one is celebrated)
+  const quest = quests.find(w => !found.has(w.id))
+  const finished = pass === 2 && !quest
+  // e2e hook: the first occurrence of the current quest word
   const qaKey = useMemo(() => {
     if (pass !== 2 || !quest) return null
     for (const s of text.sentences) for (const t of tokensFor(pack, s)) if (t.core && t.wordId === quest.id) return `${s.id}:${t.i}`
     return null
   }, [pass, quest, pack, text])
 
-  const tapInGame = async (s: Sentence, t: Token) => {
-    if (!quest || finished || celebrating.current) return
-    const key = `${s.id}:${t.i}`
-    if (t.wordId === quest.id) {
-      celebrating.current = true
-      setFound((f) => new Set(f).add(key))
-      sfx('good')
-      mascotHappy()
-      rec('T1_find', quest.id, !missed.current.has(quest.id), { answer: t.core })
-      void play(assetUrl(quest.audio))
-      await sleep(900)
-      celebrating.current = false
-      setQ((n) => n + 1)
-      resetTimer()
-      if (q + 1 >= quests.length) sfx('win')
-    } else {
-      sfx('soft')
-      mascotEncourage()
-      setShake((m) => ({ ...m, [key]: (m[key] ?? 0) + 1 }))
-      missed.current.add(quest.id)
-    }
+  const tapInGame = (t: Token) => {
+    const word = quests.find(w => w.id === t.wordId)
+    if (!word) return sfx('soft')
+    setClue(word)
+    void play(assetUrl(word.audio))
+    if (scored.current.has(word.id)) return
+    scored.current.add(word.id)
+    setFound(new Set(scored.current))
+    mascotHappy()
+    const hint = helped.current.has(word.id)
+    rec('T1_find', word.id, !hint, { answer: t.core, hintsUsed: Number(hint) })
   }
 
   const renderToken = (s: Sentence, t: Token) => {
@@ -116,18 +99,18 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
         </motion.button>
       )
     }
-    const isFound = found.has(key)
+    const isFound = t.wordId && found.has(t.wordId)
     return (
       <motion.button
-        key={`${key}-${shake[key] ?? 0}`}
+        key={key}
         type="button"
         className={`${TOKEN_CLS} cursor-pointer ${isFound ? 'bg-sun/60' : 'hover:bg-ink/5'}`}
-        animate={shake[key] ? { x: [0, -8, 8, -5, 5, 0] } : isFound ? { scale: [1, 1.15, 1] } : {}}
+        animate={!reduce && isFound ? { scale: [1, 1.15, 1] } : {}}
         transition={{ duration: 0.4 }}
         data-qa-next={(qaKey === key && !isFound) || undefined}
         onClick={(e) => {
           e.stopPropagation()
-          void tapInGame(s, t)
+          tapInGame(t)
         }}
       >
         {t.lead}
@@ -143,25 +126,19 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
       {pass === 1 ? (
         <Prompt>点一点发光的词听读音，点句子听整句</Prompt>
       ) : (
-        <div className="w-full flex items-center justify-center gap-5 mb-2 min-h-[150px] relative">
-          <AnimatePresence mode="wait">
-            {quest ? (
-              <motion.div key={quest.id} initial={{ y: -16, opacity: 0, rotate: -3 }} animate={{ y: 0, opacity: 1, rotate: 0 }} exit={{ y: 16, opacity: 0 }} className="sticker px-6 py-3 flex items-center gap-5">
-                {promptImage(quest) ? <WordImage word={quest} size={110} /> : <Icon name="search" size={64} className="text-grape" />}
-                <div className="flex flex-col gap-1">
-                  <span className="text-ink-soft text-lg">找一找：这个词在课文里哪儿？</span>
-                  <span className="text-3xl">{quest.zh}</span>
-                  <span className="text-sm text-ink-soft">
-                    第 {q + 1} / {quests.length} 个
-                  </span>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.p key="done" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-3xl font-display">
-                全部找到啦！
-              </motion.p>
-            )}
-          </AnimatePresence>
+        <div className="relative w-full flex flex-wrap items-center justify-center gap-3 shrink-0 bg-bg py-1 sticky top-0 z-10">
+          <strong role="status" className="font-display text-xl">
+            {finished ? '全部找到啦！' : `还要找 ${quests.length - found.size} 个词`}
+          </strong>
+          {quest && <Button tone="white" onClick={() => {
+            helped.current.add(quest.id)
+            setClue(quest)
+          }}><Icon name="search" size={20} />提示</Button>}
+          {clue && <div className="flex min-w-0 items-center gap-3 rounded-2xl bg-white px-4 py-1 text-xl max-w-full">
+            {promptImage(clue) && <WordImage word={clue} size={56} />}
+            {found.has(clue.id) && <b className="font-word break-words min-w-0">{clue.text}</b>}
+            <span className="min-w-0 break-words">{clue.zh}</span>
+          </div>}
           <StarBurst show={finished} count={10} />
         </div>
       )}
@@ -169,7 +146,16 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
       <TextView pack={pack} text={text} renderToken={renderToken} onSentenceTap={pass === 1 ? (s) => void play(assetUrl(s.audio)) : undefined} />
 
       {/* stays on screen even when the text is longer than the tablet viewport */}
-      <div className="sticky bottom-0 z-20 w-full h-[84px] flex items-center justify-center bg-bg/90 backdrop-blur-sm">
+      {pass === 2 && <div aria-label="已找到" className="flex gap-2 overflow-x-auto shrink-0 w-full py-1">
+        {[...found].reverse().map(id => <button key={id} type="button"
+          className="shrink-0 px-4 rounded-full min-h-11 bg-grass/15 font-word text-xl"
+          onClick={() => {
+            const w = wordById(pack, id)!
+            setClue(w)
+            void play(assetUrl(w.audio))
+          }}>{wordById(pack, id)?.text}</button>)}
+      </div>}
+      {(pass === 1 || finished) && <div className="sticky bottom-0 z-20 w-full h-[84px] flex items-center justify-center bg-bg/90 backdrop-blur-sm">
         {pass === 1 && (
           <Button
             tone="grape"
@@ -184,7 +170,7 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
             }}
           >
             <span className="inline-flex items-center gap-2">
-              看图找词 <Icon name="search" size={26} />
+              {quests.length ? '找一找' : '继续'} <Icon name="search" size={26} />
             </span>
           </Button>
         )}
@@ -193,7 +179,7 @@ export function T1Circle({ pack, text, onDone }: { pack: Pack; text: Text; onDon
             继续 →
           </Button>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

@@ -1,5 +1,7 @@
+import { TranslationSlot } from './translationSlot'
+import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import type { Pack, Sentence, Text } from '../lib/content'
 import { sfx } from '../lib/audio'
 import { SPEAKER_BG, SPEAKER_TINT, isDialogue, speakerIndex, speakerOf, tokensFor, type Token } from './tokens'
@@ -132,6 +134,19 @@ export function TextView({
     })
   const dialogue = isDialogue(text)
 
+  const slot = useContext(TranslationSlot)
+  const translationButton = (
+        <button
+          type="button"
+          onClick={() => {
+            sfx('tap')
+            setOpen(allOpen ? new Set() : new Set(text.sentences.map((s) => s.id)))
+          }}
+          className={slot ? 'rounded-full bg-white text-grass-dark px-3 py-1 font-semibold' : 'btn bg-white text-lg px-5'}
+        >
+          {allOpen ? '收起中文' : '显示全部中文'}
+        </button>
+  )
   const zh = (s: Sentence) =>
     open.has(s.id) ? (
       <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="text-lg text-ink-soft px-1.5 pb-1">
@@ -142,19 +157,8 @@ export function TextView({
   const line = (s: Sentence) => <TokenLine>{tokensFor(pack, s, groupPhrases).map((t) => <span key={t.i}>{renderToken(s, t)}</span>)}</TokenLine>
 
   return (
-    <div className="w-full flex flex-col gap-3">
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => {
-            sfx('tap')
-            setOpen(allOpen ? new Set() : new Set(text.sentences.map((s) => s.id)))
-          }}
-          className="btn bg-white text-lg px-5"
-        >
-          {allOpen ? '收起中文' : '显示全部中文'}
-        </button>
-      </div>
+    <div className="lesson-text w-full flex flex-col gap-3">
+      {slot ? createPortal(translationButton, slot) : <div className="flex justify-end">{translationButton}</div>}
       {dialogue ? (
         <div className="flex flex-col gap-4">
           {text.sentences.map((s) => {

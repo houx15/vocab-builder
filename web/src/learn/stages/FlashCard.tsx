@@ -27,12 +27,12 @@ export function FlashCard({ word, onAnswer }: { word: Word; onAnswer: (gotIt: bo
           data-qa-next={!flipped || undefined}
           onClick={flip}
         >
-          <div className="sticker [grid-area:1/1] min-w-0 px-3 py-5 flex flex-col items-center justify-center gap-4 bg-[#FFFDF5]" style={{ backfaceVisibility: 'hidden' }}>
+          <div className="sticker [grid-area:1/1] min-w-0 px-3 py-5 flex flex-col items-center justify-center gap-4 bg-[#FFFDF5]" aria-hidden={flipped} style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
             {promptImage(word) ? <WordImage word={word} size={160} /> : <Icon name="think" size={110} className="text-grape" />}
             <p className="text-4xl">{word.zh}</p>
             <p className="text-ink-soft">点我翻开</p>
           </div>
-          <div className="sticker [grid-area:1/1] min-w-0 px-3 py-5 flex flex-col items-center justify-center gap-6 bg-[#F0FAFF]" style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}>
+          <div className="sticker [grid-area:1/1] min-w-0 px-3 py-5 flex flex-col items-center justify-center gap-6 bg-[#F0FAFF]" aria-hidden={!flipped} style={{ visibility: flipped ? 'visible' : 'hidden', backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}>
             <div className="flex flex-wrap justify-center gap-2">
               {word.phonics.map((b, i) => (
                 <PhonicsBlock key={i} block={b} size={word.phonics.length > 8 ? 'sm' : 'lg'} />

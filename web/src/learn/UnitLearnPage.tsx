@@ -1,3 +1,5 @@
+import { TranslationSlot } from '../text/translationSlot'
+import { LessonLoading } from '../components/LessonLoading'
 import { usePupilBack } from '../student/pupilBack'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -11,7 +13,7 @@ import { collectionStore, progressStore, useSession } from '../lib/session'
 import { effectiveMood, isSproutKind, stageFromLeaves } from '../lib/sprout'
 import { computeGainedWords, preloadWateringAssets, type WateringRoutePayload } from '../lib/watering'
 import { Mascot } from '../components/Mascot'
-import { TextStep } from '../text/TextStep'
+import { TextStep, KIND_LABEL } from '../text/TextStep'
 import { buildPlan, groupsOf, partOf, PART_LABEL, type Step } from './plan'
 import { S1Meet } from './stages/S1Meet'
 import { S2Phonics } from './stages/S2Phonics'
@@ -84,6 +86,8 @@ function UnitSession({ unitId }: { unitId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const home = useSession((s) => s.home)
   const [idx, setIdx] = useState<number | null>(null)
+  const [translationBar, setTranslationBar] = useState<HTMLSpanElement | null>(null)
+  const [partBar, setPartBar] = useState<HTMLSpanElement | null>(null)
   const [jumpOpen, setJumpOpen] = useState(false)
   // Review/QA aid: jump to any step. Hidden unless enabled (dev build, or localStorage vb.dev = 1).
   const devJump = import.meta.env.DEV || (() => { try { return localStorage.getItem('vb.dev') === '1' } catch { return false } })()
@@ -141,9 +145,14 @@ function UnitSession({ unitId }: { unitId: string }) {
       if (!Number.isInteger(start) || !plan[start]) start = 0
       if (!alive) return
       const [first, rest] = assetTiers(pack, groups, plan[start])
-      await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
-      // decode the first audio into memory and paint the first pictures (both now come from the cache)
-      await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
+      try {
+        await warm(first, (d, n) => alive && setLoadPct(n ? d / n : 1))
+        // decode the first audio into memory and paint the first pictures (both now come from the cache)
+        await Promise.all([preload(first.filter((u) => !/\.(webp|png|svg|jpe?g)$/.test(u))), preloadImages(first.filter((u) => /\.(webp|png|svg|jpe?g)$/.test(u)))])
+      } catch {
+        if (alive) setLoadError('单元内容没有加载成功，请检查网络后再试。')
+        return
+      }
       if (!alive) return
       setIdx((i) => i ?? start)
       touchUnit(pack)
@@ -175,27 +184,8 @@ function UnitSession({ unitId }: { unitId: string }) {
     setIdx((i) => (i === from ? Math.min((i ?? 0) + 1, plan.length - 1) : i))
   }
 
-  if (loadError) {
-    return (
-      <div className="paper h-full flex flex-col items-center justify-center gap-6 p-6 text-center" role="alert">
-        <Mascot size={140} mood="think" />
-        <p className="text-2xl font-display">{loadError}</p>
-        <button type="button" className="btn bg-sun px-8 font-display text-xl" onClick={back}>
-          返回
-        </button>
-      </div>
-    )
-  }
-  if (!pack || idx === null) {
-    return (
-      <div className="paper h-full flex flex-col items-center justify-center gap-6">
-        <Mascot size={140} mood="think" />
-        <div className="lesson-track w-[min(80vw,320px)]">
-          <motion.div className="h-full bg-grass" animate={{ width: `${Math.round(loadPct * 100)}%` }} />
-        </div>
-        <p className="text-xl font-display text-ink-soft">正在准备单元内容… {Math.round(loadPct * 100)}%</p>
-      </div>
-    )
+  if (loadError || !pack || idx === null) {
+    return <LessonLoading name="单元" back={back} error={loadError} progress={loadPct || undefined} />
   }
   if (!step) return null
   if (step.k === 'DONE') return <CompleteUnit unitId={unitId} index={idx} onRestart={() => setIdx(0)} />
@@ -204,7 +194,7 @@ function UnitSession({ unitId }: { unitId: string }) {
   const g = 'g' in step ? step.g : null
   const word = 'w' in step ? wordById(pack, step.w) : undefined
   const text = 't' in step ? pack.texts.find((t) => t.id === step.t) : undefined
-  const pct = Math.round((idx / (plan.length - 1)) * 100)
+  const pct = Math.round(((idx + 1) / plan.length) * 100)
 
   return (
     <div className="paper min-h-full flex flex-col">
@@ -228,17 +218,19 @@ function UnitSession({ unitId }: { unitId: string }) {
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-              <span className="lesson-part font-semibold">{PART_LABEL[part]}</span>
+              <span className="lesson-part font-semibold">{'t' in step ? KIND_LABEL[step.k] : PART_LABEL[part]}</span>
               {g !== null && (
                 <span className="text-ink-soft">
                   第 {g + 1} / {groups.length} 组
                 </span>
               )}
-              {text && <span className="text-ink-soft">{text.title}</span>}
+              {text && <span className="text-ink-soft truncate min-w-0">{text.title}</span>}
+              {step.k === 'T4' && <span ref={setPartBar} className="lesson-parts" />}
+              {text && <span ref={setTranslationBar} />}
               <span className="ml-auto max-w-full truncate text-ink-soft hidden md:inline">{pack.unit.title}</span>
             </div>
             <div className="lesson-track" role="progressbar" aria-label="单元学习进度" aria-valuenow={pct}>
-              <motion.div className="h-full bg-grass" animate={{ width: `${pct}%` }} transition={{ type: 'spring', stiffness: 80 }} />
+              <motion.div className="h-full bg-grass" initial={false} animate={{ width: `${pct}%` }} transition={{ duration: 0.2 }} />
             </div>
           </div>
           {step.k !== 'BREAK' && <Mascot size={58} />}
@@ -249,6 +241,7 @@ function UnitSession({ unitId }: { unitId: string }) {
       </header>
 
       <main className="flex-1 flex flex-col items-center px-4 pb-6 pt-6 relative">
+        <TranslationSlot.Provider value={translationBar}>
         <AnimatePresence mode="wait">
           <motion.div key={stepKey(step, idx)} initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -60 }} transition={{ duration: 0.25 }} className="w-full max-w-[1000px] flex flex-col items-center" data-stage={step.k} data-word-id={'w' in step ? step.w : undefined} data-text-id={'t' in step ? step.t : undefined}>
             {step.k === 'BREAK' && (
@@ -269,9 +262,10 @@ function UnitSession({ unitId }: { unitId: string }) {
             {step.k === 'GQ' && <GroupQuiz pack={pack} words={groups[step.g]} g={step.g} onDone={next} />}
             {step.k === 'S6' && <S6Discriminate pack={pack} onDone={next} />}
             {step.k === 'UQ' && <UnitQuiz pack={pack} onDone={next} />}
-            {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep pack={pack} text={text} kind={step.k} onDone={next} />}
+            {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep partBar={partBar} pack={pack} text={text} kind={step.k} onDone={next} />}
           </motion.div>
         </AnimatePresence>
+        </TranslationSlot.Provider>
       </main>
 
       {/* Prototype-only jump menu so the product owner can review any screen quickly. */}

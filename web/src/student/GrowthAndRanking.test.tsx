@@ -928,6 +928,23 @@ describe('durable word bank practice', () => {
       </Routes>
     </MemoryRouter>,
   )
+  it.each([false, true])('keeps a failed first image out of the exercise (relearning %s)', async (relearning) => {
+    saveBankPracticeQueue({ studentId: 'stu1', sessionId: 'round', title: '练习', words: words.slice(0,1), repeat: 1,
+      ...(relearning && { cursor: 1, phase: 'relearn' as const, basketWordIds: ['w-blossom'] }) })
+    const pack = await content.loadPack('u1')
+    pack.words[0].image = 'broken.webp'
+    const source = vi.spyOn(content, 'loadPack').mockResolvedValue(pack)
+    const images = vi.spyOn(content, 'preloadImages').mockImplementation(async urls => {
+      if (urls.some(url => url.endsWith('broken.webp'))) throw new Error('missing')
+    })
+    try {
+      open()
+      expect(await screen.findByText('加载失败')).toBeTruthy()
+      expect(screen.getByRole('button', { name: '再试一次' })).toBeTruthy()
+      expect(screen.queryByTestId('mc')).toBeNull()
+      expect(loadBankPracticeQueue('stu1')?.questions).toHaveLength(1)
+    } finally { source.mockRestore(); images.mockRestore() }
+  })
   const answer = async () => {
     await screen.findByTestId('mc')
     fireEvent.click(document.querySelector('[data-option][data-qa-next]')!)

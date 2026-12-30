@@ -1,3 +1,4 @@
+import { LessonLoading } from '../components/LessonLoading'
 import { Navigate, useLocation } from 'react-router-dom'
 import { usePupilBack } from './pupilBack'
 import {
@@ -13,7 +14,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ApiFailure } from '../lib/api'
 import { STORAGE_WARNING } from '../lib/outbox'
 import { useEffect, useRef, useState } from 'react'
-import { loadPack, packAudioUrls, preloadImages, packImageUrls, wordById, type Pack, type Word } from '../lib/content'
+import { assetUrl, loadPack, packAudioUrls, preloadImages, packImageUrls, wordById, type Pack, type Word } from '../lib/content'
 import { preload, sfx, stopAudio } from '../lib/audio'
 import { loadReviewLists } from '../lib/prefetch'
 import { flushAttempts } from '../lib/attempts'
@@ -29,13 +30,27 @@ import { WateringMoment } from './WateringMoment'
 import { Mascot } from '../components/Mascot'
 import { Button, StarBurst } from '../components/ui'
 import { JoinedWord } from '../components/Block'
-import { MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType } from '../learn/stages/MCQuestion'
+import { mcChoices, MCQuestion, MC_ACTIVITY, MC_TYPES, type MCType } from '../learn/stages/MCQuestion'
 import { Relearn } from '../learn/stages/Quizzes'
 import { Icon } from '../components/Icon'
 
 type Phase = 'quiz' | 'basket' | 'relearn' | 'done'
 type Entry = { w: Word; pack: Pack }
 type QuizItem = Entry & { mc: MCType }
+
+async function prepareMedia(first?: Entry & {mc?: MCType}, progress?: (fraction: number) => void) {
+  if (!first) return
+  const { w, pack, mc } = first
+  const images = mc === 'word_meaning'
+    ? mcChoices(pack, w, mc).filter(c => c.kind === 'image').map(c => assetUrl(c.value))
+    : w.image ? [assetUrl(w.image)] : []
+  let ready = 0
+  const tick = () => progress?.(++ready / (1 + images.length))
+  let failed = false
+  await Promise.all([preload([assetUrl(w.audio)], tick, () => { failed = true }),
+    ...images.map(url => preloadImages([url]).then(tick))])
+  if (failed) throw new Error('读音加载失败')
+}
 
 type LoadedData = {
   studentId: string
@@ -53,9 +68,10 @@ type LoadedData = {
  * "再学一次" basket after the quiz.
  */
 export function ReviewPage() {
-  const { back, to } = usePupilBack()
+  const { back } = usePupilBack()
   const location = useLocation()
   const studentId = useSession((s) => s.student?.id)
+  const [progress, setProgress] = useState<number>()
   const [data, setData] = useState<LoadedData | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -67,6 +83,7 @@ export function ReviewPage() {
     if (!studentId) return
     let alive = true
     const controller = new AbortController()
+    setProgress(undefined)
     setData(null)
     setError(null)
     void (async () => {
@@ -94,7 +111,7 @@ export function ReviewPage() {
                 const pack = await loadPack(id, { verifyGrant: true, signal: controller.signal })
                 packs.set(id, pack)
                 void preload(packAudioUrls(pack))
-                void preloadImages(packImageUrls(pack))
+                void preloadImages(packImageUrls(pack)).catch(() => {})
               } catch (error) {
                 // Only an explicit refusal from the manifest proves access was withdrawn.
                 if (error instanceof ApiFailure && error.status === 403) revoked.add(id)
@@ -114,6 +131,13 @@ export function ReviewPage() {
               saveBankPracticeQueue(queue)
             }
           }
+          const first = queue && [...queue.questions.filter(q => !q.answer && !q.legacyAnswered), ...queue.basket.filter(b => !b.done)]
+            .find(q => packs.get(q.unitId)?.words.some(w => w.id === q.wordId))
+          if (first) {
+            const pack = packs.get(first.unitId)!
+            await prepareMedia({ pack, w: wordById(pack, first.wordId)!, ...('mc' in first ? { mc: first.mc } : {}) })
+            if (!alive) return
+          }
           setData({ studentId, items: [], carried: [], title: queue?.title ?? '错词练习',
             isBankPractice: true, bankQueue: queue, packs })
           return
@@ -121,10 +145,17 @@ export function ReviewPage() {
 
         // Default: today's review list cached so review works offline once fetched (spec 10.12)
         const [today, relearn] = await loadReviewLists(studentId)
-        const unitIds = [...new Set([...today.items.map((x) => x.unitId), ...relearn.items.map((x) => x.unitId)])]
+        const unitIds = [...new Set([...today.items.filter(x => !x.completed).map((x) => x.unitId), ...relearn.items.map((x) => x.unitId)])]
         const packs = new Map<string, Pack>()
-        await Promise.all(unitIds.map(async (u) => packs.set(u, await loadPack(u))))
-        await Promise.all([...packs.values()].flatMap((p) => [preload(packAudioUrls(p)), preloadImages(packImageUrls(p))]))
+        // One list, one manifest/pack per unit, then the first screen's media.
+        const total = unitIds.length + 2
+        let loaded = 1
+        if (alive) setProgress(loaded / total)
+        await Promise.all(unitIds.map(async u => {
+          packs.set(u, await loadPack(u, { signal: controller.signal }))
+          if (alive) setProgress(++loaded / total)
+        }))
+        if (!alive) return
         const entry = (unitId: string, wordId: string): Entry | null => {
           const pack = packs.get(unitId)
           const w = pack && wordById(pack, wordId)
@@ -138,6 +169,7 @@ export function ReviewPage() {
           })
           .filter((x): x is QuizItem => x !== null)
         const carried = relearn.items.map((x) => entry(x.unitId, x.wordId)).filter((x): x is Entry => x !== null)
+        await prepareMedia(items[0] ?? carried[0], fraction => { if (alive) setProgress((loaded + fraction) / total) })
         if (alive) {
           setData({
             studentId,
@@ -148,6 +180,10 @@ export function ReviewPage() {
             bankQueue: null,
             packs,
           })
+          for (const pack of packs.values()) {
+            void preload(packAudioUrls(pack))
+            void preloadImages(packImageUrls(pack)).catch(() => {})
+          }
         }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : '加载失败')
@@ -160,20 +196,9 @@ export function ReviewPage() {
       void flushAttempts()
     }
   }, [studentId, isBankMode, history, retry])
-  if (error)
-    return (
-      <div className="paper h-full flex flex-col items-center justify-center gap-4">
-        <Mascot size={120} mood="encourage" />
-        <p className="text-xl">{error}</p>
-        <Button tone="white" onClick={back}>{to.startsWith('/growth') ? '回到成长' : '回到首页'}</Button>
-      </div>
-    )
-  if (!data || data.studentId !== studentId)
-    return (
-      <div className="paper h-full flex items-center justify-center">
-        <Mascot size={140} mood="think" />
-      </div>
-    )
+  if (error || !data || data.studentId !== studentId)
+    return <LessonLoading key={retry} name={isBankMode ? '练习' : '复习'} progress={progress}
+      error={error && '加载失败'} back={back} retry={() => setRetry(n => n + 1)} />
   // Expired or superseded history belonging to this pupil returns to the bank.
   if (data.isBankPractice && !data.bankQueue && history?.studentId === studentId && history?.sessionId) {
     return <Navigate to="/growth?tab=bank" replace />

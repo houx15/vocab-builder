@@ -133,6 +133,9 @@ type Dictation struct {
 	Verdicts     json.RawMessage
 	Comment      string
 	PartialMarks json.RawMessage
+	MarkingState string
+	MarkingAfter *time.Time
+	MarkingTries int32
 }
 
 type DictationPhoto struct {
@@ -186,6 +189,11 @@ type LoginThrottle struct {
 	FirstFailedAt time.Time
 	LastFailedAt  time.Time
 	LockedUntil   *time.Time
+}
+
+type MarkingSpend struct {
+	Week      pgtype.Date
+	MicroYuan int64
 }
 
 type PaperAccess struct {
