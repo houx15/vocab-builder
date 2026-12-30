@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { readingTurns } from '../src/preview/readingTurns'
+import { labelRegions, readingTurns } from '../src/preview/readingTurns'
 import type { PreviewUnit } from '../src/preview/content'
 
 test('each word centre wins over any dialogue on the page', async ({ page }) => {
@@ -15,10 +15,17 @@ test('each word centre wins over any dialogue on the page', async ({ page }) => 
     const units: PreviewUnit[] = read(read('index.json').manifest).units
     const targets = units.flatMap(u => u.sections.flatMap(section => readingTurns(section.sentences).flatMap(s =>
       s.boxes.map(box => ({ box, label: section.kind === 'labels', pageNo: s.pdfPage, id: s.id })))))
-    checked += targets.filter(t => t.label).length
+    for (const n of new Set(targets.map(t => t.pageNo))) {
+      const labels = targets.filter(t => t.pageNo === n && t.label)
+      const rects = labelRegions(labels.map(t => t.box))
+      labels.forEach((label, index) => { label.box = rects[index] })
+      checked += labels.length
+    }
     const misses = await page.evaluate(items => {
       const sheet = document.createElement('div')
       sheet.className = 'preview-page'
+      sheet.style.width = '360px'
+      sheet.style.height = '480px'
       document.body.replaceChildren(sheet)
       const lost: string[] = []
       for (const n of new Set(items.map(i => i.pageNo))) {
@@ -28,7 +35,7 @@ test('each word centre wins over any dialogue on the page', async ({ page }) => 
           el.className = 'preview-hotspot'
           el.dataset.label = String(label)
           el.dataset.id = id
-          el.style.cssText = `left:${100*x}%;top:${100*y}%;width:${100*w}%;height:${100*h}%`
+          el.style.cssText = `box-sizing:border-box;border:0;left:${100*x}%;top:${100*y}%;width:${100*w}%;height:${100*h}%`
           sheet.append(el)
         }
         for (const el of sheet.querySelectorAll<HTMLElement>('[data-label=true]')) {

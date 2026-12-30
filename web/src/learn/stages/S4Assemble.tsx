@@ -19,17 +19,17 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
 
   const pool = useMemo(() => {
     const rand = mulberry32(hashString(word.id + 'S4'))
-    const answers = word.phonics.map((b) => b.grapheme)
+    const answers = word.phonics.map((b) => b.grapheme).filter((g) => g.trim())
     const extraCandidates = shuffle(
       Object.values(word.blockAlternatives)
         .flat()
-        .filter((g) => !answers.includes(g)),
+        .filter((g) => g.trim() && !answers.includes(g)),
       rand,
     ).slice(0, cfg.assembleExtraBlocks)
     return shuffle([...answers, ...extraCandidates], rand).map((g, k) => ({ g, k }))
   }, [word, cfg.assembleExtraBlocks])
 
-  const [filled, setFilled] = useState<(number | undefined)[]>(() => word.phonics.map(() => undefined))
+  const [filled, setFilled] = useState<(number | undefined)[]>(() => word.phonics.map((b) => b.grapheme.trim() ? undefined : -1))
   const [shake, setShake] = useState<Record<number, number>>({})
   const [alive, setAlive] = useState(false)
   const [misses, setMisses] = useState<Record<number, number>>({}) // slot -> wrong tries
@@ -110,7 +110,7 @@ export function S4Assemble({ pack, word, onDone, context = 'learn' }: StageProps
               </motion.div>
             ) : (
               <motion.div key="slots" exit={{ scale: 0.6, opacity: 0 }} className="flex gap-3 flex-wrap justify-center">
-                {word.phonics.map((b, i) => (
+                {word.phonics.map((b, i) => !b.grapheme.trim() ? <span key={i} className="w-4" /> : (
                   <div key={i} className="flex flex-col items-center gap-1">
                     <DropSlot
                       id={String(i)}
