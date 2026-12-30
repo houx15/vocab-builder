@@ -91,6 +91,7 @@ func run() error {
 		apiSrv.SetClock(func() time.Time { return time.Now().Add(d) })
 	}
 	go apiSrv.RunRetention(ctx) // after the clock is set: it reads apiSrv's clock
+	go apiSrv.RunMarking(ctx)
 	var webHandler http.Handler
 	if cfg.WebDir != "" {
 		if webHandler, err = webapp.Handler(cfg.WebDir); err != nil {

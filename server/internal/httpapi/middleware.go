@@ -132,6 +132,7 @@ var operationRoles = map[string]role{
 	"ListMyDictations":    roleStudent,
 	"SubmitDictation":     roleStudent,
 	"GetMyDictation":      roleStudent,
+	"AppealDictation":     roleStudent,
 
 	"GrantBooks":               roleTeacher,
 	"GetStudentBookWordStates": roleTeacher,

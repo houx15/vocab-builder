@@ -102,3 +102,20 @@ DELETE FROM leaf_awards l WHERE l.student_id = @student_id AND spelling = @spell
  AND earned_at = @submitted::timestamptz AND l.unit_id = @unit_id AND NOT self_checked
  AND NOT EXISTS(SELECT 1 FROM word_states w WHERE w.student_id=l.student_id AND w.has_mastered_once AND w.word_id=ANY(@ids::text[]))
  AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.student_id=l.student_id AND a.context='dictation' AND a.correct AND a.word_id=ANY(@ids::text[]));
+
+-- name: SchedulePhotoMarking :exec
+UPDATE dictations SET marking_state='working', marking_after=now() WHERE id=$1;
+
+-- name: FinishPhotoMarking :exec
+UPDATE dictations SET marking_state='', marking_after=NULL WHERE id=$1;
+
+-- name: MyPaperPhotos :many
+SELECT p.storage_key FROM dictation_photos p JOIN dictations d ON d.id=p.dictation_id
+JOIN students s ON s.id=d.student_id AND s.teacher_id=d.teacher_id
+WHERE d.id = @id AND d.student_id = @student_id AND s.deleted_at IS NULL AND p.created_at > @cutoff
+ORDER BY p.page;
+
+-- name: ReplaceUnreadablePhotos :exec
+WITH old_photos AS (DELETE FROM dictation_photos WHERE dictation_id = @id),
+old_receipt AS (DELETE FROM photo_receipts WHERE dictation_id = @id)
+UPDATE dictations SET marking_state='',marking_tries=0 WHERE id = @id;

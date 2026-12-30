@@ -357,3 +357,7 @@ func (Unimplemented) PersonalDictation(context.Context, api.PersonalDictationReq
 func (Unimplemented) RecordActivity(context.Context, api.RecordActivityRequestObject) (api.RecordActivityResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (Unimplemented) AppealDictation(context.Context, api.AppealDictationRequestObject) (api.AppealDictationResponseObject, error) {
+	return nil, ErrNotImplemented
+}

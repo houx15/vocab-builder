@@ -1610,6 +1610,31 @@ paths:
               schema: { $ref: '#/components/schemas/Dictation' }
         default: { $ref: '#/components/responses/DefaultError' }
 
+  /me/dictations/{id}/appeal:
+    post:
+      tags: [student]
+      operationId: appealDictation
+      summary: 申诉或撤回一题
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaperAppeal' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dictation' }
+        default: { $ref: '#/components/responses/DefaultError' }
   /me/dictations/{id}/submit:
     post:
       tags: [student]
@@ -2185,6 +2210,9 @@ components:
       type: object
       required: [id, studentId, displayName, title, submittedAt, publishedAt, redoOf, taskIds]
       properties:
+        appeals: { type: array, items: { type: integer } }
+        uncertain: { type: array, items: { type: integer } }
+        marking: { type: string }
         id: {type: string, format: uuid}
         studentId: {type: string, format: uuid}
         displayName: {type: string}
@@ -2384,9 +2412,11 @@ components:
 
     Dictation:
       type: object
-      description: 每条对应一名学生。词表顺序固定，只有教师详情含照片。未发布时 verdicts 为空数组。
+      description: 每条对应一名学生。词表顺序固定，教师和本人可在详情查看照片。
       required: [id, studentId, studentNumber, displayName, title, pace, createdAt, status, words, photoCount, verdicts, comment]
       properties:
+        marking: { type: string }
+        readings: { type: array, items: { $ref: '#/components/schemas/PaperReading' } }
         id: { type: string, format: uuid }
         studentId: { type: string, format: uuid }
         studentNumber: { type: string }
@@ -2440,10 +2470,25 @@ components:
         preview: { type: boolean, description: 只返回候选词，不写入任务 }
         dueAt: { type: string, format: date-time }
 
+    PaperAppeal:
+      type: object
+      required: [index, withdraw]
+      properties:
+        index: { type: integer, minimum: 0, maximum: 49 }
+        withdraw: { type: boolean }
+    PaperReading:
+      type: object
+      properties:
+        english: { type: string }
+        pos: { type: string }
+        chinese: { type: string }
+        sub: { $ref: '#/components/schemas/PaperBox' }
+        appeal: { type: string, enum: [pending, withdrawn, corrected, upheld] }
     DictationSubmission:
       type: object
       required: [photos]
       properties:
+        anonymous: { type: boolean }
         photos:
           description: 按顺序排列的 JPEG 图片，每张最多 2 MiB，使用标准 Base64 编码（无 data URL 前缀）
           type: array
@@ -2455,6 +2500,7 @@ components:
       type: object
       required: [verdicts, comment]
       properties:
+        resolve: { type: integer, minimum: 0, maximum: 49 }
         revision: { type: string }
         verdicts:
           type: array

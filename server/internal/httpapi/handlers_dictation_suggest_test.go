@@ -138,3 +138,6 @@ func TestSheetLocations(t *testing.T) {
 		}
 	}
 }
+
+func (s *Server) SetPhotoGrader(g photoGrader)          { s.grader = g }
+func (s *Server) ProcessPhoto(ctx context.Context) bool { return s.nextPaper(ctx) }
