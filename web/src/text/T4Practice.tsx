@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { assetUrl, promptImage, wordById, type Pack, type Sentence, type Text, type Word } from '../lib/content'
@@ -199,6 +200,10 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
   const usedChips = new Set(blanks.filter((b) => filled.has(b.key)).map((b) => b.wordId))
   // e2e hook: the chip for the selected blank (or the first empty one, where a tap would go)
   const qaBlank = blanks.find((x) => x.key === selected && !filled.has(x.key)) ?? blanks.find((x) => !filled.has(x.key))
+  const activeGap = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    activeGap.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [selected])
   const selectedSentence = text.sentences.find((x) => x.id === blanks.find((b) => b.key === selected)?.sid)
 
   const attempt = async (wordId: string, blankKey: string | null) => {
@@ -245,13 +250,12 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
 
   return (
     <DndArea className="w-full flex flex-col items-center gap-4">
-      <Prompt>看空格里的图，选出正确的词填进去（也可以拖进去）</Prompt>
       {selectedSentence && (
         <div className="rounded-2xl bg-bg-deep px-4 py-2 text-lg text-ink-soft">
-          这句话的意思：<span className="text-ink">{selectedSentence.zh}</span>
+          <span className="text-ink">{selectedSentence.zh}</span>
         </div>
       )}
-      <div className="relative w-full">
+      <div className="relative w-full cloze-reading">
         <TextView
           pack={pack}
           text={text}
@@ -270,6 +274,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
                     sfx('tap')
                     setSelected(key)
                   }}
+                  ref={selected === key ? activeGap : undefined}
                   className="mx-0.5"
                 >
                   <DropSlot
@@ -299,7 +304,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
         <StarBurst show={done} />
       </div>
       {/* word chips stay reachable at the bottom while the child looks at blanks further up */}
-      <div className="sticky bottom-0 z-20 w-full flex flex-wrap justify-center gap-3 min-h-[72px] py-3 bg-bg/90 backdrop-blur-sm border-t-2 border-ink/10">
+      {!done && <div className="sticky bottom-0 z-20 w-full flex flex-wrap justify-center gap-3 min-h-[72px] py-3 bg-bg/90 backdrop-blur-sm border-t-2 border-ink/10">
         {chips.map((w) =>
           usedChips.has(w.id) ? null : (
             <motion.div key={`${w.id}-${shake[w.id] ?? 0}`} animate={shake[w.id] ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }}>
@@ -309,7 +314,7 @@ function ClozeTask({ pack, text, rec, onDone }: { pack: Pack; text: Text; rec: R
             </motion.div>
           ),
         )}
-      </div>
+      </div>}
       <div className="h-[72px]">
         {done && (
           <Button tone="grass" onClick={onDone} data-qa-next>
@@ -522,7 +527,7 @@ type Part = 'order' | 'cloze' | 'roleplay'
 const PART_LABEL: Record<Part, string> = { order: '排句子', cloze: '选词填空', roleplay: '角色扮演' }
 
 /** T4 互动练习 (spec 5.4): 句子排序 → 课文选词填空 → 对话角色扮演 (dialogue only). */
-export function T4Practice({ pack, text, onDone }: { pack: Pack; text: Text; onDone: () => void }) {
+export function T4Practice({ pack, text, onDone, partBar }: { partBar?: HTMLElement | null; pack: Pack; text: Text; onDone: () => void }) {
   const { rec } = useRecorder(pack)
   const parts = useMemo<Part[]>(() => {
     const p: Part[] = []
@@ -541,17 +546,11 @@ export function T4Practice({ pack, text, onDone }: { pack: Pack; text: Text; onD
 
   return (
     <div className="w-full max-w-[920px] mx-auto flex flex-col items-center gap-3">
-      <div className="flex gap-2 flex-wrap justify-center">
-        {parts.map((p, k) => (
-          <span
-            key={p}
-            className={`rounded-full border-2 border-[var(--line)] px-4 py-1 font-display text-lg ${k < idx ? 'bg-grass text-white' : k === idx ? 'bg-sun' : 'bg-white text-ink-soft'}`}
-          >
-            {k < idx ? '✓ ' : `${k + 1}. `}
-            {PART_LABEL[p]}
-          </span>
-        ))}
-      </div>
+      {partBar && createPortal(parts.map((p, k) => (
+        <span key={p} aria-current={k === idx ? 'step' : undefined} className={k < idx ? 'text-grass' : k === idx ? 'text-grape font-bold' : 'text-ink-soft'}>
+          {k < idx ? '✓' : k + 1} {PART_LABEL[p]}
+        </span>
+      )), partBar)}
       <AnimatePresence mode="wait">
         <motion.div key={part} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="w-full" data-stage={`T4-${part}`}>
           {part === 'order' && <OrderTask text={text} rec={rec} onDone={next} />}

@@ -11,7 +11,7 @@ import { collectionStore, progressStore, useSession } from '../lib/session'
 import { effectiveMood, isSproutKind, stageFromLeaves } from '../lib/sprout'
 import { computeGainedWords, preloadWateringAssets, type WateringRoutePayload } from '../lib/watering'
 import { Mascot } from '../components/Mascot'
-import { TextStep } from '../text/TextStep'
+import { TextStep, KIND_LABEL } from '../text/TextStep'
 import { buildPlan, groupsOf, partOf, PART_LABEL, type Step } from './plan'
 import { S1Meet } from './stages/S1Meet'
 import { S2Phonics } from './stages/S2Phonics'
@@ -84,6 +84,7 @@ function UnitSession({ unitId }: { unitId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const home = useSession((s) => s.home)
   const [idx, setIdx] = useState<number | null>(null)
+  const [partBar, setPartBar] = useState<HTMLSpanElement | null>(null)
   const [jumpOpen, setJumpOpen] = useState(false)
   // Review/QA aid: jump to any step. Hidden unless enabled (dev build, or localStorage vb.dev = 1).
   const devJump = import.meta.env.DEV || (() => { try { return localStorage.getItem('vb.dev') === '1' } catch { return false } })()
@@ -228,13 +229,14 @@ function UnitSession({ unitId }: { unitId: string }) {
           </button>
           <div className="min-w-0 flex-1 flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-              <span className="lesson-part font-semibold">{PART_LABEL[part]}</span>
+              <span className="lesson-part font-semibold">{'t' in step ? KIND_LABEL[step.k] : PART_LABEL[part]}</span>
               {g !== null && (
                 <span className="text-ink-soft">
                   第 {g + 1} / {groups.length} 组
                 </span>
               )}
-              {text && <span className="text-ink-soft">{text.title}</span>}
+              {text && <span className="text-ink-soft truncate min-w-0">{text.title}</span>}
+              {step.k === 'T4' && <span ref={setPartBar} className="lesson-parts" />}
               <span className="ml-auto max-w-full truncate text-ink-soft hidden md:inline">{pack.unit.title}</span>
             </div>
             <div className="lesson-track" role="progressbar" aria-label="单元学习进度" aria-valuenow={pct}>
@@ -269,7 +271,7 @@ function UnitSession({ unitId }: { unitId: string }) {
             {step.k === 'GQ' && <GroupQuiz pack={pack} words={groups[step.g]} g={step.g} onDone={next} />}
             {step.k === 'S6' && <S6Discriminate pack={pack} onDone={next} />}
             {step.k === 'UQ' && <UnitQuiz pack={pack} onDone={next} />}
-            {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep pack={pack} text={text} kind={step.k} onDone={next} />}
+            {(step.k === 'T1' || step.k === 'T2' || step.k === 'T3' || step.k === 'T4') && text && <TextStep partBar={partBar} pack={pack} text={text} kind={step.k} onDone={next} />}
           </motion.div>
         </AnimatePresence>
       </main>
