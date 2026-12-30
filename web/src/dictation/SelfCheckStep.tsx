@@ -143,8 +143,8 @@ export function SelfCheckStep({
                 {(
                   [
                     ['spelling', '拼写'],
-                    ['meaning', '中文'],
                     ['pos', '词性'],
+                    ['meaning', '中文'],
                   ] as const
                 ).map(([field, label]) => {
                   const ok = v[field] === 'correct'

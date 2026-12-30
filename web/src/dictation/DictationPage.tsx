@@ -305,7 +305,7 @@ function Reading({ d, st, update }: { d: Activity; st: Progress; update: (s: Pro
           })()}
           <ol className="dictation-rules">
             <li><span>1</span><p>普通纸也可以。照着示例画格子，按顺序写上编号。</p></li>
-            <li><span>2</span><p>一格写一个词，<strong>上面英文，下面中文和词性</strong>。没听清可以重听，没写完可以暂停。</p></li>
+            <li><span>2</span><p>一格写一个词，<strong>上面英文，下面词性和中文</strong>。没听清可以重听，没写完可以暂停。</p></li>
             <li><span>3</span><p>{d.status === 'practice' ? '写完自己对答案，不用拍照，也不会交给老师。' : d.selfCheck ? '写完自己对照答案勾选对错，答对也能给小芽攒叶子。' : '写完给听写纸拍照，交给老师核对。'}</p></li>
           </ol>
         </div>
@@ -381,7 +381,7 @@ function ListenStep({ readings, pos, pace, onPos, onPace, onDone }: { readings: 
         variant="hint"
         columns={1}
         className="write-hint"
-        label={`写在第 ${number} 格：上面英文，下面中文和词性`}
+        label={`写在第 ${number} 格：上面英文，下面词性和中文`}
         boxes={[{ n: number, en: '英文', zh: '中文', pos: '词性' }]}
       />
       <div className="dictation-stage">
@@ -447,7 +447,7 @@ export function DictationSheetPage() {
         <button type="button" className="btn bg-grass text-white px-6" onClick={() => window.print()}>打印</button>
       </div>
       <h1>听写 <span>日期 ________</span></h1>
-      <p className="sheet-note">每个格子写一个词：上面写英文，下面写中文和词性。</p>
+      <p className="sheet-note">每个格子写一个词：上面写英文，下面写词性和中文。</p>
       <div className="sheet-frame">
         <span className="sheet-corner tl" /><span className="sheet-corner tr" /><span className="sheet-corner bl" /><span className="sheet-corner br" />
         <SheetGrid variant="print" boxes={Array.from({ length: n }, (_, i) => ({ n: i + 1 }))} />

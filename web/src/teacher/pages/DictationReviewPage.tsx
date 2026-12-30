@@ -512,7 +512,7 @@ function Photos({
                         </span>
                       </button>
                       <div className="flex border-t border-[#ded8c7]">
-                        {(['meaning', 'pos'] as const).map((field) => (
+                        {(['pos', 'meaning'] as const).map((field) => (
                           <button
                             type="button"
                             disabled={disabled}

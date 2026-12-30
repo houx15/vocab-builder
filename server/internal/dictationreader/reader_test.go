@@ -70,3 +70,16 @@ func TestFencedTranscriptWithOptionalPositions(t *testing.T) {
 		t.Fatal(lines, err)
 	}
 }
+
+func TestFieldOrder(t *testing.T) {
+	for _, raw := range []string{
+		`[{"n":1,"en":"sample","zh":"样本","pos":"n.","unclear":false}]`,
+		`[{"n":1,"en":"sample","pos":"n.","zh":"样本","unclear":false}]`,
+		`[{"n":1,"en":"sample","pos":"样本","zh":"n.","unclear":false}]`,
+	} {
+		lines, err := ParseTranscript(raw)
+		if err != nil || len(lines) != 1 || lines[0].POS != "n." || lines[0].ZH != "样本" || lines[0].Unclear {
+			t.Fatalf("misplaced field: %+v %v", lines, err)
+		}
+	}
+}
