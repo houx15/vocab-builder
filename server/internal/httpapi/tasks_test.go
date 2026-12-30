@@ -730,6 +730,23 @@ func TestTaskTurns(t *testing.T) {
 	if r["heard"] != float64(10) || r["total"] != float64(12) || lenOrZero(r["pages"]) != 2 || objAt(r, "pages", 0)["heard"] != float64(5) {
 		t.Fatal(r)
 	}
+	for i := 10; i <= 12; i++ {
+		total, key := 12, "mock"
+		if i == 12 {
+			total, key = 22, "expanded"
+		}
+		read := []int{i}
+		if i == 11 {
+			read = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+		}
+		body := map[string]any{"eventId": uuid.NewString(), "taskId": task, "clientTs": e.clock(), "readingComplete": i == 11,
+			"position":   map[string]any{"reading": map[string]any{"key": key, "read": read, "total": total}},
+			"playedTurn": map[string]any{"id": fmt.Sprint(i), "total": total, "page": 9}}
+		want(t, p.put(v1+"me/units/"+unitID+"/progress", body), 200, "edition change")
+	}
+	if r := objAt(summary(), "readings", 0); r["heard"] != float64(12) || r["total"] != float64(12) {
+		t.Fatal(r)
+	}
 }
 
 func TestPartialReadingEvidence(t *testing.T) {

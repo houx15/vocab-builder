@@ -46,7 +46,6 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
   const isTeacher = mode === 'teacher'
   const [failures, setFailures] = useState<Record<string, number>>({})
   const takes = usePageTakes(JSON.stringify([pack.unit.id, taskId]))
-  const [micActive, setMicActive] = useState(false)
   const [repeat, setRepeat] = useState('')
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(false)
@@ -96,7 +95,6 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
   const remaining = Math.max(0, items.length - listened.size)
 
   const hear = async (item: ReadItem) => {
-    if (micActive) return
     setRepeat('')
     stopAudio()
     setPlayingId(item.id)
@@ -299,7 +297,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
                     itemRefs.current[items[idx + 1].id]?.scrollIntoView({ block: 'nearest' })
                     void hear(items[idx + 1])
                   } : undefined}
-                  mark={progress.mark(item.id)} text={item.en} onBeforeRecord={stopAudio} onRecording={setMicActive}
+                  mark={progress.mark(item.id)} text={item.en} onBeforeRecord={stopAudio} onRecording={() => {}}
                   onDone={ms => { if (mark !== 'voice') progress.aloud(item.id, items.length, ms) }} />
               </div>}
               {!heard && failures[item.id] > 0 && (

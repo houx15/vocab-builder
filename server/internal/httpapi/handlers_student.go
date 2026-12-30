@@ -703,6 +703,12 @@ func (s *Server) SaveUnitProgress(ctx context.Context, req api.SaveUnitProgressR
 			_, err = tx.Exec(ctx, `INSERT INTO task_sentence_plays AS old(task_id,student_id,unit_id,turn_id,page_number,total,played_at,voice_ms,voiced_at,declared_at)
  SELECT r.task_id,r.student_id,$3,$4,$5,$6,$7,$8,$9,$10 FROM task_recipients r JOIN learning_tasks t ON t.id=r.task_id
  WHERE r.task_id=$1 AND r.student_id=$2 AND (t.cancelled_at IS NULL OR $7<t.cancelled_at)
+ -- A finished paper keeps the original edition denominator. Replays
+ -- of the same turns can still add voice evidence.
+ AND NOT EXISTS(SELECT FROM reading_receipts rc WHERE rc.student_id=$2 AND rc.unit_id=$3
+   AND rc.occurred_at>=r.assigned_at AND $6>(SELECT max(prior.total) FROM task_sentence_plays prior
+    WHERE prior.task_id=$1 AND prior.student_id=$2 AND prior.unit_id=$3)
+   AND NOT EXISTS(SELECT FROM task_sentence_plays p WHERE p.task_id=$1 AND p.student_id=$2 AND p.unit_id=$3 AND p.turn_id=$4))
  ON CONFLICT(task_id,student_id,unit_id,turn_id) DO UPDATE SET voice_ms=coalesce(old.voice_ms,excluded.voice_ms),voiced_at=coalesce(old.voiced_at,excluded.voiced_at),declared_at=coalesce(old.declared_at,excluded.declared_at)`, body.TaskId, st.ID, u.ID, play.Id, play.Page, play.Total, when, play.VoiceMs, voice, declared)
 		} else {
 			_, err = tx.Exec(ctx, `INSERT INTO self_sentence_plays AS old(student_id,day,unit_id,turn_id,total,played_at,voice_ms,voiced_at,declared_at)

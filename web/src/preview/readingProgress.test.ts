@@ -6,7 +6,7 @@ import { api } from '../lib/api'
 import * as outbox from '../lib/outbox'
 import { useSession } from '../lib/session'
 import { voiced, requiredVoiceMs } from './speech'
-import { hasFinishedReading, readingKey, readingState, taskSentences, useReadingProgress } from './readingProgress'
+import { hasFinishedReading, readingEdition, readingKey, readingState, taskSentences, useReadingProgress } from './readingProgress'
 import { bookSpreads } from './spreads'
 import type { PreviewUnit } from './content'
 
@@ -187,4 +187,11 @@ it('keeps work on an unchanged prefix when new dialogues are appended', () => {
   expect([...now.voiced]).toEqual(['b'])
   expect(now.complete).toBe(false)
   expect(readingState('p', 'unit', ['b', 'a', 'new'], before).done.size).toBe(0)
+})
+
+it('identifies only the unchanged prefix of an expanded edition', () => {
+  const old = Array.from({ length: 36 }, (_, i) => 'u-s' + i)
+  const extra = Array.from({ length: 10 }, (_, i) => 'u-bubble1-s' + i)
+  expect(readingEdition([...old, ...extra]).prefix).toBe(readingKey(old))
+  expect(readingEdition([...extra, ...old]).prefix).toBeUndefined()
 })
