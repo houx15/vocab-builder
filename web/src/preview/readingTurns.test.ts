@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { readingTurns, turnDone, turnWords } from './readingTurns'
+import { labelRegions, readingTurns, turnDone, turnWords } from './readingTurns'
 import type { PreviewSentence, PreviewUnit } from './content'
 
 const line = { pdfPage: 4, boxes: [[0, 0, 1, 1]], semanticChunks: [], speaker: 'A' }
@@ -25,4 +25,13 @@ it('never combines different speakers or pages, and accepts previous ungrouped e
   expect(() => readingTurns([lines[0], { ...lines[1], speaker: 'B' }])).toThrow()
   expect(() => readingTurns([lines[0], { ...lines[1], pdfPage: 5 }])).toThrow()
   expect(readingTurns([{ ...lines[0], turn: undefined }, lines[1]])).toHaveLength(2)
+})
+
+it('keeps the phrase and both nested labels reachable without moving other rows', () => {
+  const below: [number, number, number, number] = [0, 0.4, 1, 0.2]
+  const [first, phrase, last, other] = labelRegions([[0, 0, 0.4, 0.2], [0, 0, 1, 0.2], [0.5, 0, 0.5, 0.2], below])
+  expect(first[0] + first[2]).toBeCloseTo(phrase[0])
+  expect(phrase[0] + phrase[2]).toBeCloseTo(last[0])
+  expect(phrase[2]).toBeGreaterThan(0)
+  expect(other).toEqual(below)
 })
