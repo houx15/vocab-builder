@@ -77,23 +77,24 @@ it('marks spelling on the photo without guessing other fields, ignores a pan and
       <Paper id="x" />
     </MemoryRouter>,
   )
-  const tile = await screen.findByLabelText('图中第 1 题拼写')
-  fireEvent.pointerDown(tile, { clientX: 20, clientY: 10 })
-  fireEvent.pointerMove(tile, { clientX: 55, clientY: 20 })
+  const tile = await screen.findByLabelText('第 1 题 sample')
+  fireEvent.pointerDown(tile, { clientX: 20, clientY: 10, buttons: 1, isPrimary:true })
+  fireEvent.pointerMove(tile, { clientX: 55, clientY: 20, buttons:1 })
   fireEvent.pointerUp(tile)
   fireEvent.click(tile, { detail: 1 })
-  expect(post).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(tile)
+  fireEvent.click((await screen.findAllByText('错'))[0])
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('0/1'))
-  expect(screen.getByLabelText('第 1 题词性').textContent).toBe('词性')
-  expect(screen.getByLabelText('第 1 题释义').textContent).toBe('释义')
+  expect(post).toHaveBeenCalledWith('/dictations/{id}/publish',expect.objectContaining({body:expect.objectContaining({verdicts:[{...waiting,spelling:'wrong'},waiting]})}))
   fireEvent.click(tile)
+  fireEvent.click((await screen.findAllByText('对'))[0])
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('1/1'))
   expect(screen.getByRole('status').textContent).toContain('待复核 1 词')
   expect(post).toHaveBeenCalledTimes(2)
   fireEvent.click(screen.getByText('其余全对'))
-  await waitFor(() => expect(screen.getByLabelText('第 1 题释义').textContent).toContain('✓'))
-  expect(screen.getByLabelText('第 1 题词性').textContent).toContain('✓')
+  const right = { spelling: 'correct', pos: 'correct', meaning: 'correct' }
+  await waitFor(()=>expect(post).toHaveBeenLastCalledWith('/dictations/{id}/publish',expect.objectContaining({body:expect.objectContaining({verdicts:[right,right]})})))
 })
 
 it('leaves all fields of misspelt and blank rows alone when marking the rest', async () => {

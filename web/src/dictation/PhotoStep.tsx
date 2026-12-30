@@ -18,6 +18,7 @@ export function PhotoStep({
   onSubmitted: (result: Assignment) => void
   onQueuedOffline?: () => void
 }) {
+  const [anonymous,confirmAnonymous]=useState(false)
   const [photos, setPhotos] = useState<PreparedPhoto[]>([])
   const [busy, setBusy] = useState<'processing' | 'sending' | null>(null)
   const [warning, setWarning] = useState('')
@@ -107,6 +108,7 @@ export function PhotoStep({
       urls.current.delete(p.url)
       return ready[0]
     }) : [...photos, ...ready]
+    confirmAnonymous(false)
     setPhotos(next)
     if (ready.length) {
       sfx('pop')
@@ -122,6 +124,7 @@ export function PhotoStep({
       if (!active.current) { URL.revokeObjectURL(photo.url); return }
       urls.current.add(photo.url)
       const next = photos.map(item => item.id === p.id ? photo : item)
+      confirmAnonymous(false)
       setPhotos(next)
       preview.current?.close()
       URL.revokeObjectURL(p.url)
@@ -137,6 +140,7 @@ export function PhotoStep({
     URL.revokeObjectURL(photo.url)
     urls.current.delete(photo.url)
     const next = photos.filter((x) => x.id !== photo.id)
+    confirmAnonymous(false)
     setPhotos(next)
     setWarning('')
     setError('')
@@ -144,12 +148,12 @@ export function PhotoStep({
   }
 
   const submit = async () => {
-    if (busy || !photos.length) return
+    if (busy || !photos.length || !anonymous) return
     setBusy('sending')
     setWarning('')
     setError('')
     const res = await queuePaper(d.studentId, d.id, {
-      kind: 'dictation_photos', photos: photos.map(p => p.blob), photoIds: photos.map(p => p.id),
+      kind: 'dictation_photos', anonymous, photos: photos.map(p => p.blob), photoIds: photos.map(p => p.id),
     })
     if (!active.current) return
     setBusy(null)
@@ -237,6 +241,7 @@ export function PhotoStep({
       </dialog>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void add(e)} />
       <input ref={album} type="file" accept="image/*" multiple hidden onChange={(e) => void add(e)} />
+      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={anonymous} onChange={e=>confirmAnonymous(e.target.checked)}/>只有答题区，没有姓名、学号和人脸</label>
       <p className="text-ink-soft">照片保存 90 天。</p>
       {warning && (
         <p role="alert" className="entry-error">
@@ -252,7 +257,7 @@ export function PhotoStep({
         <Button tone="white" disabled={!!busy} onClick={onLater}>
           等会儿再拍
         </Button>
-        <Button tone="grass" size="lg" disabled={!photos.length || !!busy} onClick={() => void submit()}>
+        <Button tone="grass" size="lg" disabled={!photos.length || !anonymous || !!busy} onClick={() => void submit()}>
           {busy === 'processing'
             ? '处理照片…'
             : busy === 'sending'

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { Button } from '../components/ui'
-import { ApiFailure } from '../lib/api'
+import { MarkedPhoto } from './MarkedPhoto'
+import { ApiFailure,api,call } from '../lib/api'
 import { play, preload, sfx, sleep, stopAudio, unlockAudio } from '../lib/audio'
 import { onOutboxDelivered, useOutboxSummary } from '../lib/outbox'
 import { useSession } from '../lib/session'
@@ -112,6 +113,22 @@ function Session({ id, student }: { id: string; student: string }) {
     return () => { live = false; stopAudio() }
   }, [id, student, version])
 
+  const [retake,setRetake]=useState(false)
+  const [appealing,setAppealing]=useState(false)
+  useEffect(()=>{
+    if(!d||d.status==='practice'||d.marking!=='working')return
+    const timer=setTimeout(()=>setVersion(v=>v+1),3500)
+    return ()=>clearTimeout(timer)
+  },[d,version])
+  async function appeal(index:number,withdraw:boolean){
+    if(!d||d.status==='practice'||appealing)return
+    setAppealing(true)
+    try{
+      const updated=await call(api.POST('/me/dictations/{id}/appeal',{params:{path:{id:d.id}},body:{index,withdraw}}))
+      setD({...updated,photos:d.photos})
+    }catch{setError('申诉状态已更新，请刷新');setVersion(v=>v+1)}
+    finally{setAppealing(false)}
+  }
   const refresh = () => {
     setError('')
     setRefreshing(true)
@@ -176,7 +193,8 @@ function Session({ id, student }: { id: string; student: string }) {
         )}
         {d && error && <p className="entry-error" role="alert">{error}</p>}
         {!d && <LessonLoading key={version} name="听写" error={error} retry={refresh} back={close} />}
-        {d?.status === 'submitted' && (
+        {d?.status==='submitted'&&d.marking==='unreadable'&&retake&&<PhotoStep d={d} onLater={()=>setRetake(false)} onSubmitted={result=>{setD(result);setRetake(false)}}/>}
+        {d?.status === 'submitted' && !retake && (
           <section className="sticker dictation-card items-center text-center">
             <WateringMoment
               kind={isSproutKind(garden?.sproutKind) ? garden.sproutKind : 'sprout2'}
@@ -186,8 +204,9 @@ function Session({ id, student }: { id: string; student: string }) {
               play={wateringInfo?.play ?? false}
               mode="complete"
             />
-            <h1 className="font-display text-3xl font-semibold">已交给老师</h1>
-            {d.photoCount > 0 ? (
+            <h1 className="font-display text-3xl font-semibold">{d.marking==='working'?'批改中':d.marking==='unreadable'?'照片看不清':'已交给老师'}</h1>
+            {d.marking==='unreadable'&&<Button tone="grass" onClick={()=>setRetake(true)}>重拍</Button>}
+            {d.marking==='working'||d.marking==='unreadable'? null:d.photoCount > 0 ? (
               <p className="text-lg">提交了 {d.photoCount} 张照片，等待老师核对。你可以先回首页，稍后再看结果。</p>
             ) : (
               <p className="text-lg" role="status">作业照片已过期，结果还没发布。请联系老师重新布置听写。</p>
@@ -196,9 +215,10 @@ function Session({ id, student }: { id: string; student: string }) {
               <Button tone="white" onClick={refresh} disabled={refreshing}>{refreshing ? '正在刷新…' : '刷新结果'}</Button>
               <Button tone="grass" onClick={close}>返回</Button>
             </div>
-            {d.photoCount > 0 && version > 0 && !refreshing && !error && <p role="status">老师还没有发布结果。</p>}
+            {!d.marking && d.photoCount > 0 && version > 0 && !refreshing && !error && <p role="status">老师还没有发布结果。</p>}
           </section>
         )}
+        {d?.status==='published'&&!!d.photos?.length&&<MarkedPhoto paper={d} onAppeal={appeal} disabled={appealing}/>}
         {d?.status === 'published' && <AnswerList d={d} fallback={demo ? '/books' : '/home'} />}
         {!queuedLocal && editable && st && (
           <>

@@ -17,7 +17,7 @@ export interface StoredPhotoDraft {
   height: number
   problem: 'dark' | 'blurry' | null
 }
-type Paper = { kind: 'dictation_photos'; photos: (Blob | string)[]; photoIds?: string[] }
+type Paper = { kind: 'dictation_photos'; anonymous?: boolean; photos: (Blob | string)[]; photoIds?: string[] }
   | { kind: 'dictation_check'; verdicts: DictationVerdict[] }
 type Payload = (Paper & { dictationId: string })
   | { kind: 'reading'; unitId: string; clientTs: string }
@@ -291,7 +291,7 @@ async function send(e: OutboxEntry, batch: OutboxEntry[]): Promise<'delivered' |
         } catch {
           throw new ApiFailure(400, { code: 'unreadable_photo', message: '照片无法读取，请重新拍照后提交。' })
         }
-        result.paper = await call(api.POST('/me/dictations/{id}/submit', { headers, params: { path: { id: e.dictationId } }, body: { photos } }))
+        result.paper = await call(api.POST('/me/dictations/{id}/submit', { headers, params: { path: { id: e.dictationId } }, body: { photos, anonymous:e.anonymous } }))
         break
       }
       case 'dictation_check':

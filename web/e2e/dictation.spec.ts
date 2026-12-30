@@ -199,6 +199,7 @@ test('teacher assigns learned words, child hands in photos, teacher grades, chil
 
   const url = '**/me/dictations/*/submit'
   await page.route(url, route => route.abort())
+  await page.getByRole("checkbox", {name: /只有答题区/}).check()
   await submit.click()
   await expect(page.getByRole('alert')).toContainText('重新提交')
   await expect(kept).toBeVisible()

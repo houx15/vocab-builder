@@ -39,6 +39,12 @@ export function OverviewPage() {
   const idxQ = useContentIndex()
   const queueQ = useMarkingQueue(queueTab, queueOpen)
 
+  useEffect(() => {
+    if (!queueOpen || !queueQ.data?.items.some(p => p.marking === 'working')) return
+    const timer = setInterval(() => { invalidate('markingQueue:'); invalidate('tasks:') }, 5000)
+    return () => clearInterval(timer)
+  }, [queueOpen, queueQ.data])
+
   const overview = tasksQ.data
   const students = studentsQ.data?.items ?? []
   const idx = idxQ.data
@@ -87,7 +93,7 @@ export function OverviewPage() {
               }}
             >
               <Icon name="photo-check" size={16} />
-              {pendingMark ? `待批改 (${pendingMark})` : '听写批改'}
+              {pendingMark ? `待复核 (${pendingMark})` : '听写批改'}
           </ActionButton>
           <Link to={`${base}/history`} className="y-btn y-btn-secondary">
             历史任务
@@ -206,7 +212,7 @@ export function OverviewPage() {
             value={queueTab}
             onChange={setQueueTab}
             options={[
-              { value: 'submitted', label: `待批改 (${pendingMark})` },
+              { value: 'submitted', label: `待复核 (${pendingMark})` },
               { value: 'published', label: '已批改' },
             ]}
           />
@@ -242,13 +248,21 @@ export function OverviewPage() {
                     {p.title} · {fmtDateTime(p.submittedAt)} 交卷
                   </div>
                 </div>
-                <Link
-                  to={`${base}/dictation/review/${p.id}`}
-                  onClick={() => setQueueOpen(false)}
-                  className={`y-btn y-btn-sm shrink-0 ${queueTab === 'submitted' ? 'y-btn-primary' : 'y-btn-secondary'}`}
-                >
-                  {queueTab === 'submitted' ? '去批改' : '看结果'}
-                </Link>
+                <div className="flex max-w-[60%] flex-wrap justify-end gap-2">
+                  {(p.appeals?.length || p.uncertain?.length) ? (
+                    <>
+                      {!!p.appeals?.length && <span className="self-center text-sm">{p.appeals.length} 处申诉</span>}
+                      {p.appeals?.map(i=><Link key={i} className="y-btn y-btn-sm y-btn-primary" to={`${base}/dictation/review/${p.id}?word=${i}`}>第 {i+1} 题</Link>)}
+                      {!!p.uncertain?.length && <span className="self-center text-sm">{p.uncertain.length} 处待确认</span>}
+                      {p.uncertain?.map(i=><Link key={i} className="y-btn y-btn-sm y-btn-secondary" to={`${base}/dictation/review/${p.id}?word=${i}`}>第 {i+1} 题</Link>)}
+                    </>
+                  ) : (
+                    <Link to={`${base}/dictation/review/${p.id}`} onClick={() => setQueueOpen(false)}
+                      className={`y-btn y-btn-sm shrink-0 ${queueTab === 'submitted' ? 'y-btn-primary' : 'y-btn-secondary'}`}>
+                      {p.marking === 'working' ? '批改中' : p.marking === 'unreadable' ? '待重拍' : queueTab === 'submitted' ? '去批改' : '看结果'}
+                    </Link>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

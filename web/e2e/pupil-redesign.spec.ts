@@ -119,6 +119,8 @@ async function finishPaper(page: Page, n = 13) {
 async function addPhoto(page: Page) {
   const photo = Buffer.from(await makeTestJpegB64(page), 'base64')
   await page.locator('input[type=file]').last().setInputFiles({ name: 'paper.jpg', mimeType: 'image/jpeg', buffer: photo })
+  await page.getByRole("img", {name: "第 1 张照片"}).waitFor()
+  await page.getByRole("checkbox", {name: /只有答题区/}).check()
   await expect(page.getByRole('button', { name: /提交给老师/ })).toBeEnabled()
 }
 

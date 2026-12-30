@@ -305,7 +305,7 @@ function UserBox({ studentCount, groupCount, compact = false }: { studentCount?:
   const settings = <>
     <button type="button" className="min-h-11 min-w-11 shrink-0 text-xs font-semibold text-ink-soft" onClick={() => setOpen(true)}>设置</button>
     <Modal open={open} onClose={() => setOpen(false)} title="听写设置">
-      {session?.user.automaticDictation ? <p>自动批改已开启。仅新版打印纸的答题区会发送到阿里云百炼识别。其他照片由老师批改。</p> :
+      {session?.user.automaticDictation ? <p>自动批改已开启。不含姓名的答题照片由阿里云百炼识别。</p> :
         <p>自动批改未开启。听写照片由老师批改，不会自动发送到阿里云百炼。</p>}
     </Modal>
   </>
