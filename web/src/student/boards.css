@@ -103,7 +103,7 @@ button.task-board:focus-visible { outline:3px solid #315648; outline-offset:3px;
 }
 @media (min-width:768px) and (orientation:landscape) and (max-height:710px) {
   .home-plan:has(.home-later > article:nth-child(3)) .home-later .pupil-note-card {
-    padding: 5px 8px;
+    padding: 3px 8px;
     gap: 2px 4px;
   }
   .home-later .pupil-note-card > div > div:nth-child(2) { gap: 3px; }
