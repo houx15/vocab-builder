@@ -217,13 +217,24 @@ textarea {
   .lesson-top + main { padding-block: 12px; overflow: auto; overscroll-behavior: contain; }
   .lesson-top + main > [data-stage] { flex: none; }
 
+  .lesson-top + main > :is([data-stage="S1"], [data-stage="S2"], [data-stage="S3"], [data-stage="S4"]) {
+    margin-block: auto;
+    zoom: 1.06;
+  }
+  .lesson-top + main > [data-stage="S5"] { padding-bottom: 8px; }
+  [data-stage="T2"] > div, :is([data-stage="T4-order"], [data-stage="T4-roleplay"]) > div {
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+  }
+
   /* Let the reading pane shrink between the prompt and its playback or answer controls. */
   .lesson-top + main > [data-stage^="T"],
   .lesson-top + main > [data-stage^="T"] > div { height: 100%; }
   [data-stage^="T"] > div > div:last-child,
   [data-stage="T3"] > div > div:last-child > div:nth-last-child(2),
   [data-stage="T4-cloze"] > div { min-height: 0; }
-  :is([data-stage="T1"], [data-stage="T3"]) .flex-col:has(> .justify-end > .btn),
+  :is([data-stage="T1"], [data-stage="T3"]) .lesson-text,
   [data-stage="T4-cloze"] > div > .relative.w-full { min-height: 180px; overflow-y: auto; padding: 6px; }
   [data-stage="T4-cloze"] { display: flex; flex-direction: column; min-height: 0; }
   [data-stage="T3"] > div > div:last-child > div:last-child:empty,

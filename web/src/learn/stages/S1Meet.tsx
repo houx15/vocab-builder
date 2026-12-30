@@ -10,7 +10,9 @@ import { Icon } from '../../components/Icon'
 export function S1Meet({ pack, word, onDone }: StageProps) {
   const { rec } = useRecorder(pack)
   const audio = assetUrl(word.audio)
-  const sentence = exampleOf(pack, word)
+  const example = exampleOf(pack, word)
+  const normalized = (text: string) => text.trim().toLowerCase().replace(/[.!?]+$/, '')
+  const sentence = example && normalized(example.text) !== normalized(word.text) ? example : null
 
   useOnce(() => {
     let cancelled = false
