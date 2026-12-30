@@ -259,7 +259,7 @@ test('a words-only task leaves self-study reading free, with one-step returns', 
     dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
   })
   await studentLogin(page, number, 'pass1')
-  await expect(page.locator('[data-task-id] .pupil-mod-chip')).toHaveText('单词')
+  await expect(page.locator('[data-task-id] .task-board strong')).toHaveText('单词')
   await page.goto('/books')
   await page.locator(`[data-unit-id="${unitId}"]`).click()
   const hub = page.url()
