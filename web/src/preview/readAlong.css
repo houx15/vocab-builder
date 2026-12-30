@@ -60,3 +60,17 @@ button.read-pill:focus-visible { outline: 2px solid var(--brand); outline-offset
   .reading-pulse i { animation: listening-wave .65s ease-in-out infinite alternate; }
 }
 @keyframes listening-wave { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+.read-along { gap: 6px 8px; color: var(--brand); }
+.read-along .read-pill { padding-inline: 16px; }
+.read-along .read-secondary { background: #e5f3e9; color: #276443; }
+.read-along .read-pill-done, .read-problem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 650;
+  font-size: 14px;
+  white-space: nowrap;
+  background: none;
+  margin: 0;
+}
+.read-problem { color: #86472c; }

@@ -24,7 +24,7 @@ const word = z.object({
   grammar: z.object({ noteZh: z.string(), example: z.string() }).nullable(),
 })
 const section = z.object({
-  id: z.string(), title: z.string(), sentences: z.array(sentence).min(1),
+  id: z.string(), title: z.string(), kind: z.string().optional(), sentences: z.array(sentence).min(1),
 })
 const unit = z.object({
   id: z.string(), title: z.string(), sections: z.array(section).min(1), words: z.array(word),

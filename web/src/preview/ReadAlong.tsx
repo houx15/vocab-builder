@@ -13,71 +13,158 @@ export function ReadingCount({ heard, total, silent, marks }: {
   return <>{silent ? '已读' : '已听'} {heard}/{total}{voices > 0 && ` · 跟读 ${voices}`}{manual > 0 && ` · 已标记 ${manual}`}</>
 }
 
-let refused = false
-export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark }: {
+type Problem = '没有麦克风' | '麦克风未开启' | '录音不可用' | '录音中断'
+function unavailable(): Problem | null {
+  return !navigator.mediaDevices?.getUserMedia || !window.AudioContext ? '录音不可用' : null
+}
+export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, takes, id, onNext }: {
   onDone: (voiceMs?: number) => void; onBeforeRecord: () => void; onRecording: (active: boolean) => void; text: string; mark?: Mark
+  takes?: Map<string, Blob>; id?: string; onNext?: () => void
 }) {
   const [hint, setHint] = useState('')
-  const [manual, setManual] = useState(() => refused || !navigator.mediaDevices?.getUserMedia || !window.AudioContext)
-  const [status, setStatus] = useState<'idle'|'asking'|'listening'>('idle')
+  const [problem, setProblem] = useState<Problem | null>(unavailable)
+  const [status, setStatus] = useState<'idle'|'asking'|'listening'|'playing'>('idle')
   const cancel = useRef<() => void>(() => {})
   const finish = useRef<() => void>(() => {})
+  const sequence = useRef(0)
+  const take = id && takes?.get(id)
   useEffect(() => {
-    function stop() { cancel.current(); setStatus('idle') }
+    function stop() { sequence.current++; cancel.current(); if (!disposed) setStatus('idle') }
+    function changed() { setProblem(p => p === '没有麦克风' ? unavailable() : p) }
+    const devices = navigator.mediaDevices
+    devices?.addEventListener?.('devicechange', changed)
+    let permission: PermissionStatus | undefined, disposed = false
+    function permissionChanged() {
+      if (permission?.state === 'denied') { stop(); setProblem('麦克风未开启') }
+      else setProblem(unavailable())
+    }
+    void navigator.permissions?.query({ name: 'microphone' }).then(result => {
+      if (disposed) return
+      permission = result
+      result.addEventListener('change', permissionChanged)
+      if (result.state === 'denied') permissionChanged()
+    }).catch(() => {}) // Some Safari versions cannot query microphone permission.
     document.addEventListener('visibilitychange', stop)
     document.addEventListener('freeze', stop)
     window.addEventListener('pagehide', stop)
     return () => {
+      disposed = true
+      permission?.removeEventListener('change', permissionChanged)
+      devices?.removeEventListener?.('devicechange', changed)
       document.removeEventListener('visibilitychange', stop)
       document.removeEventListener('freeze', stop)
       window.removeEventListener('pagehide', stop)
-      cancel.current()
+      stop()
     }
   }, [])
+  function pause() {
+    sequence.current++
+    cancel.current()
+    setStatus('idle')
+  }
+  function listen(blob: Blob, advance = false) {
+    pause()
+    onBeforeRecord()
+    setHint('')
+    const url = URL.createObjectURL(blob)
+    const player = new Audio(url)
+    const key = sequence.current
+    cancel.current = () => {
+      player.onended = player.onerror = null
+      player.pause()
+      URL.revokeObjectURL(url)
+      cancel.current = () => {}
+    }
+    function failed() {
+      if (key !== sequence.current) return
+      pause()
+      setHint('回放失败')
+    }
+    player.onended = () => {
+      if (key !== sequence.current) return
+      pause()
+      if (advance) onNext?.()
+    }
+    player.onerror = failed
+    setStatus('playing')
+    void player.play().catch(failed)
+  }
   async function start() {
+    pause()
+    const key = sequence.current
     onBeforeRecord()
     onRecording(true)
     setHint('')
+    setProblem(null)
     setStatus('asking')
     let context: AudioContext | undefined
     let stream: MediaStream | undefined
-    let timer = 0, ms = 0, stopped = false
-    function disconnected() {
+    let recorder: MediaRecorder | undefined
+    const chunks: Blob[] = []
+    let timer = 0, ms = 0, stopped = false, deadline = 0
+    function fail(name: string) {
       if (stopped) return
-      cancel.current()
-      setStatus('idle')
-      setManual(true)
+      console.warn('ReadAlong', name)
+      pause()
+      setProblem(name === 'NotFoundError' || name === 'DevicesNotFoundError' ? '没有麦克风'
+        : name === 'NotAllowedError' || name === 'SecurityError' ? '麦克风未开启'
+        : name === 'NotSupportedError' ? '录音不可用' : '录音中断')
     }
+    function disconnected() { fail('TrackEnded') }
     cancel.current = () => {
       if (stopped) return
       stopped = true
       window.clearInterval(timer)
+      window.clearTimeout(deadline)
+      if (recorder?.state === 'recording') recorder.stop()
       stream?.getTracks().forEach(track => {
         track.removeEventListener('ended', disconnected)
         track.stop()
       })
-      void context?.close()
+      void context?.close()?.catch(() => {})
       onRecording(false)
     }
     finish.current = () => {
+      if (stopped) return
+      const accepted = ms >= requiredVoiceMs(text)
+      if (accepted) onDone(ms)
+      else setHint('没听清，再读一遍吧。')
+      if (recorder) recorder.onstop = () => {
+        if (key !== sequence.current) return
+        const blob = new Blob(chunks, { type: chunks[0]?.type || recorder?.mimeType })
+        if (!blob.size) { setHint('回放失败'); return }
+        if (id) takes?.set(id, blob)
+        listen(blob, accepted)
+        if (!accepted) setHint('没听清，再读一遍吧。')
+      }
       cancel.current()
       setStatus('idle')
-      if (ms >= requiredVoiceMs(text)) onDone(ms)
-      else setHint('没听清，再读一遍吧。')
     }
     try {
+      if (unavailable()) return fail('NotSupportedError')
       context = new AudioContext()
-      const resumed = context.resume().catch(() => undefined)
+      const resumed = context.resume().then(() => '', e => e.name || 'AudioContextError')
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       if (stopped) { stream.getTracks().forEach(track => track.stop()); return }
       const tracks = stream.getTracks()
       for (const track of tracks) track.addEventListener('ended', disconnected)
       if (!tracks.length || tracks.some(track => track.readyState === 'ended')) return disconnected()
-      await resumed
+      deadline = window.setTimeout(() => fail('AudioContextTimeout'), 3000)
+      const error = await resumed
+      window.clearTimeout(deadline)
       if (stopped) return
+      if (error || context.state === 'suspended') return fail(error || 'AudioContextSuspended')
       const analyser = context.createAnalyser()
       analyser.fftSize = context.sampleRate >= 40000 ? 2048 : 1024
       context.createMediaStreamSource(stream).connect(analyser)
+      if (typeof MediaRecorder !== 'undefined') {
+        const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
+          .find(type => MediaRecorder.isTypeSupported?.(type))
+        recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+        recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
+        recorder.onerror = e => fail('error' in e && e.error instanceof DOMException ? e.error.name : 'MediaRecorderError')
+        recorder.start()
+      } else setHint('无法回放')
       const frame = new Float32Array(analyser.fftSize)
       const rate = context.sampleRate
       const since = performance.now()
@@ -94,26 +181,32 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark }: {
         }
         last = now
       }, 25)
-    } catch (error) {
-      if (stopped) return
-      cancel.current()
-      if (error instanceof DOMException && ['NotAllowedError', 'NotFoundError'].includes(error.name)) refused = true
-      setStatus('idle')
-      setManual(true)
-    }
+    } catch (error) { fail(error instanceof Error || error instanceof DOMException ? error.name : 'UnknownError') }
   }
   const listening = status === 'listening'
-  const done = mark === 'voice' || (manual && mark === 'manual')
-  if (done) return <span className="read-pill read-pill-done" role="status">
-    <Icon name="check" size={18} />{mark === 'voice' ? '已跟读' : '已标记'}
-  </span>
+  const playing = status === 'playing'
   return <div className="read-along">
+    {problem && <span className="read-problem" role="status"><Icon name="mic" size={16} />{problem}</span>}
+    {!problem && status === 'idle' && !mark && !take && !hint && <strong>轮到你啦</strong>}
+    {mark && !listening && <span className="read-pill-done" role="status">
+      <Icon name="check" size={16} />{mark === 'voice' ? '已跟读' : '已标记'}
+    </span>}
     <button type="button" className="read-pill" disabled={status === 'asking'}
-      onClick={() => manual ? onDone() : listening ? finish.current() : void start()}>
-      <Icon name={manual ? 'check' : listening ? 'stop' : 'mic'} size={18} />
-      {manual ? '我已跟读' : listening ? '读好了' : '跟读'}
+      onClick={() => listening ? finish.current() : void start()}>
+      <Icon name={listening ? 'stop' : 'mic'} size={18} />
+      {listening ? '读好了' : problem ? '重试' : take || mark ? '重录' : '跟读'}
     </button>
-    {listening && <span className="reading-pulse" role="status" aria-label="正在听"><i /><i /><i /><i /><i /></span>}
-    {!manual && !listening && hint && <small role="status">{hint}</small>}
+    {listening && <span className="reading-pulse" role="status" aria-label="正在录音"><i /><i /><i /><i /><i /></span>}
+    {problem && <button type="button" className="read-pill read-secondary" onClick={() => {
+      pause()
+      if (!mark) onDone()
+      onNext?.()
+    }}>我已跟读</button>}
+    {problem === '麦克风未开启' && <small>浏览器网站设置 → 麦克风 → 允许</small>}
+    {take && !listening && status !== 'asking' && <button type="button" className="read-pill read-secondary"
+      onClick={() => playing ? pause() : listen(take)}>
+      <Icon name={playing ? 'stop' : 'headphones'} size={17} />{playing ? '暂停' : '听自己'}
+    </button>}
+    {hint && <small role="status">{hint}</small>}
   </div>
 }

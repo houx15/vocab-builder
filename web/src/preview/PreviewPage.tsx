@@ -8,6 +8,7 @@ import { useSession } from '../lib/session'
 import { hasTextbookPreview } from './available'
 import { matchingUnit, type Edition } from './intro'
 import { ReturnLink } from '../student/pupilBack'
+import { usePageTakes } from './takes'
 import { ReadAlong, ReadingCount } from './ReadAlong'
 import { readingKey, taskSentences, useReadingProgress } from './readingProgress'
 import {
@@ -118,6 +119,7 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
   const isTeacher = mode === 'teacher'
   const assigned = isTeacher ? teacherUnit : task?.unit
   const readOnly = isTeacher
+  const takes = usePageTakes(JSON.stringify([bookId, task?.id, task?.taskId]))
   // Some printed pages contain multiple passages, including neighbouring units on glossary pages.
   const { entries, numbers, sentenceIds, turns } = useMemo(() => {
     const entries = new Map<number, Passage[]>()
@@ -342,6 +344,11 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
   const title = task?.unit.title ?? teacherUnit?.title ?? book.book.title
   const pageLabel = (n: number) => book.pages[n].printedPage != null ? `第 ${book.pages[n].printedPage} 页` : `书页 ${n}`
   const label = double ? visible.map(i => book.pages[numbers[i]].printedPage ?? numbers[i]).join(' – ') : pageLabel(number)
+  const group = card?.unit.sections.find(section => section.kind === 'dialogue' &&
+    section.sentences.some(s => s.id === card.sentence.id))
+  const row = card && entries.get(card.sentence.pdfPage)
+  const next = row && card && row[row.findIndex(item => item.sentence === card.sentence) + 1]
+  const nextLine = next && next.unit === card?.unit && group?.sentences.some(s => s.id === next.sentence.id) ? next : null
   const heardTurn = card && heard === card.sentence.id
   const words = card && (heardTurn || readOnly) ? turnWords(card.unit, card.sentence) : []
   const finished = !readOnly && task && nextUnfinished < 0 && saved
@@ -478,8 +485,15 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
               close()
             }}>无声读完</button>}
           </>}
-          {!readOnly && heardTurn && !playing && <ReadAlong mark={markFor(card.sentence)} text={card.sentence.text} key={heard} onBeforeRecord={stopClip}
+          {!readOnly && heardTurn && !playing && <ReadAlong id={card.sentence.id} takes={takes}
+            onNext={nextLine ? () => {
+              const el = scan.current?.querySelector<HTMLElement>(`[data-sentence-id="${CSS.escape(nextLine.sentence.id)}"]`)
+              if (large) el?.scrollIntoView({ block: 'center', inline: 'center' })
+              read(nextLine, el?.getBoundingClientRect().top ?? 0)
+            } : undefined}
+            mark={markFor(card.sentence)} text={card.sentence.text} key={heard} onBeforeRecord={stopClip}
             onRecording={setRecording} onDone={ms => {
+              if (markFor(card.sentence) === 'voice') return
               if (task) progress.aloud(card.sentence.partIds[0], turns.length, ms)
               else {
                 setBookMarks(old => new Map(old).set(card.sentence, ms ? 'voice' : 'manual'))
