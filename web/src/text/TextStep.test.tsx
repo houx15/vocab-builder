@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { ContentPackSchema } from '../gen/content.zod'
+import { useSession } from '../lib/session'
 import { TextStep } from './TextStep'
 import { tokensFor } from './tokens'
 
@@ -26,20 +27,27 @@ describe('TextStep renders every kind for every text', () => {
         unmount()
       })
 
-  it('T1 picture quest: wrong word does not advance, right word does', async () => {
+  it('T1 accepts any target once, only charging the specific hint', () => {
+    const record = vi.spyOn(useSession.getState(), 'record').mockImplementation(() => {})
     const text = pack.texts[0]
-    render(<TextStep pack={pack} text={text} kind="T1" onDone={() => {}} />)
-    fireEvent.click(screen.getByText(/看图找词/))
-    // first quest = first non-sight target word in reading order: "farm" (农场)
+    const { container, unmount } = render(<TextStep pack={pack} text={text} kind="T1" onDone={() => {}} />)
+    fireEvent.click(screen.getByText('找一找'))
+    expect(screen.queryByText('农场')).toBeNull()
+    fireEvent.click(screen.getAllByText('The')[0])
+    expect(record).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByText('sheep')[0])
+    fireEvent.click(screen.getAllByText('sheep')[0])
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][0]).toMatchObject({ correct: true, activity: 'T1_find' })
+    fireEvent.click(screen.getByText('提示'))
     expect(screen.getByText('农场')).toBeTruthy()
-    expect(screen.getByText(/第 1 \/ /)).toBeTruthy()
-    await act(async () => {
-      fireEvent.click(screen.getByText('sheep'))
-    })
-    expect(screen.getByText(/第 1 \/ /)).toBeTruthy()
-    await act(async () => {
-      fireEvent.click(screen.getByText('farm'))
-    })
-    expect(await screen.findByText(/第 2 \/ /, {}, { timeout: 3000 })).toBeTruthy()
+    fireEvent.click(screen.getByText('farm'))
+    expect(record.mock.calls[1][0]).toMatchObject({ correct: false, hintsUsed: 1 })
+    for (let i = 0; i < pack.words.length && !screen.queryByText('全部找到啦！'); i++) {
+      fireEvent.click(container.querySelector('[data-qa-next]')!)
+    }
+    expect(screen.getByText('全部找到啦！')).toBeTruthy()
+    unmount()
+    record.mockRestore()
   })
 })
