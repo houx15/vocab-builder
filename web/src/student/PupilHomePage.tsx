@@ -423,6 +423,7 @@ export function PupilHomePage() {
       pages && pages.id === it.unitId && pages.count ? pages.count + ' 页' : total ? total + ' 句' : it.started ? '进行中' : '未开始'
     if (!done && part === 'learn') detail = detail ? detail + (/\d$/.test(detail) ? ' 词' : '') : (total ? total + ' 词' : '未开始')
     if (!done && part === 'dictate' && !detail) detail = paperWords ? paperWords + ' 词' : it.total > 1 ? it.total + ' 份' : '未开始'
+    if (done && part === 'dictate' && it.accuracy != null) detail = '正确率 ' + detail
     if (submission) detail = submission.state === 'failed' ? '没交上' : '待交'
     return { part, detail, done: done && !submission, started: !!(it.started || count || chip.state === 'prog' || submission),
       progress: total && count ? count / total : undefined, disabled: startingId === task?.id,
@@ -643,7 +644,9 @@ export function PupilHomePage() {
                   {study && <Link to={`/books/${study.u.book.id}/units/${study.u.unit.id}`} state={{from:'/home'}}>
                     <img alt="" src="/art/home/board-read.webp" />
                     <span className="min-w-0 flex-1"><strong className="block truncate">{study.u.unit.title}</strong>
-                      <small>{study.u.book.name} · {study.mastered}/{study.u.wordCount} 词</small></span>
+                      <small>{study.u.book.name} · {study.mastered}/{study.u.wordCount} 词</small>
+                      {study.u.wordCount > 0 && <span className="board-meter block mt-1"><span style={{width: Math.min(100, study.mastered * 100 / study.u.wordCount) + '%'}} /></span>}
+                    </span>
                     <span className="pupil-note-btn primary">{study.started ? '继续' : '开始'}</span>
                   </Link>}
                 </>}
