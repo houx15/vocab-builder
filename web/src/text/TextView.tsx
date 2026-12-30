@@ -135,7 +135,7 @@ export function TextView({
   const dialogue = isDialogue(text)
 
   const slot = useContext(TranslationSlot)
-  const toggle = (
+  const translationButton = (
         <button
           type="button"
           onClick={() => {
@@ -158,7 +158,7 @@ export function TextView({
 
   return (
     <div className="lesson-text w-full flex flex-col gap-3">
-      {slot ? createPortal(toggle, slot) : <div className="flex justify-end">{toggle}</div>}
+      {slot ? createPortal(translationButton, slot) : <div className="flex justify-end">{translationButton}</div>}
       {dialogue ? (
         <div className="flex flex-col gap-4">
           {text.sentences.map((s) => {
