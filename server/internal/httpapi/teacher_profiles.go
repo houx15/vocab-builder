@@ -165,7 +165,7 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 			return err
 		}
 		if u, ok := s.content.Unit(unit); ok {
-			if w, ok := u.Word(id); ok {
+			if w, ok := u.HistoryWord(id); ok {
 				words[lexeme{spelling.Normalize(w.Text), w.Zh}] = w.Text
 			}
 		}
@@ -235,7 +235,7 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 			return err
 		}
 		if u, ok := s.content.Unit(unit); ok {
-			if w, ok := u.Word(id); ok {
+			if w, ok := u.HistoryWord(id); ok {
 				k := lexeme{spelling.Normalize(w.Text), w.Zh}
 				if _, ok := words[k]; ok {
 					seen[k] = true

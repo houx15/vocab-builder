@@ -9,7 +9,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(stopApi)
 
-test('only the latest accepted and replayed take reaches the teacher after reconnecting', async ({
+test('quick next keeps the accepted take and offline retries replace only the same sentence', async ({
   page,
   browser,
   request,
@@ -65,8 +65,9 @@ test('only the latest accepted and replayed take reaches the teacher after recon
   await record.click()
   await page.waitForTimeout(1400)
   await record.click()
-  await page.getByText('暂停', { exact: true }).click()
-  expect((await teacher.get(path)).items).toHaveLength(0)
+  await page.getByRole('button', { name: /下一句/ }).click()
+  await expect.poll(async () => (await teacher.get(path)).items.length).toBe(1)
+  const quick = (await teacher.get(path)).items[0].id
   for (const offline of [false, true]) {
     await record.click()
     await expect(record).toHaveText('读好了')
@@ -76,17 +77,18 @@ test('only the latest accepted and replayed take reaches the teacher after recon
     await record.click()
     await expect(page.getByText('暂停', { exact: true })).toBeVisible()
     await expect(page.getByText('听自己', { exact: true })).toBeVisible()
-    if (!offline) await expect.poll(async () => (await teacher.get(path)).items.length).toBe(1)
+    if (!offline) await expect.poll(async () => (await teacher.get(path)).items.length).toBe(2)
   }
-  const first = (await teacher.get(path)).items[0].id
+  const first = (await teacher.get(path)).items.find((item: { id: string }) => item.id !== quick).id
   const ctx = page.context()
   await page.close()
   await ctx.setOffline(false)
   const reopened = await ctx.newPage()
   await reopened.goto('/home')
-  await expect.poll(async () => (await teacher.get(path)).items[0]?.id).not.toBe(first)
+  await expect.poll(async () => (await teacher.get(path)).items.map((item: { id: string }) => item.id)).not.toContain(first)
   const items = (await teacher.get(path)).items
-  expect(items).toHaveLength(1)
+  expect(items).toHaveLength(2)
+  expect(items.map((item: { id: string }) => item.id)).toContain(quick)
   const aac = await reopened.evaluate(() =>
     ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'].some((type) => MediaRecorder.isTypeSupported(type)),
   )

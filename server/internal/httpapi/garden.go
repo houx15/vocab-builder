@@ -20,7 +20,7 @@ func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID
 	if !ok {
 		return nil
 	}
-	w, ok := u.Word(word)
+	w, ok := u.HistoryWord(word)
 	if !ok {
 		return nil
 	}

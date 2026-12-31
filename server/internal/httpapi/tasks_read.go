@@ -15,11 +15,20 @@ import (
 // occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
 var selectedTasks = taskSelection("")
 
+// Keep the original roster for reports. Only the requirements for learning
+// and ranking shrink when the edition retires a word.
+func requiredWordsSQL(retired string) string {
+	return `CASE WHEN m.module='learn' AND ` + retired + `::jsonb ? m.unit_id THEN
+   ARRAY(SELECT w FROM unnest(m.word_ids) w WHERE NOT ((` + retired + `::jsonb -> m.unit_id) ? w))
+ ELSE m.word_ids END`
+}
+
 func taskSelection(filter string) string {
 	return `
 WITH selected AS (
  SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled AND (NOT $8 OR ` + eligibleRoster + `) AS rank_enabled,t.weak_word_count,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
  r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
+ ` + requiredWordsSQL("$10") + ` required_words,
  least(t.cancelled_at,$5::timestamptz) AS until
  FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id
  JOIN students s ON s.id=r.student_id AND s.teacher_id=t.teacher_id AND s.deleted_at IS NULL
@@ -42,7 +51,7 @@ WITH selected AS (
 
 }
 
-const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer
+const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer,word_id=ANY(b.required_words) AS required
   FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
   AND (word_id=ANY(b.word_ids) OR b.legacy) AND client_ts>=b.received AND (b.until IS NULL OR client_ts<b.until)
   AND ((context='learn' AND activity='S5_spell') OR (context='unit_quiz' AND activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning')))
@@ -78,7 +87,7 @@ func moduleStarted(finished *time.Time, submitted, answers, heard int, active bo
 
 var boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,b.pace,b.shuffle,b.note,b.pupil_note,
  b.student_id,b.received,b.display_name,b.unit_id,b.module,b.legacy,
- ` + partialEvidence + `, b.word_ids,up.completed_at,rr.at,rp.position,
+ ` + partialEvidence + `, b.required_words,up.completed_at,rr.at,rp.position,
  a.spelled,a.answered,a.correct,a.finished,a.answers,a.spelled_words,a.quizzed_words,
  p.ids,p.submitted,p.marked,p.finished,p.pending,p.answers,p.next_paper,
  (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
@@ -98,13 +107,13 @@ LEFT JOIN LATERAL (
  WHERE student_id=b.student_id AND unit_id=b.unit_id AND occurred_at>=b.received AND (b.until IS NULL OR occurred_at<b.until)
 ) rr ON true
 LEFT JOIN LATERAL (
- SELECT count(*) FILTER(WHERE context='learn') spelled,
- count(*) FILTER(WHERE context='unit_quiz') answered,
- count(*) FILTER(WHERE context='unit_quiz' AND correct) correct,
- max(client_ts) finished,jsonb_agg(jsonb_build_object('id',id,'word',word_id,'correct',correct,'ms',response_ms,
+ SELECT count(*) FILTER(WHERE required AND context='learn') spelled,
+ count(*) FILTER(WHERE required AND context='unit_quiz') answered,
+ count(*) FILTER(WHERE required AND context='unit_quiz' AND correct) correct,
+ max(client_ts) FILTER(WHERE required) finished,jsonb_agg(jsonb_build_object('id',id,'word',word_id,'correct',correct,'ms',response_ms,
  'answer',CASE WHEN context='learn' AND NOT correct THEN answer END)) answers,
- array_agg(word_id) FILTER(WHERE context='learn') spelled_words,
- array_agg(word_id) FILTER(WHERE context='unit_quiz') quizzed_words
+ array_agg(word_id) FILTER(WHERE required AND context='learn') spelled_words,
+ array_agg(word_id) FILTER(WHERE required AND context='unit_quiz') quizzed_words
  FROM (
 ` + firstAnswers + ` ) first_answers
 ) a ON true
@@ -153,7 +162,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView, f.group)
+	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView, f.group, s.content.RetiredWords())
 	if err != nil {
 		return out, err
 	}
@@ -264,7 +273,9 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 				pct := 100 * float64(correct) / float64(size)
 				item.Accuracy = &pct
 			}
-			if size > 0 && spell == size && answered == size {
+			if size == 0 {
+				item.CompletedAt = &who.AssignedAt
+			} else if spell == size && answered == size {
 				item.CompletedAt = learned
 			}
 		case item.Module == "dictate":

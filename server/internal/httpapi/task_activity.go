@@ -130,10 +130,10 @@ func (s *Server) taskWords(ctx context.Context, t *api.LearningTask, r *api.Task
 			return err
 		}
 		u, ok := s.content.Unit(unit)
-		if !ok {
+		if !ok || (right+wrong == 0 && !u.HasWord(id)) {
 			continue
 		}
-		w, ok := u.Word(id)
+		w, ok := u.HistoryWord(id)
 		if !ok {
 			continue
 		}

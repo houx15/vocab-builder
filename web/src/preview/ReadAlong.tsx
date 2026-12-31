@@ -6,9 +6,6 @@ import { uploadRecording, type RecordingMeta } from '../lib/recordings'
 import { useSession } from '../lib/session'
 import './readAlong.css'
 
-// Only a completed local playback can release an accepted take to the outbox.
-const unheard = new WeakMap<Blob, () => void>()
-
 type Mark = 'voice' | 'manual'
 export function ReadingCount({ heard, total, silent, marks }: {
   heard: number; total: number; silent: boolean; marks: (Mark | undefined)[]
@@ -89,8 +86,6 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
     player.onended = () => {
       if (key !== sequence.current) return
       pause()
-      unheard.get(blob)?.()
-      unheard.delete(blob)
       if (advance) onNext?.()
     }
     player.onerror = failed
@@ -139,16 +134,17 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       const accepted = ms >= requiredVoiceMs(text)
       if (accepted) onDone(ms)
       else setHint('没听清，再读一遍吧。')
+      const at = Date.now()
       if (recorder) recorder.onstop = () => {
-        if (key !== sequence.current) return
         const blob = new Blob(chunks, { type: chunks[0]?.type || recorder?.mimeType })
-        if (!blob.size) { if (accepted) setHint('回放失败'); return }
-        if (accepted && recording && owner) {
-          const at = Date.now()
-          unheard.set(blob, () => void uploadRecording(blob, {
+        // 下一句 may unmount this turn before MediaRecorder delivers its final chunk.
+        if (blob.size && accepted && recording && owner) {
+          void uploadRecording(blob, {
             ...recording, activity:'T3_readalong', durationMs:Math.max(1,at-started),
-          },owner,at))
+          },owner,at)
         }
+        if (key !== sequence.current) return
+        if (!blob.size) { if (accepted) setHint('回放失败'); return }
         if (accepted && id) takes?.set(id, blob)
         listen(blob, accepted && !mark && !take)
         if (!accepted) setHint('没听清，再读一遍吧。')

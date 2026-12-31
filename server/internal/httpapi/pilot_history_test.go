@@ -77,6 +77,14 @@ func TestPilotHistoryWithFullUnits(t *testing.T) {
 		}
 	}
 	check()
+	assigned := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "learn"))
+	want(t, assigned, 200, "pilot task")
+	path := v1 + "tasks/" + assigned.body["id"].(string)
+	other := taskInput([]string{w.s1id}, "learn")
+	other["units"].([]any)[0].(map[string]any)["unitId"] = units[1]
+	emptyTask := w.t1.post(v1+"tasks", other)
+	want(t, emptyTask, 200, "second pilot task")
+	e.setNow(e.clock().Add(time.Minute))
 	stage(true)
 	if err := e.catalog.Reload(context.Background()); err != nil {
 		t.Fatal(err)
@@ -88,4 +96,54 @@ func TestPilotHistoryWithFullUnits(t *testing.T) {
 		}
 	}
 	check()
+
+	// A delayed mistake must keep its label but cannot substitute for a required word.
+	delayed := attempt(unitID+"-w0", "learn", "S5_spell", false, 0, e.clock())
+	delayed["answer"] = "typo"
+	sync := p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{delayed}})
+	want(t, sync, 200, "offline sync")
+	if len(sync.body["acceptedIds"].([]any)) != 1 {
+		t.Fatal("retired attempt refused")
+	}
+	progress := func(done float64) {
+		r := w.t1.get(path)
+		want(t, r, 200, "task detail")
+		item := objAt(objAt(r.body, "recipients", 0), "items", 0)
+		if item["total"] != float64(2) || item["done"] != done || (item["completedAt"] != nil) != (done == 2) || len(item["missingSpellWords"].([]any)) != 2-int(done) {
+			t.Fatal(item)
+		}
+		if objAt(r.body, "mistakes", 0)["word"] != "demo0" {
+			t.Fatal("missing historical label")
+		}
+		board := w.t1.get(v1 + "tasks")
+		want(t, board, 200, "overview")
+		index := 0
+		if objAt(board.body, "tasks", 0)["id"] != assigned.body["id"] {
+			index = 1
+		}
+		if objAt(board.body, "tasks", 1-index)["done"] != float64(1) {
+			t.Fatal("no words left to require")
+		}
+		if (objAt(board.body, "tasks", index)["done"] == float64(1)) != (done == 2) {
+			t.Fatal("inconsistent overview")
+		}
+	}
+	progress(0)
+	var current []any
+	for _, id := range []string{unitID + "-w2", unitID + "-w3"} {
+		current = append(current, attempt(id, "learn", "S5_spell", true, 0, e.clock()), attempt(id, "unit_quiz", "MC_word_meaning", true, 0, e.clock()))
+	}
+	want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": current}), 200, "remaining words")
+	progress(2)
+	report := w.t1.get(path + "/report?studentId=" + w.s1id)
+	want(t, report, 200, "history in pupil report")
+	summary := objAt(report.body, "recipients", 0)["summary"].(map[string]any)
+	if len(summary["wordDetails"].([]any)) != 3 || objAt(summary, "wordDetails", 0)["text"] != "demo0" {
+		t.Fatal(summary)
+	}
+	ranking := p.get(v1 + "me/tasks/" + assigned.body["id"].(string) + "/units/" + unitID + "/ranking")
+	want(t, ranking, 200, "ranking")
+	if ranking.body["accuracy"] != float64(100) {
+		t.Fatal("retired word blocked ranking")
+	}
 }

@@ -217,8 +217,8 @@ func (s *Server) reserveRecording(ctx context.Context, key string, size int64) e
 	var existing, repeat bool
 	if err = tx.QueryRow(ctx, `SELECT COALESCE(sum(size_bytes),0)::bigint,
  EXISTS(SELECT 1 FROM recording_cleanup WHERE storage_key=$1),
- EXISTS(SELECT 1 FROM recording_cleanup WHERE storage_key=$1 AND size_bytes=$2 AND due_at > $3 AND isfinite(due_at))
- FROM recording_cleanup`, key, size, s.now()).Scan(&used, &existing, &repeat); err != nil {
+ EXISTS(SELECT 1 FROM recording_cleanup WHERE storage_key=$1 AND size_bytes=$2 AND isfinite(due_at))
+ FROM recording_cleanup`, key, size).Scan(&used, &existing, &repeat); err != nil {
 		return err
 	}
 	if existing && !repeat {

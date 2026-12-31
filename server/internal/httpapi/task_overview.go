@@ -12,13 +12,13 @@ import (
 // The overview never loads handwriting, answer text, leaf history or detailed
 // reports. Keep event IDs only while de-duplicating overlapping assignments.
 var overviewSQL = selectedTasks + overviewBody
-var pagedOverviewSQL = taskSelection("AND t.id=ANY($10::uuid[])") + overviewBody
+var pagedOverviewSQL = taskSelection("AND t.id=ANY($11::uuid[])") + overviewBody
 
 const overviewBody = `
 SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,
- b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.word_ids),
+ b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.required_words), b.received,
  CASE WHEN b.legacy AND (b.until IS NULL OR up.completed_at<b.until) THEN up.completed_at ELSE rr.at END,
- ` + partialEvidence + `,a.ids,a.words,a.correct,a.finished,p.total,p.submitted,p.finished,p.pending,p.answers
+ ` + partialEvidence + `,a.ids,a.words,a.correct,a.finished,a.done,p.total,p.submitted,p.finished,p.pending,p.answers
 FROM selected b
 LEFT JOIN unit_progress up ON b.legacy AND up.student_id=b.student_id AND up.unit_id=b.unit_id
 LEFT JOIN LATERAL (
@@ -27,7 +27,7 @@ LEFT JOIN LATERAL (
  AND occurred_at>=b.received AND (b.until IS NULL OR occurred_at<b.until)
 ) rr ON true
 LEFT JOIN LATERAL (
- SELECT array_agg(id) ids,array_agg(word_id) words,array_agg(correct) correct,max(client_ts) finished
+ SELECT array_agg(id) ids,array_agg(word_id) words,array_agg(correct) correct,max(client_ts) FILTER(WHERE required) finished,count(*) FILTER(WHERE required) AS done
  FROM (` + firstAnswers + `) first_answers
 ) a ON true
 LEFT JOIN LATERAL (
@@ -44,7 +44,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		return out, err
 	}
 	query := overviewSQL
-	args := []any{f.teacher, nil, f.student, from, to, f.active, s.now(), false, f.group}
+	args := []any{f.teacher, nil, f.student, from, to, f.active, s.now(), false, f.group, s.content.RetiredWords()}
 	if f.ids != nil {
 		query = pagedOverviewSQL
 		args = append(args, f.ids)
@@ -124,14 +124,15 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		var legacy bool
 		var heard int
 		var active bool
-		var size, total, submitted int
+		var size, total, submitted, doneAnswers int
+		var received time.Time
 		var prior, learned, handed *time.Time
 		var ids, waiting []uuid.UUID
 		var words []string
 		var correct []bool
 		var papers [][]answerEvent
 		err = rows.Scan(&c.Id, &c.GroupId, &c.GroupName, &c.AssignedAt, &c.DueAt, &c.CancelledAt, &c.RankEnabled, &c.WeakWordCount,
-			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &prior, &heard, nil, &active, &ids, &words, &correct, &learned, &total, &submitted, &handed, &waiting, &papers)
+			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &received, &prior, &heard, nil, &active, &ids, &words, &correct, &learned, &doneAnswers, &total, &submitted, &handed, &waiting, &papers)
 		if err != nil {
 			return out, err
 		}
@@ -164,8 +165,11 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 			u.Modules = append(u.Modules, api.TaskUnitInputModules(module))
 		}
 		finished := prior
-		if !legacy && module == "learn" && size > 0 && len(ids) == 2*size {
+		if !legacy && module == "learn" && doneAnswers == 2*size {
 			finished = learned
+			if size == 0 {
+				finished = &received
+			}
 		}
 		if module == "dictate" && total > 0 && submitted == total {
 			finished = handed

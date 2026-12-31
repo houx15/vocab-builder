@@ -122,7 +122,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 		case !inTextbook:
 			reject(a.Id, "unit_not_accessible", "这个单元不在你开通的册里。")
 			continue
-		case a.WordId != nil && !u.HasWord(*a.WordId):
+		case a.WordId != nil && !u.KnowsWord(*a.WordId):
 			reject(a.Id, "word_not_in_unit", "这个词不属于该单元。")
 			continue
 		case !validContexts[a.Context]:
@@ -575,7 +575,7 @@ func (s *Server) errorStats(ctx context.Context, studentID uuid.UUID, textbookID
 		if !ok || r.WordID == nil {
 			continue
 		}
-		w, ok := u.Word(*r.WordID)
+		w, ok := u.HistoryWord(*r.WordID)
 		if !ok {
 			continue
 		}

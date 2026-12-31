@@ -66,6 +66,30 @@ func (u *Unit) HistoryWord(id string) (Word, bool) {
 	return w, ok
 }
 
+// KnowsWord accepts delayed attempts from earlier editions too.
+func (u *Unit) KnowsWord(id string) bool {
+	_, ok := u.HistoryWord(id)
+	return ok
+}
+
+// RetiredWords is the small exclusion set for frozen task rosters. Historical
+// answers still count in reports, but cannot be required in the current lesson.
+func (s *Store) RetiredWords() map[string]map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	retired := map[string]map[string]bool{}
+	for id, u := range s.unit {
+		if len(u.history) == 0 {
+			continue
+		}
+		retired[id] = map[string]bool{}
+		for w := range u.history {
+			retired[id][w] = true
+		}
+	}
+	return retired
+}
+
 // WordIDs in pack order.
 func (u *Unit) WordIDs() []string {
 	ids := make([]string, len(u.Words))

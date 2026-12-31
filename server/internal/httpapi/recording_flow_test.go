@@ -139,5 +139,13 @@ func TestRecordingCapacity(t *testing.T) {
 	if _, err = e.pool.Exec(context.Background(), "DELETE FROM recording_cleanup WHERE storage_key='held'"); err != nil {
 		t.Fatal(err)
 	}
-	want(t, sign(a, uuid.NewString()), 200, "space available again")
+	id := uuid.NewString()
+	first := sign(a, id)
+	want(t, first, 200, "space available again")
+	e.setNow(e.clock().Add(25 * time.Hour))
+	retry := sign(a, id)
+	want(t, retry, 200, "renew expired pending reservation")
+	if retry.body["storageKey"] != first.body["storageKey"] || e.count("SELECT count(*) FROM recording_cleanup WHERE storage_key=$1 AND due_at>$2 AND isfinite(due_at)", first.body["storageKey"], e.clock()) != 1 {
+		t.Fatal("reservation not renewed")
+	}
 }
