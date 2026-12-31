@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { ensureTeacher, REMOTE, startApi, stopApi, teacherApi } from './helpers'
 
 test.skip(!!REMOTE || !!process.env.E2E_CONTENT || process.env.E2E_PWA === '1', 'local practice pack')
-test.use({ viewport: { width: 1180, height: 690 } })
+test.use({ ...(process.env.E2E_CHROME ? { channel: 'chrome' } : {}), viewport: { width: 1180, height: 690 } })
 test.beforeAll(async () => {
   await startApi()
   await ensureTeacher()
@@ -33,6 +33,7 @@ test('only the latest accepted and replayed take reaches the teacher after recon
         const ctx = new AudioContext()
         await ctx.resume()
         const destination = ctx.createMediaStreamDestination()
+        destination.channelCount = 1
         const oscillator = ctx.createOscillator()
         oscillator.frequency.value = 230
         oscillator.connect(destination)
@@ -86,7 +87,10 @@ test('only the latest accepted and replayed take reaches the teacher after recon
   await expect.poll(async () => (await teacher.get(path)).items[0]?.id).not.toBe(first)
   const items = (await teacher.get(path)).items
   expect(items).toHaveLength(1)
-  expect(items[0].playUrl).toContain('.wav')
+  const aac = await reopened.evaluate(() =>
+    ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'].some((type) => MediaRecorder.isTypeSupported(type)),
+  )
+  expect(items[0].playUrl).toContain(aac ? '.m4a' : '.wav')
   const detail = await browser.newPage({ viewport: { width: 1180, height: 690 } })
   try {
     detail.setDefaultTimeout(10000)

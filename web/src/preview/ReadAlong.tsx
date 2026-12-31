@@ -159,7 +159,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       if (unavailable()) return fail('NotSupportedError')
       context = new AudioContext()
       const resumed = context.resume().then(() => '', e => e.name || 'AudioContextError')
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 } } })
       if (stopped) { stream.getTracks().forEach(track => track.stop()); return }
       const tracks = stream.getTracks()
       for (const track of tracks) track.addEventListener('ended', disconnected)
@@ -173,9 +173,9 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       analyser.fftSize = context.sampleRate >= 40000 ? 2048 : 1024
       context.createMediaStreamSource(stream).connect(analyser)
       if (typeof MediaRecorder !== 'undefined') {
-        const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
+        const mimeType = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus']
           .find(type => MediaRecorder.isTypeSupported?.(type))
-        recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+        recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 })
         recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
         recorder.onerror = e => fail('error' in e && e.error instanceof DOMException ? e.error.name : 'MediaRecorderError')
         started = Date.now()

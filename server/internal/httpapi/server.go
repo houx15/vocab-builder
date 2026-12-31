@@ -43,6 +43,19 @@ func New(cfg config.Config, pool *pgxpool.Pool, store *content.Store, recordings
 	if err != nil {
 		return nil, err
 	}
+	if local, ok := recordings.(*blob.Local); ok {
+		local.CheckUpload = func(ctx context.Context, key string, size int64) error {
+			var allowed bool
+			err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM recording_cleanup WHERE storage_key=$1 AND size_bytes=$2 AND size_bytes>0 AND isfinite(due_at))`, key, size).Scan(&allowed)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return blob.ErrNotFound
+			}
+			return nil
+		}
+	}
 	return &Server{grader: photoConfig(), cfg: cfg, pool: pool, q: db.New(pool), content: store, recordings: recordings, photos: photos, mp: mp, log: log, now: time.Now}, nil
 }
 

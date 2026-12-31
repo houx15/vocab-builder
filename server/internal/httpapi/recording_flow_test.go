@@ -98,3 +98,46 @@ func TestRecordingDeleteRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecordingCapacity(t *testing.T) {
+	e := setup(t)
+	w := makeWorld(e)
+	a, b := e.client(), e.client()
+	for _, c := range []*client{a, b} {
+		want(t, c.loginStudent(w.s1num, w.s1pw), 200, "login")
+	}
+	// Leave six bytes. Two simultaneous four-byte reservations cannot both fit.
+	_, err := e.pool.Exec(context.Background(), "INSERT INTO recording_cleanup(storage_key,due_at,size_bytes) VALUES ('held','infinity',3999999994)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := func(c *client, id string) resp {
+		return c.post(v1+"me/recordings:upload-url", map[string]any{"recordingId": id, "unitId": unitID, "sentenceId": "s", "textId": "t", "activity": "T3_readalong", "sizeBytes": 4, "contentType": "audio/mp4"})
+	}
+	results := make(chan resp, 2)
+	for _, c := range []*client{a, b} {
+		go func() { results <- sign(c, uuid.NewString()) }()
+	}
+	ok, full := <-results, <-results
+	if ok.status != 200 {
+		ok, full = full, ok
+	}
+	want(t, ok, 200, "one fits")
+	want(t, full, 413, "quota")
+	if full.body["code"] != "recording_capacity" {
+		t.Fatal("not a capacity response")
+	}
+	req, _ := http.NewRequest("PUT", e.ts.URL+ok.body["uploadUrl"].(string), strings.NewReader("larger"))
+	res, err := a.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 413 {
+		t.Fatal("declared size exceeded", res.StatusCode)
+	}
+	if _, err = e.pool.Exec(context.Background(), "DELETE FROM recording_cleanup WHERE storage_key='held'"); err != nil {
+		t.Fatal(err)
+	}
+	want(t, sign(a, uuid.NewString()), 200, "space available again")
+}

@@ -78,6 +78,7 @@ async function send(e: AudioEntry) {
       body: blob,
       credentials: 'same-origin',
     })
+    if (put.status === 413) return finishAudio(e)
     if (!put.ok) throw new Error('upload')
   }
   if (studentId !== currentOwner()) return
@@ -91,21 +92,42 @@ async function send(e: AudioEntry) {
 }
 
 async function drain(owner: string, through: number) {
-  for (const e of await listOutbox(owner, true)) {
-    if (e.createdAt > through) continue
+  // Trim before any network request, including during a prolonged outage.
+  // Keep the newest replay per sentence and give priority to recent takes.
+  const pending: AudioEntry[] = []
+  const slots = new Set<string>()
+  let remaining = 16 * 1024 * 1024
+  for (const e of (await listOutbox(owner, true)).reverse()) {
     if (e.kind !== 'recording' || currentOwner() !== owner) return
-    if (Date.now() - e.createdAt >= 90 * 86400000) {
+    const m = e.meta
+    const slot = JSON.stringify([m.unitId, m.textId, m.sentenceId, m.activity])
+    if (
+      slots.has(slot) ||
+      e.blob.size > remaining ||
+      pending.length >= 512 ||
+      Date.now() - e.createdAt >= 90 * 86400000
+    ) {
       await finishAudio(e)
       continue
     }
+    slots.add(slot)
+    remaining -= e.blob.size
+    pending.push(e)
+  }
+  for (const e of pending.reverse()) {
+    if (currentOwner() !== owner) return
+    if (e.createdAt > through) continue
     try {
-      await send(e)
+      try {
+        await send(e)
+      } catch (error) {
+        if (!(error instanceof ApiFailure && error.code === 'recording_not_uploaded')) throw error
+        const again = { ...e, storageKey: undefined }
+        await saveAudio(again)
+        if (owner === currentOwner()) await send(again)
+      }
     } catch (error) {
-      if (error instanceof ApiFailure && error.code === 'recording_not_uploaded') {
-        const pending = { ...e, storageKey: undefined }
-        await saveAudio(pending)
-        if (owner === currentOwner()) await send(pending)
-      } else if (
+      if (
         error instanceof ApiFailure &&
         [400, 403, 404, 413].includes(error.status) &&
         !['csrf_failed', 'account_changed'].includes(error.code)
