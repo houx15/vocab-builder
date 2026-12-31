@@ -31,6 +31,8 @@ for (const assigned of [false, true]) {
         const ctx = new AudioContext()
         await ctx.resume()
         const destination = ctx.createMediaStreamDestination()
+        // Simulate a device that ignores the requested mono channel.
+        destination.channelCount = 2
         const oscillator = ctx.createOscillator()
         oscillator.frequency.value = 230
         oscillator.connect(destination)
@@ -56,7 +58,7 @@ for (const assigned of [false, true]) {
     await button('跟读').click()
     await expect(button('读好了')).toBeVisible()
     await page.waitForTimeout(1300)
-    await button('读好了').click()
+    await button('读好了').click({ timeout: 3000 })
     await expect(button('暂停')).toBeVisible()
     await expect(turns.nth(1)).toHaveAttribute('data-active', 'true')
     await expect(button('跟读')).toBeVisible()

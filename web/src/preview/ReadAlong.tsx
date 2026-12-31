@@ -126,6 +126,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       window.clearInterval(timer)
       window.clearTimeout(deadline)
       if (recorder?.state === 'recording') recorder.stop()
+      recorder?.stream.getTracks().forEach(track => track.stop())
       stream?.getTracks().forEach(track => {
         track.removeEventListener('ended', disconnected)
         track.stop()
@@ -175,7 +176,13 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       if (typeof MediaRecorder !== 'undefined') {
         const mimeType = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus']
           .find(type => MediaRecorder.isTypeSupported?.(type))
-        recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 })
+        // A headset may ignore the mono constraint. At speech bitrates the
+        // AAC encoder can reject stereo even after a positive support check.
+        const mono = context.createMediaStreamDestination()
+        mono.channelCount = 1
+        mono.channelCountMode = 'explicit'
+        analyser.connect(mono)
+        recorder = new MediaRecorder(mono.stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 })
         recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
         recorder.onerror = e => fail('error' in e && e.error instanceof DOMException ? e.error.name : 'MediaRecorderError')
         started = Date.now()
