@@ -46,7 +46,7 @@ def prepare(
             "verify the published packs separately from replacement editions"
         )
     for reader in replacements:
-        append_book(reader, catalog, out, replace_pilot=True, preview=False)
+        append_book(reader, catalog, out, replace_pilot=True, preview=False, base=base)
     speech = ReviewedSpeech(table)
     bad = []
     staged = []
@@ -120,6 +120,7 @@ def prepare(
     catalog["units"].sort(
         key=lambda u: (u["book"]["id"], u["unit"]["order"], u["unit"]["id"])
     )
+
     def load_pack(key):
         path = content / key
         return read_json(path if path.exists() else base / key)

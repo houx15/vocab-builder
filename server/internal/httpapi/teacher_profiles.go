@@ -185,7 +185,7 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 	if err := s.taskWords(ctx, t, r, records, end); err != nil {
 		return err
 	}
-	mastered := map[lexeme]api.ReportWord{}
+	mastered := map[lexeme]bool{}
 	weak := []api.ReportWord{}
 	for _, record := range records {
 		k := lexeme{spelling.Normalize(record.Text), record.Zh}
@@ -197,8 +197,7 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 		case "tricky":
 			weak = append(weak, api.ReportWord{Text: text, Meaning: k.meaning})
 		case "mastered":
-			leaf := lexeme{k.spelling, s.content.LeafMeaning(record.WordId, k.meaning)}
-			mastered[leaf] = api.ReportWord{Text: text, Meaning: k.meaning}
+			mastered[k] = true
 		}
 	}
 	sort.Slice(weak, func(i, j int) bool {
@@ -218,8 +217,8 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 			rows.Close()
 			return err
 		}
-		if word, ok := mastered[k]; ok {
-			x.NewWords = append(x.NewWords, word)
+		if text, ok := words[k]; ok && mastered[k] {
+			x.NewWords = append(x.NewWords, api.ReportWord{Text: text, Meaning: k.meaning})
 		}
 	}
 	if err := rows.Err(); err != nil {

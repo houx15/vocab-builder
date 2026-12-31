@@ -33,39 +33,39 @@ def digest(content: bytes) -> str:
 
 
 def preserve_history(entry: dict, old: dict, current: dict, previous: dict | None = None) -> None:
-    """An ID denotes one sense. Gloss edits must not change its first leaf key."""
-    previous = previous or {}
-    prior = {w["id"]: w for w in [*previous.get("historyWords", []), *old["words"]]}
-    active = {w["id"]: w for w in current["words"]}
-    meanings = dict(previous.get("leafMeanings", {}))
-    for key in prior.keys() & active.keys():
-        if prior[key]["text"] != active[key]["text"]:
-            raise ValueError("Word ID reused with different spelling")
-        if prior[key]["zh"] != active[key]["zh"]:
-            meanings.setdefault(key, prior[key]["zh"])
-    if meanings:
-        entry["leafMeanings"] = meanings
+    """Carry retired IDs forward even after multiple replacements."""
+    prior = [*(previous or {}).get("historyWords", []), *old["words"]]
+    active = {w["id"] for w in current["words"]}
     entry["historyWords"] = [
         {k: w[k] for k in ("id", "text", "pos", "zh")}
-        for key, w in prior.items() if key not in active
+        for w in prior if w["id"] not in active
     ]
 
 
 def check_editions(previous: dict, candidate: dict, load_pack) -> None:
-    """Compare every pack with the last published catalog, including retired IDs."""
-    old = {e["unit"]["id"]: e for e in previous["units"]}
-    for entry in candidate["units"]:
-        prior = old.get(entry["unit"]["id"])
-        if prior is None:
-            continue
-        expected = {}
-        preserve_history(expected, load_pack(prior["pack"]), load_pack(entry["pack"]), prior)
-        for field, default in (("historyWords", []), ("leafMeanings", {})):
-            if entry.get(field, default) != expected.get(field, default):
-                raise ValueError(f"Missing or changed {field} in {entry['unit']['id']}")
+    """Published IDs stay tied to one unit, spelling and gloss, even after retirement."""
+    published = {}
+    for catalog in (previous, candidate):
+        seen = {}
+        for entry in catalog["units"]:
+            unit = entry["unit"]["id"]
+            pack = load_pack(entry["pack"])
+            for word in [*pack["words"], *entry.get("historyWords", [])]:
+                key = word["id"]
+                identity = (unit, word["text"], word["zh"])
+                old = published.get(key, seen.get(key))
+                if key in seen or (old is not None and old != identity):
+                    raise ValueError(f"Reused word ID {key}: {old!r} -> {identity!r}")
+                seen[key] = identity
+        for key in published.keys() - seen.keys():
+            raise ValueError(f"Missing word ID {key}: {published[key]!r} -> absent")
+        published = seen
 
 
-def append_book(reader: Path, catalog: dict, output: Path, *, replace_pilot: bool = False, preview: bool = True) -> None:
+def append_book(
+    reader: Path, catalog: dict, output: Path, *, replace_pilot: bool = False,
+    preview: bool = True, base: Path | None = None,
+) -> None:
     data = read_json(reader / "reader.json")
     book = data["book"]
     textbook = catalog["textbook"]
@@ -164,7 +164,7 @@ def append_book(reader: Path, catalog: dict, output: Path, *, replace_pilot: boo
         (content / key).write_bytes(body)
         entry = dict(unit=pack["unit"], book=volume, wordCount=len(checked.words), pack=key)
         if replace_pilot:
-            preserve_history(entry, read_json(content / old["pack"]), pack, old)
+            preserve_history(entry, read_json((base or content) / old["pack"]), pack, old)
         catalog["units"].append(entry)
 
     if replace_pilot and not replaced:

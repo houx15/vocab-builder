@@ -62,7 +62,6 @@ func (s *Server) studentBank(ctx context.Context, st db.Student, detail string) 
 	}
 	items := make([]*bankRecord, 0, len(records))
 	for k, r := range records {
-		k.meaning = s.content.LeafMeaning(r.WordId, k.meaning)
 		r.HasLeaf = leaves[k]
 		items = append(items, r)
 	}

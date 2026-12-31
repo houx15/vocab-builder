@@ -24,7 +24,7 @@ func (s *Server) awardLeaf(ctx context.Context, q *db.Queries, student uuid.UUID
 	if !ok {
 		return nil
 	}
-	return q.AwardLeaf(ctx, db.AwardLeafParams{StudentID: student, UnitID: unit, Spelling: spelling.Normalize(w.Text), Meaning: s.content.LeafMeaning(w.ID, w.Zh), EarnedAt: earned, SelfChecked: selfChecked})
+	return q.AwardLeaf(ctx, db.AwardLeafParams{StudentID: student, UnitID: unit, Spelling: spelling.Normalize(w.Text), Meaning: w.Zh, EarnedAt: earned, SelfChecked: selfChecked})
 }
 
 func (s *Server) backfillLeaves(ctx context.Context) error {
@@ -40,7 +40,7 @@ func (s *Server) backfillLeaves(ctx context.Context) error {
 				units = append(units, u.ID)
 				ids = append(ids, w.ID)
 				spellings = append(spellings, spelling.Normalize(w.Text))
-				meanings = append(meanings, s.content.LeafMeaning(w.ID, w.Zh))
+				meanings = append(meanings, w.Zh)
 			}
 		}
 	}
