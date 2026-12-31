@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { useSession } from '../lib/session'
 import { ReadAlong } from './ReadAlong'
 
 afterEach(() => {
   cleanup()
+  useSession.setState({ student: null })
   vi.unstubAllGlobals()
 })
 
@@ -90,6 +92,35 @@ it('ends a suspended audio session without claiming the microphone is missing', 
   fireEvent.click(screen.getByText('跟读'))
   await screen.findByText('录音中断')
   expect(screen.getByText('重试')).toBeTruthy()
+  expect(track.stop).toHaveBeenCalledOnce()
+  expect(done).not.toHaveBeenCalled()
+})
+
+// T3 and page reading share the recorder. A late permission grant must
+// never turn it back on after the child has left or changed accounts.
+it.each(['leave', 'logout', 'switch'])('discards the microphone on %s', async action => {
+  const student = (id: string) => ({ id, displayName: id, userType: 'student' as const })
+  useSession.setState({ student: student('a') })
+  const track = Object.assign(new EventTarget(), { stop: vi.fn(), readyState: 'live' })
+  const stream = { getTracks: () => [track] }
+  let grant!: () => void
+  const pending = new Promise(resolve => { grant = () => resolve(stream) })
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => pending } })
+  vi.stubGlobal('AudioContext', class {
+    resume = async () => {}
+    close = async () => {}
+    createAnalyser = () => ({ getFloatTimeDomainData: vi.fn() })
+    createMediaStreamSource = () => ({ connect: vi.fn() })
+  })
+  const done = vi.fn()
+  const view = render(<ReadAlong text="one" onDone={done} onBeforeRecord={vi.fn()} onRecording={vi.fn()} />)
+  fireEvent.click(screen.getByText('跟读'))
+  if (action === 'leave') view.unmount()
+  await act(async () => { grant() })
+  if (action !== 'leave') {
+    await screen.findByText('读好了')
+    act(() => useSession.setState({ student: action === 'switch' ? student('b') : null }))
+  }
   expect(track.stop).toHaveBeenCalledOnce()
   expect(done).not.toHaveBeenCalled()
 })

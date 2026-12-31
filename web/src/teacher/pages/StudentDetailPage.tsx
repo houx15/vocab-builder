@@ -1,14 +1,13 @@
 import { serverNow } from '../../lib/serverClock'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { EmptyState, ErrorState, LoadingState } from '../../components/DesignPrimitives'
 import { Icon } from '../../components/Icon'
 import { isSproutKind, sproutImageUrl } from '../../lib/sprout'
-import type { Pack } from '../../lib/content'
+import { RecordingLines, scopeOf } from '../ReadingAudio'
 import {
   bookName,
   invalidate,
-  useRecordingPacks,
   useContentIndex,
   useGroups,
   usePupilOverview,
@@ -16,11 +15,11 @@ import {
   useStudentProgress,
   useTeacherBase,
 } from '../data'
-import { fmtDateTime, fmtSeconds, zhLabel } from '../format'
+import { zhLabel } from '../format'
 import { dateInTz, elapsed, unitLabel } from '../taskFormat'
 import { TaskOverviewCard } from '../TaskOverviewCard'
 import type { Recording, StudentProgressDetail } from '../types'
-import { Empty, LoadError, Notice, Panel, TButton } from '../ui'
+import { Notice, TButton } from '../ui'
 import { BooksPanel } from './BooksPanel'
 
 function fmtTotalSeconds(seconds: number): string {
@@ -222,19 +221,11 @@ function StudentBody({
   const masteredPct = Math.min(100, Math.round((wordSummary.mastered / denom) * 100))
   const consPct = Math.min(100 - masteredPct, Math.round((wordSummary.consolidating / denom) * 100))
 
-  // Recordings (lazy-loaded only when teacher expands 教材与跟读录音)
+  const [audioOpen,setAudioOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const readings = [...(overview.selfReadings ?? [])].sort((a, b) => b.day.localeCompare(a.day))
-  const recordingsQ = useRecordings(showMore ? detail.student.id : undefined)
-  const recordingsByUnit = useMemo(() => {
-    const m = new Map<string, Recording[]>()
-    for (const r of recordingsQ.data?.items ?? []) {
-      m.set(r.unitId, [...(m.get(r.unitId) ?? []), r])
-    }
-    return m
-  }, [recordingsQ.data])
-
-  const packsQ = useRecordingPacks(showMore && recordingsByUnit.size ? detail.units.map(u => u.unitId).filter(id => recordingsByUnit.has(id)) : null)
+  const recordingsQ = useRecordings(audioOpen ? detail.student.id : undefined)
+  const audioUnits = [...new Set([...(recordingsQ.data?.items ?? []).filter(r => !scopeOf(r)).map(r => r.unitId), ...readings.map(r => r.unitId)])]
   const bookIds = detail.books.map((b) => b.bookId)
   const currentBookId =
     detail.student.currentBookId && bookIds.includes(detail.student.currentBookId)
@@ -367,6 +358,14 @@ function StudentBody({
         </div>
       </section>
 
+      <section className="y-card mb-4 p-4">
+        <button className="font-bold text-[var(--brand)]" aria-expanded={audioOpen}
+          onClick={()=>setAudioOpen(!audioOpen)}>{audioOpen?'收起跟读录音':'自学跟读录音'}</button>
+        {audioOpen && (recordingsQ.error ? <ErrorState message={recordingsQ.error} onRetry={()=>invalidate('recordings:')}/> :
+          recordingsQ.loading ? <LoadingState rows={2}/> : audioUnits.length ?
+          audioUnits.map((id,i) => <UnitAudio key={detail.student.id + id} unit={id} studentId={detail.student.id}
+            items={recordingsQ.data?.items ?? []} title={unitLabel(idx,id).title} initial={i===0}/>) : <span className="ml-3 text-sm text-ink-soft">暂无录音</span>)}
+      </section>
       {readings.length > 0 && <section aria-labelledby="pupil-self-heading">
         <h2 id="pupil-self-heading" className="mb-2.5 text-[15.5px] font-bold text-ink">自学</h2>
         <div className="y-card divide-y divide-[var(--line)] px-4">
@@ -433,19 +432,6 @@ function StudentBody({
               tests={detail.bookTests}
               currentBookId={currentBookId}
             />
-            {recordingsQ.error && <ErrorState message={recordingsQ.error} onRetry={() => invalidate('recordings:')} />}
-            {packsQ.error && <ErrorState message={packsQ.error} onRetry={() => invalidate('packs:')} />}
-            {packsQ.loading && <LoadingState rows={2} label="正在加载单元…" />}
-            {packsQ.data?.map((p) => (
-              <RecordingsPanel
-                key={p.unit.id}
-                studentId={detail.student.id}
-                pack={p}
-                items={recordingsByUnit.get(p.unit.id) ?? []}
-                loading={!recordingsQ.data && !recordingsQ.error}
-                error={recordingsQ.error}
-              />
-            ))}
           </div>
         )}
       </div>
@@ -453,109 +439,10 @@ function StudentBody({
   )
 }
 
-function RecordingsPanel({
-  studentId,
-  pack,
-  items,
-  loading,
-  error,
-}: {
-  studentId: string
-  pack: Pack
-  items: Recording[]
-  loading: boolean
-  error: string | null
-}) {
-  const [playing, setPlaying] = useState<string | null>(null)
-  const [playError, setPlayError] = useState<string | null>(null)
-  const audioRef = useRef<HTMLAudioElement>(null)
-  const bySentence = useMemo(() => {
-    const m = new Map<string, Recording[]>()
-    for (const r of items) m.set(r.sentenceId, [...(m.get(r.sentenceId) ?? []), r])
-    return m
-  }, [items])
-
-  const onPlay = (r: Recording) => {
-    const el = audioRef.current
-    if (!el || !r.playUrl) return
-    setPlayError(null)
-    if (playing === r.id) {
-      el.pause()
-      setPlaying(null)
-      return
-    }
-    if (r.playUrlExpiresAt && new Date(r.playUrlExpiresAt).getTime() < Date.now()) {
-      invalidate(`recordings:${studentId}:all`)
-      setPlayError('播放地址已过期，已刷新，请再点一次。')
-      return
-    }
-    el.src = r.playUrl
-    setPlaying(r.id)
-    el.play().catch(() => {
-      setPlaying(null)
-      setPlayError('录音播放失败，请稍后再试。')
-    })
-  }
-
-  return (
-    <Panel title={`历史录音 · ${pack.unit.title}`}>
-      <audio
-        ref={audioRef}
-        preload="none"
-        onEnded={() => setPlaying(null)}
-        onError={() => playing && (setPlaying(null), setPlayError('录音播放失败，请稍后再试。'))}
-        hidden
-      />
-      {playError && <Notice tone="warn" className="mx-5 mt-4">{playError}</Notice>}
-      {error && items.length === 0 ? (
-        <LoadError message={error} />
-      ) : loading ? (
-        <LoadingState rows={2} />
-      ) : items.length === 0 ? (
-        <Empty>还没有跟读录音。</Empty>
-      ) : (
-        <div className="grid gap-4 p-5 lg:grid-cols-2">
-          {pack.texts.map((t) => (
-            <div key={t.id} className="rounded-2xl border border-[var(--line)]">
-              <div className="border-b border-[var(--line)] px-4 py-2 font-display font-bold">
-                {t.title}
-              </div>
-              <ul>
-                {t.sentences.map((s) => {
-                  const recs = bySentence.get(s.id) ?? []
-                  return (
-                    <li key={s.id} className="border-b border-ink/5 px-4 py-2.5 last:border-0">
-                      <div className="font-word text-[15px]">{s.text}</div>
-                      {recs.length === 0 ? (
-                        <div className="mt-1 text-xs text-[var(--ink-muted)]">没有录音</div>
-                      ) : (
-                        <div className="mt-1.5 flex flex-wrap gap-2">
-                          {recs.map((r) => (
-                            <button
-                              key={r.id}
-                              type="button"
-                              onClick={() => onPlay(r)}
-                              className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-xs font-semibold ${
-                                playing === r.id ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]' : 'border-[var(--line-strong)] bg-card'
-                              }`}
-                            >
-                              <span aria-hidden>{playing === r.id ? '■' : '▶'}</span>
-                              {r.activity === 'T3_readalong' ? '跟读' : '角色扮演'}
-                              <span className="text-[var(--ink-soft)]">
-                                {fmtSeconds(r.durationMs)} · {fmtDateTime(r.clientTs)}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-    </Panel>
-  )
+function UnitAudio({unit,studentId,title,initial,items}:{items:Recording[];unit:string;studentId:string;title:string;initial:boolean}) {
+  const [open,setOpen]=useState(initial)
+  return <div className="mt-3">
+    <button className="font-semibold" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'▾':'▸'} {title}</button>
+    {open && <RecordingLines items={items} unit={unit} studentId={studentId}/>}
+  </div>
 }

@@ -5,32 +5,58 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/houx15/vocab-builder/server/internal/db"
 )
 
-// PurgeExpiredRecordings deletes recordings older than RECORDING_RETENTION_DAYS: the file
-// first, then the row, so a failure leaves the row for the next run (decisions.md #67).
-// On OSS a bucket lifecycle rule deletes old files as well; deleting here keeps rows and
-// files in step and covers the local backend. Returns how many were deleted.
+// Unlink first. The delete trigger keeps a durable retry even after erasure.
 func (s *Server) PurgeExpiredRecordings(ctx context.Context) (int, error) {
-	if s.cfg.RecordingRetention <= 0 {
-		return 0, nil
-	}
-	cutoff := s.now().Add(-s.cfg.RecordingRetention)
 	n := 0
-	for {
-		rows, err := s.q.ListExpiredRecordings(ctx, db.ListExpiredRecordingsParams{ServerTs: cutoff, Limit: 500})
-		if err != nil || len(rows) == 0 {
-			return n, err
+	if s.cfg.RecordingRetention > 0 {
+		result, err := s.pool.Exec(ctx, "DELETE FROM recordings WHERE server_ts <= $1 OR client_ts <= $1", s.now().Add(-s.cfg.RecordingRetention))
+		if err != nil {
+			return 0, err
 		}
-		for _, r := range rows {
-			if err := s.recordings.Delete(ctx, r.StorageKey); err != nil {
-				return n, err
+		n = int(result.RowsAffected())
+	}
+	return n, s.drainRecordings(ctx, "")
+}
+
+func (s *Server) drainRecordings(ctx context.Context, prefix string) error {
+	var first error
+	after := ""
+	for {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		var key string
+		err = tx.QueryRow(ctx, `SELECT storage_key FROM recording_cleanup WHERE starts_with(storage_key,$1)
+ AND storage_key>$2 AND due_at<=$3 ORDER BY storage_key LIMIT 1 FOR UPDATE SKIP LOCKED`, prefix, after, s.now()).Scan(&key)
+		if err != nil {
+			tx.Rollback(ctx)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return first
 			}
-			if err := s.q.DeleteRecording(ctx, r.ID); err != nil {
-				return n, err
-			}
-			n++
+			return err
+		}
+		after = key
+		var linked bool
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM recordings WHERE storage_key=$1)", key).Scan(&linked)
+		if err == nil && !linked {
+			err = s.recordings.Delete(ctx, key)
+		}
+		if err == nil {
+			_, err = tx.Exec(ctx, "DELETE FROM recording_cleanup WHERE storage_key=$1", key)
+		}
+		if err == nil {
+			err = tx.Commit(ctx)
+		} else {
+			tx.Rollback(ctx)
+		}
+		if err != nil && first == nil {
+			first = err
 		}
 	}
 }

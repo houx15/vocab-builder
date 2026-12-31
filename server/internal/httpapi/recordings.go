@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"net/http"
-	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/houx15/vocab-builder/server/internal/api"
 	"github.com/houx15/vocab-builder/server/internal/config"
@@ -34,6 +36,12 @@ func (s *Server) CreateRecordingUploadUrl(ctx context.Context, req api.CreateRec
 		return nil, errBadRequest("录音文件太大了。")
 	}
 	key := "recordings/" + st.ID.String() + "/" + req.Body.RecordingId.String() + "." + ext
+	// A successful registration removes the reservation in the same transaction.
+	if _, err = s.pool.Exec(ctx, `INSERT INTO recording_cleanup(storage_key,due_at)
+ SELECT $1, $2 WHERE NOT EXISTS(SELECT 1 FROM recordings WHERE storage_key=$1)
+ ON CONFLICT(storage_key) DO UPDATE SET due_at=excluded.due_at`, key, s.now().Add(24*time.Hour)); err != nil {
+		return nil, err
+	}
 	signed, err := s.recordings.SignURL(ctx, http.MethodPut, key, s.cfg.SignedURLTTL, string(req.Body.ContentType))
 	if err != nil {
 		return nil, err
@@ -66,8 +74,37 @@ func (s *Server) CreateRecording(ctx context.Context, req api.CreateRecordingReq
 		return nil, errNotFound("单元")
 	}
 	// the key must be the one issued to this student for this recording id
-	if !strings.HasPrefix(b.StorageKey, "recordings/"+st.ID.String()+"/"+b.Id.String()+".") {
+	prefix := "recordings/" + st.ID.String() + "/" + b.Id.String() + "."
+	valid := false
+	for _, ext := range recordingExt {
+		if b.StorageKey == prefix+ext {
+			valid = true
+			break
+		}
+	}
+	if !valid {
 		return nil, errForbidden()
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	// Serialize two devices for this pupil. Client time orders delayed offline takes.
+	if _, err = tx.Exec(ctx, "SELECT id FROM students WHERE id=$1 FOR UPDATE", st.ID); err != nil {
+		return nil, err
+	}
+	q := db.New(tx)
+	if old, e := q.GetRecording(ctx, b.Id); e == nil {
+		if old.StudentID != st.ID || old.StorageKey != b.StorageKey {
+			return nil, errConflict("recording_conflict", "录音记录冲突。")
+		}
+		return api.CreateRecording200JSONResponse(recordingDTO(old)), nil
+	} else if e != pgx.ErrNoRows {
+		return nil, e
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM recording_cleanup WHERE storage_key=$1", b.StorageKey); err != nil {
+		return nil, err
 	}
 	size, err := s.recordings.Size(ctx, b.StorageKey)
 	if err != nil {
@@ -78,7 +115,7 @@ func (s *Server) CreateRecording(ctx context.Context, req api.CreateRecordingReq
 		_ = s.recordings.Delete(ctx, b.StorageKey)
 		return nil, errBadRequest("录音文件太大了。")
 	}
-	n, err := s.q.InsertRecording(ctx, db.InsertRecordingParams{
+	n, err := q.InsertRecording(ctx, db.InsertRecordingParams{
 		ID: b.Id, StudentID: st.ID, UnitID: b.UnitId, TextID: b.TextId, SentenceID: b.SentenceId, Activity: string(b.Activity),
 		StorageKey: b.StorageKey, DurationMs: int32Ptr(b.DurationMs), ClientTs: b.ClientTs,
 	})
@@ -88,12 +125,26 @@ func (s *Server) CreateRecording(ctx context.Context, req api.CreateRecordingReq
 		}
 		return nil, err
 	}
-	rec, err := s.q.GetRecording(ctx, b.Id)
+	rec, err := q.GetRecording(ctx, b.Id)
 	if err != nil {
 		return nil, err
 	}
 	if rec.StudentID != st.ID {
 		return nil, errConflict("recording_conflict", "录音记录冲突。")
+	}
+	// New and replayed takes share one slot. Losing objects are queued by
+	// the delete trigger, including when a slower device arrives last.
+	_, err = tx.Exec(ctx, `DELETE FROM recordings WHERE id IN (
+ SELECT id FROM recordings WHERE student_id=$1 AND unit_id=$2 AND text_id=$3 AND sentence_id=$4 AND activity=$5
+ ORDER BY client_ts DESC,id DESC OFFSET 1)`, st.ID, b.UnitId, b.TextId, b.SentenceId, string(b.Activity))
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if err = s.drainRecordings(ctx, "recordings/"+st.ID.String()+"/"); err != nil {
+		s.log.Warn("recording cleanup deferred")
 	}
 	if n == 0 {
 		return api.CreateRecording200JSONResponse(recordingDTO(rec)), nil
@@ -112,6 +163,9 @@ func (s *Server) ListStudentRecordings(ctx context.Context, req api.ListStudentR
 	}
 	out := api.RecordingList{Items: []api.Recording{}}
 	for _, r := range rows {
+		if cutoff := s.now().Add(-s.cfg.RecordingRetention); s.cfg.RecordingRetention > 0 && (!r.ServerTs.After(cutoff) || !r.ClientTs.After(cutoff)) {
+			continue
+		}
 		dto := recordingDTO(r)
 		signed, err := s.recordings.SignURL(ctx, http.MethodGet, r.StorageKey, s.cfg.SignedURLTTL, "")
 		if err != nil {

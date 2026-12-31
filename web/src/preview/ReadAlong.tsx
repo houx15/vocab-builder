@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { requiredVoiceMs, voiced } from './speech'
 
+import { uploadRecording, type RecordingMeta } from '../lib/recordings'
+import { useSession } from '../lib/session'
 import './readAlong.css'
+
+// Only a completed local playback can release an accepted take to the outbox.
+const unheard = new WeakMap<Blob, () => void>()
 
 type Mark = 'voice' | 'manual'
 export function ReadingCount({ heard, total, silent, marks }: {
@@ -17,10 +22,11 @@ type Problem = '没有麦克风' | '麦克风未开启' | '录音不可用' | '�
 function unavailable(): Problem | null {
   return !navigator.mediaDevices?.getUserMedia || !window.AudioContext ? '录音不可用' : null
 }
-export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, takes, id, onNext }: {
+export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, takes, id, recording, onNext }: {
   onDone: (voiceMs?: number) => void; onBeforeRecord: () => void; onRecording: (active: boolean) => void; text: string; mark?: Mark
-  takes?: Map<string, Blob>; id?: string; onNext?: () => void
+  recording?: Pick<RecordingMeta, 'unitId' | 'textId' | 'sentenceId'>; takes?: Map<string, Blob>; id?: string; onNext?: () => void
 }) {
+  const owner = useSession(s => s.student?.id)
   const [hint, setHint] = useState('')
   const [problem, setProblem] = useState<Problem | null>(unavailable)
   const [status, setStatus] = useState<'idle'|'asking'|'listening'|'playing'>('idle')
@@ -56,7 +62,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       window.removeEventListener('pagehide', stop)
       stop()
     }
-  }, [])
+  }, [owner])
   function pause() {
     sequence.current++
     cancel.current()
@@ -83,6 +89,8 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
     player.onended = () => {
       if (key !== sequence.current) return
       pause()
+      unheard.get(blob)?.()
+      unheard.delete(blob)
       if (advance) onNext?.()
     }
     player.onerror = failed
@@ -97,6 +105,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
     setHint('')
     setProblem(null)
     setStatus('asking')
+    let started = 0
     let context: AudioContext | undefined
     let stream: MediaStream | undefined
     let recorder: MediaRecorder | undefined
@@ -133,7 +142,13 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
         if (key !== sequence.current) return
         const blob = new Blob(chunks, { type: chunks[0]?.type || recorder?.mimeType })
         if (!blob.size) { if (accepted) setHint('回放失败'); return }
-        if (id) takes?.set(id, blob)
+        if (accepted && recording && owner) {
+          const at = Date.now()
+          unheard.set(blob, () => void uploadRecording(blob, {
+            ...recording, activity:'T3_readalong', durationMs:Math.max(1,at-started),
+          },owner,at))
+        }
+        if (accepted && id) takes?.set(id, blob)
         listen(blob, accepted && !mark && !take)
         if (!accepted) setHint('没听清，再读一遍吧。')
       }
@@ -163,6 +178,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
         recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
         recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
         recorder.onerror = e => fail('error' in e && e.error instanceof DOMException ? e.error.name : 'MediaRecorderError')
+        started = Date.now()
         recorder.start()
       } else setHint('无法回放')
       const frame = new Float32Array(analyser.fftSize)
@@ -186,6 +202,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
   const listening = status === 'listening'
   const playing = status === 'playing'
   return <div className="read-along">
+    {owner && recording && !take && status === 'idle' && <small>跟读的录音，老师能听到</small>}
     {problem && <span className="read-problem" role="status"><Icon name="mic" size={16} />{problem}</span>}
     {!problem && status === 'idle' && !mark && !take && !hint && <strong>轮到你啦</strong>}
     {mark && !listening && <span className="read-pill-done" role="status">

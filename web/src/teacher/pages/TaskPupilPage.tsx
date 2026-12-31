@@ -1,3 +1,4 @@
+import { ReadingAudio } from '../ReadingAudio'
 import { type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../../components/Icon'
@@ -85,6 +86,7 @@ export function TaskPupilPage() {
             {!!record.manual && <span className="block whitespace-nowrap sm:inline"><span className="hidden sm:inline"> · </span>学生自己标记 {record.manual} 句</span>}
           </> : item.completedAt ? '已读完' : item.started || s.activity?.some(a => a.unitId === item.unitId && a.part === 'read') ? '进行中' : '未开始'}</strong>
           <div className="flex flex-wrap gap-2">{record?.pages.map(page => <span key={page.number} className="rounded-lg bg-[#e5f1d9] px-2.5 py-1 text-sm text-[#315648]">第 {page.number} 页　{page.heard} 句</span>)}</div>
+          <ReadingAudio key={pupil.studentId + taskId} studentId={pupil.studentId} unit={item.unitId} task={taskId} />
         </div>
       })}
     </Part>}

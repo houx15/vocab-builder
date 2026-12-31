@@ -2,12 +2,13 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { assetUrl, type Pack, type Sentence, type Text } from '../lib/content'
 import { play, sfx, sleep, stopAudio } from '../lib/audio'
-import { Button, Prompt, SpeakerButton, StarBurst } from '../components/ui'
+import { Button, Prompt, StarBurst } from '../components/ui'
 import { mascotHappy } from '../components/Mascot'
 import { useRecorder } from '../learn/common'
 import { Avatar, PlainToken, TOKEN_CLS, TextView, TokenLine } from './TextView'
 import { isDialogue, speakerIndex, speakerOf, tokensFor } from './tokens'
-import { playRecording, stopRecordingPlayback, useMicRecorder } from './recorder'
+import { ReadAlong } from '../preview/ReadAlong'
+import { usePageTakes } from '../preview/takes'
 import { Icon } from '../components/Icon'
 
 type Mode = 'listen' | 'shadow'
@@ -116,22 +117,23 @@ function ListenMode({ pack, text, onComplete, listened }: { pack: Pack; text: Te
   )
 }
 
-type ShadowStep = 'listening' | 'ready' | 'recording' | 'review'
+type ShadowStep = 'listening' | 'ready' | 'review'
 
 /** 跟读: per sentence — listen → record → hear yourself → next. Falls back to listen + tap. */
 function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComplete: () => void }) {
-  const mic = useMicRecorder()
+  const takes = usePageTakes(pack.unit.id + ':' + text.id)
+  const task = new URLSearchParams(location.search).get('task')
   const [k, setK] = useState(0)
   const [step, setStep] = useState<ShadowStep>('listening')
-  const [myUrl, setMyUrl] = useState<string | null>(null)
+
   const [finished, setFinished] = useState(false)
   const runId = useRef(0)
   const s: Sentence = text.sentences[k]
-  const noMic = mic.status === 'denied' || mic.status === 'unsupported'
+
 
   const listen = useCallback(async () => {
     const my = ++runId.current
-    stopRecordingPlayback()
+
     setStep('listening')
     await sleep(300)
     if (runId.current !== my) return
@@ -141,7 +143,7 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
   }, [s.audio])
 
   useEffect(() => {
-    setMyUrl(null)
+
     void listen()
     return () => {
       runId.current++
@@ -149,23 +151,9 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
     }
   }, [s.id, listen])
 
-  const startRec = async () => {
-    const my = ++runId.current
-    const ok = await mic.start(s.id, async (url) => {
-      setMyUrl(url)
-      setStep('review')
-      sfx('pop')
-      await sleep(200)
-      if (my === runId.current) await playRecording(url)
-    }, { unitId: pack.unit.id, textId: text.id, activity: 'T3_readalong' })
-    if (my !== runId.current) return
-    if (ok) setStep('recording')
-    else setStep('ready')
-  }
-
   const next = () => {
     runId.current++
-    stopRecordingPlayback()
+
     if (k + 1 >= text.sentences.length) {
       setFinished(true)
       mascotHappy()
@@ -210,58 +198,15 @@ function ShadowMode({ pack, text, onComplete }: { pack: Pack; text: Text; onComp
             </TokenLine>
             <p className="text-lg text-ink-soft px-1.5">{s.zh}</p>
           </div>
-          <SpeakerButton url={assetUrl(s.audio)} />
+          <button type="button" aria-label="听原句" onClick={() => void listen()}><Icon name="ear" size={26} /></button>
         </motion.div>
       </AnimatePresence>
 
-      {noMic && (
-        <p className="text-lg text-ink-soft text-center bg-sun/25 rounded-2xl px-4 py-2">
-          {mic.status === 'denied' ? '没有打开麦克风也没关系！' : '这台设备现在不能录音，没关系！'}听一句，跟着小声说一说，再点一下继续
-        </p>
-      )}
-
       <div className="min-h-[120px] flex items-center justify-center gap-4 flex-wrap">
-        {step === 'listening' && <p className="text-2xl font-display text-ink-soft"><span className="inline-flex items-center gap-2"><Icon name="ear" size={26} />先听一听…</span></p>}
-        {!noMic && step === 'ready' && (
-          <motion.button
-            type="button"
-            onClick={() => void startRec()}
-            data-qa-next
-            whileTap={{ scale: 0.92 }}
-            className="btn bg-coral text-white w-[104px] h-[104px] text-5xl flex items-center justify-center"
-            aria-label="开始录音"
-          >
-            <Icon name="mic" size={48} />
-          </motion.button>
-        )}
-        {!noMic && step === 'ready' && <p className="text-2xl font-display">轮到你读啦！点话筒开始</p>}
-        {step === 'recording' && (
-          <>
-            <motion.button
-              type="button"
-              onClick={mic.stop}
-              data-qa-next
-              animate={{ scale: [1, 1.08, 1] }}
-              transition={{ duration: 1, repeat: Infinity }}
-              className="btn bg-coral text-white w-[104px] h-[104px] text-4xl flex items-center justify-center ring-8 ring-coral/30"
-              aria-label="停止录音"
-            >
-              <Icon name="stop" size={44} />
-            </motion.button>
-            <p className="text-2xl font-display">正在录音…读完点一下</p>
-          </>
-        )}
-        {step === 'review' && myUrl && (
-          <>
-            <Button tone="sky" onClick={() => void playRecording(myUrl)}>
-              ▶ 听我的
-            </Button>
-            <Button tone="white" onClick={() => void startRec()}>
-              <span className="inline-flex items-center gap-1"><Icon name="mic" size={22} />再录一次</span>
-            </Button>
-          </>
-        )}
-        {(step === 'review' || (noMic && step === 'ready')) && (
+        {step === 'listening' ? <p>先听一听…</p> : <ReadAlong key={s.id} id={s.id} takes={takes}
+          text={s.text} onBeforeRecord={stopAudio} onRecording={active => { if (active) setStep('ready') }} onDone={() => setStep('review')}
+          recording={{unitId:pack.unit.id, textId: task ? 'lesson:' + task + ':' + text.id : text.id, sentenceId:s.id}} />}
+        {step === 'review' && (
           <Button tone="grass" onClick={next} data-qa-next>
             {k + 1 >= text.sentences.length ? '读完了 ✓' : '下一句 →'}
           </Button>
