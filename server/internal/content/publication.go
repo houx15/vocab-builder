@@ -35,6 +35,17 @@ func (s *Store) publication(ctx context.Context, dir string) (publication, error
 	return p, err
 }
 func (p publication) hidden(u *Unit) bool {
+	// Deploying the program before the catalog must not reveal a four-word pilot.
+	switch u.ID {
+	case "pep-test-g4a-u1":
+		if len(u.Words) != 20 || len(u.history) < 2 {
+			return true
+		}
+	case "pep-test-g5a-u1":
+		if len(u.Words) != 18 || len(u.history) < 4 {
+			return true
+		}
+	}
 	return slices.Contains(p.HiddenBooks, u.BookID) || slices.Contains(p.HiddenUnits, u.ID)
 }
 

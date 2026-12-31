@@ -272,7 +272,10 @@ func (s *Server) ensureDailyReview(ctx context.Context, studentID uuid.UUID, now
 	today := mastery.LocalDate(now, s.mp.Location)
 	rows, err := s.q.ListDailyReview(ctx, db.ListDailyReviewParams{StudentID: studentID, ReviewDate: pgDate(today)})
 	if err != nil || len(rows) > 0 {
-		rows = slices.DeleteFunc(rows, func(r db.DailyReview) bool { u, ok := s.content.Unit(r.UnitID); return ok && u.Hidden })
+		rows = slices.DeleteFunc(rows, func(r db.DailyReview) bool {
+			u, ok := s.content.Unit(r.UnitID)
+			return ok && (u.Hidden || !u.HasWord(r.WordID))
+		})
 		return rows, today, err
 	}
 	states, err := s.q.ListWordStatesForStudent(ctx, studentID)
@@ -281,7 +284,7 @@ func (s *Server) ensureDailyReview(ctx context.Context, studentID uuid.UUID, now
 	}
 	ms := make([]mastery.State, 0, len(states))
 	for _, w := range states {
-		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+		if u, ok := s.content.Unit(w.UnitID); ok && (u.Hidden || !u.HasWord(w.WordID)) {
 			continue
 		}
 		ms = append(ms, toMastery(w))
@@ -364,7 +367,7 @@ func (s *Server) GetRelearnList(ctx context.Context, _ api.GetRelearnListRequest
 	}
 	ms := make([]mastery.State, 0, len(states))
 	for _, w := range states {
-		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+		if u, ok := s.content.Unit(w.UnitID); ok && (u.Hidden || !u.HasWord(w.WordID)) {
 			continue
 		}
 		ms = append(ms, toMastery(w))
@@ -451,7 +454,7 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	}
 	relearn := 0
 	for _, w := range states {
-		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+		if u, ok := s.content.Unit(w.UnitID); ok && (u.Hidden || !u.HasWord(w.WordID)) {
 			continue
 		}
 		if w.NeedsRelearn && w.GraduatedAt == nil {
