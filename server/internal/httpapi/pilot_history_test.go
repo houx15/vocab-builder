@@ -200,3 +200,86 @@ func TestPilotHistoryWithFullUnits(t *testing.T) {
 	send([]string{units[1] + "-w2", units[1] + "-w3"}, oldEnd)
 	inspect(4, true, oldEnd)
 }
+
+func TestLeafIdentityAcrossGlossEdits(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "tb1")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string, data any) {
+		b, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := unitID+"-a", unitID+"-b"
+	stage := func(gloss string) {
+		entry := map[string]any{"unit": map[string]any{"id": unitID, "order": 1}, "book": map[string]any{"id": bookA}, "pack": "tb1/pack.json"}
+		if gloss != "sense A" {
+			entry["leafMeanings"] = map[string]string{a: "sense A"}
+		}
+		write("pack.json", map[string]any{"packVersion": "test", "words": []map[string]string{{"id": a, "text": "sample", "zh": gloss}, {"id": b, "text": "sample", "zh": "sense B"}}})
+		write("index.json", map[string]any{"textbook": map[string]string{"id": "tb1"}, "units": []any{entry}})
+	}
+	stage("sense A")
+	e := setupContent(t, root)
+	w := makeWorld(e)
+	p := e.client()
+	want(t, p.loginStudent(w.s1num, w.s1pw), 200, "login")
+	task := w.t1.post(v1+"tasks", taskInput([]string{w.s1id}, "learn"))
+	want(t, task, 200, "task")
+	answer := func(id string) {
+		e.setNow(e.clock().Add(time.Minute))
+		want(t, p.post(v1+"me/attempts:batch", map[string]any{"attempts": []any{attempt(id, "learn", "S5_spell", true, 0, e.clock())}}), 200, "answer")
+	}
+	check := func() {
+		if e.count("select count(*) from leaf_awards where student_id=$1", w.s1id) != 2 {
+			t.Fatal("gloss edit duplicated a leaf or folded distinct senses")
+		}
+	}
+	answer(a)
+	answer(b)
+	check()
+	stage("sense A revised")
+	for range 2 {
+		if err := e.catalog.Reload(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.srv.RunBackfills(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		check()
+	}
+	answer(a)
+	check()
+	r := w.t1.get(v1 + "tasks/" + task.body["id"].(string) + "/report?studentId=" + w.s1id)
+	want(t, r, 200, "report")
+	summary := objAt(r.body, "recipients", 0)["summary"].(map[string]any)
+	for _, key := range []string{"newWords", "wordDetails"} {
+		seen := map[string]bool{}
+		for _, row := range summary[key].([]any) {
+			word := row.(map[string]any)
+			if word["text"] != "sample" {
+				t.Fatal(word)
+			}
+			seen[word["meaning"].(string)] = true
+		}
+		if len(summary[key].([]any)) != 2 || !seen["sense A revised"] || !seen["sense B"] {
+			t.Fatal(summary)
+		}
+	}
+	bank := p.get(v1 + "me/word-bank")
+	want(t, bank, 200, "word bank")
+	for i, id := range []string{a, b} {
+		h := p.get(v1 + "me/word-bank/" + id + "/history")
+		want(t, h, 200, "word history")
+		word := objAt(bank.body, "items", i)
+		if h.body["totalAttempts"] != float64(2-i) || word["text"] != "sample" || word["hasLeaf"] != true {
+			t.Fatal(h.body)
+		}
+	}
+}

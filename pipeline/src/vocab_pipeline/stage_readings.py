@@ -12,7 +12,7 @@ from .checks import check_pack
 from .models import ContentPack
 from .phonics_sounds import SET_FILES
 from .reading_speech import CACHE, Speech
-from .stage_textbooks import append_book, digest, link
+from .stage_textbooks import append_book, check_editions, digest, link
 from .textbook import read_json, write_json
 
 
@@ -120,6 +120,11 @@ def prepare(
     catalog["units"].sort(
         key=lambda u: (u["book"]["id"], u["unit"]["order"], u["unit"]["id"])
     )
+    def load_pack(key):
+        path = content / key
+        return read_json(path if path.exists() else base / key)
+
+    check_editions(read_json(base / "pep-test/index.json"), catalog, load_pack)
     write_json(content / "pep-test/index.json", catalog)
 
 

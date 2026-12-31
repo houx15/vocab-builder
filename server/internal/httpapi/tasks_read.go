@@ -108,7 +108,7 @@ var boardSQL = selectedTasks + `SELECT b.id,b.group_id,b.group_name,b.assigned_a
  (SELECT array_agg(jsonb_build_array(l.student_id,l.spelling,l.meaning)::text) FROM leaf_awards l WHERE
  (b.module='learn' OR (b.module='dictate' AND NOT EXISTS (SELECT 1 FROM task_modules lm WHERE lm.task_id=b.id AND lm.unit_id=b.unit_id AND lm.module='learn'))) AND l.student_id=b.student_id AND (b.weak_word_count IS NULL AND l.unit_id=b.unit_id OR b.weak_word_count IS NOT NULL AND EXISTS(
  SELECT FROM task_papers x JOIN dictations dx ON x.dictation_id=dx.id CROSS JOIN LATERAL jsonb_array_elements(dx.words) w
- WHERE x.task_id=b.id AND x.student_id=b.student_id AND x.unit_id=l.unit_id AND w->>'zh'=l.meaning AND l.spelling=btrim(regexp_replace(lower(translate(btrim(regexp_replace(normalize(w->>'text', NFKC),
+ WHERE x.task_id=b.id AND x.student_id=b.student_id AND x.unit_id=l.unit_id AND coalesce($11::jsonb->>(w->>'wordId'),w->>'zh')=l.meaning AND l.spelling=btrim(regexp_replace(lower(translate(btrim(regexp_replace(normalize(w->>'text', NFKC),
        '[[:space:]]+', ' ', 'g')), '’‘´'||chr(96), repeat(chr(39),4))), '[.]$', '')))) AND l.earned_at>=b.received AND ($5::timestamptz IS NULL OR l.earned_at<$5)
  AND (b.cancelled_at IS NULL OR l.earned_at<b.cancelled_at OR EXISTS (
  SELECT 1 FROM task_papers tp JOIN dictations dp ON dp.id=tp.dictation_id
@@ -177,7 +177,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView, f.group, s.content.RevisedUnits())
+	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView, f.group, s.content.RevisedUnits(), s.content.LeafMeanings())
 	if err != nil {
 		return out, err
 	}

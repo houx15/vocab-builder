@@ -575,6 +575,7 @@ func (s *Server) applyMarks(ctx context.Context, q *db.Queries, d api.Dictation,
 
 func (s *Server) retractLeaf(ctx context.Context, q *db.Queries, student uuid.UUID, w api.DictationItem, at time.Time) error {
 	key := spelling.Normalize(w.Text)
+	meaning := s.content.LeafMeaning(w.WordId, w.Zh)
 	ids := []string{w.WordId}
 	for _, book := range s.content.TextbookIDs() {
 		tb, ok := s.content.Textbook(book)
@@ -583,13 +584,13 @@ func (s *Server) retractLeaf(ctx context.Context, q *db.Queries, student uuid.UU
 		}
 		for _, u := range tb.Units {
 			for _, other := range u.Words {
-				if other.Zh == w.Zh && spelling.Normalize(other.Text) == key {
+				if s.content.LeafMeaning(other.ID, other.Zh) == meaning && spelling.Normalize(other.Text) == key {
 					ids = append(ids, other.ID)
 				}
 			}
 		}
 	}
-	return q.RetractPaperLeaf(ctx, db.RetractPaperLeafParams{StudentID: student, UnitID: w.UnitId, Spelling: key, Meaning: w.Zh, Submitted: at, Ids: ids})
+	return q.RetractPaperLeaf(ctx, db.RetractPaperLeafParams{StudentID: student, UnitID: w.UnitId, Spelling: key, Meaning: meaning, Submitted: at, Ids: ids})
 }
 
 func sameState(a, b mastery.State) bool {

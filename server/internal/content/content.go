@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/houx15/vocab-builder/server/internal/blob"
+	"github.com/houx15/vocab-builder/server/internal/spelling"
 )
 
 type Block struct {
@@ -104,10 +105,26 @@ type Textbook struct {
 }
 
 type Store struct {
-	files blob.Store
-	mu    sync.RWMutex
-	tbs   map[string]*Textbook
-	unit  map[string]*Unit
+	files        blob.Store
+	mu           sync.RWMutex
+	tbs          map[string]*Textbook
+	unit         map[string]*Unit
+	leafMeanings map[string]string
+}
+
+// LeafMeanings returns the immutable overrides for this edition, keyed by
+// word ID. Display text stays current. A spelling alone never identifies a sense.
+func (s *Store) LeafMeanings() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.leafMeanings
+}
+
+func (s *Store) LeafMeaning(id, gloss string) string {
+	if old := s.LeafMeanings()[id]; old != "" {
+		return old
+	}
+	return gloss
 }
 
 // Load reads every <textbook>/index.json in the content storage and the packs it lists.
@@ -124,9 +141,10 @@ type indexFile struct {
 			Title string `json:"title"`
 			Order int    `json:"order"`
 		} `json:"unit"`
-		Book    struct{ ID, Name string } `json:"book"`
-		Pack    string                    `json:"pack"`
-		History []Word                    `json:"historyWords"`
+		Book         struct{ ID, Name string } `json:"book"`
+		Pack         string                    `json:"pack"`
+		History      []Word                    `json:"historyWords"`
+		LeafMeanings map[string]string         `json:"leafMeanings"`
 	} `json:"units"`
 }
 
@@ -145,6 +163,8 @@ func (s *Store) Reload(ctx context.Context) error {
 	}
 	tbs := map[string]*Textbook{}
 	units := map[string]*Unit{}
+	aliases := map[[2]string]string{}
+	leaves := map[string]string{}
 	for _, dir := range dirs {
 		raw, err := s.files.Read(ctx, dir+"/index.json")
 		if errors.Is(err, blob.ErrNotFound) {
@@ -187,6 +207,18 @@ func (s *Store) Reload(ctx context.Context) error {
 				}
 				u.history[w.ID] = w
 			}
+			for id, original := range ue.LeafMeanings {
+				w, ok := u.HistoryWord(id)
+				if !ok || original == "" {
+					return fmt.Errorf("invalid leaf identity in %s", u.ID)
+				}
+				k := [2]string{spelling.Normalize(w.Text), w.Zh}
+				if previous := aliases[k]; previous != "" && previous != original {
+					return fmt.Errorf("conflicting leaf identities in %s", u.ID)
+				}
+				aliases[k] = original
+				leaves[id] = original
+			}
 			u.Hidden = policy.hidden(u)
 			if !u.Hidden {
 				tb.Units = append(tb.Units, u)
@@ -201,8 +233,16 @@ func (s *Store) Reload(ctx context.Context) error {
 		})
 		tbs[tb.ID] = tb
 	}
+	// The same sense in another book must earn the same award.
+	for _, u := range units {
+		for _, w := range u.Words {
+			if original := aliases[[2]string{spelling.Normalize(w.Text), w.Zh}]; original != "" {
+				leaves[w.ID] = original
+			}
+		}
+	}
 	s.mu.Lock()
-	s.tbs, s.unit = tbs, units
+	s.tbs, s.unit, s.leafMeanings = tbs, units, leaves
 	s.mu.Unlock()
 	return nil
 }
