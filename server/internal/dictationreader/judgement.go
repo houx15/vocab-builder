@@ -198,7 +198,12 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 			if p.letters != "" {
 				english = strings.Join(strings.Fields(p.letters), "")
 			}
-			marks[i] = Mark{judge(p, words[i]), p.box.restore(page, angle), api.PaperReading{English: &english, Pos: &h.Pos, Chinese: &h.Zh, Sub: midpoint(p.a.SubBox, p.b.SubBox).restore(page, angle)}}
+			verdict := judge(p, words[i])
+			box := p.box
+			if verdict.Spelling == "blank" {
+				box = emptyAnswer(pairs, i)
+			}
+			marks[i] = Mark{verdict, box.restore(page, angle), api.PaperReading{English: &english, Pos: &h.Pos, Chinese: &h.Zh, Sub: midpoint(p.a.SubBox, p.b.SubBox).restore(page, angle)}}
 		}
 	}
 	return marks, nil
@@ -253,4 +258,26 @@ func pairSheets(sheets [2]sheet, count int) []pair {
 		}
 	}
 	return pairs
+}
+
+// Empty answer areas are display hints only. Never use them as handwriting
+// evidence or extrapolate from adjacent rows, even on a numbered sheet.
+func emptyAnswer(pairs []pair, i int) rect {
+	p := pairs[i]
+	a, b := p.a, p.b
+	if p.unsafe || a.inferred || b.inferred || a.N != i+1 || b.N != i+1 || a.En != "" || b.En != "" ||
+		!a.EmptyBox.valid() || !b.EmptyBox.valid() {
+		return nil
+	}
+	box := midpoint(a.EmptyBox, b.EmptyBox)
+	if !box.valid() {
+		return nil
+	}
+	for j, q := range pairs {
+		if overlap(box, q.box) || overlap(box, q.a.SubBox) || overlap(box, q.b.SubBox) ||
+			(i != j && (overlap(box, q.a.EmptyBox) || overlap(box, q.b.EmptyBox))) {
+			return nil
+		}
+	}
+	return box
 }

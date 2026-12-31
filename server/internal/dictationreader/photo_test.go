@@ -226,3 +226,18 @@ func TestContradictoryMeaningNeedsExplicitNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyAnswerRequiresVisibleNumberAndAgreement(t *testing.T) {
+	row := handwriting{N: 1, EmptyBox: rect{60, 100, 215, 148}}
+	if !emptyAnswer([]pair{{a: row, b: row}}, 0).valid() {
+		t.Fatal("lost empty slot")
+	}
+	for _, other := range []handwriting{{N: 1}, {N: 1, EmptyBox: rect{70, 200, 210, 240}}, {N: 1, inferred: true, EmptyBox: row.EmptyBox}, {EmptyBox: row.EmptyBox}} {
+		if emptyAnswer([]pair{{a: row, b: other}}, 0) != nil {
+			t.Fatal("guessed position")
+		}
+	}
+	if emptyAnswer([]pair{{a: row, b: row}, {box: row.EmptyBox}}, 0) != nil {
+		t.Fatal("covered another answer")
+	}
+}
