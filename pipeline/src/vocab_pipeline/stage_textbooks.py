@@ -32,18 +32,40 @@ def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()[:10]
 
 
-def preserve_history(entry: dict, old: dict, current: dict) -> None:
-    """Keep retired IDs resolvable, without teaching or scoring them again."""
-    active = {w["id"]: w["text"] for w in current["words"]}
-    if any(active.get(w["id"], w["text"]) != w["text"] for w in old["words"]):
-        raise ValueError("Word ID reused with different spelling")
+def preserve_history(entry: dict, old: dict, current: dict, previous: dict | None = None) -> None:
+    """Carry retired IDs forward even after multiple replacements."""
+    prior = [*(previous or {}).get("historyWords", []), *old["words"]]
+    active = {w["id"] for w in current["words"]}
     entry["historyWords"] = [
         {k: w[k] for k in ("id", "text", "pos", "zh")}
-        for w in old["words"] if w["id"] not in active
+        for w in prior if w["id"] not in active
     ]
 
 
-def append_book(reader: Path, catalog: dict, output: Path, *, replace_pilot: bool = False, preview: bool = True) -> None:
+def check_editions(previous: dict, candidate: dict, load_pack) -> None:
+    """Published IDs stay tied to one unit, spelling and gloss, even after retirement."""
+    published = {}
+    for catalog in (previous, candidate):
+        seen = {}
+        for entry in catalog["units"]:
+            unit = entry["unit"]["id"]
+            pack = load_pack(entry["pack"])
+            for word in [*pack["words"], *entry.get("historyWords", [])]:
+                key = word["id"]
+                identity = (unit, word["text"], word["zh"])
+                old = published.get(key, seen.get(key))
+                if key in seen or (old is not None and old != identity):
+                    raise ValueError(f"Reused word ID {key}: {old!r} -> {identity!r}")
+                seen[key] = identity
+        for key in published.keys() - seen.keys():
+            raise ValueError(f"Missing word ID {key}: {published[key]!r} -> absent")
+        published = seen
+
+
+def append_book(
+    reader: Path, catalog: dict, output: Path, *, replace_pilot: bool = False,
+    preview: bool = True, base: Path | None = None,
+) -> None:
     data = read_json(reader / "reader.json")
     book = data["book"]
     textbook = catalog["textbook"]
@@ -142,7 +164,7 @@ def append_book(reader: Path, catalog: dict, output: Path, *, replace_pilot: boo
         (content / key).write_bytes(body)
         entry = dict(unit=pack["unit"], book=volume, wordCount=len(checked.words), pack=key)
         if replace_pilot:
-            preserve_history(entry, read_json(content / old["pack"]), pack)
+            preserve_history(entry, read_json((base or content) / old["pack"]), pack, old)
         catalog["units"].append(entry)
 
     if replace_pilot and not replaced:
@@ -163,6 +185,7 @@ def main():
     for reader in args.readers:
         append_book(reader, catalog, args.output)
     catalog["units"].sort(key=lambda u: (u["book"]["id"], u["unit"]["order"], u["unit"]["id"]))
+    check_editions(read_json(index), catalog, lambda path: read_json(content / path))
     write_json(index, catalog)
 
 
