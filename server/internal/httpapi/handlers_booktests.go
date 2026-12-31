@@ -65,7 +65,7 @@ func (s *Server) testWord(unitID, wordID string) (content.Word, bool) {
 	if !ok {
 		return content.Word{}, false
 	}
-	return u.Word(wordID)
+	return u.HistoryWord(wordID)
 }
 
 // ---------------------------------------------------------------- teacher

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { requiredVoiceMs, voiced } from './speech'
 
+import { uploadRecording, type RecordingMeta } from '../lib/recordings'
+import { useSession } from '../lib/session'
 import './readAlong.css'
 
 type Mark = 'voice' | 'manual'
@@ -17,10 +19,11 @@ type Problem = '没有麦克风' | '麦克风未开启' | '录音不可用' | '�
 function unavailable(): Problem | null {
   return !navigator.mediaDevices?.getUserMedia || !window.AudioContext ? '录音不可用' : null
 }
-export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, takes, id, onNext }: {
+export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, takes, id, recording, onNext }: {
   onDone: (voiceMs?: number) => void; onBeforeRecord: () => void; onRecording: (active: boolean) => void; text: string; mark?: Mark
-  takes?: Map<string, Blob>; id?: string; onNext?: () => void
+  recording?: Pick<RecordingMeta, 'unitId' | 'textId' | 'sentenceId'>; takes?: Map<string, Blob>; id?: string; onNext?: () => void
 }) {
+  const owner = useSession(s => s.student?.id)
   const [hint, setHint] = useState('')
   const [problem, setProblem] = useState<Problem | null>(unavailable)
   const [status, setStatus] = useState<'idle'|'asking'|'listening'|'playing'>('idle')
@@ -56,7 +59,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       window.removeEventListener('pagehide', stop)
       stop()
     }
-  }, [])
+  }, [owner])
   function pause() {
     sequence.current++
     cancel.current()
@@ -97,6 +100,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
     setHint('')
     setProblem(null)
     setStatus('asking')
+    let started = 0
     let context: AudioContext | undefined
     let stream: MediaStream | undefined
     let recorder: MediaRecorder | undefined
@@ -117,6 +121,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       window.clearInterval(timer)
       window.clearTimeout(deadline)
       if (recorder?.state === 'recording') recorder.stop()
+      recorder?.stream.getTracks().forEach(track => track.stop())
       stream?.getTracks().forEach(track => {
         track.removeEventListener('ended', disconnected)
         track.stop()
@@ -129,11 +134,18 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       const accepted = ms >= requiredVoiceMs(text)
       if (accepted) onDone(ms)
       else setHint('没听清，再读一遍吧。')
+      const at = Date.now()
       if (recorder) recorder.onstop = () => {
-        if (key !== sequence.current) return
         const blob = new Blob(chunks, { type: chunks[0]?.type || recorder?.mimeType })
+        // 下一句 may unmount this turn before MediaRecorder delivers its final chunk.
+        if (blob.size && accepted && recording && owner) {
+          void uploadRecording(blob, {
+            ...recording, activity:'T3_readalong', durationMs:Math.max(1,at-started),
+          },owner,at)
+        }
+        if (key !== sequence.current) return
         if (!blob.size) { if (accepted) setHint('回放失败'); return }
-        if (id) takes?.set(id, blob)
+        if (accepted && id) takes?.set(id, blob)
         listen(blob, accepted && !mark && !take)
         if (!accepted) setHint('没听清，再读一遍吧。')
       }
@@ -144,7 +156,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       if (unavailable()) return fail('NotSupportedError')
       context = new AudioContext()
       const resumed = context.resume().then(() => '', e => e.name || 'AudioContextError')
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 } } })
       if (stopped) { stream.getTracks().forEach(track => track.stop()); return }
       const tracks = stream.getTracks()
       for (const track of tracks) track.addEventListener('ended', disconnected)
@@ -158,11 +170,18 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
       analyser.fftSize = context.sampleRate >= 40000 ? 2048 : 1024
       context.createMediaStreamSource(stream).connect(analyser)
       if (typeof MediaRecorder !== 'undefined') {
-        const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
+        const mimeType = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus']
           .find(type => MediaRecorder.isTypeSupported?.(type))
-        recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+        // A headset may ignore the mono constraint. At speech bitrates the
+        // AAC encoder can reject stereo even after a positive support check.
+        const mono = context.createMediaStreamDestination()
+        mono.channelCount = 1
+        mono.channelCountMode = 'explicit'
+        analyser.connect(mono)
+        recorder = new MediaRecorder(mono.stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 })
         recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
         recorder.onerror = e => fail('error' in e && e.error instanceof DOMException ? e.error.name : 'MediaRecorderError')
+        started = Date.now()
         recorder.start()
       } else setHint('无法回放')
       const frame = new Float32Array(analyser.fftSize)
@@ -186,6 +205,7 @@ export function ReadAlong({ onDone, onBeforeRecord, onRecording, text, mark, tak
   const listening = status === 'listening'
   const playing = status === 'playing'
   return <div className="read-along">
+    {owner && recording && !take && status === 'idle' && <small>跟读的录音，老师能听到</small>}
     {problem && <span className="read-problem" role="status"><Icon name="mic" size={16} />{problem}</span>}
     {!problem && status === 'idle' && !mark && !take && !hint && <strong>轮到你啦</strong>}
     {mark && !listening && <span className="read-pill-done" role="status">

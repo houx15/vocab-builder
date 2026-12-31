@@ -487,6 +487,9 @@ export function PreviewReader({ mode = 'pupil', edition: { book, base }, task, b
             }}>无声读完</button>}
           </>}
           {!readOnly && heardTurn && !playing && <ReadAlong id={card.sentence.id} takes={takes}
+            recording={student && (task || bookId) ? {
+              unitId:task?.id ?? bookId + '-' + card.unit.id, textId:'page:' + (task?.taskId ?? ''), sentenceId:card.sentence.id,
+            } : undefined}
             onNext={nextLine ? () => {
               const el = scan.current?.querySelector<HTMLElement>(`[data-sentence-id="${CSS.escape(nextLine.sentence.id)}"]`)
               if (large) el?.scrollIntoView({ block: 'center', inline: 'center' })

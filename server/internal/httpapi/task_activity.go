@@ -108,12 +108,12 @@ func (s *Server) taskActivity(ctx context.Context, t *api.LearningTask, r *api.T
 // Keep all scored practice attempts for the assigned learn words. The task
 // accuracy itself still uses the original first-answer scoring rules.
 func (s *Server) taskWords(ctx context.Context, t *api.LearningTask, r *api.TaskRecipient, records []*bankRecord, end time.Time) error {
-	rows, err := s.pool.Query(ctx, `SELECT m.unit_id,w.id,count(*) FILTER(WHERE a.correct),count(*) FILTER(WHERE NOT a.correct)
- FROM task_modules m CROSS JOIN LATERAL unnest(m.word_ids) w(id)
- LEFT JOIN attempts a ON a.student_id=$2 AND a.unit_id=m.unit_id AND a.word_id=w.id
- AND a.client_ts>=$3 AND a.client_ts<= $4
+	rows, err := s.pool.Query(ctx, `SELECT w.unit_id,w.id,count(*) FILTER(WHERE a.correct),count(*) FILTER(WHERE NOT a.correct)
+ FROM (`+reportWordsSQL+`) w
+ LEFT JOIN attempts a ON a.student_id=$2 AND a.unit_id=w.unit_id AND a.word_id=w.id
+ AND a.client_ts>=$4 AND a.client_ts<= $5
  AND a.context IN ('learn','unit_quiz','group_quiz','relearn') AND a.activity NOT IN ('S1_view','T2_view','FLASHCARD_self')
- WHERE m.task_id=$1 AND m.module='learn' GROUP BY 1,2 ORDER BY 1,2`, t.Id, r.StudentId, r.AssignedAt, end)
+ GROUP BY 1,2 ORDER BY 1,2`, t.Id, r.StudentId, s.content.RevisedUnits(), r.AssignedAt, end)
 	if err != nil {
 		return err
 	}
@@ -130,10 +130,10 @@ func (s *Server) taskWords(ctx context.Context, t *api.LearningTask, r *api.Task
 			return err
 		}
 		u, ok := s.content.Unit(unit)
-		if !ok {
+		if !ok || (right+wrong == 0 && !u.HasWord(id)) {
 			continue
 		}
-		w, ok := u.Word(id)
+		w, ok := u.HistoryWord(id)
 		if !ok {
 			continue
 		}

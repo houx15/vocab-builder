@@ -177,6 +177,7 @@ type handwriting struct {
 	Crossed     bool `json:"crossed_out"`
 	Unclear     bool
 	EnBox       rect `json:"en_box"`
+	EmptyBox    rect `json:"empty_box"`
 	SubBox      rect `json:"sub_box"`
 }
 type sheet struct {

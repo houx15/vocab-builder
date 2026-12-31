@@ -45,7 +45,7 @@ func (a *studyTotals) add(s *Server, unit string, student uuid.UUID, e answerEve
 	if w == nil {
 		w = &wordSummary{TaskMistake: api.TaskMistake{UnitId: unit, WordId: e.Word, StudentIds: []uuid.UUID{}, Spellings: []string{}}, spellings: map[string]int{}, pupils: map[uuid.UUID]bool{}}
 		if u, ok := s.content.Unit(unit); ok {
-			if word, ok := u.Word(e.Word); ok {
+			if word, ok := u.HistoryWord(e.Word); ok {
 				w.Word = word.Text
 				w.Meaning = word.Zh
 			}

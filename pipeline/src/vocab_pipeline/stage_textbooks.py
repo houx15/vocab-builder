@@ -32,6 +32,17 @@ def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()[:10]
 
 
+def preserve_history(entry: dict, old: dict, current: dict) -> None:
+    """Keep retired IDs resolvable, without teaching or scoring them again."""
+    active = {w["id"]: w["text"] for w in current["words"]}
+    if any(active.get(w["id"], w["text"]) != w["text"] for w in old["words"]):
+        raise ValueError("Word ID reused with different spelling")
+    entry["historyWords"] = [
+        {k: w[k] for k in ("id", "text", "pos", "zh")}
+        for w in old["words"] if w["id"] not in active
+    ]
+
+
 def append_book(reader: Path, catalog: dict, output: Path, *, replace_pilot: bool = False, preview: bool = True) -> None:
     data = read_json(reader / "reader.json")
     book = data["book"]
@@ -129,7 +140,10 @@ def append_book(reader: Path, catalog: dict, output: Path, *, replace_pilot: boo
         body = json.dumps(pack, ensure_ascii=False, separators=(",", ":")).encode()
         key = f"{folder}/pack.{digest(body)}.json"
         (content / key).write_bytes(body)
-        catalog["units"].append(dict(unit=pack["unit"], book=volume, wordCount=len(checked.words), pack=key))
+        entry = dict(unit=pack["unit"], book=volume, wordCount=len(checked.words), pack=key)
+        if replace_pilot:
+            preserve_history(entry, read_json(content / old["pack"]), pack)
+        catalog["units"].append(entry)
 
     if replace_pilot and not replaced:
         raise ValueError("Missing complete pilot replacement")

@@ -236,7 +236,8 @@ describe('Round-2 picture-notes & decisions invariants', () => {
     expect(self.getByText('12月21日')).toBeTruthy()
     fireEvent.click(self.getByText('收起'))
     expect(self.queryByText('12月21日')).toBeNull()
-    expect(data.useRecordingPacks).toHaveBeenLastCalledWith(null)
+    expect(data.useRecordingPacks).not.toHaveBeenCalled()
+    expect(data.useRecordings).toHaveBeenLastCalledWith(undefined)
     expect(screen.getByRole('heading', { name: '任务' })).toBeTruthy()
     expect(screen.queryByText('ta 的任务')).toBeNull()
     // Exactly 2 dark/completed calendar days -> 打卡 2 天

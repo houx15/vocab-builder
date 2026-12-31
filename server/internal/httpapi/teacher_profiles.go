@@ -152,9 +152,10 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 		return err
 	}
 	words := map[lexeme]string{}
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT unit_id,unnest(word_ids) FROM task_modules WHERE task_id=$1
+	rows, err := s.pool.Query(ctx, reportWordsSQL+`
+ UNION SELECT unit_id,unnest(word_ids) FROM task_modules WHERE task_id=$1 AND module<>'learn'
  UNION SELECT w->>'unitId',w->>'wordId' FROM task_papers p JOIN dictations d ON p.dictation_id=d.id
- CROSS JOIN LATERAL jsonb_array_elements(d.words) w WHERE p.task_id=$1 AND p.student_id=$2 AND p.unit_id=w->>'unitId' ORDER BY 1,2`, t.Id, r.StudentId)
+ CROSS JOIN LATERAL jsonb_array_elements(d.words) w WHERE p.task_id=$1 AND p.student_id=$2 AND p.unit_id=w->>'unitId' ORDER BY 1,2`, t.Id, r.StudentId, s.content.RevisedUnits())
 	if err != nil {
 		return err
 	}
@@ -165,7 +166,7 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 			return err
 		}
 		if u, ok := s.content.Unit(unit); ok {
-			if w, ok := u.Word(id); ok {
+			if w, ok := u.HistoryWord(id); ok {
 				words[lexeme{spelling.Normalize(w.Text), w.Zh}] = w.Text
 			}
 		}
@@ -235,7 +236,7 @@ func (s *Server) personalSummary(ctx context.Context, t *api.LearningTask) error
 			return err
 		}
 		if u, ok := s.content.Unit(unit); ok {
-			if w, ok := u.Word(id); ok {
+			if w, ok := u.HistoryWord(id); ok {
 				k := lexeme{spelling.Normalize(w.Text), w.Zh}
 				if _, ok := words[k]; ok {
 					seen[k] = true

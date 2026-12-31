@@ -24,6 +24,7 @@ type Payload = (Paper & { dictationId: string })
   | { kind: 'progress'; unitId: string; body: Schemas['UnitProgressUpdate'] }
   | { kind: 'attempt'; attempt: Attempt }
   | { kind: 'study_time'; slice: Schemas['StudySlice'] }
+  | { kind: 'recording'; blob: Blob; meta: import('./recordings').RecordingMeta; clientTs: string; storageKey?: string }
   | { kind: 'notice' }
 export type OutboxEntry = Payload & {
   id: string; studentId: string; taskId?: string; version: string; createdAt: number
@@ -56,7 +57,7 @@ function db() {
 }
 
 export function hasVolatileWork(studentId: string) {
-  return [...memory.values()].some(e => e.studentId === studentId && e.kind !== 'study_time' && e.state === 'pending') ||
+  return [...memory.values()].some(e => e.studentId === studentId && e.kind !== 'recording' && e.kind !== 'study_time' && e.state === 'pending') ||
     [...drafts.values()].some(d => d.studentId === studentId)
 }
 export function useStorageWarning(studentId?: string) {
@@ -112,7 +113,7 @@ export async function recoverWrites(sid: string) {
 }
 
 async function persist(e: OutboxEntry) {
-  const committed = journal(e)
+  const committed = e.kind === 'recording' ? undefined : journal(e)
   try {
     const d = await db()
     if (!d) throw Error()
@@ -126,7 +127,7 @@ async function persist(e: OutboxEntry) {
 // Only needed while a failed delete leaves a settled revision visible on disk.
 // Newer edits have a different version and must still be delivered.
 const settled = new Map<string, string>()
-export async function listOutbox(studentId: string): Promise<OutboxEntry[]> {
+export async function listOutbox(studentId: string, recordings = false): Promise<OutboxEntry[]> {
   const all = new Map<string, OutboxEntry>()
   const d = await db()
   try {
@@ -135,7 +136,7 @@ export async function listOutbox(studentId: string): Promise<OutboxEntry[]> {
     }
   } catch { /* a closed database can throw even before getAll returns a promise */ }
   memory.forEach((e, key) => all.set(key, e))
-  return [...all.values()].filter(e => e.studentId === studentId).sort((a, b) => a.createdAt - b.createdAt)
+  return [...all.values()].filter(e => e.studentId === studentId && (e.kind === 'recording') === recordings).sort((a, b) => a.createdAt - b.createdAt)
 }
 export async function dismissOutboxEntry(id: string) {
   const d = await db()
@@ -538,3 +539,8 @@ export function useOutboxSummary(studentId: string | undefined) {
     retryNow: () => void flushOutbox(studentId),
   }
 }
+
+// Same durable store, independent transport: a large upload must never hold up an answer.
+export type AudioEntry = Extract<OutboxEntry, {kind:'recording'}>
+export const saveAudio = (e: AudioEntry) => persist(e)
+export const finishAudio = (e: AudioEntry) => settle(e)

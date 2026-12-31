@@ -22,9 +22,10 @@ import (
 // are checked by ServeHTTP (mount it at RoutePrefix).
 type Local struct {
 	Root        string
-	RoutePrefix string // e.g. "/blob/"
-	Key         []byte // HMAC key
-	MaxPutBytes int64  // upload limit for signed PUTs
+	RoutePrefix string                                     // e.g. "/blob/"
+	Key         []byte                                     // HMAC key
+	MaxPutBytes int64                                      // upload limit for signed PUTs
+	CheckUpload func(context.Context, string, int64) error // optional per-object reservation
 	Now         func() time.Time
 }
 
@@ -178,7 +179,19 @@ func (l *Local) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPut:
-		if err := writeAtomic(full, r.Body, l.MaxPutBytes); err != nil {
+		limit := l.MaxPutBytes
+		if l.CheckUpload != nil {
+			if err := l.CheckUpload(r.Context(), key, r.ContentLength); err != nil {
+				if errors.Is(err, ErrNotFound) {
+					http.Error(w, "invalid recording reservation", http.StatusRequestEntityTooLarge)
+				} else {
+					http.Error(w, "upload unavailable", http.StatusServiceUnavailable)
+				}
+				return
+			}
+			limit = r.ContentLength
+		}
+		if err := writeAtomic(full, r.Body, limit); err != nil {
 			if errors.Is(err, errTooLarge) {
 				http.Error(w, `{"code":"upload_failed","message":"文件太大或为空。"}`, http.StatusBadRequest)
 				return

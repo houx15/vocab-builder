@@ -68,3 +68,28 @@ func TestInvalid(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestRecordingStorageLimit(t *testing.T) {
+	for _, size := range []string{"", "2048", "0", "-3", "invalid"} {
+		c, err := LoadFrom(func(k string) (string, bool) {
+			if k == "RECORDING_MAX_BYTES" && size != "" {
+				return size, true
+			}
+			return env(required)(k)
+		})
+		switch size {
+		case "":
+			if err != nil || c.RecordingMaxBytes != 4_000_000_000 {
+				t.Fatal("default", err)
+			}
+		case "2048":
+			if err != nil || c.RecordingMaxBytes != 2048 {
+				t.Fatal("override", err)
+			}
+		default:
+			if err == nil {
+				t.Fatal("invalid capacity accepted", size)
+			}
+		}
+	}
+}

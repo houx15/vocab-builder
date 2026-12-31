@@ -1,3 +1,4 @@
+import './lib/recordings'
 import { LessonLoading } from './components/LessonLoading'
 import { useStudyTime } from './lib/studyTime'
 import { useStorageWarning } from './lib/outbox'

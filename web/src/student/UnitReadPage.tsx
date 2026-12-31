@@ -21,6 +21,7 @@ import { StudentShell } from './StudentShell'
 import { WateringMoment } from './WateringMoment'
 
 interface ReadItem {
+  source?: {textId: string; sentenceId: string}
   id: string
   en: string
   zh: string
@@ -72,6 +73,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
       for (const s of t.sentences ?? []) {
         fromTexts.push({
           id: `${t.id}:${s.id}`,
+          source: {textId: taskId ? 'lesson:' + taskId + ':' + t.id : t.id, sentenceId: s.id},
           dialogue: t.kind === 'dialogue' ? t.id : undefined,
           en: s.text,
           zh: s.zh,
@@ -87,7 +89,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
       zh: w.zh,
       audio: w.audio,
     }))
-  }, [pack])
+  }, [pack, taskId])
 
   const progress = useReadingProgress(isTeacher ? null : pack.unit.id, items.map((it) => it.id), isTeacher ? null : taskId, !taskId)
   const listened = progress.done
@@ -293,6 +295,7 @@ export function UnitReadView({ mode, pack, taskId = null, returnTo = '/home', on
               </button>
               {!isTeacher && heard && repeat === item.id && !playingId && <div className="px-4 pb-3 sm:pl-[68px]">
                 <ReadAlong key={item.id} id={item.id} takes={takes}
+                  recording={{unitId: pack.unit.id, ...(item.source ?? {textId: 'unit:' + (taskId ?? ''), sentenceId: item.id})}}
                   onNext={item.dialogue && items[idx + 1]?.dialogue === item.dialogue ? () => {
                     itemRefs.current[items[idx + 1].id]?.scrollIntoView({ block: 'nearest' })
                     void hear(items[idx + 1])

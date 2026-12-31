@@ -171,7 +171,7 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
                       const badge = status && appealBox(b, tick ? [...occupied, tick] : occupied, aspect, status.length)
                       const missing = v.pos==='blank' || v.meaning==='blank'
                       const detail = missing ? missingBox(b,sub,aspect) : sub
-                      const extra = [
+                      const extra = v.spelling==='blank' ? '' : [
                         v.pos !== 'correct' && w.pos ? (v.pos==='blank' ? '漏词性 '+w.pos : '词性') : '',
                         !['close', 'correct'].includes(v.meaning) ? (v.meaning==='blank' ? '漏中文' : '中文') : '',
                       ]
@@ -220,9 +220,9 @@ export function MarkedPhoto({ tools, paper, disabled, onMark, onAppeal }: Props)
       <div className="paper-loose">
         {words.map((w, i) =>
           boxes[i] && photos[boxes[i].page] ? null : (
-            <button key={i} data-paper-index={i} onClick={(e) => open(i, e.currentTarget)}>
+            <button key={i} data-result={verdicts[i]?.spelling} data-paper-index={i} onClick={(e) => open(i, e.currentTarget)}>
               {i + 1}. {w.text}{' '}
-              {verdicts[i]?.spelling === 'correct'
+              {verdicts[i]?.spelling === 'blank' ? '漏写' : verdicts[i]?.spelling === 'correct'
                 ? '✓'
                 : !verdicts[i] || verdicts[i]?.spelling === 'unclear'
                   ? '?'

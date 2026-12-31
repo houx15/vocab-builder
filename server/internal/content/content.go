@@ -42,6 +42,7 @@ type Unit struct {
 	Words       []Word // in pack order
 	TextCount   int
 	wordSet     map[string]int
+	history     map[string]Word
 }
 
 func (u *Unit) HasWord(id string) bool { _, ok := u.wordSet[id]; return ok }
@@ -53,6 +54,35 @@ func (u *Unit) Word(id string) (Word, bool) {
 		return Word{}, false
 	}
 	return u.Words[i], true
+}
+
+// HistoryWord can resolve an earlier edition without adding retired items
+// to today's lesson, review queue or assignment validation.
+func (u *Unit) HistoryWord(id string) (Word, bool) {
+	if w, ok := u.Word(id); ok {
+		return w, true
+	}
+	w, ok := u.history[id]
+	return w, ok
+}
+
+// KnowsWord accepts delayed attempts from earlier editions too.
+func (u *Unit) KnowsWord(id string) bool {
+	_, ok := u.HistoryWord(id)
+	return ok
+}
+
+// RevisedUnits supplies current pack order only for units with earlier editions.
+func (s *Store) RevisedUnits() map[string][]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	revised := map[string][]string{}
+	for id, u := range s.unit {
+		if len(u.history) > 0 {
+			revised[id] = u.WordIDs()
+		}
+	}
+	return revised
 }
 
 // WordIDs in pack order.
@@ -94,8 +124,9 @@ type indexFile struct {
 			Title string `json:"title"`
 			Order int    `json:"order"`
 		} `json:"unit"`
-		Book struct{ ID, Name string } `json:"book"`
-		Pack string                    `json:"pack"`
+		Book    struct{ ID, Name string } `json:"book"`
+		Pack    string                    `json:"pack"`
+		History []Word                    `json:"historyWords"`
 	} `json:"units"`
 }
 
@@ -148,6 +179,13 @@ func (s *Store) Reload(ctx context.Context) error {
 			}
 			for i, w := range pf.Words {
 				u.wordSet[w.ID] = i
+			}
+			u.history = make(map[string]Word, len(ue.History))
+			for _, w := range ue.History {
+				if w.ID == "" || w.Text == "" || u.HasWord(w.ID) || u.history[w.ID].ID != "" {
+					return fmt.Errorf("invalid historical word in %s", u.ID)
+				}
+				u.history[w.ID] = w
 			}
 			u.Hidden = policy.hidden(u)
 			if !u.Hidden {

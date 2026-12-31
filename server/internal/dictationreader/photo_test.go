@@ -226,3 +226,42 @@ func TestContradictoryMeaningNeedsExplicitNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyAnswerRequiresVisibleNumberAndAgreement(t *testing.T) {
+	row := handwriting{N: 1, EmptyBox: rect{60, 100, 215, 148}}
+	if !emptyAnswer([]pair{{a: row, b: row}}, 0, [2]sheet{}).valid() {
+		t.Fatal("lost empty slot")
+	}
+	for _, other := range []handwriting{{N: 1}, {N: 1, EmptyBox: rect{70, 200, 210, 240}}, {N: 1, inferred: true, EmptyBox: row.EmptyBox}, {EmptyBox: row.EmptyBox}} {
+		if emptyAnswer([]pair{{a: row, b: other}}, 0, [2]sheet{}) != nil {
+			t.Fatal("guessed position")
+		}
+	}
+	if emptyAnswer([]pair{{a: row, b: row}, {box: row.EmptyBox}}, 0, [2]sheet{}) != nil {
+		t.Fatal("covered another answer")
+	}
+}
+
+func TestBlankKeepsClearOfAllInk(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		blank, sub rect
+		other      handwriting
+		free       bool
+	}{
+		{"clear", rect{60, 100, 215, 148}, nil, handwriting{N: 2, EnBox: rect{60, 220, 180, 265}}, true},
+		{"covered", rect{60, 100, 300, 150}, nil, handwriting{N: 2, EnBox: rect{200, 100, 290, 150}}, false},
+		{"meaning", rect{60, 100, 200, 150}, rect{60, 120, 200, 175}, handwriting{}, false},
+		{"unsafe", rect{60, 100, 215, 148}, nil, handwriting{N: 2, EnBox: rect{60, 100, 215, 148}}, false},
+		{"unmatched", rect{60, 100, 215, 148}, nil, handwriting{EnBox: rect{214, 147, 290, 200}}, false},
+	} {
+		row := handwriting{N: 1, EmptyBox: tc.blank, SubBox: tc.sub}
+		sheets := [2]sheet{{Items: []handwriting{row, tc.other}}, {Items: []handwriting{row}}}
+		if tc.name == "clear" || tc.name == "covered" {
+			sheets[1].Items = append(sheets[1].Items, tc.other)
+		}
+		if got := emptyAnswer(pairSheets(sheets, 2), 0, sheets); got.valid() != tc.free {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+}

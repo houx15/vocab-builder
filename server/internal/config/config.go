@@ -51,6 +51,7 @@ type Config struct {
 	OSSCDNAuthKey string
 	OSSCDNAuthTTL time.Duration
 	ContentURLTTL       time.Duration // CONTENT_URL_TTL: signed content URLs (OSS backend)
+	RecordingMaxBytes   int64         // RECORDING_MAX_BYTES: total storage including pending uploads
 	RecordingRetention  time.Duration // RECORDING_RETENTION_DAYS: recordings are deleted after this
 	WebDir        string // WEB_DIR: built web app (web/dist) to serve at /; empty = API only
 	SigningKey    []byte // SIGNING_KEY (required, >= 32 bytes): signed URLs, credential batch encryption
@@ -123,6 +124,7 @@ func LoadFrom(lookup func(string) (string, bool)) (*Config, error) {
 		OSSCDNAuthKey:       p.str("OSS_CDN_AUTH_KEY", ""),
 		OSSCDNAuthTTL:       p.duration("OSS_CDN_AUTH_TTL", 30*time.Minute),
 		ContentURLTTL:       p.duration("CONTENT_URL_TTL", time.Hour),
+		RecordingMaxBytes:   int64(p.integer("RECORDING_MAX_BYTES", 4_000_000_000)),
 		RecordingRetention:  p.days("RECORDING_RETENTION_DAYS", 90),
 		WebDir:        p.str("WEB_DIR", ""),
 		SigningKey:    []byte(p.str("SIGNING_KEY", "")),
@@ -176,6 +178,9 @@ func (c *Config) validate() error {
 	}
 	if len(c.SigningKey) < 32 {
 		bad("SIGNING_KEY is required and must be at least 32 bytes")
+	}
+	if c.RecordingMaxBytes <= 0 {
+		bad("RECORDING_MAX_BYTES must be positive")
 	}
 	c.normalizeOSS()
 	switch c.StorageBackend {

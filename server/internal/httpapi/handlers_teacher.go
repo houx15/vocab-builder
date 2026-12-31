@@ -788,13 +788,9 @@ func itoa(n int) string {
 
 // eraseStudent permanently deletes a student and all of their learning data (a parent's
 // deletion request, decisions.md #67). Recording files are deleted after the rows are gone;
-// a file that fails to delete is logged (the 90-day lifecycle rule removes it anyway).
+// failures stay in the cleanup queue until storage recovers.
 func (s *Server) eraseStudent(ctx context.Context, id uuid.UUID) error {
-	keys, err := s.q.ListRecordingKeysForStudent(ctx, id)
-	if err != nil {
-		return err
-	}
-	err = s.tx(ctx, func(q *db.Queries) error {
+	err := s.tx(ctx, func(q *db.Queries) error {
 		for _, f := range []func(context.Context, uuid.UUID) error{
 			q.EraseStudyIntervals, q.EraseStudentAttempts, q.EraseStudentWordStates, q.EraseStudentProgress, q.EraseStudentDailyReviews,
 			q.EraseStudentRecordings, q.EraseStudentBookTestTakers, q.EraseStudentBookGrants, q.EraseStudentBookGrantEvents,
@@ -817,10 +813,8 @@ func (s *Server) eraseStudent(ctx context.Context, id uuid.UUID) error {
 	if _, err := s.drainPhotoDeletes(cleanup, "dictations/"+id.String()+"/"); err != nil {
 		s.log.Error("erase student: dictation photo cleanup deferred", "err", err)
 	}
-	for _, k := range keys {
-		if err := s.recordings.Delete(ctx, k); err != nil {
-			s.log.Error("erase student: recording file not deleted", "key", k, "err", err)
-		}
+	if err := s.drainRecordings(cleanup, "recordings/"+id.String()+"/"); err != nil {
+		s.log.Warn("erase student: recording cleanup deferred")
 	}
 	return nil
 }

@@ -164,7 +164,7 @@ func (s *Server) readBanks(ctx context.Context, readers []readerBooks, now time.
 		if !ok || u.TextbookID != reader.Textbook || !slices.Contains(reader.Books, u.BookID) {
 			continue
 		}
-		w, ok := u.Word(id)
+		w, ok := u.HistoryWord(id)
 		if !ok {
 			continue
 		}

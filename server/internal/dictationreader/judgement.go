@@ -198,7 +198,12 @@ func (r *PhotoReader) Grade(ctx context.Context, reserve Reserve, photos [][]byt
 			if p.letters != "" {
 				english = strings.Join(strings.Fields(p.letters), "")
 			}
-			marks[i] = Mark{judge(p, words[i]), p.box.restore(page, angle), api.PaperReading{English: &english, Pos: &h.Pos, Chinese: &h.Zh, Sub: midpoint(p.a.SubBox, p.b.SubBox).restore(page, angle)}}
+			verdict := judge(p, words[i])
+			box := p.box
+			if verdict.Spelling == "blank" {
+				box = emptyAnswer(pairs, i, sheets)
+			}
+			marks[i] = Mark{verdict, box.restore(page, angle), api.PaperReading{English: &english, Pos: &h.Pos, Chinese: &h.Zh, Sub: midpoint(p.a.SubBox, p.b.SubBox).restore(page, angle)}}
 		}
 	}
 	return marks, nil
@@ -253,4 +258,37 @@ func pairSheets(sheets [2]sheet, count int) []pair {
 		}
 	}
 	return pairs
+}
+
+// Empty answer areas are display hints only. Never use them as handwriting
+// evidence or extrapolate from adjacent rows, even on a numbered sheet.
+func emptyAnswer(pairs []pair, i int, sheets [2]sheet) rect {
+	p := pairs[i]
+	a, b := p.a, p.b
+	if p.unsafe || a.inferred || b.inferred || a.N != i+1 || b.N != i+1 || a.En != "" || b.En != "" ||
+		!a.EmptyBox.valid() || !b.EmptyBox.valid() {
+		return nil
+	}
+	box := midpoint(a.EmptyBox, b.EmptyBox)
+	if !box.valid() {
+		return nil
+	}
+	// Pairing drops unknown numbers and suppresses unsafe boxes. The ink is
+	// still there, so check both original detections, even for a tiny overlap.
+	intersects := func(r rect) bool {
+		return len(r) == 4 && min(box[2], r[2]) > max(box[0], r[0]) && min(box[3], r[3]) > max(box[1], r[1])
+	}
+	for _, sheet := range sheets {
+		for _, h := range sheet.Items {
+			if intersects(h.EnBox) || intersects(h.SubBox) || (h.N != i+1 && intersects(h.EmptyBox)) {
+				return nil
+			}
+		}
+	}
+	for _, q := range pairs {
+		if intersects(q.box) {
+			return nil
+		}
+	}
+	return box
 }

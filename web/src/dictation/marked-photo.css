@@ -168,3 +168,17 @@
   .paper-summary { gap:6px; }
   .paper-summary .paper-controls { order:3; margin-inline:auto; }
 }
+
+.paper-mark[data-result='blank'] {
+  outline: none;
+}
+.paper-mark[data-result='blank'] em {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+.marked-photo .paper-loose button[data-result='blank'] {
+  color: #be251e;
+  background: #fff1ed;
+  font-weight: 700;
+}

@@ -38,7 +38,7 @@ func (s *Server) ClassOverview(ctx context.Context, req api.ClassOverviewRequest
 	if err == nil {
 		out.UnitTaskId = &task
 		out.UnitId = &unit
-		rows, err := s.pool.Query(ctx, rankingScores+`SELECT student_id,display_name,accuracy,place FROM ranked WHERE n>=$5 AND slot<=3 ORDER BY slot`, mustTeacher(ctx), task, unit, uuid.Nil, rankThreshold, s.now())
+		rows, err := s.pool.Query(ctx, rankingScores+`SELECT student_id,display_name,accuracy,place FROM ranked WHERE n>=$5 AND slot<=3 ORDER BY slot`, mustTeacher(ctx), task, unit, uuid.Nil, rankThreshold, s.now(), s.content.RevisedUnits())
 		if err != nil {
 			return nil, err
 		}

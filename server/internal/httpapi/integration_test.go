@@ -35,13 +35,15 @@ import (
 const unitID = "tb1-g3a-u1"
 
 type env struct {
-	t      *testing.T
-	ts     *httptest.Server
-	pool   *pgxpool.Pool
-	mu     sync.Mutex
-	now    time.Time
-	srv    *httpapi.Server
-	photos blob.Store
+	t       *testing.T
+	ts      *httptest.Server
+	pool    *pgxpool.Pool
+	mu      sync.Mutex
+	now     time.Time
+	srv     *httpapi.Server
+	photos  blob.Store
+	catalog *content.Store
+	storage string
 }
 
 func (e *env) setNow(t time.Time) { e.mu.Lock(); e.now = t; e.mu.Unlock() }
@@ -112,7 +114,7 @@ func setupWithTimezone(t *testing.T, contentDir string, photos blob.Store, timez
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, pool: pool, srv: srv, photos: photos}
+	e := &env{t: t, pool: pool, srv: srv, photos: photos, catalog: store, storage: cfg.StorageDir}
 	// 18:00 in New York on a weekday
 	e.setNow(time.Date(2026, 11, 30, 23, 0, 0, 0, time.UTC))
 	srv.SetClock(e.clock)

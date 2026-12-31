@@ -10,9 +10,9 @@ import (
 
 // Only the three leading display names and the caller's own result leave this handler.
 // Recompute after late offline submissions, using event time and the fixed roster.
-const rankingScores = `
+var rankingScores = `
 WITH candidates AS (
- SELECT t.id,r.student_id,m.unit_id,m.word_ids,r.assigned_at,
+ SELECT t.id,r.student_id,m.unit_id,` + requiredWordsSQL("$7", "t.cancelled_at") + ` AS word_ids,r.assigned_at,
  s.display_name
  FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id
  JOIN task_modules m ON m.task_id=t.id AND m.module='learn'
@@ -35,7 +35,7 @@ WITH candidates AS (
  FROM scores WHERE id=$2 AND unit_id=$3
 )
 `
-const rankingSQL = rankingScores + `SELECT display_name,accuracy,place,student_id=$4,slot,n>=$5,
+var rankingSQL = rankingScores + `SELECT display_name,accuracy,place,student_id=$4,slot,n>=$5,
  CASE WHEN student_id=$4 THEN accuracy-(SELECT prev.accuracy FROM scores prev
  WHERE prev.student_id=$4 AND prev.unit_id<>$3 AND prev.finished<ranked.finished ORDER BY prev.finished DESC,prev.id LIMIT 1) END
 FROM ranked WHERE (n>=$5 AND slot<=3) OR student_id=$4 ORDER BY slot`
@@ -52,7 +52,7 @@ func (s *Server) GetTaskRanking(ctx context.Context, req api.GetTaskRankingReque
 	if err != nil {
 		return nil, notFoundIfNoRows(err, "任务")
 	}
-	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID, rankThreshold, s.now())
+	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID, rankThreshold, s.now(), s.content.RevisedUnits())
 	if err != nil {
 		return nil, err
 	}

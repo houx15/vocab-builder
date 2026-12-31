@@ -122,7 +122,7 @@ func (s *Server) UploadAttemptsBatch(ctx context.Context, req api.UploadAttempts
 		case !inTextbook:
 			reject(a.Id, "unit_not_accessible", "这个单元不在你开通的册里。")
 			continue
-		case a.WordId != nil && !u.HasWord(*a.WordId):
+		case a.WordId != nil && !u.KnowsWord(*a.WordId):
 			reject(a.Id, "word_not_in_unit", "这个词不属于该单元。")
 			continue
 		case !validContexts[a.Context]:
@@ -272,7 +272,10 @@ func (s *Server) ensureDailyReview(ctx context.Context, studentID uuid.UUID, now
 	today := mastery.LocalDate(now, s.mp.Location)
 	rows, err := s.q.ListDailyReview(ctx, db.ListDailyReviewParams{StudentID: studentID, ReviewDate: pgDate(today)})
 	if err != nil || len(rows) > 0 {
-		rows = slices.DeleteFunc(rows, func(r db.DailyReview) bool { u, ok := s.content.Unit(r.UnitID); return ok && u.Hidden })
+		rows = slices.DeleteFunc(rows, func(r db.DailyReview) bool {
+			u, ok := s.content.Unit(r.UnitID)
+			return ok && (u.Hidden || !u.HasWord(r.WordID))
+		})
 		return rows, today, err
 	}
 	states, err := s.q.ListWordStatesForStudent(ctx, studentID)
@@ -281,7 +284,7 @@ func (s *Server) ensureDailyReview(ctx context.Context, studentID uuid.UUID, now
 	}
 	ms := make([]mastery.State, 0, len(states))
 	for _, w := range states {
-		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+		if u, ok := s.content.Unit(w.UnitID); ok && (u.Hidden || !u.HasWord(w.WordID)) {
 			continue
 		}
 		ms = append(ms, toMastery(w))
@@ -364,7 +367,7 @@ func (s *Server) GetRelearnList(ctx context.Context, _ api.GetRelearnListRequest
 	}
 	ms := make([]mastery.State, 0, len(states))
 	for _, w := range states {
-		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+		if u, ok := s.content.Unit(w.UnitID); ok && (u.Hidden || !u.HasWord(w.WordID)) {
 			continue
 		}
 		ms = append(ms, toMastery(w))
@@ -451,7 +454,7 @@ func (s *Server) GetStudentHome(ctx context.Context, _ api.GetStudentHomeRequest
 	}
 	relearn := 0
 	for _, w := range states {
-		if u, ok := s.content.Unit(w.UnitID); ok && u.Hidden {
+		if u, ok := s.content.Unit(w.UnitID); ok && (u.Hidden || !u.HasWord(w.WordID)) {
 			continue
 		}
 		if w.NeedsRelearn && w.GraduatedAt == nil {
@@ -572,7 +575,7 @@ func (s *Server) errorStats(ctx context.Context, studentID uuid.UUID, textbookID
 		if !ok || r.WordID == nil {
 			continue
 		}
-		w, ok := u.Word(*r.WordID)
+		w, ok := u.HistoryWord(*r.WordID)
 		if !ok {
 			continue
 		}

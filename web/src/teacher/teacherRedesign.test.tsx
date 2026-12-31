@@ -669,7 +669,7 @@ describe('Gates 2 & 6: BooksPanel modal & single recordings fetch on StudentDeta
 
     // Before expanding, no recordings fetch fired
     expect(recSpy).toHaveBeenLastCalledWith(undefined)
-    fireEvent.click(screen.getByRole('button', { name: /^教材授权$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^自学跟读录音$/ }))
     // Expanded: ONE single query with 's1' for all units
     expect(recSpy).toHaveBeenLastCalledWith('s1')
   })
