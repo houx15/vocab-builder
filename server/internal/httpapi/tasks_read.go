@@ -15,20 +15,35 @@ import (
 // occurrence, not arrival. Retries, spacing reviews and quiz relearning are excluded.
 var selectedTasks = taskSelection("")
 
-// Keep the original roster for reports. Only the requirements for learning
-// and ranking shrink when the edition retires a word.
-func requiredWordsSQL(retired string) string {
-	return `CASE WHEN m.module='learn' AND ` + retired + `::jsonb ? m.unit_id THEN
-   ARRAY(SELECT w FROM unnest(m.word_ids) w WHERE NOT ((` + retired + `::jsonb -> m.unit_id) ? w))
+const gradedAnswer = "((context='learn' AND activity='S5_spell') OR (context='unit_quiz' AND activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning')))"
+
+// A partial overlap keeps the surviving assignment. With no overlap, keep
+// a genuinely completed roster, otherwise use today's words in pack order.
+// Use the same answer criteria and time window as firstAnswers below.
+func requiredWordsSQL(catalog, until string) string {
+	return `CASE WHEN m.module='learn' AND ` + catalog + `::jsonb ? m.unit_id THEN
+ COALESCE(NULLIF(ARRAY(SELECT w FROM unnest(m.word_ids) w WHERE (` + catalog + `::jsonb -> m.unit_id) ? w), '{}'),
+ CASE WHEN (SELECT count(DISTINCT (word_id, context)) FROM attempts
+   WHERE student_id=r.student_id AND unit_id=m.unit_id AND word_id=ANY(m.word_ids)
+   AND client_ts>=r.assigned_at AND (` + until + ` IS NULL OR client_ts<` + until + `)
+   AND ` + gradedAnswer + `) = 2*cardinality(m.word_ids)
+ THEN m.word_ids ELSE ARRAY(SELECT jsonb_array_elements_text(` + catalog + `::jsonb -> m.unit_id)) END)
  ELSE m.word_ids END`
 }
+
+// Reports include prior work as well as the required words, without counting
+// a word twice if it appears in both editions.
+var reportWordsSQL = `SELECT DISTINCT m.unit_id, unnest(m.word_ids || (` + requiredWordsSQL("$3", "t.cancelled_at") + `)) AS id
+ FROM task_modules m JOIN learning_tasks t ON t.id=m.task_id
+ JOIN task_recipients r ON r.task_id=t.id AND r.student_id=$2
+ WHERE m.task_id=$1 AND m.module='learn'`
 
 func taskSelection(filter string) string {
 	return `
 WITH selected AS (
  SELECT t.id,t.group_id,t.group_name,t.assigned_at,t.due_at,t.cancelled_at,t.rank_enabled AND (NOT $8 OR ` + eligibleRoster + `) AS rank_enabled,t.weak_word_count,t.legacy,t.pace,t.shuffle,t.note,r.note AS pupil_note,
  r.student_id,r.assigned_at AS received,s.display_name,m.unit_id,m.module,m.ordinal,m.word_ids,m.version,
- ` + requiredWordsSQL("$10") + ` required_words,
+ ` + requiredWordsSQL("$10", "least(t.cancelled_at,$5::timestamptz)") + ` required_words,
  least(t.cancelled_at,$5::timestamptz) AS until
  FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id
  JOIN students s ON s.id=r.student_id AND s.teacher_id=t.teacher_id AND s.deleted_at IS NULL
@@ -53,8 +68,8 @@ WITH selected AS (
 
 const firstAnswers = `  SELECT DISTINCT ON (word_id,context) word_id,context,client_ts,correct,id,response_ms,answer,word_id=ANY(b.required_words) AS required
   FROM attempts WHERE b.module='learn' AND student_id=b.student_id AND unit_id=b.unit_id
-  AND (word_id=ANY(b.word_ids) OR b.legacy) AND client_ts>=b.received AND (b.until IS NULL OR client_ts<b.until)
-  AND ((context='learn' AND activity='S5_spell') OR (context='unit_quiz' AND activity IN ('MC_listen_spelling','MC_meaning_word','MC_word_meaning')))
+  AND (word_id=ANY(b.word_ids) OR word_id=ANY(b.required_words) OR b.legacy) AND client_ts>=b.received AND (b.until IS NULL OR client_ts<b.until)
+  AND ` + gradedAnswer + `
   ORDER BY word_id,context,client_ts,server_ts,id
 `
 
@@ -79,7 +94,7 @@ const partialEvidence = `
  (SELECT count(*) FROM task_sentence_plays x WHERE b.module='read' AND x.task_id=b.id AND x.student_id=b.student_id AND x.unit_id=b.unit_id AND (b.until IS NULL OR x.played_at<b.until)),
  (SELECT max(total) FROM task_sentence_plays x WHERE b.module='read' AND x.task_id=b.id AND x.student_id=b.student_id AND x.unit_id=b.unit_id AND (b.until IS NULL OR x.played_at<b.until)),
  EXISTS(SELECT FROM study_intervals i WHERE i.task_id=b.id AND i.student_id=b.student_id AND i.part=b.module AND (i.unit_id=b.unit_id OR i.unit_id IS NULL OR (b.module='dictate' AND EXISTS(SELECT FROM task_papers tp WHERE tp.task_id=b.id AND tp.student_id=b.student_id AND tp.unit_id=b.unit_id AND tp.dictation_id::text=i.unit_id))) AND (b.until IS NULL OR i.start_at<b.until))
- OR EXISTS(SELECT FROM attempts a WHERE b.module='learn' AND a.student_id=b.student_id AND a.unit_id=b.unit_id AND a.word_id=ANY(b.word_ids) AND a.context IN ('learn','unit_quiz','group_quiz','relearn') AND a.client_ts>=b.received AND (b.until IS NULL OR a.client_ts<b.until))`
+ OR EXISTS(SELECT FROM attempts a WHERE b.module='learn' AND a.student_id=b.student_id AND a.unit_id=b.unit_id AND (a.word_id=ANY(b.word_ids) OR a.word_id=ANY(b.required_words)) AND a.context IN ('learn','unit_quiz','group_quiz','relearn') AND a.client_ts>=b.received AND (b.until IS NULL OR a.client_ts<b.until))`
 
 func moduleStarted(finished *time.Time, submitted, answers, heard int, active bool) bool {
 	return finished != nil || submitted > 0 || answers > 0 || heard > 0 || active
@@ -162,7 +177,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView, f.group, s.content.RetiredWords())
+	rows, err := s.pool.Query(ctx, boardSQL, f.teacher, f.task, f.student, from, to, f.active, s.now(), f.studentView, f.group, s.content.RevisedUnits())
 	if err != nil {
 		return out, err
 	}
@@ -273,9 +288,7 @@ func (s *Server) taskBoard(ctx context.Context, f taskFilter) (api.TaskBoard, er
 				pct := 100 * float64(correct) / float64(size)
 				item.Accuracy = &pct
 			}
-			if size == 0 {
-				item.CompletedAt = &who.AssignedAt
-			} else if spell == size && answered == size {
+			if spell == size && answered == size {
 				item.CompletedAt = learned
 			}
 		case item.Module == "dictate":

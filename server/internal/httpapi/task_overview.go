@@ -16,7 +16,7 @@ var pagedOverviewSQL = taskSelection("AND t.id=ANY($11::uuid[])") + overviewBody
 
 const overviewBody = `
 SELECT b.id,b.group_id,b.group_name,b.assigned_at,b.due_at,b.cancelled_at,b.rank_enabled,b.weak_word_count,
- b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.required_words), b.received,
+ b.student_id,b.display_name,b.unit_id,b.module,b.legacy,cardinality(b.required_words),
  CASE WHEN b.legacy AND (b.until IS NULL OR up.completed_at<b.until) THEN up.completed_at ELSE rr.at END,
  ` + partialEvidence + `,a.ids,a.words,a.correct,a.finished,a.done,p.total,p.submitted,p.finished,p.pending,p.answers
 FROM selected b
@@ -44,7 +44,7 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		return out, err
 	}
 	query := overviewSQL
-	args := []any{f.teacher, nil, f.student, from, to, f.active, s.now(), false, f.group, s.content.RetiredWords()}
+	args := []any{f.teacher, nil, f.student, from, to, f.active, s.now(), false, f.group, s.content.RevisedUnits()}
 	if f.ids != nil {
 		query = pagedOverviewSQL
 		args = append(args, f.ids)
@@ -125,14 +125,13 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		var heard int
 		var active bool
 		var size, total, submitted, doneAnswers int
-		var received time.Time
 		var prior, learned, handed *time.Time
 		var ids, waiting []uuid.UUID
 		var words []string
 		var correct []bool
 		var papers [][]answerEvent
 		err = rows.Scan(&c.Id, &c.GroupId, &c.GroupName, &c.AssignedAt, &c.DueAt, &c.CancelledAt, &c.RankEnabled, &c.WeakWordCount,
-			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &received, &prior, &heard, nil, &active, &ids, &words, &correct, &learned, &doneAnswers, &total, &submitted, &handed, &waiting, &papers)
+			&who.StudentId, &who.Nickname, &unit, &module, &legacy, &size, &prior, &heard, nil, &active, &ids, &words, &correct, &learned, &doneAnswers, &total, &submitted, &handed, &waiting, &papers)
 		if err != nil {
 			return out, err
 		}
@@ -167,9 +166,6 @@ func (s *Server) taskOverview(ctx context.Context, f taskFilter) (api.TaskOvervi
 		finished := prior
 		if !legacy && module == "learn" && doneAnswers == 2*size {
 			finished = learned
-			if size == 0 {
-				finished = &received
-			}
 		}
 		if module == "dictate" && total > 0 && submitted == total {
 			finished = handed

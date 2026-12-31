@@ -12,7 +12,7 @@ import (
 // Recompute after late offline submissions, using event time and the fixed roster.
 var rankingScores = `
 WITH candidates AS (
- SELECT t.id,r.student_id,m.unit_id,` + requiredWordsSQL("$7") + ` AS word_ids,r.assigned_at,
+ SELECT t.id,r.student_id,m.unit_id,` + requiredWordsSQL("$7", "t.cancelled_at") + ` AS word_ids,r.assigned_at,
  s.display_name
  FROM learning_tasks t JOIN task_recipients r ON r.task_id=t.id
  JOIN task_modules m ON m.task_id=t.id AND m.module='learn'
@@ -52,7 +52,7 @@ func (s *Server) GetTaskRanking(ctx context.Context, req api.GetTaskRankingReque
 	if err != nil {
 		return nil, notFoundIfNoRows(err, "任务")
 	}
-	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID, rankThreshold, s.now(), s.content.RetiredWords())
+	rows, err := s.pool.Query(ctx, rankingSQL, st.TeacherID, req.Id, req.UnitId, st.ID, rankThreshold, s.now(), s.content.RevisedUnits())
 	if err != nil {
 		return nil, err
 	}

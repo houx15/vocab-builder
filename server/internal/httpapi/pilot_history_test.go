@@ -82,8 +82,8 @@ func TestPilotHistoryWithFullUnits(t *testing.T) {
 	path := v1 + "tasks/" + assigned.body["id"].(string)
 	other := taskInput([]string{w.s1id}, "learn")
 	other["units"].([]any)[0].(map[string]any)["unitId"] = units[1]
-	emptyTask := w.t1.post(v1+"tasks", other)
-	want(t, emptyTask, 200, "second pilot task")
+	replacementTask := w.t1.post(v1+"tasks", other)
+	want(t, replacementTask, 200, "second pilot task")
 	e.setNow(e.clock().Add(time.Minute))
 	stage(true)
 	if err := e.catalog.Reload(context.Background()); err != nil {
@@ -121,8 +121,8 @@ func TestPilotHistoryWithFullUnits(t *testing.T) {
 		if objAt(board.body, "tasks", 0)["id"] != assigned.body["id"] {
 			index = 1
 		}
-		if objAt(board.body, "tasks", 1-index)["done"] != float64(1) {
-			t.Fatal("no words left to require")
+		if objAt(board.body, "tasks", 1-index)["done"] != float64(0) {
+			t.Fatal("untouched replacement task completed")
 		}
 		if (objAt(board.body, "tasks", index)["done"] == float64(1)) != (done == 2) {
 			t.Fatal("inconsistent overview")
@@ -146,4 +146,57 @@ func TestPilotHistoryWithFullUnits(t *testing.T) {
 	if ranking.body["accuracy"] != float64(100) {
 		t.Fatal("retired word blocked ranking")
 	}
+
+	// Every original word of the second task was retired. Delayed answers
+	// still carry the actual time the learner finished the old edition.
+	replacementID := replacementTask.body["id"].(string)
+	inspect := func(total int, started bool, finished time.Time) {
+		t.Helper()
+		detail := w.t1.get(v1 + "tasks/" + replacementID + "/report?studentId=" + w.s1id)
+		want(t, detail, 200, "replacement report")
+		recipient := objAt(detail.body, "recipients", 0)
+		item := objAt(recipient, "items", 0)
+		if item["total"] != float64(total) || item["started"] != started {
+			t.Fatal(item)
+		}
+		if finished.IsZero() {
+			if item["completedAt"] != nil || item["done"] != float64(0) {
+				t.Fatal(item)
+			}
+			return
+		}
+		at, err := time.Parse(time.RFC3339Nano, item["completedAt"].(string))
+		if err != nil || !at.Equal(finished) || item["done"] != float64(total) {
+			t.Fatal(item)
+		}
+		rank := p.get(v1 + "me/tasks/" + replacementID + "/units/" + units[1] + "/ranking")
+		want(t, rank, 200, "replacement ranking")
+		if rank.body["accuracy"] != float64(100) {
+			t.Fatal(rank.body)
+		}
+	}
+	send := func(ids []string, at time.Time) {
+		t.Helper()
+		var batch []any
+		for _, id := range ids {
+			for _, a := range []map[string]any{attempt(id, "learn", "S5_spell", true, 0, at), attempt(id, "unit_quiz", "MC_word_meaning", true, 0, at)} {
+				a["unitId"] = units[1]
+				batch = append(batch, a)
+			}
+		}
+		res := p.post(v1+"me/attempts:batch", map[string]any{"attempts": batch})
+		want(t, res, 200, "replacement answers")
+		if len(res.body["acceptedIds"].([]any)) != len(batch) {
+			t.Fatal(res.body)
+		}
+	}
+	inspect(18, false, time.Time{})
+	oldEnd := e.clock().Add(-time.Second)
+	send([]string{units[1] + "-w0", units[1] + "-w1"}, oldEnd)
+	inspect(18, true, time.Time{})
+	u, _ := e.catalog.Unit(units[1])
+	send(u.WordIDs(), e.clock())
+	inspect(18, true, e.clock())
+	send([]string{units[1] + "-w2", units[1] + "-w3"}, oldEnd)
+	inspect(4, true, oldEnd)
 }

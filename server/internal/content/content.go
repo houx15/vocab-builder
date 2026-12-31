@@ -72,22 +72,17 @@ func (u *Unit) KnowsWord(id string) bool {
 	return ok
 }
 
-// RetiredWords is the small exclusion set for frozen task rosters. Historical
-// answers still count in reports, but cannot be required in the current lesson.
-func (s *Store) RetiredWords() map[string]map[string]bool {
+// RevisedUnits supplies current pack order only for units with earlier editions.
+func (s *Store) RevisedUnits() map[string][]string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	retired := map[string]map[string]bool{}
+	revised := map[string][]string{}
 	for id, u := range s.unit {
-		if len(u.history) == 0 {
-			continue
-		}
-		retired[id] = map[string]bool{}
-		for w := range u.history {
-			retired[id][w] = true
+		if len(u.history) > 0 {
+			revised[id] = u.WordIDs()
 		}
 	}
-	return retired
+	return revised
 }
 
 // WordIDs in pack order.
